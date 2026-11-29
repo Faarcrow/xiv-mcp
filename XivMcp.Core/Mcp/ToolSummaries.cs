@@ -76,7 +76,7 @@ public static class ToolSummaries
         ["store_in_armoire"] = "Puts items from your bags into the armoire.",
         ["get_fashion_report"] = "Looks at this week's Fashion Report: theme, hints, and the outfit it would put together for you.",
         ["present_fashion_report"] = "Presents the outfit you wear or name to the Masked Rose. Buys and dyes nothing.",
-        ["complete_fashion_report"] = "Puts together, dyes and presents an outfit for this week's Fashion Report.",
+        ["complete_fashion_report"] = "Puts together, dyes and presents a Fashion Report outfit, as your current or another gear set.",
         ["meld_materia"] = "Melds materia from your bags into a piece of your gear, overmelding included.",
         ["dye_item"] = "Dyes a piece of your gear in a color, using a dye from your bags.",
         ["desynthesize_items"] = "Desynthesizes items from your bags, after you approve the list in the game.",

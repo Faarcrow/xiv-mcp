@@ -136,6 +136,9 @@ internal sealed class JobManager : IDisposable, ICache
 
     private bool runningPassive;
 
+    /// <summary>Whether a job step of <paramref name="tool"/> would be accepted: the tool exists, the plugin it needs is loaded and its module is on.</summary>
+    public bool CanRun(string tool) => tools.TryGet(tool, out var t) && t.IsAvailable && gate.IsListed(t);
+
     /// <summary>Adds a progress line to the running job's log if its current step is <paramref name="tool"/> (used by plugin tools).</summary>
     public void StepProgress(string tool, string text)
     {
