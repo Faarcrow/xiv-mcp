@@ -194,6 +194,7 @@ public static class IntegrationCatalog
         new("Questionable", "Questionable", "Quests with Questionable: a quest with the quests it needs first, the day's allied society quests, and the main scenario.", new Dictionary<string, string[]>
         {
             ["get_questing_status"] = [],
+            ["find_quests"] = [],
             ["complete_quest"] = [Combat, MoveCharacter, GameUi, EditSettings],
             ["do_tribe_dailies"] = [Combat, MoveCharacter, GameUi, EditSettings],
             ["do_quests"] = [Combat, MoveCharacter, GameUi, EditSettings],

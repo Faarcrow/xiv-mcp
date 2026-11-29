@@ -11,7 +11,8 @@ These tools have their own module, **Questionable**, under **Integrations mainta
 | Tool | What it does |
 |---|---|
 | `get_questing_status` | Whether Questionable is running, the task it is on (and what comes next), why it last stopped, the quest it is on, its priority list, your next main scenario quest, the allied society allowances left today and your reputation with each allied society |
-| `complete_quest` | Does a quest, with every quest it needs first, as a background job; with `watch`, their story is left to you |
+| `find_quests` | Finds quests by kind, expansion, zone, level, your state of them, rewards or what they unlock |
+| `complete_quest` | Does a quest or a list of quests in your order, each with every quest it needs first, as a background job; with `watch`, their story is left to you |
 | `do_tribe_dailies` | Does the day's quests for one or several allied societies with Questionable's Do dailies, as a background job, rank-up quests included |
 | `start_main_scenario` | Starts on the main scenario and carries on until stopped |
 | `stop_questing` | Stops Questionable once a fight is over |
@@ -20,23 +21,41 @@ Things to ask:
 
 > "Do the quests I need to unlock Eureka."
 
+> "Find the Heavensward side quests that unlock an emote, and do them."
+
 > "Do today's Pelupelu and Mamool Ja quests."
 
 > "Carry on with the main scenario. Stop when I say so."
 
-## A quest and the quests before it
+## Quests and the quests before them
 
-`complete_quest` works out the chain from the game's quest data: the quests the quest needs, the quests those need, and so on. It leaves out what you completed and starts a [background job](/docs/user/features/jobs) that does the rest in order.
+`complete_quest` takes one quest or a list, in the order you want them. For each it works out the chain from the game's quest data: the quests it needs, the quests those need, and so on, in front of it, every quest once. It leaves out what you completed and starts a [background job](/docs/user/features/jobs) that does the rest in order.
 
-Before it starts, it tells you:
+Before it starts, it shows the plan; with `dry_run` you only get the plan:
 
-- **The quests** it will do, in order.
+- **The quests** it will do, in order: whether you watch each one, whether it is accepted or ready, and for one whose quests before it are done but cannot be accepted yet, Questionable's reason.
 - **Quests Questionable has no path for.** It does not start then: do those yourself first.
+- **Quests that share a giver.** Those ready at the same time are accepted in one visit.
 - **Duties** the quests need done first, such as dungeons and trials.
 - **Levels:** a quest that needs a higher level than your current job has.
 - **Quests you can no longer do**, because you completed another one that shuts it out, such as another Grand Company's quest.
 
 When several quests share a name, such as the first quests of each starting city, it picks the one your character can do.
+
+### Finding quests
+
+`find_quests` searches the game's quest data, so you can pick quests to hand to `complete_quest`. Each filter you give has to match:
+
+- **name**: text in the quest's name.
+- **kind**: as the journal sorts them: `main_scenario`, `chronicles`, `sidequests`, `allied_society`, `class_job`, `other`.
+- **expansion**, and **zone**: the quest's area or the zone its giver stands in.
+- **min_level** and **max_level**.
+- **state**: `not_complete`, `accepted`, `complete`, or `available`, which Questionable judges: it can be accepted now.
+- **unlocks**: `any`, a kind of unlock (`duty`, `action`, `emote`, `general_action`, `class_job`, `other`), or text in what it unlocks, such as a duty's name.
+- **reward**: `gil`, or text in a reward item's name.
+- **has_path**: whether Questionable has a path for it.
+
+Each quest comes with its id, kind, expansion, level, area, giver, your state of it, what it unlocks and what it rewards.
 
 A quest counts as done only once the game itself says it is turned in: out of your journal and completed (a daily: completed today), on two checks in a row. `check_quests` reads the same live quest state, so right after a turn-in both agree.
 
@@ -111,7 +130,7 @@ The job's result names the Questionable version it ran with and the workarounds 
 
 ## Questionable's priority list
 
-XIV MCP gives Questionable the quests to do as its priority list. When several are ready at once, such as the day's allied society quests, it flags them "accept only", as Questionable's "Accept all quests" does: Questionable accepts them all before doing any. Your own list is put back when the job ends, however it ends.
+XIV MCP gives Questionable the quests to do as its priority list. When several from one giver are ready at once, such as a few side quests in one hub, it flags them "accept only", as Questionable's "Accept all quests" does: Questionable accepts them all before doing any. One giver at a time: Questionable accepts every flagged quest before any other work, wherever it is. Your own list is put back when the job ends, however it ends.
 
 Once the quests on its list are done, Questionable would go on to a quest of its own choosing, from your journal or the main scenario, and often teleports for it within a second or two. So on the last quest XIV MCP gave it, XIV MCP turns on Questionable's "stop after this quest" (the flag button in its quest window), and Questionable stops as that quest is done. Its window shows it stopping during that quest, and it says in chat when it stops; if you turn the flag off, XIV MCP turns it on again. When the job ends, the flag is off again.
 

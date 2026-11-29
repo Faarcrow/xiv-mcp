@@ -50,7 +50,14 @@ public static class QuestChain
     /// The quests that are not complete yet, prerequisites before the quests that need them, the target last. Where one of several
     /// quests is enough, a <paramref name="preferred"/> one is picked (such as one Questionable knows), else the first.
     /// </summary>
-    public static QuestPlan Plan(uint target, Func<uint, QuestInfo?> find, Func<uint, bool> isComplete, Func<uint, bool>? preferred = null)
+    public static QuestPlan Plan(uint target, Func<uint, QuestInfo?> find, Func<uint, bool> isComplete, Func<uint, bool>? preferred = null) =>
+        Plan([target], find, isComplete, preferred);
+
+    /// <summary>
+    /// Several quests in the order given, each with the quests it needs first in front of it, every quest once: a prerequisite shared
+    /// by two comes before the first that needs it. Complete quests are left out.
+    /// </summary>
+    public static QuestPlan Plan(IEnumerable<uint> targets, Func<uint, QuestInfo?> find, Func<uint, bool> isComplete, Func<uint, bool>? preferred = null)
     {
         var order = new List<QuestInfo>();
         var problems = new List<string>();
@@ -84,7 +91,7 @@ public static class QuestChain
             order.Add(quest);
         }
 
-        Visit(target);
+        foreach (var target in targets) Visit(target);
         return new QuestPlan(order, problems);
     }
 }
@@ -251,12 +258,15 @@ public sealed class SteadyReading<T>(int times)
 public static class QuestBatch
 {
     /// <summary>
-    /// The quests to accept together before doing any of them (such as the day's allied society quests, several from one NPC):
-    /// those ready to accept now, when there are at least two. One quest alone is simply done.
+    /// The quests to accept together before doing any of them: those ready to accept now from the giver of the first ready one, when
+    /// there are at least two (several side quests in one hub, a society's dailies). One giver at a time: Questionable accepts every
+    /// quest flagged accept-only before any other work, wherever it is, so flagging all would send the character round the world
+    /// collecting quests first. One quest alone is simply done. Quests with no known giver are never grouped.
     /// </summary>
     public static IReadOnlyList<QuestInfo> AcceptTogether(IReadOnlyList<QuestInfo> batch, Func<QuestInfo, bool> ready)
     {
-        var together = batch.Where(ready).ToList();
+        if (batch.FirstOrDefault(ready) is not { Issuer: not 0 } first) return [];
+        var together = batch.Where(q => q.Issuer == first.Issuer && ready(q)).ToList();
         return together.Count >= 2 ? together : [];
     }
 }

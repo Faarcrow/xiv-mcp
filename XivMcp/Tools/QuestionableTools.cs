@@ -44,64 +44,65 @@ internal static partial class QuestionableTools
 
         yield return new McpTool
         {
-            Name = "complete_quest",
-            Description = "Starts a background job that completes a quest with Questionable, together with the quests it needs first: " +
-                          "XIV MCP works out the chain from the game data, leaves out what is complete, checks that Questionable has a path " +
-                          "for each quest, and lets Questionable do them in order (accepting, walking, talking, fighting with its combat " +
-                          "module). Stops when the quest is complete. Follow it with get_job; stop_questing or cancel_job stops it (after a " +
-                          "fight). Questionable's own priority list is put back afterwards. Quests Questionable has no path for are named before " +
-                          "starting. When Questionable reaches a step it leaves to the player (a duty it cannot run, a quest battle, something " +
-                          "by hand), the job fails and names the step; when the player stops Questionable, the job is paused; when Questionable " +
-                          "stops on its own, the job fails with Questionable's reason. With 'watch', the story of the quests named or of " +
-                          "those kinds is left to the player (see do_quests).",
+            Name = "find_quests",
+            Description = "Finds quests by what the game data says of them, to hand to complete_quest: text in the name, the kind as the journal " +
+                          "sorts them (main_scenario, chronicles, sidequests, allied_society, class_job, other), the expansion, the area or the " +
+                          "giver's zone, the level, the character's state (not_complete, accepted, complete, or available: Questionable says it " +
+                          "can be accepted now), what it unlocks (any; duty, action, emote, general_action, class_job, other; or text in the " +
+                          "unlock's name, such as a duty's), what it rewards (gil, or text in an item's name), and whether Questionable has a " +
+                          "path for it (has_path). Every filter given has to match. Each quest comes with its id, kind, expansion, level, " +
+                          "area, giver, state, unlocks and rewards.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
-                    "quest": { "type": "string", "description": "The quest's name or id (the Quest sheet row, or the quest number Questionable shows)." },
+                    "name": { "type": "string", "description": "Text in the quest's name." },
+                    "kind": { "type": "string", "description": "main_scenario, chronicles, sidequests, allied_society, class_job or other." },
+                    "expansion": { "type": "string", "description": "Text in the expansion's name, such as Heavensward." },
+                    "zone": { "type": "string", "description": "Text in the quest's area or the zone its giver stands in." },
+                    "min_level": { "type": "integer", "minimum": 0, "maximum": 200 },
+                    "max_level": { "type": "integer", "minimum": 0, "maximum": 200 },
+                    "state": { "type": "string", "enum": ["not_complete", "accepted", "complete", "available"] },
+                    "unlocks": { "type": "string", "description": "any, a kind of unlock (duty, action, emote, general_action, class_job, other), or text in what it unlocks." },
+                    "reward": { "type": "string", "description": "gil, or text in a reward item's name." },
+                    "has_path": { "type": "boolean", "description": "Only quests Questionable has a path for (true) or not (false)." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Default 25." },
+                    "offset": { "type": "integer", "minimum": 0, "description": "Skip this many matches (paging)." }
+                  }
+                }
+                """,
+            Handler = (args, _) => FindQuestsBy(args),
+        };
+
+        yield return new McpTool
+        {
+            Name = "complete_quest",
+            Description = "Starts a background job that completes quests with Questionable: one, or a list in the player's order, each with " +
+                          "the quests it needs first in front of it: XIV MCP works out the chains from the game data, leaves out what is " +
+                          "complete, checks that Questionable has a path for each quest, and lets Questionable do them in order (accepting, " +
+                          "walking, talking, fighting with its combat module); quests from one giver that are ready together are accepted in " +
+                          "one visit. Returns the plan: the quests in order (watched or not, accepted or ready, the reason Questionable gives " +
+                          "for one it cannot accept yet, quests it has no path for), the quests that share a giver, duties, level warnings. " +
+                          "With dry_run only the plan. Stops when the quests are complete. Follow it with get_job; stop_questing or " +
+                          "cancel_job stops it (after a fight). Questionable's own priority list is put back afterwards. When Questionable " +
+                          "reaches a step it leaves to the player (a duty it cannot run, a quest battle, something by hand), the job fails and " +
+                          "names the step; when the player stops Questionable, the job is paused; when Questionable stops on its own, the job " +
+                          "fails with Questionable's reason. With 'watch', the story of the quests named or of those kinds is left to the " +
+                          "player (see do_quests). find_quests finds quests by kind, zone, level, state or what they unlock.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "quests": { "type": "array", "items": { "type": "string" }, "description": "Quests by name or id (the Quest sheet row, or the quest number Questionable shows), in the order to do them." },
+                    "quest": { "type": "string", "description": "One quest by name or id (instead of 'quests')." },
                     "watch": { "type": "array", "items": { "type": "string" }, "description": "Quests whose story the player watches: kinds (main_scenario, chronicles, sidequests, allied_society, class_job, other), all, or quests by name or id. Questionable still does them, but leaves their talk, cutscenes and dialogue choices to the player. Default: none." },
-                    "timeout_minutes": { "type": "integer", "minimum": 5, "maximum": 1440, "description": "Give up after this long (default 240)." }
-                  },
-                  "required": ["quest"]
+                    "dry_run": { "type": "boolean", "description": "Only show the plan (default false)." },
+                    "timeout_minutes": { "type": "integer", "minimum": 5, "maximum": 1440, "description": "Give up after this long (default 240); time the player spends in a story they watch does not count." }
+                  }
                 }
                 """,
             ReadOnly = false,
-            Handler = async (args, ct) =>
-            {
-                var query = args.String("quest") ?? throw new ToolException("'quest' is required.");
-                var (target, plan, alternatives, watch) = await Game.RunLoggedIn(() =>
-                {
-                    RequireLoaded();
-                    var (t, p, a) = PlanQuest(query);
-                    return (t, p, a, ParseWatch(args));
-                }).ConfigureAwait(false);
-                if (plan.Quests.Count == 0) return new { done = true, message = $"{target.Name} is already complete." };
-                Refuse(plan.Problems);
-                var unknown = await Game.Run(() => Unsupported(plan.Quests)).ConfigureAwait(false);
-                if (unknown.Count > 0)
-                    throw new ToolException($"Questionable has no path for {Join(unknown.Select(q => q.Name))}. Do {(unknown.Count == 1 ? "it" : "them")} yourself first, then try again.");
-
-                var job = jobs().Start($"Quest: {target.Name}",
-                    [new JobManager.Step
-                    {
-                        Id = "quests", Tool = "do_quests",
-                        Args = new JsonObject
-                        {
-                            ["quest"] = target.Id.ToString(), ["timeout_minutes"] = args.Int("timeout_minutes", 240, 5, 1440),
-                            ["watch"] = watch.Any ? watch.ToJson() : null,
-                        },
-                        Note = plan.Quests.Count == 1 ? $"Do {target.Name}" : $"Do {target.Name} and the {plan.Quests.Count - 1} quests before it",
-                    }], client());
-                return new
-                {
-                    started = JobManager.Describe(job),
-                    quests = plan.Quests.Select(Describe),
-                    watched = watch.Any ? plan.Quests.Where(watch.Watches).Select(q => q.Name) : null,
-                    duties = await Game.Run(() => Duties(plan.Quests)).ConfigureAwait(false),
-                    levelWarning = await Game.Run(() => LevelWarning(plan.Quests) is { Length: > 0 } w ? w.Trim() : null).ConfigureAwait(false),
-                    otherQuestsNamedSo = alternatives.Count > 0 ? alternatives.Select(Describe) : null,
-                };
-            },
+            Handler = (args, _) => StartQuests(args, jobs(), client()),
         };
 
         yield return new McpTool
@@ -134,7 +135,7 @@ internal static partial class QuestionableTools
         yield return new McpTool
         {
             Name = "do_quests",
-            Description = "Does quests with Questionable until they are done: with 'quest', that quest and the quests it needs first; with " +
+            Description = "Does quests with Questionable until they are done: with 'quests' (or 'quest'), those quests in order, each with the quests it needs first; with " +
                           "'tribes' (or 'tribe'), the day's allied society quests with Questionable's Do dailies (see do_tribe_dailies). A quest counts as completed only when " +
                           "the game's quest state shows it turned in (out of the journal, completed) on two checks in a row. Looks again after each quest. Gives " +
                           "Questionable the quests as its priority list (its own list is put back afterwards), has it accept several quests that " +
@@ -153,7 +154,8 @@ internal static partial class QuestionableTools
                 {
                   "type": "object",
                   "properties": {
-                    "quest": { "type": "string", "description": "The quest's name or id." },
+                    "quests": { "type": "array", "items": { "type": "string" }, "description": "Quests by name or id, in order." },
+                    "quest": { "type": "string", "description": "One quest's name or id." },
                     "tribes": { "type": "array", "items": { "type": "string" }, "description": "Allied societies by name or id, in order." },
                     "tribe": { "type": "string", "description": "One allied society's name or id." },
                     "watch": { "type": "array", "items": { "type": "string" }, "description": "Quests whose story the player watches: kinds (main_scenario, chronicles, sidequests, allied_society, class_job, other), all, or quests by name or id. Questionable still does them, but leaves their talk, cutscenes and dialogue choices to the player. Default: none." },
@@ -164,21 +166,21 @@ internal static partial class QuestionableTools
             ReadOnly = false,
             Handler = async (args, ct) =>
             {
-                var quest = args.String("quest");
+                var questNames = QuestNames(args);
                 var tribeNames = TribeNames(args);
-                if (quest is null == (tribeNames.Count == 0)) throw new ToolException("Give either 'quest' or 'tribes'.");
+                if (questNames.Count == 0 == (tribeNames.Count == 0)) throw new ToolException("Give either 'quests' or 'tribes'.");
                 var timeout = TimeSpan.FromMinutes(args.Int("timeout_minutes", 240, 5, 1440));
                 var watch = await Game.RunLoggedIn(() => { RequireLoaded(); return ParseWatch(args); }).ConfigureAwait(false);
                 var workarounds = new WorkaroundLog(PluginId, await Game.Run(() => QuestionableBridge.Version).ConfigureAwait(false));
                 var story = await Game.Run(() => StoryWatch.Begin(watch, workarounds)).ConfigureAwait(false);
                 try
                 {
-                    if (quest is not null)
+                    if (questNames.Count > 0)
                     {
-                        var target = await Game.Run(() => PlanQuest(quest).Target).ConfigureAwait(false);
+                        var targets = await Game.Run(() => questNames.Select(n => ResolveQuest(n).Target.Id).Distinct().ToList()).ConfigureAwait(false);
                         return await Run(() =>
                         {
-                            var plan = QuestChain.Plan(target.Id, Find, IsComplete, KnownToQuestionable);
+                            var plan = QuestChain.Plan(targets, Find, IsComplete, KnownToQuestionable);
                             Refuse(plan.Problems);
                             return plan.Quests;
                         }, timeout, workarounds, story, ct).ConfigureAwait(false);
@@ -420,17 +422,6 @@ internal static partial class QuestionableTools
 
     // ------------------------------------------------------------------ Planning (framework thread)
 
-    private static (QuestInfo Target, QuestPlan Plan, List<QuestInfo> Alternatives) PlanQuest(string query)
-    {
-        var candidates = FindQuests(query);
-        if (candidates.Count == 0) throw new ToolException($"No quest named '{query}'.");
-        // Quests that share a name (one per starting city, or per Grand Company): the one this character can do.
-        var target = candidates.Where(q => !IsComplete(q.Id)).OrderByDescending(q => IsAccepted(q) || Ready(q)).ThenByDescending(q => KnownToQuestionable(q.Id)).FirstOrDefault()
-                     ?? candidates[0];
-        var plan = QuestChain.Plan(target.Id, Find, IsComplete, KnownToQuestionable);
-        return (target, plan, candidates.Where(q => q.Id != target.Id).ToList());
-    }
-
     /// <summary>
     /// Sets Questionable's "stop after the current quest" flag for the round's last quest (<see cref="RoundEnd.Arm"/>). The quest it
     /// is set for, or null. Framework thread.
@@ -528,10 +519,19 @@ internal static partial class QuestionableTools
     private static List<string>? Duties(IReadOnlyList<QuestInfo> quests)
     {
         var sheet = Svc.Data.GetExcelSheet<Quest>();
-        var names = quests.SelectMany(q => sheet.GetRow(q.Id).InstanceContent.Where(i => i.RowId != 0)
-                                                .Select(i => Svc.Data.GetExcelSheet<ContentFinderCondition>().FirstOrDefault(c => c.ContentLinkType == 1 && c.Content.RowId == i.RowId).Name.ExtractText()))
-                          .Where(n => n.Length > 0).Distinct().ToList();
+        var names = quests.SelectMany(q => sheet.GetRow(q.Id).InstanceContent.Where(i => i.RowId != 0).Select(i => DutyName(i.RowId)))
+                          .OfType<string>().Distinct().ToList();
         return names.Count > 0 ? names : null;
+    }
+
+    private static Dictionary<uint, string>? dutyNames;
+
+    /// <summary>A duty's name by its InstanceContent row (its ContentFinderCondition's), or null. Game data only: any thread.</summary>
+    private static string? DutyName(uint instanceContent)
+    {
+        dutyNames ??= Svc.Data.GetExcelSheet<ContentFinderCondition>().Where(c => c.ContentLinkType == 1 && c.Content.RowId != 0)
+                         .GroupBy(c => c.Content.RowId).ToDictionary(g => g.Key, g => g.First().Name.ExtractText());
+        return dutyNames.TryGetValue(instanceContent, out var name) && name.Length > 0 ? Game.Clean(name) ?? name : null;
     }
 
     private static string LevelWarning(IReadOnlyList<QuestInfo> quests)

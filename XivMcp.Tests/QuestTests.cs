@@ -27,6 +27,20 @@ public class QuestChainTests
     private static string[] Names(QuestPlan plan) => plan.Quests.Select(q => q.Name).ToArray();
 
     [Fact]
+    public void A_list_puts_each_quests_prerequisites_in_front_of_it_once()
+    {
+        // Quest 3 needs 1, quest 4 needs 1 and 2: 1 comes before 3, 2 before 4, nothing twice.
+        var quests = new Dictionary<uint, QuestInfo>
+        {
+            [1] = new(1, "One"), [2] = new(2, "Two"),
+            [3] = new(3, "Three") { Previous = [1] }, [4] = new(4, "Four") { Previous = [1, 2] },
+        };
+        var plan = QuestChain.Plan([3u, 4u], id => quests.GetValueOrDefault(id), _ => false);
+        Assert.Equal(["One", "Three", "Two", "Four"], plan.Quests.Select(q => q.Name));
+        Assert.Equal(["Two", "Four"], QuestChain.Plan([3u, 4u], id => quests.GetValueOrDefault(id), id => id is 1 or 3).Quests.Select(q => q.Name));
+    }
+
+    [Fact]
     public void Prerequisites_come_first_and_each_only_once()
     {
         var plan = Plan(4);
@@ -231,7 +245,7 @@ public class QuestionableVersionTests
 
 public class QuestBatchTests
 {
-    private static QuestInfo Q(uint id) => new(65536 + id, $"Quest {id}") { Repeatable = true, Society = 1 };
+    private static QuestInfo Q(uint id, uint giver = 1000) => new(65536 + id, $"Quest {id}") { Repeatable = true, Society = 1, Issuer = giver };
 
     [Fact]
     public void Quests_ready_together_are_accepted_first()
@@ -242,9 +256,19 @@ public class QuestBatchTests
     }
 
     [Fact]
-    public void One_quest_alone_is_just_done()
+    public void One_giver_at_a_time()
+    {
+        // Two side quests in one hub, one elsewhere: only the first giver's are flagged now.
+        var batch = new[] { Q(1, 10), Q(2, 20), Q(3, 10) };
+        Assert.Equal([65537u, 65539u], QuestBatch.AcceptTogether(batch, _ => true).Select(q => q.Id));
+        Assert.Empty(QuestBatch.AcceptTogether([Q(1, 10), Q(2, 20)], _ => true));
+    }
+
+    [Fact]
+    public void One_quest_alone_or_without_a_known_giver_is_just_done()
     {
         Assert.Empty(QuestBatch.AcceptTogether([Q(1), Q(2)], q => q.Id == 65536 + 2));
         Assert.Empty(QuestBatch.AcceptTogether([], _ => true));
+        Assert.Empty(QuestBatch.AcceptTogether([Q(1, 0), Q(2, 0)], _ => true));
     }
 }
