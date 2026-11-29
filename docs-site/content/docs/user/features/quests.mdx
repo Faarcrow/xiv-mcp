@@ -54,6 +54,8 @@ When Questionable stops on its own before the quests are done, the job stops too
 
 When you stand in the same spot for two minutes without talking, fighting, gathering, crafting, a cutscene or a zone change, the job's log says so and names the task Questionable is on. XIV MCP does not start Questionable again: Questionable watches for that itself, and tries again.
 
+If the game's idle camera is on when XIV MCP starts Questionable (you were away, and the game switched to it), XIV MCP ends it first, as a key press would: Questionable otherwise stands still at its first mount-up.
+
 ## Allied society quests
 
 `do_tribe_dailies` does the day's quests for one allied society, to raise your reputation with them:

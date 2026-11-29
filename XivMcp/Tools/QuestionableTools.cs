@@ -27,7 +27,7 @@ namespace XivMcp.Tools;
 /// </summary>
 internal static class QuestionableTools
 {
-    internal const string PluginId = "Questionable";
+    internal const string PluginId = QuestionableBridge.PluginId;
 
     /// <summary>The journal genre icon of main scenario quests.</summary>
     private const uint MainScenarioIcon = 61412;
@@ -208,13 +208,14 @@ internal static class QuestionableTools
                           "it (and the quests on its priority list first) until it is stopped with stop_questing, or until it cannot go on " +
                           "(a duty, a level it does not have). To stop at a certain main scenario quest, use complete_quest with that quest.",
             ReadOnly = false,
-            Handler = async (_, _) =>
+            Handler = async (_, ct) =>
             {
                 var (running, next) = await Game.RunLoggedIn(() => { RequireLoaded(); return (IsRunning(), NextMainScenarioQuest()); }).ConfigureAwait(false);
                 if (running) return "Questionable is already running. stop_questing stops it.";
+                await LeaveIdleCamera(ct).ConfigureAwait(false);
                 if (next is { } quest)
                 {
-                    var started = await Game.Run(() => Ipc<string, bool>("StartQuest", quest.QuestionableId)).ConfigureAwait(false);
+                    var started = await Game.Run(() => QuestionableBridge.StartQuest(quest.QuestionableId)).ConfigureAwait(false);
                     if (!started) throw new ToolException($"Questionable has no path for the next main scenario quest, {quest.Name}.");
                     return new { started = true, quest = Describe(quest) };
                 }
@@ -260,9 +261,9 @@ internal static class QuestionableTools
     private static async Task<RunResult> Run(Func<IReadOnlyList<QuestInfo>> plan, TimeSpan timeout, CancellationToken ct)
     {
         var until = DateTime.UtcNow + timeout;
-        var backup = await Game.Run(() => Ipc<string>("ExportQuestPriority")).ConfigureAwait(false);
+        var backup = await Game.Run(() => QuestionableBridge.ExportPriority()).ConfigureAwait(false);
         var completed = new List<string>();
-        var workarounds = new WorkaroundLog(PluginId, await Game.Run(() => PluginCompat.Version(PluginId)).ConfigureAwait(false));
+        var workarounds = new WorkaroundLog(PluginId, await Game.Run(() => QuestionableBridge.Version).ConfigureAwait(false));
         var stopArmed = false;
         // The quests the stop flag was set for, so each is logged once, also across rounds.
         var armedQuests = new HashSet<uint>();
@@ -279,9 +280,9 @@ internal static class QuestionableTools
                     var noPath = Unsupported(quests).Select(q => q.Id).ToHashSet();
                     var next = quests.FirstOrDefault(q => !noPath.Contains(q.Id))
                                ?? throw new ToolException($"Questionable has no path for {Join(quests.Select(q => q.Name))}.");
-                    if (!IsAccepted(next) && !Ready(next))
+                    if (!IsAccepted(next) && !CanAccept(next))
                     {
-                        var (_, reason) = Ipc<string, (bool, string)>("IsQuestLockedReason", next.QuestionableId);
+                        var reason = QuestionableBridge.LockedReason(next.QuestionableId);
                         throw new ToolException($"{next.Name} cannot be accepted yet" + (reason.Length > 0 ? $" ({reason})." : ".") + LevelWarning([next]));
                     }
                     return (next, noPath);
@@ -295,19 +296,21 @@ internal static class QuestionableTools
                     workarounds.Used(QuestionableWorkarounds.CloseBlockingWindow);
                 }
 
+                await LeaveIdleCamera(ct).ConfigureAwait(false);
                 // Questionable picks the job for each quest itself, so it gets every quest at once.
                 var (batch, accepting) = await Game.Run(() =>
                 {
                     var all = quests.Where(q => !noPath.Contains(q.Id)).ToList();
-                    Ipc<bool>("ClearQuestPriority");
-                    foreach (var q in all) Ipc<string, bool>("AddQuestPriority", q.QuestionableId);
-                    // Several quests ready at once (the day's allied society quests, often three from one NPC): Questionable accepts the
-                    // ones flagged accept-only first, as its journal's "Accept all quests" does, instead of walking back for each. It does
-                    // not do them while flagged: once all are accepted the round ends, and the next one gives them back unflagged.
-                    var together = QuestBatch.AcceptTogether(all, q => !IsAccepted(q) && Ready(q))
-                                             .Where(q => Ipc<string, bool>("MarkAcceptOnly", q.QuestionableId)).ToList();
+                    QuestionableBridge.ClearPriority();
+                    foreach (var q in all) QuestionableBridge.AddPriority(q.QuestionableId);
+                    // Several quests from one giver ready at once: Questionable accepts the ones flagged accept-only first, as its journal's
+                    // "Accept all quests" does, instead of walking back for each. It does not do a quest while it is flagged, and it never
+                    // clears the flag itself, so the group's last quest stays unflagged: Questionable goes on to it from there instead of
+                    // turning to a quest of its own once the others are accepted. Then the round ends, and the next gives them back unflagged.
+                    var group = QuestBatch.AcceptTogether(all, q => !IsAccepted(q) && CanAccept(q));
+                    var together = group.Take(group.Count - 1).Where(q => QuestionableBridge.MarkAcceptOnly(q.QuestionableId)).ToList();
                     var start = together.FirstOrDefault() ?? first;
-                    if (!IsRunning() && !Ipc<string, bool>("StartQuest", start.QuestionableId))
+                    if (!IsRunning() && !QuestionableBridge.StartQuest(start.QuestionableId))
                         throw new ToolException($"Questionable did not start {start.Name}.");
                     return (all, together);
                 }).ConfigureAwait(false);
@@ -330,10 +333,10 @@ internal static class QuestionableTools
                     var s = await Game.Run(() =>
                     {
                         var running = IsRunning();
-                        var current = Ipc<string?>("GetCurrentQuestId");
+                        var current = QuestionableBridge.CurrentQuestId();
                         return (Done: batch.FirstOrDefault(Finished), Running: running, Current: current,
                                 Position: Svc.Objects.LocalPlayer?.Position ?? default, Busy: Busy(),
-                                Waiting: running && Ipc<bool>("IsWaitingOnPlayer"), StopKind: running ? null : Ipc<string>("GetStopKind"),
+                                Waiting: running && QuestionableBridge.WaitingOnPlayer(), StopKind: running ? null : QuestionableBridge.StopKind(),
                                 Armed: running ? ArmStopAfterRound(batch, noPath, current) : null);
                     }).ConfigureAwait(false);
                     if (s.Armed is { } armed)
@@ -380,7 +383,7 @@ internal static class QuestionableTools
                                 ct.ThrowIfCancellationRequested();
                             throw new ToolException($"You stopped Questionable while it was on {on.Name}.");
                         case QuestionableStopAction.Fail:
-                            var why = await Game.Run(() => Ipc<string>("GetStopReason")).ConfigureAwait(false);
+                            var why = await Game.Run(() => QuestionableBridge.StopReason()).ConfigureAwait(false);
                             throw new ToolException($"Questionable stopped on its own while on {on.Name}" +
                                                     (why is { Length: > 0 } ? $": \"{why}\"" + (s.StopKind is { Length: > 0 } k && k != "Finished" ? $" ({k})." : ".")
                                                                             : ". Its window says why (a duty, a level, a step it cannot do)."));
@@ -398,10 +401,10 @@ internal static class QuestionableTools
             {
                 if (!Loaded) return true;
                 // Questionable clears the flag when it stops; set while it was stopped, it would outlast the run.
-                if (stopArmed) Ipc<bool, bool>("SetStopAfterCurrentQuest", false);
+                if (stopArmed) QuestionableBridge.StopAfterCurrentQuest(false);
                 // Also clears the accept-only flags.
-                Ipc<bool>("ClearQuestPriority");
-                if (QuestionablePriority.Decode(backup).Count > 0) Ipc<string, bool>("ImportQuestPriority", backup);
+                QuestionableBridge.ClearPriority();
+                if (QuestionablePriority.Decode(backup).Count > 0) QuestionableBridge.ImportPriority(backup);
                 return true;
             }).ConfigureAwait(false);
         }
@@ -420,6 +423,16 @@ internal static class QuestionableTools
                || c[ConditionFlag.Casting] || c[ConditionFlag.Gathering] || c[ConditionFlag.Crafting] || c[ConditionFlag.BoundByDuty];
     }
 
+    /// <summary>
+    /// Ends the game's idle camera (<see cref="IdleCamera"/>) before Questionable is started. Started during it, Questionable stood
+    /// still at its first mount-up ("Want to use mount") until a key press ended the camera, and the stall check counts the camera
+    /// as busy, so nothing noticed. The game clears the camera's flag a frame later, hence the short wait.
+    /// </summary>
+    private static async Task LeaveIdleCamera(CancellationToken ct)
+    {
+        if (await Game.Run(IdleCamera.Leave).ConfigureAwait(false)) await Task.Delay(250, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Waits until the character is out of combat (Questionable keeps fighting), then stops Questionable. True if it waited for a fight.</summary>
     private static async Task<bool> StopAfterFight(CancellationToken ct)
     {
@@ -432,7 +445,7 @@ internal static class QuestionableTools
         }
         await Game.Run(() =>
         {
-            if (Loaded && IsRunning()) Ipc<string, bool>("Stop", "XIV MCP");
+            if (Loaded && IsRunning()) QuestionableBridge.Stop();
             return true;
         }).ConfigureAwait(false);
         return fought;
@@ -465,24 +478,12 @@ internal static class QuestionableTools
     {
         var left = RoundEnd.Left(batch, Finished, noPath);
         if (!RoundEnd.Arm(left, current, left.Count == 1 && IsAccepted(left[0]))) return null;
-        Ipc<bool, bool>("SetStopAfterCurrentQuest", true);
+        QuestionableBridge.StopAfterCurrentQuest(true);
         return left[0];
     }
 
-    /// <summary>The step Questionable is on, as its IPC's GetCurrentStepData hands it over (Dalamud converts it by the names).</summary>
-    internal sealed class QuestionableStep
-    {
-        public string QuestId { get; set; } = "";
-        public byte Sequence { get; set; }
-        public int Step { get; set; }
-        public string InteractionType { get; set; } = "";
-        public string? Comment { get; set; }
-
-        public string Key => $"{QuestId}/{Sequence}/{Step}";
-    }
-
     /// <summary>The step Questionable is on, or null without one. Framework thread.</summary>
-    private static QuestionableStep? CurrentStep() => Ipc<QuestionableStep?>("GetCurrentStepData");
+    private static QuestionableBridge.StepData? CurrentStep() => QuestionableBridge.CurrentStep();
 
     /// <summary>The step Skip was last pressed at, per run of quests (pressed once per step), so a later run looks at its steps afresh.</summary>
     private sealed class StepSkips
@@ -498,7 +499,7 @@ internal static class QuestionableTools
     {
         if (CurrentStep() is not { } step || step.Key == skips.LastSkipped) return null;
         if (ManualStep.MeldItem(step.InteractionType, step.Comment) is not { } itemName || !HasMelded(itemName)) return null;
-        if (!Ipc<bool>("SkipStep")) return null;
+        if (!QuestionableBridge.SkipStep()) return null;
         skips.LastSkipped = step.Key;
         return $"Questionable waited for \"{step.Comment}\"; {itemName} already carries materia, so its step was skipped.";
     }
@@ -520,8 +521,8 @@ internal static class QuestionableTools
     /// <summary>" Its task: X (next: …)." for a message, or "" when it runs none.</summary>
     private static string OnTask()
     {
-        var task = Ipc<string>("GetCurrentTask");
-        var next = Ipc<List<string>>("GetRemainingTasks").FirstOrDefault();
+        var task = QuestionableBridge.CurrentTask();
+        var next = QuestionableBridge.RemainingTasks().FirstOrDefault();
         return task is { Length: > 0 } ? $" Its task: {task}" + (next is null ? "." : $" (next: {next}).")
              : next is null ? "" : $" It has no task running (next: {next}).";
     }
@@ -648,10 +649,19 @@ internal static class QuestionableTools
     private static unsafe bool Finished(QuestInfo q) =>
         QuestDone.Finished(q.Repeatable, IsComplete(q.Id), q.Repeatable && QuestManager.Instance()->IsDailyQuestCompleted((ushort)(q.Id & 0xFFFF)), IsAccepted(q));
 
-    private static bool Ready(QuestInfo q) => Ipc<string, bool>("IsReadyToAcceptQuest", q.QuestionableId);
+    private static bool Ready(QuestInfo q) => QuestionableBridge.IsReadyToAccept(q.QuestionableId);
+
+    /// <summary>
+    /// Whether Questionable can accept a quest now: ready for the current job, or only above its level, as Questionable then switches
+    /// to a job that has the level (Interact.cs, SwitchToAcceptJob). Its IsReadyToAcceptQuest judges by the current job alone.
+    /// Framework thread.
+    /// </summary>
+    private static bool CanAccept(QuestInfo q) =>
+        Ready(q) || q.Level > (Svc.Objects.LocalPlayer?.Level ?? 0) && !IsAccepted(q) && !IsComplete(q.Id) &&
+        !QuestionableBridge.Locked(q.QuestionableId).Locked && !QuestionableBridge.IsUnobtainable(q.QuestionableId);
 
     /// <summary>Whether Questionable has a path for a quest.</summary>
-    private static bool KnownToQuestionable(uint id) => Ipc<string, bool>("HasQuestPath", (id & 0xFFFF).ToString());
+    private static bool KnownToQuestionable(uint id) => QuestionableBridge.HasQuestPath((id & 0xFFFF).ToString());
 
     private static unsafe QuestInfo? NextMainScenarioQuest()
     {
@@ -676,20 +686,21 @@ internal static class QuestionableTools
         if (!Loaded) return new { loaded = false };
         RequireLoaded();
         var running = IsRunning();
-        var current = Ipc<string?>("GetCurrentQuestId");
-        var priority = QuestionablePriority.Decode(Ipc<string>("ExportQuestPriority"));
+        var current = QuestionableBridge.CurrentQuestId();
+        var priority = QuestionablePriority.Decode(QuestionableBridge.ExportPriority());
         var tribes = Svc.Data.GetExcelSheet<BeastTribe>().Where(t => t.RowId != 0)
                         .Select(t => (Name: Game.TitleCase(t.Name.ExtractText()), Rep: TribeRank((byte)t.RowId)))
                         .Where(t => t.Rep.Rank > 0)
-                        .Select(t => new { tribe = t.Name, rank = t.Rep.RankName, reputation = t.Rep.Value, needed = t.Rep.Needed });
+                        .Select(t => new { tribe = t.Name, rank = t.Rep.RankName, reputation = t.Rep.Value, needed = t.Rep.Needed })
+                        .ToList();
         return new
         {
             loaded = true,
             running,
-            tasks = new { current = Ipc<string>("GetCurrentTask") is { Length: > 0 } task ? task : null, remaining = Ipc<List<string>>("GetRemainingTasks").Take(10) },
-            lastStop = !running && Ipc<string>("GetStopReason") is { Length: > 0 } reason ? new { kind = Ipc<string>("GetStopKind"), reason } : null,
+            tasks = new { current = QuestionableBridge.CurrentTask() is { Length: > 0 } task ? task : null, remaining = QuestionableBridge.RemainingTasks().Take(10) },
+            lastStop = !running && QuestionableBridge.StopReason() is { Length: > 0 } reason ? new { kind = QuestionableBridge.StopKind(), reason } : null,
             currentQuest =current is { Length: > 0 } && ushort.TryParse(current, out var c) && Find(c + 65536u) is { } cq ? Describe(cq) : current,
-            priorityList = priority.Select(p => ushort.TryParse(p, out var n) && Find(n + 65536u) is { } q ? q.Name : p),
+            priorityList = priority.Select(p => ushort.TryParse(p, out var n) && Find(n + 65536u) is { } q ? q.Name : p).ToList(),
             nextMainScenarioQuest = NextMainScenarioQuest() is { } msq ? Describe(msq) : null,
             alliedSocietyAllowances = Allowances(),
             alliedSocieties = tribes,
@@ -698,21 +709,16 @@ internal static class QuestionableTools
 
     // ------------------------------------------------------------------ Questionable
 
-    internal static bool Loaded => PluginCompat.IsLoaded(PluginId);
+    internal static bool Loaded => QuestionableBridge.Loaded;
 
     private static void RequireLoaded()
     {
         if (!Loaded) throw new ToolException("Questionable is not loaded.");
-        if (PluginCompat.Version(PluginId) is var version && !QuestionableVersion.Supported(version))
+        if (QuestionableBridge.Version is var version && !QuestionableVersion.Supported(version))
             throw new ToolException($"XIV MCP needs Questionable {QuestionableVersion.Required} or newer; this is Questionable {version}.");
     }
 
-    private static bool IsRunning() => Ipc<bool>("IsRunning");
-
-    private static T Ipc<T>(string name) => Svc.PluginInterface.GetIpcSubscriber<T>($"Questionable.{name}").InvokeFunc();
-
-    private static TResult Ipc<TArg, TResult>(string name, TArg arg) =>
-        Svc.PluginInterface.GetIpcSubscriber<TArg, TResult>($"Questionable.{name}").InvokeFunc(arg);
+    private static bool IsRunning() => QuestionableBridge.IsRunning();
 
     private static string Join(IEnumerable<string> names)
     {

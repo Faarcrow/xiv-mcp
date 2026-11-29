@@ -220,9 +220,13 @@ internal sealed class JobManager : IDisposable, ICache
 
     private bool playerInConversation;
 
+    /// <summary>The player took over during the running step (<see cref="PauseRunning"/>): until the next step starts.</summary>
+    private bool playerTookOver;
+
     /// <summary>
     /// Pauses the running job if its current step is <paramref name="tool"/>, because the player took over (they stopped the plugin
-    /// the step drives): the game is left as it is, without recovery, and the step's cancellation ends it. False when no such step runs.
+    /// the step drives): the game is left as it is, without recovery, whatever the step reports on its way out, and the step's
+    /// cancellation ends it. False when no such step runs.
     /// </summary>
     public bool PauseRunning(string tool, string reason)
     {
@@ -230,7 +234,7 @@ internal sealed class JobManager : IDisposable, ICache
         lock (sync)
         {
             if (runningJobId is not { } running || jobs.FirstOrDefault(j => j.Id == running)?.Current is not { } step || step.Tool != tool) return false;
-            playerInConversation = true;
+            playerTookOver = true;
             id = running;
         }
         Pause(id, reason);
@@ -419,6 +423,7 @@ internal sealed class JobManager : IDisposable, ICache
                 runningJobId = job.Id;
                 runningPassive = PassiveTools.Contains(step.Tool);
                 playerInConversation = false;
+                playerTookOver = false;
                 stepCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
                 AddLog(job, $"Step {step.Id}: {step.Tool} started.");
                 Changed();
@@ -441,7 +446,7 @@ internal sealed class JobManager : IDisposable, ICache
 
             // A step that failed or was stopped can leave the character in a conversation or window that blocks everything after it.
             bool leftToPlayer;
-            lock (sync) leftToPlayer = playerInConversation;
+            lock (sync) leftToPlayer = playerInConversation || playerTookOver;
             var recovery = XivMcp.Jobs.StepRecovery.ShouldRecover(error is not null || interrupted, runningPassive, shutdown.IsCancellationRequested, leftToPlayer)
                 ? await Recover(job).ConfigureAwait(false) : null;
 
