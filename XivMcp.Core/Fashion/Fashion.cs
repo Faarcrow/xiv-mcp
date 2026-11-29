@@ -144,22 +144,31 @@ public static class FashionPlan
 public static class FashionDyes
 {
     /// <summary>
-    /// The dye items to buy, with how many of each. Each entry of <paramref name="uses"/> is one dye step: the dye items of its color in
-    /// the order dye_item tries them (it takes the first one in the bags). Steps are met from <paramref name="owned"/> first; a step
-    /// left without one buys the first dye item of its color, which a later step of the same color then also uses.
+    /// The dye items to buy, with how many of each. Each entry of <paramref name="uses"/> is one dye step, in the job's order: the dye
+    /// items of its color in the order dye_item tries them (it takes the first one in the bags). Every purchase comes before the first
+    /// dye step, so a bought dye can be taken by a step that an <paramref name="owned"/> one would have covered. The steps are counted
+    /// with the owned and bought dyes together, and a step left without one buys the first dye item of its color, until none is short.
     /// </summary>
     public static IReadOnlyDictionary<uint, int> ToBuy(IReadOnlyList<IReadOnlyList<uint>> uses, Func<uint, int> owned)
     {
-        var left = new Dictionary<uint, int>();
         var buy = new Dictionary<uint, int>();
+        while (FirstShort(uses, owned, buy) is { } candidates)
+            buy[candidates[0]] = buy.GetValueOrDefault(candidates[0]) + 1;
+        return buy;
+    }
+
+    /// <summary>The dye items of the first step that finds none in the bags once <paramref name="buy"/> is bought; null when every step has one.</summary>
+    private static IReadOnlyList<uint>? FirstShort(IReadOnlyList<IReadOnlyList<uint>> uses, Func<uint, int> owned, Dictionary<uint, int> buy)
+    {
+        var left = new Dictionary<uint, int>();
         foreach (var candidates in uses.Where(c => c.Count > 0))
         {
-            foreach (var item in candidates) left.TryAdd(item, owned(item));
+            foreach (var item in candidates) left.TryAdd(item, owned(item) + buy.GetValueOrDefault(item));
             var have = candidates.FirstOrDefault(i => left[i] > 0);
-            if (have != 0) left[have]--;
-            else buy[candidates[0]] = buy.GetValueOrDefault(candidates[0]) + 1;
+            if (have == 0) return candidates;
+            left[have]--;
         }
-        return buy;
+        return null;
     }
 }
 

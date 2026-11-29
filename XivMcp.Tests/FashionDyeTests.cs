@@ -26,11 +26,20 @@ public class FashionDyeTests
     }
 
     [Fact]
-    public void An_old_dye_of_the_color_counts_only_for_its_own_color()
+    public void A_bought_dye_is_taken_before_an_old_dye_of_the_color()
     {
+        // The Spectrum Dye bought for the blue step is in the bags first, and the charcoal step takes it over the old dye.
         var buy = FashionDyes.ToBuy([Charcoal, Blue], Owned((OldCharcoal, 1)));
+        Assert.Equal(2, buy[Spectrum]);
+        Assert.Single(buy);
+    }
+
+    [Fact]
+    public void An_old_dye_still_covers_its_color_when_the_bought_ones_are_taken_first()
+    {
+        var buy = FashionDyes.ToBuy([Blue, Charcoal], Owned((OldCharcoal, 1)));
         Assert.Equal(1, buy[Spectrum]);
-        Assert.False(buy.ContainsKey(OldBlue));
+        Assert.Single(buy);
     }
 
     [Fact]

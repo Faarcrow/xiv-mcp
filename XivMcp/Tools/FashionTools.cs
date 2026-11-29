@@ -212,7 +212,7 @@ internal static class FashionTools
                 foreach (var p in pieces.Where(p => p.Source == ItemSource.None))
                     if (await DutyTools.FindFarmDuty(p.ItemId, ct).ConfigureAwait(false) is { } duty) duties[p.ItemId] = duty;
                 pieces = pieces.Select(p => duties.ContainsKey(p.ItemId) ? p with { Source = ItemSource.Duty } : p).ToList();
-                var dyes = await Game.Run(() => DyesToBuy(set, pieces)).ConfigureAwait(false);
+                var dyes = await Game.RunLoggedIn(() => DyesToBuy(set, pieces)).ConfigureAwait(false);
                 return Plan(report, setName, set, pieces, jobs(), client(), args.Int("max_market_price", 50_000, 1, int.MaxValue), duties, dyes);
             },
         };
