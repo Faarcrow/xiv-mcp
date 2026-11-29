@@ -24,16 +24,22 @@ public sealed class WorkaroundLog(string pluginId, string? version)
 {
     private readonly List<WorkaroundUse> used = [];
 
-    /// <summary>Counts a workaround that just did its part.</summary>
+    /// <summary>Counts a workaround that just did its part. Any thread.</summary>
     public void Used(Workaround workaround)
     {
-        var i = used.FindIndex(u => u.Id == workaround.Id);
-        if (i < 0) used.Add(new WorkaroundUse(workaround.Id, workaround.Does, 1, workaround.CheckedAgainst));
-        else used[i] = used[i] with { Count = used[i].Count + 1 };
+        lock (used)
+        {
+            var i = used.FindIndex(u => u.Id == workaround.Id);
+            if (i < 0) used.Add(new WorkaroundUse(workaround.Id, workaround.Does, 1, workaround.CheckedAgainst));
+            else used[i] = used[i] with { Count = used[i].Count + 1 };
+        }
     }
 
     /// <summary>The plugin, its version and the workarounds used, in the order they were first used.</summary>
-    public WorkaroundReport Report() => new(pluginId, version, used.ToList());
+    public WorkaroundReport Report()
+    {
+        lock (used) return new(pluginId, version, used.ToList());
+    }
 }
 
 /// <summary>What XIV MCP does where Questionable falls short while it does quests (do_quests and the jobs that run it).</summary>
@@ -58,11 +64,19 @@ public static class QuestionableWorkarounds
     // travel), also two that shut each other out for good (QuestLock both ways: the Qitari's Third Stela, A Famine for Fishmen or
     // A Feast for Fishmen). PreviewDailies lists both among its RankUps.
     public static readonly Workaround LeaveStoryChoice = new("leave_story_choice",
-        "Holds back an allied society whose open story quests include a choice between quests that shut each other out, such as the Qitari stelae, so the choice is yours.",
+        "Before Do dailies runs a society whose open story quests include a choice between quests that shut each other out, such as the Qitari stelae, takes you to each giver in turn until you take one, and has Questionable do that quest first.",
         "Do dailies takes the quest of whichever giver is nearer, a permanent story choice.",
         "16.0.0.8");
 
-    public static IReadOnlyList<Workaround> All { get; } = [CloseBlockingWindow, SkipMeldedStep, LeaveStoryChoice];
+    // Questionable gives TextAdvance back as it stops (TextAdvanceIpc.OnUpdate: control only while running or not Manual), so the
+    // player's own TextAdvance settings take over in the middle of a watched quest's scene when Questionable stops there (the player's
+    // stop, a stop of its own). TextAdvance's StopRequests pause it.
+    public static readonly Workaround HoldTextAdvance = new("hold_text_advance",
+        "While you watch a quest's story and Questionable has stopped in the middle of a scene, pauses TextAdvance until you are out of it.",
+        "Questionable gives TextAdvance back as it stops, and your own TextAdvance settings can skip the rest of the scene.",
+        "16.0.0.8");
+
+    public static IReadOnlyList<Workaround> All { get; } = [CloseBlockingWindow, SkipMeldedStep, LeaveStoryChoice, HoldTextAdvance];
 }
 
 /// <summary>What XIV MCP does where Satisfier falls short in custom deliveries with player_ranks_up (deliver_custom_delivery and the jobs that run it).</summary>

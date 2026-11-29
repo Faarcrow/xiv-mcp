@@ -158,6 +158,8 @@ public sealed class Plugin : IDalamudPlugin
         jobs = new JobManager(registry, gate, () => roster.CurrentAccount);
         caches.Add(jobs);
         Approvals.AbandonWaiting(); // questions from before a crash are gone and can't be answered any more
+        // A crash during a quest job the player watched can leave XIV MCP's Questionable profile on and in its list.
+        Svc.Framework.RunOnFrameworkThread(XivMcp.Tools.QuestionableTools.EndStory);
         foreach (var t in tools) t.ParsedSchema(); // logs any tool whose input schema is not valid JSON, right at startup
         Server = new McpServer(registry, gate, Config, caches, () => roster.CurrentAccount);
         // Several game clients on one PC: each account has its own port and its own jobs. The roster raises these under its lock,
@@ -235,6 +237,8 @@ public sealed class Plugin : IDalamudPlugin
         // Before the jobs stop: a delivery's own cleanup runs on the framework, which may not run again now.
         SatisfierBridge.RestoreTurnInLimits();
         jobs?.Dispose();
+        // After the jobs: a story the player watches puts Questionable back on their own profile and lets TextAdvance go on.
+        XivMcp.Tools.QuestionableTools.EndStory();
         wakeUp.Dispose();
         Server.Dispose();
         XivMcp.Util.AppIcons.Reset();

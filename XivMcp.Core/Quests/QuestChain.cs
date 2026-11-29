@@ -29,6 +29,13 @@ public sealed record QuestInfo(uint Id, string Name)
     /// <summary>A quest that can be done again (allied society dailies).</summary>
     public bool Repeatable { get; init; }
 
+    /// <summary>Its kind, as the game's journal sorts it; null for levequests and quests the journal does not list.</summary>
+    public QuestKind? Kind { get; init; }
+
+    /// <summary>The NPC who gives it (an ENpcResident row) and the Level row of where they stand; 0 when not known.</summary>
+    public uint Issuer { get; init; }
+    public uint IssuerLevel { get; init; }
+
     /// <summary>The id Questionable uses: the quest number without the sheet's offset.</summary>
     public string QuestionableId => (Id & 0xFFFF).ToString();
 }

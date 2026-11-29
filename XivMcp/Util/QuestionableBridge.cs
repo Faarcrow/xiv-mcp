@@ -119,6 +119,55 @@ internal static class QuestionableBridge
     private static List<string> Ids(IEnumerable<byte> societies) =>
         [.. System.Linq.Enumerable.Select(societies, s => s.ToString(System.Globalization.CultureInfo.InvariantCulture))];
 
+    // ---- Settings profiles ----
+
+    /// <summary>
+    /// Creates or replaces a settings profile: patches over the base settings, as JSON in the shape Questionable saves them
+    /// ({"General": {...}}). Questionable checks each setting first and saves its config; false for a name or patch it refuses.
+    /// </summary>
+    public static bool SetProfile(string name, string patchesJson) => Func<string, string, bool>("SetProfile", name, patchesJson);
+
+    public static bool RemoveProfile(string name) => Func<string, bool>("RemoveProfile", name);
+
+    /// <summary>A profile's patches as JSON, or "" when there is no such profile.</summary>
+    public static string GetProfile(string name) => Func<string, string>("GetProfile", name);
+
+    /// <summary>The active profile's name ("" for none): the session profile while one is on, else the character's.</summary>
+    public static string ActiveProfile() => Func<string>("GetActiveProfile");
+
+    /// <summary>
+    /// Turns a profile on for this session without assigning it to the character; nothing of it is saved. It ends with
+    /// <see cref="ClearSessionProfile"/> or a logout (not when XIV MCP unloads).
+    /// </summary>
+    public static bool SetSessionProfile(string name) => Func<string, bool>("SetSessionProfile", name);
+
+    /// <summary>Back to the character's own profile; false when no session profile was on.</summary>
+    public static bool ClearSessionProfile() => Func<bool>("ClearSessionProfile");
+
+    // ---- Events ----
+
+    /// <summary>
+    /// Calls <paramref name="handler"/> (quest id, sequence, step) whenever Questionable's current quest or step changes, from its
+    /// framework update: before the step's tasks act. Until disposed.
+    /// </summary>
+    public static IDisposable OnStepChanged(Action<string, byte, int> handler)
+    {
+        var subscriber = Svc.PluginInterface.GetIpcSubscriber<string, byte, int, object>("Questionable.StepChanged");
+        subscriber.Subscribe(handler);
+        return new Unsubscribe(() => subscriber.Unsubscribe(handler));
+    }
+
+    private sealed class Unsubscribe(Action undo) : IDisposable
+    {
+        private Action? undo = undo;
+
+        public void Dispose()
+        {
+            undo?.Invoke();
+            undo = null;
+        }
+    }
+
     /// <summary>The step data GetCurrentStepData hands over (the fields XIV MCP reads).</summary>
     internal sealed class StepData
     {
@@ -135,4 +184,7 @@ internal static class QuestionableBridge
 
     private static TResult Func<TArg, TResult>(string name, TArg arg) =>
         Svc.PluginInterface.GetIpcSubscriber<TArg, TResult>($"Questionable.{name}").InvokeFunc(arg);
+
+    private static TResult Func<TArg1, TArg2, TResult>(string name, TArg1 arg1, TArg2 arg2) =>
+        Svc.PluginInterface.GetIpcSubscriber<TArg1, TArg2, TResult>($"Questionable.{name}").InvokeFunc(arg1, arg2);
 }

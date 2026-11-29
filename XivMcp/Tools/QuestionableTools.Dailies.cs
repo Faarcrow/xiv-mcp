@@ -14,7 +14,7 @@ namespace XivMcp.Tools;
 /// <summary>
 /// Allied society quests with Questionable's Do dailies (StartDailies): it plans the day itself (unlock and rank-up quests first, a
 /// society's dailies accepted in one visit, the allowances spread over the societies in the order given). XIV MCP starts it, watches
-/// it as it watches quest rounds, adds up its results across the job's own restarts, and leaves story choices to the player.
+/// it as it watches quest rounds, adds up its results across the job's own restarts, and leaves story choices to the player first.
 /// </summary>
 internal static partial class QuestionableTools
 {
@@ -31,16 +31,14 @@ internal static partial class QuestionableTools
     {
         var names = TribeNames(args);
         if (names.Count == 0) throw new ToolException("Name the allied societies in 'tribes' (or one in 'tribe').");
-        var plan = await Game.RunLoggedIn(() =>
+        var (plan, watch) = await Game.RunLoggedIn(() =>
         {
             RequireLoaded();
-            return PlanDailies(names.Select(FindTribe).DistinctBy(t => t.Id).ToList());
+            return (PlanDailies(names.Select(FindTribe).DistinctBy(t => t.Id).ToList()), ParseWatch(args));
         }).ConfigureAwait(false);
         if (args.Bool("dry_run", false)) return new { dryRun = true, plan = plan.View };
         if (plan.StopReason is { } stop && plan.NothingToDo)
             throw new ToolException($"Do dailies would stop before doing anything: \"{stop}\"");
-        if (plan.Run.Count == 0)
-            throw new ToolException("None of these societies can be done now. " + string.Join(" ", plan.Held.Select(h => h.Why)));
         if (plan.NothingToDo)
             return new
             {
@@ -57,49 +55,51 @@ internal static partial class QuestionableTools
                 {
                     ["tribes"] = new JsonArray([.. plan.Run.Select(t => (JsonNode)t.Id.ToString())]),
                     ["timeout_minutes"] = args.Int("timeout_minutes", 240, 5, 1440),
+                    ["watch"] = watch.Any ? watch.ToJson() : null,
                 },
-                Note = $"Do dailies for {Join(plan.Run.Select(t => t.Name))}",
+                Note = $"Do dailies for {Join(plan.Run.Select(t => t.Name))}" + (plan.Choices.Count > 0 ? ", your story choice first" : ""),
             }], client);
         return new { started = JobManager.Describe(job), plan = plan.View };
     }
 
-    /// <summary>A society left out of Do dailies, and why (a story choice that is the player's).</summary>
-    private sealed record HeldTribe(Tribe Tribe, IReadOnlyList<QuestInfo> Choice, string Why);
-
-    /// <summary>The societies Do dailies runs, the ones held back, and the preview as the result shows it.</summary>
-    private sealed record DailiesRun(IReadOnlyList<Tribe> Run, IReadOnlyList<HeldTribe> Held, object View, bool NothingToDo, int AllowancesLeft,
+    /// <summary>The societies Do dailies runs, the story choices the player makes first, and the preview as the result shows it.</summary>
+    private sealed record DailiesRun(IReadOnlyList<Tribe> Run, IReadOnlyList<IReadOnlyList<QuestInfo>> Choices, object View, bool NothingToDo, int AllowancesLeft,
                                      string? StopReason);
 
     /// <summary>
-    /// Asks Do dailies what it would do. A society whose open story quests include a choice between quests that shut each other out
-    /// (<see cref="StoryChoice"/>) is held back: Do dailies would take the nearer giver's, a permanent choice that is the player's
-    /// (<see cref="QuestionableWorkarounds.LeaveStoryChoice"/>). Framework thread.
+    /// Asks Do dailies what it would do. Story quests among its first ones that shut each other out (<see cref="StoryChoice"/>) are
+    /// the player's choice, made before Do dailies runs (<see cref="QuestionableWorkarounds.LeaveStoryChoice"/>). Framework thread.
     /// </summary>
     private static DailiesRun PlanDailies(IReadOnlyList<Tribe> tribes)
     {
-        var all = Preview(tribes);
-        var held = new List<HeldTribe>();
-        foreach (var group in StoryChoice.Groups(all.RankUps.Select(QuestByNumber).OfType<QuestInfo>()))
-            if (tribes.FirstOrDefault(t => t.Id == group[0].Society) is { } tribe && held.All(h => h.Tribe.Id != tribe.Id))
-                held.Add(new(tribe, group, $"The {tribe.Name} offer a choice between {Join(group.Select(q => q.Name), "or")}: taking one shuts the " +
-                                           "other out for good, and Do dailies would take the nearer one. Do that quest yourself, then their dailies can run."));
-        var run = tribes.Where(t => held.All(h => h.Tribe.Id != t.Id)).ToList();
-        var preview = held.Count == 0 ? all : run.Count > 0 ? Preview(run) : null;
+        var preview = Preview(tribes);
+        var choices = Choices(preview);
         var allowances = Allowances();
         object View() => new
         {
             societies = tribes.Select(t => TribeRank(t.Id) is var r ? new { tribe = t.Name, rank = r.RankName, reputation = r.Value, needed = r.Needed } : null).ToList(),
             allowancesLeft = allowances,
-            firstTheseStoryQuests = preview is null ? null : Names(preview.RankUps),
-            dailies = preview is null ? null : Names(preview.Planned),
-            notAccepted = preview is null ? null : Reasons(preview.NotAccepted),
-            acceptedButCannotFinish = preview is null ? null : Reasons(preview.Unfinished),
-            leftOut = preview?.Societies.Count > 0 ? preview.Societies.Select(p => new { tribe = TribeDisplayName(p.Key), why = p.Value }).ToList() : null,
-            wouldStopBecause = preview?.StopReason,
-            heldForYou = held.Count > 0 ? held.Select(h => new { tribe = h.Tribe.Name, choice = h.Choice.Select(q => q.Name).ToList(), why = h.Why }).ToList() : null,
+            firstTheseStoryQuests = Names(preview.RankUps),
+            dailies = Names(preview.Planned),
+            notAccepted = Reasons(preview.NotAccepted),
+            acceptedButCannotFinish = Reasons(preview.Unfinished),
+            leftOut = preview.Societies.Count > 0 ? preview.Societies.Select(p => new { tribe = TribeDisplayName(p.Key), why = p.Value }).ToList() : null,
+            wouldStopBecause = preview.StopReason,
+            yourChoiceFirst = choices.Count > 0
+                ? choices.Select(c => new
+                {
+                    choice = c.Select(q => q.Name).ToList(),
+                    how = "Taking one shuts the other out for good, so the choice is yours: XIV MCP takes you to each giver in turn until you take " +
+                          "one, has Questionable do that quest, then runs Do dailies.",
+                }).ToList()
+                : null,
         };
-        return new(run, held, View(), preview is null || preview.RankUps.Count == 0 && preview.Planned.Count == 0, allowances, preview?.StopReason);
+        return new(tribes, choices, View(), preview.RankUps.Count == 0 && preview.Planned.Count == 0, allowances, preview.StopReason);
     }
+
+    /// <summary>The story choices among Do dailies' first quests (<see cref="StoryChoice"/>). Framework thread.</summary>
+    private static IReadOnlyList<IReadOnlyList<QuestInfo>> Choices(DailiesPreview preview) =>
+        StoryChoice.Groups(preview.RankUps.Select(QuestByNumber).OfType<QuestInfo>());
 
     private static DailiesPreview Preview(IReadOnlyList<Tribe> tribes) =>
         DailiesPreview.Parse(QuestionableBridge.PreviewDailies(tribes.Select(t => t.Id)))
@@ -110,15 +110,22 @@ internal static partial class QuestionableTools
     /// results of the job's runs (a stop by the player pauses the job, and resuming starts Do dailies again) are added up in the job
     /// step's memory (<see cref="DailiesTally"/>), with each society's reputation from the first run.
     /// </summary>
-    private static async Task<object> RunDailies(IReadOnlyList<Tribe> tribes, TimeSpan timeout, CancellationToken ct)
+    private static async Task<object> RunDailies(IReadOnlyList<Tribe> tribes, TimeSpan timeout, WorkaroundLog workarounds, StoryWatch? story,
+                                                 CancellationToken ct)
     {
+        // A story choice is the player's, made first: Do dailies would take the nearer giver's. Questionable then does the quest taken
+        // (its story watched as asked), so the other is shut out before Do dailies runs. No time limit counts the player's choice.
+        foreach (var choice in await Game.Run(() => Choices(Preview(tribes))).ConfigureAwait(false))
+        {
+            var taken = await OfferChoice(choice, workarounds, ct).ConfigureAwait(false);
+            await Run(() => Finished(taken) ? Array.Empty<QuestInfo>() : new[] { taken }, timeout, workarounds, story, ct).ConfigureAwait(false);
+        }
         var until = DateTime.UtcNow + timeout;
         var memory = JobManager.Instance?.StepMemory(ToolName, lend: false);
         var tally = DailiesTally.FromJson(memory?["dailies"] as JsonObject);
         var before = memory?["reputation"] as JsonObject ?? await Game.Run(() => ReputationJson(tribes)).ConfigureAwait(false);
         void Save() => JobManager.Instance?.SetStepMemory(ToolName, new JsonObject { ["dailies"] = tally.ToJson(), ["reputation"] = before.DeepClone() });
         Save();
-        var workarounds = new WorkaroundLog(PluginId, await Game.Run(() => QuestionableBridge.Version).ConfigureAwait(false));
         var look = new RunLook(workarounds);
         var counted = false;
 
@@ -131,6 +138,7 @@ internal static partial class QuestionableTools
             return outcome;
         }
 
+        if (story is not null) until += await story.WaitOutAsync(ct).ConfigureAwait(false);
         if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false))
         {
             await Recovery.Run(ct).ConfigureAwait(false);
@@ -150,7 +158,8 @@ internal static partial class QuestionableTools
             {
                 ct.ThrowIfCancellationRequested();
                 if (DateTime.UtcNow > until) throw new ToolException($"Do dailies was not done after {timeout.TotalMinutes:0} minutes.{Summary(tally)}");
-                await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
+                await Task.Delay(LookEvery, ct).ConfigureAwait(false);
+                if (story?.PlayerInStory == true) until += LookEvery;
                 var now = await Game.Run(ReadLook).ConfigureAwait(false);
                 var on = await Game.Run(() => QuestName(now.Current) ?? "Do dailies").ConfigureAwait(false);
                 var verdict = await look.Judge(now, on).ConfigureAwait(false);

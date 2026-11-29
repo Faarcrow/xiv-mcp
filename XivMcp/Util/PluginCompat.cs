@@ -35,11 +35,15 @@ internal sealed class PluginCompat : IDisposable
         ReleaseBell("plugin unloading");
         lock (YesAlreadyHolders)
             foreach (var holder in YesAlreadyHolders.ToList()) SetYesAlreadyStop(holder, false);
+        lock (TextAdvanceHolders)
+            foreach (var holder in TextAdvanceHolders.ToList()) SetStop(TextAdvanceStopRequests, TextAdvanceHolders, holder, false);
         foreach (var tag in StopRequestTags) Svc.PluginInterface.RelinquishData(tag);
     }
 
     private const string YesAlreadyStopRequests = "YesAlready.StopRequests";
     private static readonly HashSet<string> YesAlreadyHolders = [];
+    private const string TextAdvanceStopRequests = "TextAdvance.StopRequests";
+    private static readonly HashSet<string> TextAdvanceHolders = [];
 
     /// <summary>
     /// Pauses YesAlready alone (TextAdvance keeps clicking through dialogue, which Questionable relies on) until disposed. YesAlready's
@@ -58,10 +62,23 @@ internal sealed class PluginCompat : IDisposable
     public static bool YesAlreadyPaused =>
         Svc.PluginInterface.TryGetData<HashSet<string>>(YesAlreadyStopRequests, out var set) && set.Count > 0;
 
-    private static void SetYesAlreadyStop(string holder, bool stop)
+    /// <summary>
+    /// Pauses TextAdvance alone until disposed: while a player who watches a story quest is in it and Questionable, which lets go of
+    /// TextAdvance as it stops, does not run (the player's own TextAdvance settings would skip the rest of the scene).
+    /// </summary>
+    public static IDisposable PauseTextAdvance(string purpose)
     {
-        if (stop) YesAlreadyHolders.Add(holder); else YesAlreadyHolders.Remove(holder);
-        if (!Svc.PluginInterface.TryGetData<HashSet<string>>(YesAlreadyStopRequests, out var set)) return;
+        var holder = $"{Svc.PluginInterface.InternalName}:{purpose}";
+        lock (TextAdvanceHolders) SetStop(TextAdvanceStopRequests, TextAdvanceHolders, holder, true);
+        return new Releaser(() => { lock (TextAdvanceHolders) SetStop(TextAdvanceStopRequests, TextAdvanceHolders, holder, false); });
+    }
+
+    private static void SetYesAlreadyStop(string holder, bool stop) => SetStop(YesAlreadyStopRequests, YesAlreadyHolders, holder, stop);
+
+    private static void SetStop(string tag, HashSet<string> holders, string holder, bool stop)
+    {
+        if (stop) holders.Add(holder); else holders.Remove(holder);
+        if (!Svc.PluginInterface.TryGetData<HashSet<string>>(tag, out var set)) return;
         lock (set) { if (stop) set.Add(holder); else set.Remove(holder); }
     }
 
@@ -224,7 +241,9 @@ internal sealed class PluginCompat : IDisposable
                 suppressedByXivMcp = suppressedAutoRetainer,
             };
         if (IsLoaded("YesAlready")) plugins["YesAlready"] = new { pausedByXivMcp = pausedClickers };
-        if (IsLoaded("TextAdvance")) plugins["TextAdvance"] = new { pausedByXivMcp = pausedClickers };
+        bool textAdvancePaused;
+        lock (TextAdvanceHolders) textAdvancePaused = pausedClickers || TextAdvanceHolders.Count > 0;
+        if (IsLoaded("TextAdvance")) plugins["TextAdvance"] = new { pausedByXivMcp = textAdvancePaused };
         if (FcchLoaded) plugins["FCCH"] = new { busy = Ipc<bool>("FCCH.IsBusy") };
         if (IsLoaded("WaymarkPresetPlugin")) plugins["WaymarkPresetPlugin"] = new { };
         return new { plugins, holdingBell };

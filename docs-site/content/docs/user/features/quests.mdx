@@ -11,7 +11,7 @@ These tools have their own module, **Questionable**, under **Integrations mainta
 | Tool | What it does |
 |---|---|
 | `get_questing_status` | Whether Questionable is running, the task it is on (and what comes next), why it last stopped, the quest it is on, its priority list, your next main scenario quest, the allied society allowances left today and your reputation with each allied society |
-| `complete_quest` | Does a quest, with every quest it needs first, as a background job |
+| `complete_quest` | Does a quest, with every quest it needs first, as a background job; with `watch`, their story is left to you |
 | `do_tribe_dailies` | Does the day's quests for one or several allied societies with Questionable's Do dailies, as a background job, rank-up quests included |
 | `start_main_scenario` | Starts on the main scenario and carries on until stopped |
 | `stop_questing` | Stops Questionable once a fight is over |
@@ -75,9 +75,21 @@ If the game's idle camera is on when XIV MCP starts Questionable (you were away,
 
 Before the job starts, you get Do dailies' own preview: the story quests, the dailies it would take, the ones it will not accept and why, and any society it leaves out (not unlocked yet, for example). With `dry_run` you only get the preview. Allowances come back at the daily reset, at 15:00 UTC.
 
-A society that offers a choice between two story quests that shut each other out for good, such as the Qitari's Third Stela (A Famine for Fishmen or A Feast for Fishmen), is held back, with the choice named: Do dailies would take whichever giver is nearer, and the choice is yours. This is a [workaround](#workarounds).
+When a society offers a choice between two story quests that shut each other out for good, such as the Qitari's Third Stela (A Famine for Fishmen or A Feast for Fishmen), the choice is yours, made first: Do dailies would take whichever giver is nearer. XIV MCP takes you to the first giver and tells you in chat; talk to them and take their quest, or leave the talk without it and you are taken to the other giver, round and round, with no time limit. Questionable then does the quest you took (its story watched if you asked, see below), and Do dailies goes on. The preview names the choice (`yourChoiceFirst`). This is a [workaround](#workarounds).
 
 When you stop Questionable during the job, the job is paused, and `resume_job` starts Do dailies again. Do dailies reports only on its last start, so the job adds up every run: the job's result lists the dailies and story quests done, the ones accepted but not finished and the ones not accepted with Questionable's reason, and each society's reputation before and after.
+
+## Watching the story
+
+Questionable skips the talk and cutscenes of the quests it does, and answers their dialogue choices. To watch the story of some quests yourself, name them in `watch` (on `complete_quest`, `do_tribe_dailies` and `do_quests`): kinds of quests as the game's journal sorts them (`main_scenario`, `chronicles`, `sidequests`, `allied_society`, `class_job`, `other`), `all`, or quests by name. A kind covers its story quests; dailies are only watched when you name them.
+
+> "Do the quests before Eureka, but let me watch the main scenario ones."
+
+> "Do today's Qitari quests and let me watch their story."
+
+Questionable still does a watched quest: it walks, fights and hands in items. But for it, Questionable runs with **XIV MCP (managed)**, a settings profile of XIV MCP's own: your active Questionable profile (or your settings) with "Don't skip cutscenes" on. So nothing skips its talk or cutscenes, and Questionable leaves its dialogue choices to you. XIV MCP switches to that profile when Questionable picks a watched quest, before it travels or talks, and back to yours on any other quest, without stopping Questionable. The profile is written when the job starts and removed when it ends; your own settings and profiles are not changed. If you change a Questionable setting while it is on, the change lands in XIV MCP's profile and is gone after the job.
+
+While you are in a watched quest's conversation or cutscene, XIV MCP does nothing: the job waits for you with no time limit (that time does not count towards `timeout_minutes`), and if the job stops or fails then, nothing is clicked or closed in your story. When you stop Questionable in the middle of a scene (Esc, if your Questionable settings stop on it, or its Stop button), the job is paused, and XIV MCP pauses TextAdvance until you are out of the scene: Questionable gives TextAdvance back as it stops, and your own TextAdvance settings could skip the rest. When the job ends during a story, it waits until you are out of it before putting your profile back.
 
 ## The main scenario
 
@@ -89,7 +101,7 @@ Questionable picks the job for each quest itself: one that may do the quest and 
 
 ## Workarounds
 
-Most of what this page describes is XIV MCP planning the quests and watching Questionable. A little of it is XIV MCP stepping in where Questionable falls short: closing a window that holds your character before starting it, the meld step it skips, and leaving story choices of allied societies to you.
+Most of what this page describes is XIV MCP planning the quests and watching Questionable. A little of it is XIV MCP stepping in where Questionable falls short: closing a window that holds your character before starting it, the meld step it skips, leaving story choices of allied societies to you, and holding TextAdvance while Questionable is stopped in a story you watch.
 
 The job's result names the Questionable version it ran with and the workarounds it used, with how often (`workarounds`). Every workaround, with what Questionable does on its own and the Questionable version it was last checked against, is on [Plugins XIV MCP uses](/docs/user/plugins#questionable).
 

@@ -52,12 +52,14 @@ internal static partial class QuestionableTools
                           "fight). Questionable's own priority list is put back afterwards. Quests Questionable has no path for are named before " +
                           "starting. When Questionable reaches a step it leaves to the player (a duty it cannot run, a quest battle, something " +
                           "by hand), the job fails and names the step; when the player stops Questionable, the job is paused; when Questionable " +
-                          "stops on its own, the job fails with Questionable's reason.",
+                          "stops on its own, the job fails with Questionable's reason. With 'watch', the story of the quests named or of " +
+                          "those kinds is left to the player (see do_quests).",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
                     "quest": { "type": "string", "description": "The quest's name or id (the Quest sheet row, or the quest number Questionable shows)." },
+                    "watch": { "type": "array", "items": { "type": "string" }, "description": "Quests whose story the player watches: kinds (main_scenario, chronicles, sidequests, allied_society, class_job, other), all, or quests by name or id. Questionable still does them, but leaves their talk, cutscenes and dialogue choices to the player. Default: none." },
                     "timeout_minutes": { "type": "integer", "minimum": 5, "maximum": 1440, "description": "Give up after this long (default 240)." }
                   },
                   "required": ["quest"]
@@ -67,7 +69,12 @@ internal static partial class QuestionableTools
             Handler = async (args, ct) =>
             {
                 var query = args.String("quest") ?? throw new ToolException("'quest' is required.");
-                var (target, plan, alternatives) = await Game.RunLoggedIn(() => { RequireLoaded(); return PlanQuest(query); }).ConfigureAwait(false);
+                var (target, plan, alternatives, watch) = await Game.RunLoggedIn(() =>
+                {
+                    RequireLoaded();
+                    var (t, p, a) = PlanQuest(query);
+                    return (t, p, a, ParseWatch(args));
+                }).ConfigureAwait(false);
                 if (plan.Quests.Count == 0) return new { done = true, message = $"{target.Name} is already complete." };
                 Refuse(plan.Problems);
                 var unknown = await Game.Run(() => Unsupported(plan.Quests)).ConfigureAwait(false);
@@ -78,13 +85,18 @@ internal static partial class QuestionableTools
                     [new JobManager.Step
                     {
                         Id = "quests", Tool = "do_quests",
-                        Args = new JsonObject { ["quest"] = target.Id.ToString(), ["timeout_minutes"] = args.Int("timeout_minutes", 240, 5, 1440) },
+                        Args = new JsonObject
+                        {
+                            ["quest"] = target.Id.ToString(), ["timeout_minutes"] = args.Int("timeout_minutes", 240, 5, 1440),
+                            ["watch"] = watch.Any ? watch.ToJson() : null,
+                        },
                         Note = plan.Quests.Count == 1 ? $"Do {target.Name}" : $"Do {target.Name} and the {plan.Quests.Count - 1} quests before it",
                     }], client());
                 return new
                 {
                     started = JobManager.Describe(job),
                     quests = plan.Quests.Select(Describe),
+                    watched = watch.Any ? plan.Quests.Where(watch.Watches).Select(q => q.Name) : null,
                     duties = await Game.Run(() => Duties(plan.Quests)).ConfigureAwait(false),
                     levelWarning = await Game.Run(() => LevelWarning(plan.Quests) is { Length: > 0 } w ? w.Trim() : null).ConfigureAwait(false),
                     otherQuestsNamedSo = alternatives.Count > 0 ? alternatives.Select(Describe) : null,
@@ -100,7 +112,7 @@ internal static partial class QuestionableTools
                           "too), then the day's dailies, each society's accepted in one visit and handed in together, the allowances spread " +
                           "over the societies in the order given. Returns Do dailies' own preview: the story quests, the dailies it would " +
                           "take, the ones it will not accept and why, and societies it leaves out. A society that offers a choice between " +
-                          "story quests that shut each other out (such as the Qitari stelae) is held back: that choice is the player's. With " +
+                          "story quests that shut each other out (such as the Qitari stelae) gets it from the player first. With " +
                           "dry_run only the preview. Follow the job with get_job; stop_questing or cancel_job stops it (after a fight), and " +
                           "when the player stops Questionable the job is paused; resume_job carries on. Its result adds up every run: the " +
                           "quests done, the ones left and why, and each society's reputation before and after. Needs Questionable 16 or newer.",
@@ -131,7 +143,11 @@ internal static partial class QuestionableTools
                           "the job when the player stops Questionable. Fails when Questionable stops on its own (with its reason), waits for the " +
                           "player (a duty, a quest battle, a step by hand) or turns to another quest; when the character stands still for 2 " +
                           "minutes, the job's log says so and names Questionable's task. Where Questionable falls short (a step already done, a " +
-                          "window left open) it steps in; the result's 'workarounds' names Questionable's version and the workarounds used. Needs " +
+                          "window left open) it steps in; the result's 'workarounds' names Questionable's version and the workarounds used. With " +
+                          "'watch', Questionable runs on a watched quest with XIV MCP's own settings profile (written from the player's active " +
+                          "one, removed after the job; the player's own settings and profiles are not changed), so its talk, cutscenes and dialogue " +
+                          "choices are the player's; the time the player spends in such a story does not count towards the timeout. A choice " +
+                          "between story quests that shut each other out is always the player's: XIV MCP takes them to each giver in turn. Needs " +
                           "Questionable 16 or newer. Meant as a job step; complete_quest and do_tribe_dailies start it.",
             InputSchema = """
                 {
@@ -140,6 +156,7 @@ internal static partial class QuestionableTools
                     "quest": { "type": "string", "description": "The quest's name or id." },
                     "tribes": { "type": "array", "items": { "type": "string" }, "description": "Allied societies by name or id, in order." },
                     "tribe": { "type": "string", "description": "One allied society's name or id." },
+                    "watch": { "type": "array", "items": { "type": "string" }, "description": "Quests whose story the player watches: kinds (main_scenario, chronicles, sidequests, allied_society, class_job, other), all, or quests by name or id. Questionable still does them, but leaves their talk, cutscenes and dialogue choices to the player. Default: none." },
                     "timeout_minutes": { "type": "integer", "minimum": 5, "maximum": 1440, "description": "Give up after this long (default 240)." }
                   }
                 }
@@ -151,18 +168,28 @@ internal static partial class QuestionableTools
                 var tribeNames = TribeNames(args);
                 if (quest is null == (tribeNames.Count == 0)) throw new ToolException("Give either 'quest' or 'tribes'.");
                 var timeout = TimeSpan.FromMinutes(args.Int("timeout_minutes", 240, 5, 1440));
-                if (quest is not null)
+                var watch = await Game.RunLoggedIn(() => { RequireLoaded(); return ParseWatch(args); }).ConfigureAwait(false);
+                var workarounds = new WorkaroundLog(PluginId, await Game.Run(() => QuestionableBridge.Version).ConfigureAwait(false));
+                var story = await Game.Run(() => StoryWatch.Begin(watch, workarounds)).ConfigureAwait(false);
+                try
                 {
-                    var target = await Game.RunLoggedIn(() => { RequireLoaded(); return PlanQuest(quest).Target; }).ConfigureAwait(false);
-                    return await Run(() =>
+                    if (quest is not null)
                     {
-                        var plan = QuestChain.Plan(target.Id, Find, IsComplete, KnownToQuestionable);
-                        Refuse(plan.Problems);
-                        return plan.Quests;
-                    }, timeout, ct).ConfigureAwait(false);
+                        var target = await Game.Run(() => PlanQuest(quest).Target).ConfigureAwait(false);
+                        return await Run(() =>
+                        {
+                            var plan = QuestChain.Plan(target.Id, Find, IsComplete, KnownToQuestionable);
+                            Refuse(plan.Problems);
+                            return plan.Quests;
+                        }, timeout, workarounds, story, ct).ConfigureAwait(false);
+                    }
+                    var tribes = await Game.Run(() => tribeNames.Select(FindTribe).DistinctBy(t => t.Id).ToList()).ConfigureAwait(false);
+                    return await RunDailies(tribes, timeout, workarounds, story, ct).ConfigureAwait(false);
                 }
-                var tribes = await Game.RunLoggedIn(() => { RequireLoaded(); return tribeNames.Select(FindTribe).DistinctBy(t => t.Id).ToList(); }).ConfigureAwait(false);
-                return await RunDailies(tribes, timeout, ct).ConfigureAwait(false);
+                finally
+                {
+                    if (story is not null) await story.EndAsync(ct).ConfigureAwait(false);
+                }
             },
         };
 
@@ -223,12 +250,12 @@ internal static partial class QuestionableTools
     /// Its priority list is put back and it is stopped (after a fight) at the end, however the run ends. Where Questionable falls
     /// short it steps in, and counts each <see cref="QuestionableWorkarounds"/> it used.
     /// </summary>
-    private static async Task<RunResult> Run(Func<IReadOnlyList<QuestInfo>> plan, TimeSpan timeout, CancellationToken ct)
+    private static async Task<RunResult> Run(Func<IReadOnlyList<QuestInfo>> plan, TimeSpan timeout, WorkaroundLog workarounds, StoryWatch? story,
+                                             CancellationToken ct)
     {
         var until = DateTime.UtcNow + timeout;
         var backup = await Game.Run(() => QuestionableBridge.ExportPriority()).ConfigureAwait(false);
         var completed = new List<string>();
-        var workarounds = new WorkaroundLog(PluginId, await Game.Run(() => QuestionableBridge.Version).ConfigureAwait(false));
         var stopArmed = false;
         // The quests the stop flag was set for, so each is logged once, also across rounds.
         var armedQuests = new HashSet<uint>();
@@ -253,6 +280,9 @@ internal static partial class QuestionableTools
                     return (next, noPath);
                 }).ConfigureAwait(false);
 
+                // The closing talk of a watched quest can still be open as it counts as done: the player finishes it first, as no time
+                // limit counts.
+                if (story is not null) until += await story.WaitOutAsync(ct).ConfigureAwait(false);
                 // A window that holds the character (the retainer list AutoRetainer's retainer sense opens at a bell, a shop) keeps
                 // Questionable from teleporting: it then waits forever. Close it first.
                 if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false))
@@ -289,7 +319,9 @@ internal static partial class QuestionableTools
                 {
                     ct.ThrowIfCancellationRequested();
                     if (DateTime.UtcNow > until) throw new ToolException($"Not done after {timeout.TotalMinutes:0} minutes; stopped while on {first.Name}.");
-                    await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
+                    await Task.Delay(LookEvery, ct).ConfigureAwait(false);
+                    // Time the player spends in a story they watch is theirs: no time limit counts it.
+                    if (story?.PlayerInStory == true) until += LookEvery;
                     // The round's last quest: Questionable stops by itself as it is done, before it picks a quest of its own. Set on
                     // every look while it runs, as any stop clears it.
                     var (s, finished, armedNow) = await Game.Run(() =>
@@ -340,6 +372,9 @@ internal static partial class QuestionableTools
         }
     }
 
+    /// <summary>How often a run looks at Questionable.</summary>
+    private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(2);
+
     /// <summary>How long the character may stand still, not busy, before the job's log says so, and a duty is taken as the player's.</summary>
     private static readonly TimeSpan StallLimit = TimeSpan.FromMinutes(2);
 
@@ -375,7 +410,9 @@ internal static partial class QuestionableTools
         }
         await Game.Run(() =>
         {
-            if (Loaded && IsRunning()) QuestionableBridge.Stop();
+            if (!Loaded || !IsRunning()) return true;
+            currentStory?.HoldBeforeStop();
+            QuestionableBridge.Stop();
             return true;
         }).ConfigureAwait(false);
         return fought;
@@ -519,6 +556,9 @@ internal static partial class QuestionableTools
         Society = (byte)q.BeastTribe.RowId,
         SocietyRank = (byte)q.BeastReputationRank.RowId,
         Repeatable = q.IsRepeatable,
+        Kind = q.JournalGenre.ValueNullable?.JournalCategory.ValueNullable is { } category ? QuestKinds.OfSection(category.JournalSection.RowId) : null,
+        Issuer = q.IssuerStart.RowId,
+        IssuerLevel = q.IssuerLocation.RowId,
     };
 
     /// <summary>Quests by id (the sheet row, or the quest number) or name: exact names first, else names containing the text.</summary>
