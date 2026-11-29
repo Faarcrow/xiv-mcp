@@ -62,6 +62,7 @@ public static class IntegrationCatalog
     [
         new("vnavmesh", Need.Improves, "Walks there for you.", "XIV MCP puts a flag on your map and waits while you walk there."),
         new("Lifestream", Need.Improves, "Teleports you to the right zone.", "XIV MCP tells you which aetheryte to teleport to, and waits until you are there."),
+        new("MappingTheRealm", Need.Improves, "Plans and travels the whole route to an NPC (aetherytes, the aethernet, zone doors).", "XIV MCP plans the route to an NPC itself."),
     ];
 
     public static IReadOnlyList<Integration> All { get; } =
