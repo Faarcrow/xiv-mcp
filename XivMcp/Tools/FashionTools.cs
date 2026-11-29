@@ -279,7 +279,7 @@ internal static class FashionTools
         {
             // transfer_retainer_items needs the retainer list open; closing it afterwards lets a paused retainer plugin go on.
             Add("navigate_to", new JsonObject { ["destination"] = "summoning_bell" }, "Goes to a summoning bell");
-            Add("interact_with_object", new JsonObject { ["name"] = "Summoning Bell" }, "Opens the retainer list");
+            Add("interact_with_object", new JsonObject { ["name"] = "summoning_bell" }, "Opens the retainer list");
             foreach (var group in fromRetainers)
             {
                 var transfers = new JsonArray(group.Select(p => (JsonNode)new JsonObject { ["item_id"] = p.ItemId, ["from"] = group.Key, ["to"] = "player", ["stacks"] = 1 }).ToArray());
