@@ -9,9 +9,9 @@ using XivMcp.CustomDeliveries;
 namespace XivMcp.Util;
 
 /// <summary>
-/// Satisfier (vsatisfy), which automates custom deliveries and offers no IPC: reflection into its window's client list (refreshed by
-/// calling its own update, as drawing the window does) and into clib's automation, which runs its tasks (AutoCraft, AutoGather,
-/// AutoFish for one client each). Framework thread.
+/// Satisfier (vsatisfy), which automates custom deliveries. Its IPC (Start, IsBusy, Stop, since 0.0.0.51) starts, watches and stops
+/// its tasks (AutoCraft, AutoGather, AutoFish for one client each). The rest has no IPC: reflection into its window's client list
+/// (refreshed by calling its own update, as drawing the window does) and into clib's automation for the task's status. Framework thread.
 /// </summary>
 internal static class SatisfierBridge
 {
@@ -332,13 +332,15 @@ internal static class SatisfierBridge
     private static object Automation =>
         Plugin.StaticValue(Plugin.Library("clib"), "clib.Services.Svc", "Automation") ?? throw Plugin.Unsupported("clib's automation");
 
-    /// <summary>Starts Satisfier's task for the client: AutoCraft, AutoGather or AutoFish.</summary>
-    public static void Start(Client client, DeliveryKind kind)
-    {
-        var type = Plugin.Type(kind switch { DeliveryKind.Craft => "Satisfy.AutoCraft", DeliveryKind.Gather => "Satisfy.AutoGather", _ => "Satisfy.AutoFish" });
-        var task = Activator.CreateInstance(type, client.Info) ?? throw Plugin.Unsupported(type.Name);
-        Plugin.Call(Automation, "Start", task, null, false);
-    }
+    /// <summary>Whether Satisfier answers on its IPC (0.0.0.51 and newer).</summary>
+    public static bool HasIpc => Svc.PluginInterface.GetIpcSubscriber<bool>("vsatisfy.IsBusy").HasFunction;
+
+    /// <summary>
+    /// Starts Satisfier's task for the client (vsatisfy.Start: the SatisfactionNpc row, and 0 craft, 1 gather, 2 fish). Satisfier
+    /// refuses while it runs, or when the client takes no more deliveries this week.
+    /// </summary>
+    public static bool Start(Client client, DeliveryKind kind) =>
+        Svc.PluginInterface.GetIpcSubscriber<uint, int, bool>("vsatisfy.Start").InvokeFunc((uint)client.Index + 1, (int)kind);
 
     /// <summary>
     /// Has the task just started for the client turn in only <paramref name="deliveries"/> (none: it still makes the items and walks to
@@ -460,22 +462,15 @@ internal static class SatisfierBridge
         catch (Mcp.ToolException) { return false; }
     }
 
-    public static bool Running => Plugin.Get(Automation, "Running") is true;
-
-    /// <summary>
-    /// What Questionable needs to gather and turn in a client's gathering request (Questionable.StartGatheringComplex), as Satisfier
-    /// passes it: the client's turn-in id, the item, the gathering class and the collectability to reach.
-    /// </summary>
-    public static (uint TurnInId, uint ItemId, byte ClassJob, ushort Collectability) GatherRequest(Client client)
-    {
-        var gather = Plugin.Get(client.Info, "GatherData") ?? throw Plugin.Unsupported("NPCInfo.GatherData");
-        return (Convert.ToUInt32(Plugin.Get(client.Info, "TurninId")), Convert.ToUInt32(Plugin.Get(gather, "GatherItemId")),
-                Convert.ToByte(Plugin.Get(gather, "ClassJobId")), Convert.ToUInt16(Plugin.Get(gather, "CollectabilityHigh")));
-    }
+    /// <summary>Whether Satisfier runs a task (vsatisfy.IsBusy); false when it does not answer.</summary>
+    public static bool Running => HasIpc && Svc.PluginInterface.GetIpcSubscriber<bool>("vsatisfy.IsBusy").InvokeFunc();
 
     public static string Status => Plugin.Get(Automation, "Status") as string ?? "";
 
-    public static void Stop() => Plugin.Call(Automation, "Stop");
+    public static void Stop()
+    {
+        if (HasIpc) Svc.PluginInterface.GetIpcSubscriber<object>("vsatisfy.Stop").InvokeAction();
+    }
 
     /// <summary>Keeps Satisfier's window open until disposed: it refreshes the client data its tasks rely on while drawn.</summary>
     public static IDisposable KeepWindowOpen() => Plugin.Override(Window, ("IsOpen", true));

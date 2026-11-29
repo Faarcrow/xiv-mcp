@@ -9,7 +9,7 @@ public sealed record CappedReward(string Currency, long Have, long Max, int PerD
 
 /// <summary>
 /// How many deliveries fit before a reward currency (scrips) would go over its cap. The game asks before a turn-in that would
-/// overcap, a question neither Satisfier nor Questionable answers, so deliveries stop short of it instead.
+/// overcap, a question Satisfier does not answer, so deliveries stop short of it instead.
 /// </summary>
 public static class ScripCap
 {

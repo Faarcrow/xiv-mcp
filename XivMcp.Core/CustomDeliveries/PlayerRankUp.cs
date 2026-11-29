@@ -156,27 +156,22 @@ public static class RankUpMemory
 /// How one call of deliver_custom_delivery turns in. Without player_ranks_up, or when no delivery reaches the next rank, as always.
 /// With it, <see cref="RankUpAt"/> is the delivery that ranks the client up, and the ones before it (<see cref="ToTurnIn"/>) go in.
 /// </summary>
-/// <param name="ViaQuestionable">Questionable turns in, with every item already in the bags (Satisfier's own turn-in fails for some clients).</param>
 /// <param name="SkipSatisfier">Nothing goes in before the player's delivery and the character is already at the client: Satisfier stays out.</param>
-public sealed record RankUpTurnIn(int? RankUpAt, int ToTurnIn, bool ViaQuestionable, bool SkipSatisfier)
+public sealed record RankUpTurnIn(int? RankUpAt, int ToTurnIn, bool SkipSatisfier)
 {
     /// <param name="planned">What the request still takes, within the scrip cap.</param>
     /// <param name="allowances">The week's deliveries left for all clients: a rank-up past them cannot be handed in this week.</param>
-    /// <param name="inBags">The request's items in the bags.</param>
-    /// <param name="usable">Of those, the ones Satisfier counts (from the collectability it counts from).</param>
+    /// <param name="usable">The request's items in the bags that Satisfier counts (from the collectability it counts from).</param>
     /// <param name="atClient">The client's delivery window or a hand-over window is open, or the character stands next to the client.</param>
-    public static RankUpTurnIn Plan(bool playerRanksUp, bool isGather, int satisfaction, int needed, int perDelivery, int planned, int allowances,
-                                    int inBags, int usable, bool atClient)
+    public static RankUpTurnIn Plan(bool playerRanksUp, int satisfaction, int needed, int perDelivery, int planned, int allowances,
+                                    int usable, bool atClient)
     {
         var rankUpAt = playerRanksUp ? RankProgress.RankUpAt(satisfaction, needed, perDelivery, Math.Min(planned, allowances)) : null;
         var toTurnIn = rankUpAt is { } k ? k - 1 : planned;
-        // Questionable turns in every item it has for the request, the rank-up one too (its turn-in goes on until the client takes no
-        // more or the bags are empty); only Satisfier can be made to stop one short.
-        var viaQuestionable = rankUpAt is null && TurnInWatch.TurnInWithQuestionable(isGather, inBags, planned);
         // Satisfier's first frame can turn in with the count it started with: when the delivery window is already open, it delivers
         // before XIV MCP lowers that count.
         var skip = rankUpAt == 1 && usable >= 1 && atClient;
-        return new(rankUpAt, toTurnIn, viaQuestionable, skip);
+        return new(rankUpAt, toTurnIn, skip);
     }
 
     public bool LeftToPlayer => RankUpAt is not null;

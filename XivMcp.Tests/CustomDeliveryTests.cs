@@ -416,16 +416,16 @@ public class SatisfierJobsTests
     public void Satisfier_makes_what_the_request_still_takes_whatever_the_scrip_cap()
     {
         // Six still to take, two fit under the scrip cap, two in the bags: Satisfier still crafts four.
-        Assert.Equal(4, SatisfierMakes.Items(DeliveryKind.Craft, stillTakes: 6, usable: 2, viaQuestionable: false));
-        Assert.Equal(4, SatisfierMakes.Items(DeliveryKind.Gather, stillTakes: 6, usable: 2, viaQuestionable: false));
-        Assert.Equal(0, SatisfierMakes.Items(DeliveryKind.Craft, stillTakes: 3, usable: 5, viaQuestionable: false));
+        Assert.Equal(4, SatisfierMakes.Items(DeliveryKind.Craft, stillTakes: 6, usable: 2));
+        Assert.Equal(4, SatisfierMakes.Items(DeliveryKind.Gather, stillTakes: 6, usable: 2));
+        Assert.Equal(0, SatisfierMakes.Items(DeliveryKind.Craft, stillTakes: 3, usable: 5));
+        Assert.Equal(0, SatisfierMakes.Items(DeliveryKind.Gather, stillTakes: 3, usable: 3));
     }
 
     [Fact]
-    public void Nothing_is_made_when_Questionable_turns_in_or_for_fishing()
+    public void Nothing_is_made_for_fishing()
     {
-        Assert.Equal(0, SatisfierMakes.Items(DeliveryKind.Gather, stillTakes: 6, usable: 2, viaQuestionable: true));
-        Assert.Equal(0, SatisfierMakes.Items(DeliveryKind.Fish, stillTakes: 6, usable: 0, viaQuestionable: false));
+        Assert.Equal(0, SatisfierMakes.Items(DeliveryKind.Fish, stillTakes: 6, usable: 0));
     }
 
     [Fact]
@@ -513,16 +513,16 @@ public class RankProgressTests
 public class RankUpTurnInTests
 {
     // Kai-Shirr at 240/480, 80 per delivery: the third delivery ranks her up.
-    private static RankUpTurnIn Plan(bool player = true, bool gather = false, int planned = 3, int allowances = 12, int inBags = 0, int usable = 0,
+    private static RankUpTurnIn Plan(bool player = true, int planned = 3, int allowances = 12, int usable = 0,
                                      bool atClient = false, int satisfaction = 240) =>
-        RankUpTurnIn.Plan(player, gather, satisfaction, 480, 80, planned, allowances, inBags, usable, atClient);
+        RankUpTurnIn.Plan(player, satisfaction, 480, 80, planned, allowances, usable, atClient);
 
     [Fact]
     public void Without_the_player_everything_goes_in_as_before()
     {
         var turnIn = Plan(player: false);
-        Assert.Equal(new RankUpTurnIn(null, 3, false, false), turnIn);
-        Assert.Equal(new RankUpTurnIn(null, 3, true, false), Plan(player: false, gather: true, inBags: 3, usable: 3));
+        Assert.Equal(new RankUpTurnIn(null, 3, false), turnIn);
+        Assert.Equal(new RankUpTurnIn(null, 3, false), Plan(player: false, usable: 3));
     }
 
     [Fact]
@@ -532,23 +532,6 @@ public class RankUpTurnInTests
         Assert.Equal(3, turnIn.RankUpAt);
         Assert.Equal(2, turnIn.ToTurnIn);
         Assert.True(turnIn.LeftToPlayer);
-    }
-
-    [Fact]
-    public void Questionable_does_not_turn_in_when_the_rank_up_is_left_to_the_player()
-    {
-        // Questionable would hand in the rank-up item too: Satisfier turns in the two before it.
-        var turnIn = Plan(gather: true, inBags: 3, usable: 3);
-        Assert.False(turnIn.ViaQuestionable);
-        Assert.Equal(2, turnIn.ToTurnIn);
-    }
-
-    [Fact]
-    public void Questionable_still_turns_in_when_no_delivery_ranks_up()
-    {
-        var turnIn = Plan(gather: true, planned: 2, inBags: 2, usable: 2);
-        Assert.Null(turnIn.RankUpAt);
-        Assert.True(turnIn.ViaQuestionable);
     }
 
     [Fact]
@@ -563,10 +546,10 @@ public class RankUpTurnInTests
     [Fact]
     public void Satisfier_stays_out_when_the_first_delivery_ranks_up_and_the_character_is_at_the_client_with_the_item()
     {
-        Assert.True(Plan(satisfaction: 400, usable: 1, inBags: 1, atClient: true).SkipSatisfier);
-        Assert.False(Plan(satisfaction: 400, usable: 1, inBags: 1, atClient: false).SkipSatisfier);
-        Assert.False(Plan(satisfaction: 400, usable: 0, inBags: 1, atClient: true).SkipSatisfier);
-        Assert.False(Plan(satisfaction: 320, usable: 2, inBags: 2, atClient: true).SkipSatisfier);
+        Assert.True(Plan(satisfaction: 400, usable: 1, atClient: true).SkipSatisfier);
+        Assert.False(Plan(satisfaction: 400, usable: 1, atClient: false).SkipSatisfier);
+        Assert.False(Plan(satisfaction: 400, usable: 0, atClient: true).SkipSatisfier);
+        Assert.False(Plan(satisfaction: 320, usable: 2, atClient: true).SkipSatisfier);
     }
 
     [Fact]
@@ -843,6 +826,6 @@ public class CustomDeliveryModuleTests
     public void Delivering_names_the_plugins_that_do_each_kind()
     {
         var needs = XivMcp.Integrations.ToolRequirements.For("do_custom_deliveries").Select(r => r.PluginId).ToList();
-        Assert.Equal(["vsatisfy", "Artisan", "Questionable", "AutoHook", "vnavmesh"], needs);
+        Assert.Equal(["vsatisfy", "Artisan", "GatherChill", "AutoHook", "vnavmesh"], needs);
     }
 }

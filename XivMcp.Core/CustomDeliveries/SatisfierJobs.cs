@@ -81,18 +81,15 @@ public sealed record DeliveryJob(uint Job, int JobLevel, int Level, int MinLevel
 /// <summary>
 /// How many items a delivery makes, as Satisfier counts them: its tasks ignore the scrip cap and the week's deliveries left, and make
 /// what the request still takes (RemainingTurnins) less the items in the bags they count. AutoCraft counts items from collectability
-/// 1, AutoGather from the request's lowest tier. A gathering delivery that Questionable turns in, with every item in the bags, makes
-/// none; fishing is XIV MCP's own (never judged).
+/// 1, AutoGather from the request's lowest tier. Fishing is XIV MCP's own (never judged).
 /// </summary>
 public static class SatisfierMakes
 {
     /// <param name="stillTakes">What the request still takes (Satisfier's RemainingTurnins).</param>
     /// <param name="usable">The request's items in the bags Satisfier counts.</param>
-    /// <param name="viaQuestionable">Questionable turns in instead of Satisfier (see <see cref="TurnInWatch.TurnInWithQuestionable"/>).</param>
-    public static int Items(DeliveryKind kind, int stillTakes, int usable, bool viaQuestionable) => kind switch
+    public static int Items(DeliveryKind kind, int stillTakes, int usable) => kind switch
     {
-        DeliveryKind.Craft => Math.Max(0, stillTakes - usable),
-        DeliveryKind.Gather when !viaQuestionable => Math.Max(0, stillTakes - usable),
+        DeliveryKind.Craft or DeliveryKind.Gather => Math.Max(0, stillTakes - usable),
         _ => 0,
     };
 }
@@ -120,7 +117,7 @@ public static class SatisfierJobs
     public static uint Crafter(SatisfierJobSettings settings, IReadOnlyList<JobLevel> crafters) => settings.Choice switch
     {
         // Satisfier's GetCurrentCrafterJob keeps the selected crafter unless the current job is 0 (its condition is inverted), so
-        // "Current" crafts with the selected crafter. Checked against Satisfier 0.0.0.50.
+        // "Current" crafts with the selected crafter. Checked against Satisfier 0.0.0.51.
         SatisfierJobChoice.Current => settings.CraftJob,
         SatisfierJobChoice.LowestXP => Lowest(crafters) ?? settings.CraftJob,
         SatisfierJobChoice.HighestXP => Highest(crafters) ?? settings.CraftJob,

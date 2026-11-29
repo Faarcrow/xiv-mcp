@@ -4,7 +4,7 @@ description: This week's custom delivery requests, and delivering them by crafti
 icon: PackageCheck
 ---
 
-With **Satisfier** (vsatisfy) installed, your assistant can see this week's custom delivery requests and deliver them for you: one client at a time, or the whole week as a background job.
+With **Satisfier** (vsatisfy) 0.0.0.51 or newer installed, your assistant can see this week's custom delivery requests and deliver them for you: one client at a time, or the whole week as a background job.
 
 | Tool | What it does |
 |---|---|
@@ -24,7 +24,7 @@ With **Satisfier** (vsatisfy) installed, your assistant can see this week's cust
 Each client asks for three things a week: something to **craft**, to **gather** and to **fish**. Each delivery counts once against the weekly allowance shared by all clients (12).
 
 - **Crafting**: Satisfier buys the ingredient from the client's vendor, crafts with **Artisan** and turns the items in.
-- **Gathering**: Satisfier has **Questionable** gather the items, and Questionable turns them in. When the items are already in your bags, XIV MCP has Questionable turn them in directly: Satisfier's own turn-in doesn't work for every client (Tiisol Ja).
+- **Gathering**: Satisfier has **Gather & Chill** gather the items and turns them in.
 - **Fishing**, only when you ask for it: XIV MCP catches the fish with **AutoHook** (switch to Fisher, bait, the spot, fishing until there are enough), then Satisfier turns them in. Spearfishing requests aren't supported yet.
 
 Without `kind`, the request with this week's bonus comes first, then the crafting request (crafters' scrips buy the more valuable materia), and the gathering one (Miner or Botanist, whichever it needs) when crafting isn't possible. Fishing is never chosen unless you ask for it.
@@ -61,7 +61,7 @@ The plan:
 
 The plan shows per client whether it is still below its top rank (`ranksUp`), which of its deliveries reaches the next rank (`rankUpDelivery`, none when the planned ones fall short), whether the request has the bonus, and the deliveries its achievements still need (`achievementDeliveriesLeft`).
 
-A cutscene after a turn-in (a rank-up, the week's last delivery) is waited out, the client's dialogue after it is clicked through, and the rank-up rewards window it ends in is accepted, so the character is free when the delivery is done; only a cutscene that keeps the character for over three minutes stops the delivery. To watch a rank-up story yourself, see [Watching a rank-up](#watching-a-rank-up). After a gathering delivery Questionable is stopped, so it does not go on to the client's new sidequest by itself.
+A cutscene after a turn-in (a rank-up, the week's last delivery) is waited out, the client's dialogue after it is clicked through, and the rank-up rewards window it ends in is accepted, so the character is free when the delivery is done; only a cutscene that keeps the character for over three minutes stops the delivery. To watch a rank-up story yourself, see [Watching a rank-up](#watching-a-rank-up).
 
 While a delivery runs, Satisfier's window stays open: Satisfier keeps its client data up to date while it is shown.
 
@@ -71,7 +71,7 @@ While a delivery runs, **YesAlready** is paused (TextAdvance is not). Its "Custo
 
 Satisfier hands in every delivery itself, also the one that ranks a client up, and the client's story after it is clicked through. To watch that story, ask your assistant to leave the rank-up story to you (`player_ranks_up`, off unless you ask for it):
 
-- The deliveries before the rank-up go in as usual, always with Satisfier. For a gathering request whose items are already in your bags, XIV MCP otherwise has Questionable turn them in, but Questionable would hand in the rank-up item too. Satisfier's own turn-in does not work for every client (Tiisol Ja), so such a delivery can fail with this option on.
+- The deliveries before the rank-up go in as usual, with Satisfier.
 - For the rank-up delivery, the item is still made and your character is taken to the client. Satisfier closes the client's menu after the deliveries before it.
 - XIV MCP then hands it in without Satisfier, as you would: it talks to the client, picks the request, puts the item in and presses Hand Over. Satisfier is not used for this one because it clicks through every line of dialogue while it turns in.
 - From Hand Over on, the story is yours: XIV MCP waits until you are out of it, and clicks or closes nothing in it, also when the job is paused or cancelled then, or the delivery fails.
@@ -88,7 +88,7 @@ To have Satisfier stop before the rank-up delivery, XIV MCP lowers Satisfier's c
 
 ## Scrip caps
 
-Deliveries pay scrips, and each scrip has a cap (4,000). When a turn-in would take a scrip over its cap, the game asks first, and neither Satisfier nor Questionable answers that question. So XIV MCP delivers only as many as fit under the cap, counting the most a delivery can pay. When none fit, it doesn't start and says which scrip is in the way: spend some first, for example on materia. `get_custom_deliveries` shows per request how many fit (`fitUnderScripCap`) and which scrip limits it, and `get_currencies` lists every scrip with its cap.
+Deliveries pay scrips, and each scrip has a cap (4,000). When a turn-in would take a scrip over its cap, the game asks first, and Satisfier does not answer that question. So XIV MCP delivers only as many as fit under the cap, counting the most a delivery can pay. When none fit, it doesn't start and says which scrip is in the way: spend some first, for example on materia. `get_custom_deliveries` shows per request how many fit (`fitUnderScripCap`) and which scrip limits it, and `get_currencies` lists every scrip with its cap.
 
 If the game asks a question during a turn-in anyway, the delivery stops right away, answers No and reports what it asked.
 
@@ -98,6 +98,6 @@ If the game asks a question during a turn-in anyway, the delivery stops right aw
 |---|---|
 | **Satisfier** (vsatisfy) | Needed for all of it: the requests, buying, turning in. |
 | **Artisan** | Crafting requests. |
-| **Questionable** | Gathering requests. |
+| **Gather & Chill** | Gathering requests. |
 | **AutoHook** | Fishing requests. |
 | **vnavmesh** | Satisfier's walking to vendors, clients and gathering spots. |

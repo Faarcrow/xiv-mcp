@@ -44,7 +44,7 @@ public static class IntegrationCatalog
     private static ToolRequirement[] DeliveryHelpers =>
     [
         new("Artisan", Need.Improves, "Crafts the crafting requests.", "Crafting requests can't be delivered; gathering and fishing ones can."),
-        new("Questionable", Need.Improves, "Gathers the gathering requests.", "Gathering requests can't be delivered; crafting and fishing ones can."),
+        new("GatherChill", Need.Improves, "Gathers the gathering requests for Satisfier.", "Gathering requests can't be delivered; crafting and fishing ones can."),
         new("AutoHook", Need.Improves, "Fishes the fishing requests.", "Satisfier takes you to the fishing spot and you fish yourself."),
         new("vnavmesh", Need.Improves, "Walks Satisfier to vendors, clients and gathering spots.", "Satisfier can't move you, and stops."),
     ];

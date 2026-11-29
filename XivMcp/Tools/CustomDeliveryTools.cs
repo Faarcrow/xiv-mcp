@@ -14,7 +14,7 @@ namespace XivMcp.Tools;
 
 /// <summary>
 /// Custom deliveries with Satisfier: this week's requests, delivering one client's request by crafting (Artisan), gathering
-/// (Questionable) or fishing (XIV MCP's own AutoHook fishing, as Satisfier only travels to the spot), and a job for the whole week.
+/// (Gather & Chill) or fishing (XIV MCP's own AutoHook fishing, as Satisfier only travels to the spot), and a job for the whole week.
 /// </summary>
 internal static class CustomDeliveryTools
 {
@@ -38,7 +38,7 @@ internal static class CustomDeliveryTools
                           "margin is known, so levelOk is null for fishing. The level fields are null when Satisfier's settings cannot be " +
                           "read (then nothing is checked). The refusal counts what Satisfier makes: all the request still takes less what " +
                           "is in the bags, whatever the scrip cap. Also which kinds can be " +
-                          "delivered automatically: crafting needs Artisan, gathering Questionable, fishing AutoHook.",
+                          "delivered automatically: crafting needs Artisan, gathering Gather & Chill, fishing AutoHook.",
             InputSchema = """{ "type": "object", "properties": {} }""",
             ReadOnly = true,
             Handler = async (_, ct) =>
@@ -52,7 +52,7 @@ internal static class CustomDeliveryTools
         {
             Name = "deliver_custom_delivery",
             Description = "Delivers one client's request with Satisfier and waits until it is done. 'kind' craft: buys the ingredient from " +
-                          "the client's vendor, crafts with Artisan and turns in; gather: gathers with Questionable and turns in; fish: turns " +
+                          "the client's vendor, crafts with Artisan and turns in; gather: gathers with Gather & Chill and turns in; fish: turns " +
                           "in the fish you carry (catch them first: do_custom_deliveries does both, or catch_fish). Without 'kind': the bonus " +
                           "request, else crafting, else gathering (Miner or Botanist); fishing only when the player asks for it. Delivers only as many as fit under " +
                           "the reward scrips' cap (get_custom_deliveries shows fitUnderScripCap), and refuses when none fit: spend the scrips " +
@@ -68,7 +68,7 @@ internal static class CustomDeliveryTools
                   "properties": {
                     "client": { "type": "string", "description": "The client's name (as get_custom_deliveries names them)." },
                     "kind": { "type": "string", "enum": ["craft", "gather", "fish"], "description": "Default: the bonus request, else craft, else gather. Use 'fish' only when the player asked for fishing." },
-                    "player_ranks_up": { "type": "boolean", "description": "Leave the client's rank-up story to the player, so they can watch it (default false: Satisfier hands the delivery in and the story is clicked through). The deliveries before it go in as usual, always with Satisfier (Questionable would hand in the rank-up item too). For the rank-up one the item is made and the character taken to the client, then XIV MCP hands it in itself the way a player does (talks to the client, picks the request, puts the item in, presses Hand Over) and clicks nothing after Hand Over: the tool waits until the player is out of the story. When the client's deliveries left do not go down within 10 seconds of Hand Over, the step fails saying why: retry it to hand it in again. Stopping or failing the step while the player is in the story, or in a conversation they started, leaves it alone too. When the delivery goes in without the client reaching the next rank (an item below the top collectability tier gives less satisfaction), the step ends saying so. When XIV MCP cannot get to Hand Over (a question from the game, a window that does not open), the player is told in game to hand it in and the tool waits for them; after 30 minutes without a hand-in it fails (in a conversation the player started after being asked, after 2 hours): when the player handed it in after all, skip the step; calling it again makes the item again if it is gone, has Satisfier take the character back to the client, then tries again. A run after the client ranked up (a resume or retry of the same job step) delivers nothing and ends. When the story holds the character for over 10 minutes after the hand-in, it fails saying so: the delivery is done, skip the step. Changes nothing when no delivery of this week reaches the next rank." }
+                    "player_ranks_up": { "type": "boolean", "description": "Leave the client's rank-up story to the player, so they can watch it (default false: Satisfier hands the delivery in and the story is clicked through). The deliveries before it go in as usual, with Satisfier. For the rank-up one the item is made and the character taken to the client, then XIV MCP hands it in itself the way a player does (talks to the client, picks the request, puts the item in, presses Hand Over) and clicks nothing after Hand Over: the tool waits until the player is out of the story. When the client's deliveries left do not go down within 10 seconds of Hand Over, the step fails saying why: retry it to hand it in again. Stopping or failing the step while the player is in the story, or in a conversation they started, leaves it alone too. When the delivery goes in without the client reaching the next rank (an item below the top collectability tier gives less satisfaction), the step ends saying so. When XIV MCP cannot get to Hand Over (a question from the game, a window that does not open), the player is told in game to hand it in and the tool waits for them; after 30 minutes without a hand-in it fails (in a conversation the player started after being asked, after 2 hours): when the player handed it in after all, skip the step; calling it again makes the item again if it is gone, has Satisfier take the character back to the client, then tries again. A run after the client ranked up (a resume or retry of the same job step) delivers nothing and ends. When the story holds the character for over 10 minutes after the hand-in, it fails saying so: the delivery is done, skip the step. Changes nothing when no delivery of this week reaches the next rank." }
                   },
                   "required": ["client"]
                 }
@@ -211,17 +211,20 @@ internal static class CustomDeliveryTools
         var k => throw new ToolException($"'kind' must be craft, gather or fish, not '{k}'."),
     };
 
-    /// <summary>The kinds a plugin can do now: crafting with Artisan, gathering with Questionable, fishing with AutoHook.</summary>
+    /// <summary>The kinds a plugin can do now: crafting with Artisan, gathering with Gather &amp; Chill, fishing with AutoHook.</summary>
     private static HashSet<DeliveryKind> Possible()
     {
         var kinds = new HashSet<DeliveryKind>();
         if (PluginCompat.IsLoaded("Artisan")) kinds.Add(DeliveryKind.Craft);
-        if (PluginCompat.IsLoaded("Questionable")) kinds.Add(DeliveryKind.Gather);
+        if (PluginCompat.IsLoaded(GatherChill)) kinds.Add(DeliveryKind.Gather);
         if (AutoHookTools.Loaded) kinds.Add(DeliveryKind.Fish);
         return kinds;
     }
 
     private static readonly string[] KindNames = ["craft", "gather", "fish"];
+
+    /// <summary>Gather &amp; Chill, which Satisfier gathers with.</summary>
+    private const string GatherChill = "GatherChill";
 
     /// <summary>
     /// Satisfier's clients, the week's deliveries left, and per client its requests' levels against the jobs Satisfier would use:
@@ -299,7 +302,7 @@ internal static class CustomDeliveryTools
     private static IEnumerable<string> MissingPlugins()
     {
         if (!PluginCompat.IsLoaded("Artisan")) yield return "Crafting needs Artisan, which is not loaded.";
-        if (!PluginCompat.IsLoaded("Questionable")) yield return "Gathering needs Questionable, which is not loaded.";
+        if (!PluginCompat.IsLoaded(GatherChill)) yield return "Gathering needs Gather & Chill, which is not loaded.";
     }
 
     /// <summary>
@@ -344,6 +347,8 @@ internal static class CustomDeliveryTools
             return new { client = c.Name, delivered = 0, rank = c.Rank, done = true, rankedUp = PlayerRankUp.AlreadyRankedUp(c.Name, c.Rank) };
         if (!c.Unlocked) throw new ToolException($"{c.Name} is not unlocked yet.");
         if (c.DeliveriesLeft == 0) throw new ToolException($"{c.Name} takes no more deliveries this week.");
+        if (!await Game.Run(() => SatisfierBridge.HasIpc).ConfigureAwait(false))
+            throw new ToolException("XIV MCP needs Satisfier 0.0.0.51 or newer, which starts deliveries for other plugins. Update Satisfier in /xlplugins.");
         var workarounds = new WorkaroundLog(SatisfierBridge.PluginId, await Game.Run(() => PluginCompat.Version(SatisfierBridge.PluginId)).ConfigureAwait(false));
         if (allowances == 0) throw new ToolException("No custom deliveries left this week.");
         var forPlan = await Game.Run(() => c.ForPlan(null, levels)).ConfigureAwait(false);
@@ -357,8 +362,8 @@ internal static class CustomDeliveryTools
         {
             case DeliveryKind.Craft when !PluginCompat.IsLoaded("Artisan"):
                 throw new ToolException("Crafting deliveries need Artisan, which isn't loaded.");
-            case DeliveryKind.Gather when !PluginCompat.IsLoaded("Questionable"):
-                throw new ToolException("Gathering deliveries need Questionable, which isn't loaded.");
+            case DeliveryKind.Gather when !PluginCompat.IsLoaded(GatherChill):
+                throw new ToolException("Gathering deliveries need Gather & Chill, which isn't loaded.");
             case DeliveryKind.Fish:
                 var have = await Game.Run(() => Items.CountInBags(c.Items[2])).ConfigureAwait(false);
                 if (have == 0)
@@ -382,18 +387,16 @@ internal static class CustomDeliveryTools
             statuses.Add($"Only {fits} of {planned} deliveries fit under the cap: {why}.");
             planned = fits;
         }
-        var (inBags, usable, atClient) = await Game.Run(() =>
-            (Items.CountInBags(c.Items[(int)chosen]), c.InBags(levels, chosen), SatisfierBridge.AtClient(c))).ConfigureAwait(false);
+        var (usable, atClient) = await Game.Run(() => (c.InBags(levels, chosen), SatisfierBridge.AtClient(c))).ConfigureAwait(false);
         // With player_ranks_up the delivery that ranks the client up is handed in apart, its story left to the player; the ones before
         // it go in as usual.
-        var plan = RankUpTurnIn.Plan(playerRanksUp, chosen == DeliveryKind.Gather, c.Satisfaction, c.SatisfactionMax, levels.SatisfactionPerDelivery[(int)chosen],
-                                     planned, allowances, inBags, usable, atClient);
+        var plan = RankUpTurnIn.Plan(playerRanksUp, c.Satisfaction, c.SatisfactionMax, levels.SatisfactionPerDelivery[(int)chosen],
+                                     planned, allowances, usable, atClient);
         var toTurnIn = plan.ToTurnIn;
-        var viaQuestionable = plan.ViaQuestionable;
         // Satisfier crafts and gathers with the job its settings pick, whatever the request's level, and makes all the request still
         // takes, whatever the scrip cap: refuse before it buys anything when that job cannot make them.
         if (levels.Jobs[(int)chosen] is { } job && levels.JobNames[(int)chosen] is { } jobName &&
-            job.Refuses(SatisfierMakes.Items(chosen, c.Remaining[(int)chosen], usable, viaQuestionable)))
+            job.Refuses(SatisfierMakes.Items(chosen, c.Remaining[(int)chosen], usable)))
             throw new ToolException($"{DeliveryLevelText.CannotMake(chosen, item, c.Name, jobName, job)} Nothing was bought or made. Raise {jobName} " +
                                     $"to level {job.MinLevel}, choose another job in Satisfier's settings (Job choice), or deliver another kind.");
         if (plan.LeftToPlayer && !RankUpMemory.Remembers(memory, c.Name)) JobManager.Instance?.SetStepMemory(DeliverTool, RankUpMemory.Remember(c.Name, c.Rank));
@@ -405,48 +408,23 @@ internal static class CustomDeliveryTools
         DateTime? supplyOpenSince = null;
         DateTime? questionSince = null;
         var window = await Game.Run(SatisfierBridge.KeepWindowOpen).ConfigureAwait(false);
-        // Satisfier and Questionable turn in themselves; YesAlready's own turn-in races them (see PluginCompat.PauseYesAlready).
+        // Satisfier turns in itself; YesAlready's own turn-in races it (see PluginCompat.PauseYesAlready).
         using var yesAlready = PluginCompat.PauseYesAlready("custom deliveries");
-        // Who drives the delivery: Satisfier (which may run Questionable to gather), or Questionable alone turning in.
-        bool Busy() => viaQuestionable ? QuestionableTools.Running : SatisfierBridge.Running;
-        // Questionable is stopped after every gathering delivery, also one Satisfier ran: left running after a turn-in that ranked the
-        // client up, it goes on to the next quest in the journal (the client's new sidequest) on its own.
+        bool Busy() => SatisfierBridge.Running;
         bool StopAll()
         {
             SatisfierBridge.Stop();
-            if (chosen == DeliveryKind.Gather) QuestionableTools.StopIfRunning();
             return true;
         }
         try
         {
-            if (chosen == DeliveryKind.Gather)
-            {
-                // A Questionable run left over from an earlier delivery can start at its turn-in step and wait there: reset it first.
-                await Game.Run(() =>
-                {
-                    try { Svc.PluginInterface.GetIpcSubscriber<string, bool>("Questionable.Stop").InvokeFunc("XIV MCP"); }
-                    catch (Exception ex) { Svc.Log.Debug($"[MCP] Questionable.Stop: {ex.Message}"); }
-                    return true;
-                }).ConfigureAwait(false);
-                await Task.Delay(500, ct).ConfigureAwait(false);
-            }
             if (plan.SkipSatisfier)
                 statuses.Add($"You are at {c.Name} with {item} in your bags, and the rank-up delivery is the first: Satisfier is left out.");
-            else if (viaQuestionable)
-            {
-                await Game.Run(() =>
-                {
-                    var request = SatisfierBridge.GatherRequest(c);
-                    if (!QuestionableTools.StartDeliveryGathering(request.TurnInId, request.ItemId, request.ClassJob, toTurnIn, request.Collectability))
-                        throw new ToolException($"Questionable didn't take the turn-in of {item} for {c.Name}.");
-                    return true;
-                }).ConfigureAwait(false);
-                statuses.Add($"Turning in {toTurnIn}x {item} with Questionable (Satisfier's own turn-in fails for some clients).");
-            }
             else
                 await Game.Run(() =>
                 {
-                    SatisfierBridge.Start(c, chosen);
+                    if (!SatisfierBridge.Start(c, chosen))
+                        throw new ToolException($"Satisfier did not start delivering {item} to {c.Name}: it may already be running (stop_custom_delivery stops it).");
                     // Satisfier turns in all a request still takes, the rank-up one too: it gets the client with only the deliveries
                     // before it left, so its turn-in ends there by itself, at the client, with every item made.
                     if (plan.LeftToPlayer) limit = SatisfierBridge.LimitTurnIns(c, toTurnIn, levels.SatisfactionPerDelivery);
@@ -486,16 +464,13 @@ internal static class CustomDeliveryTools
                     break;
                 }
 
-                // The turn-in conversation can get in the way: Questionable opens the turn-in window before gathering and leaves it
-                // open, and the game then counts the player as busy; a turn-in window can also load hidden, or vanish while the game
-                // still holds the conversation. Get free unless someone is turning in: Satisfier ("Turning in"), or Questionable,
-                // which turns in what it gathered itself once all of it is gathered. When turning in stalls, it is stuck.
-                var stillNeeded = toTurnIn - (c.DeliveriesLeft - now.DeliveriesLeft);
-                var (inConversation, questionableTurningIn) = await Game.Run(() =>
-                    (RetainerUi.Ready("SatisfactionSupply") || RetainerUi.Ready("SelectString") || Recovery.OrphanedEvent,
-                     TurnInWatch.QuestionableTurningIn(QuestionableTools.Running, Items.CountInBags(c.Items[(int)chosen]), stillNeeded))).ConfigureAwait(false);
+                // The turn-in conversation can get in the way: a turn-in window left open makes the game count the player as busy;
+                // one can also load hidden, or vanish while the game still holds the conversation. Get free unless Satisfier is turning
+                // in ("Turning in"). When turning in stalls, it is stuck.
+                var inConversation = await Game.Run(() =>
+                    RetainerUi.Ready("SatisfactionSupply") || RetainerUi.Ready("SelectString") || Recovery.OrphanedEvent).ConfigureAwait(false);
                 supplyOpenSince = inConversation ? supplyOpenSince ?? DateTime.UtcNow : null;
-                var turningIn = TurnInWatch.SatisfierTurningIn(status) || questionableTurningIn;
+                var turningIn = TurnInWatch.SatisfierTurningIn(status);
                 var asking = turningIn && await Game.Run(() => RetainerUi.Ready("SelectYesno")).ConfigureAwait(false);
                 questionSince = asking ? questionSince ?? DateTime.UtcNow : null;
                 if (supplyOpenSince is { } openSince && !turningIn && DateTime.UtcNow - openSince > TimeSpan.FromSeconds(5))
@@ -510,7 +485,7 @@ internal static class CustomDeliveryTools
                 }
                 else if (questionSince is { } asked && DateTime.UtcNow - asked > TimeSpan.FromSeconds(3))
                 {
-                    // Neither Satisfier nor Questionable answers a question during the turn-in (the game asks e.g. before a turn-in
+                    // Satisfier does not answer a question during the turn-in (the game asks e.g. before a turn-in
                     // that would overcap a currency): stop and say what it asked, rather than waiting for the stall.
                     await Game.Run(StopAll).ConfigureAwait(false);
                     var freed = await Recovery.Run(ct).ConfigureAwait(false);

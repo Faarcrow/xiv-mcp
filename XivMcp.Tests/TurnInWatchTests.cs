@@ -6,24 +6,6 @@ public class TurnInWatchTests
 {
     private static readonly DateTime T0 = new(2026, 10, 7, 20, 0, 0, DateTimeKind.Utc);
 
-    [Fact]
-    public void Questionable_is_turning_in_only_once_everything_is_gathered()
-    {
-        // While it still gathers, items in the bags don't mean it is at the client.
-        Assert.False(TurnInWatch.QuestionableTurningIn(questionableRunning: true, inBags: 2, needed: 3));
-        Assert.True(TurnInWatch.QuestionableTurningIn(questionableRunning: true, inBags: 3, needed: 3));
-        Assert.False(TurnInWatch.QuestionableTurningIn(questionableRunning: false, inBags: 3, needed: 3));
-    }
-
-    [Fact]
-    public void Gathered_items_are_turned_in_by_questionable_not_satisfier()
-    {
-        // Satisfier's own turn-in (straight to the game's agent) fails for some clients (Tiisol Ja); Questionable's works.
-        Assert.True(TurnInWatch.TurnInWithQuestionable(isGather: true, inBags: 1, toDeliver: 1));
-        Assert.False(TurnInWatch.TurnInWithQuestionable(isGather: true, inBags: 0, toDeliver: 3)); // Satisfier has Questionable gather
-        Assert.False(TurnInWatch.TurnInWithQuestionable(isGather: false, inBags: 3, toDeliver: 3));
-    }
-
     [Theory]
     [InlineData("Turning in", true)]
     [InlineData("turning in 3x Railroad Repair Kit", true)]
