@@ -92,37 +92,6 @@ public class QuestionablePriorityTests
     }
 }
 
-public class TribePlanTests
-{
-    private static TribeQuest Daily(uint id, bool ready = true, bool accepted = false) =>
-        new(new QuestInfo(65536 + id, $"Daily {id}") { Repeatable = true, Society = 1, SocietyRank = 1 }, accepted, ready);
-
-    private static TribeQuest Story(uint id, byte rank, bool ready = true, bool accepted = false) =>
-        new(new QuestInfo(65536 + id, $"Rank up {id}") { Society = 1, SocietyRank = rank }, accepted, ready);
-
-    private static string[] Names(IEnumerable<QuestInfo> quests) => quests.Select(q => q.Name).ToArray();
-
-    [Fact]
-    public void Accepted_quests_first_then_the_rank_up_then_dailies()
-    {
-        var plan = TribePlan.Next([Daily(1), Story(10, 2), Daily(2, accepted: true, ready: false), Daily(3)], allowances: 5);
-        Assert.Equal(["Daily 2", "Rank up 10", "Daily 1", "Daily 3"], Names(plan));
-    }
-
-    [Fact]
-    public void Dailies_need_allowances_rank_ups_do_not()
-    {
-        Assert.Equal(["Rank up 10", "Daily 1"], Names(TribePlan.Next([Daily(1), Daily(3), Story(10, 2)], allowances: 1)));
-        Assert.Equal(["Daily 2", "Rank up 10"], Names(TribePlan.Next([Daily(1), Daily(2, accepted: true), Story(10, 2)], allowances: 0)));
-    }
-
-    [Fact]
-    public void Quests_not_offered_today_are_left_out()
-    {
-        Assert.Empty(TribePlan.Next([Daily(1, ready: false), Story(10, 2, ready: false)], allowances: 12));
-    }
-}
-
 public class AcceptedQuestMatchTests
 {
     private static readonly QuestInfo[] Journal = [new(70800, "Toil for the Soil"), new(71051, "A Familiar Issue"), new(69637, "Irresistible"), new(69576, "A New Path of Resistance")];

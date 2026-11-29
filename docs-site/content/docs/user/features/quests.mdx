@@ -12,7 +12,7 @@ These tools have their own module, **Questionable**, under **Integrations mainta
 |---|---|
 | `get_questing_status` | Whether Questionable is running, the task it is on (and what comes next), why it last stopped, the quest it is on, its priority list, your next main scenario quest, the allied society allowances left today and your reputation with each allied society |
 | `complete_quest` | Does a quest, with every quest it needs first, as a background job |
-| `do_tribe_dailies` | Does the day's quests for one allied society as a background job, rank-up quests included |
+| `do_tribe_dailies` | Does the day's quests for one or several allied societies with Questionable's Do dailies, as a background job, rank-up quests included |
 | `start_main_scenario` | Starts on the main scenario and carries on until stopped |
 | `stop_questing` | Stops Questionable once a fight is over |
 
@@ -20,7 +20,7 @@ Things to ask:
 
 > "Do the quests I need to unlock Eureka."
 
-> "Do today's Pelupelu quests."
+> "Do today's Pelupelu and Mamool Ja quests."
 
 > "Carry on with the main scenario. Stop when I say so."
 
@@ -58,29 +58,26 @@ If the game's idle camera is on when XIV MCP starts Questionable (you were away,
 
 ## Allied society quests
 
-`do_tribe_dailies` does the day's quests for one allied society, to raise your reputation with them:
+`do_tribe_dailies` hands the day's quests of one or several allied societies to Questionable's own **Do dailies**, the button on its Allied Societies page. Do dailies plans the day itself:
 
 <Steps>
 <Step>
 
-**Quests you already accepted** for them.
+**Unlock, rank-up and story quests** that are open come first, also a rank-up the bar fills on the way. A full bar gains nothing more until the rank goes up. They use no allowance.
 
 </Step>
 <Step>
 
-**Rank-up and story quests** that open once the reputation bar is full (shown in blue in the game). They come before the dailies, because a full bar gains nothing more until the rank goes up. They use no allowance.
-
-</Step>
-<Step>
-
-**The day's daily quests**, as many as your allowances left allow. Each issuer offers a few quests a day. Questionable knows which ones, and XIV MCP does those.
+**The day's daily quests**: each society's are accepted in one visit to the issuer and handed in together, in travel order. Your allowances are spread over the societies in the order you name them, and dailies Questionable cannot do on its own are not accepted, so no allowance is spent on them.
 
 </Step>
 </Steps>
 
-After each quest it looks again, so a rank-up reached on the way is done too, and so are the new rank's dailies. Allowances come back at the daily reset, at 15:00 UTC.
+Before the job starts, you get Do dailies' own preview: the story quests, the dailies it would take, the ones it will not accept and why, and any society it leaves out (not unlocked yet, for example). With `dry_run` you only get the preview. Allowances come back at the daily reset, at 15:00 UTC.
 
-If you have not unlocked an allied society yet, it names the quest that unlocks them. `complete_quest` can do that quest, with the quests before it.
+A society that offers a choice between two story quests that shut each other out for good, such as the Qitari's Third Stela (A Famine for Fishmen or A Feast for Fishmen), is held back, with the choice named: Do dailies would take whichever giver is nearer, and the choice is yours. This is a [workaround](#workarounds).
+
+When you stop Questionable during the job, the job is paused, and `resume_job` starts Do dailies again. Do dailies reports only on its last start, so the job adds up every run: the job's result lists the dailies and story quests done, the ones accepted but not finished and the ones not accepted with Questionable's reason, and each society's reputation before and after.
 
 ## The main scenario
 
@@ -92,7 +89,7 @@ Questionable picks the job for each quest itself: one that may do the quest and 
 
 ## Workarounds
 
-Most of what this page describes is XIV MCP planning the quests and watching Questionable. A little of it is XIV MCP stepping in where Questionable falls short: closing a window that holds your character before starting it, and the meld step it skips.
+Most of what this page describes is XIV MCP planning the quests and watching Questionable. A little of it is XIV MCP stepping in where Questionable falls short: closing a window that holds your character before starting it, the meld step it skips, and leaving story choices of allied societies to you.
 
 The job's result names the Questionable version it ran with and the workarounds it used, with how often (`workarounds`). Every workaround, with what Questionable does on its own and the Questionable version it was last checked against, is on [Plugins XIV MCP uses](/docs/user/plugins#questionable).
 

@@ -100,6 +100,25 @@ internal static class QuestionableBridge
     /// </summary>
     public static bool MarkAcceptOnly(string questId) => Func<string, bool>("MarkAcceptOnly", questId);
 
+    // ---- Do dailies ----
+
+    /// <summary>
+    /// Starts Do dailies for these allied societies (BeastTribe rows, which are Questionable's society numbers; its IPC reads them
+    /// by number), whatever the player ticked in its journal. False when it does not start (Questionable runs already, a society it
+    /// does not know). It does the unlock and rank-up quests first, accepts a society's dailies in one visit, spreads the day's
+    /// allowances over the societies in the order given, and stops with "Dailies finished".
+    /// </summary>
+    public static bool StartDailies(IEnumerable<byte> societies) => Func<List<string>, bool>("StartDailies", Ids(societies));
+
+    /// <summary>What Do dailies would do now for these societies, as JSON (<see cref="XivMcp.Quests.DailiesPreview"/>); "" when logged out.</summary>
+    public static string PreviewDailies(IEnumerable<byte> societies) => Func<List<string>, string>("PreviewDailies", Ids(societies));
+
+    /// <summary>How the last Do dailies run ended, as JSON (<see cref="XivMcp.Quests.DailiesOutcome"/>); "" until one ended.</summary>
+    public static string DailiesResult() => Func<string>("GetDailiesResult");
+
+    private static List<string> Ids(IEnumerable<byte> societies) =>
+        [.. System.Linq.Enumerable.Select(societies, s => s.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+
     /// <summary>The step data GetCurrentStepData hands over (the fields XIV MCP reads).</summary>
     internal sealed class StepData
     {

@@ -166,7 +166,7 @@ public static class ToolSummaries
         ["abandon_quest"] = "Abandons a quest in your journal. Its progress is lost.",
         ["get_questing_status"] = "Looks at which quest is being done for you, and at your allied society reputation.",
         ["complete_quest"] = "Does a quest for you, together with the quests it needs first.",
-        ["do_tribe_dailies"] = "Does the day's allied society quests for you, rank-up quests included.",
+        ["do_tribe_dailies"] = "Does the day's allied society quests for one or more societies with Questionable's Do dailies.",
         ["do_quests"] = "Does quests for you until they are done.",
         ["start_main_scenario"] = "Starts doing the main scenario quests for you.",
         ["stop_questing"] = "Stops doing quests for you, once a fight is over.",

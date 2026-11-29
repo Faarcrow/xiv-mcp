@@ -25,7 +25,7 @@ namespace XivMcp.Tools;
 /// MarkAcceptOnly, SetStopAfterCurrentQuest, GetStopKind, GetStopReason, IsWaitingOnPlayer, GetCurrentStepData, SkipStep,
 /// GetCurrentTask, GetRemainingTasks and Stop.
 /// </summary>
-internal static class QuestionableTools
+internal static partial class QuestionableTools
 {
     internal const string PluginId = QuestionableBridge.PluginId;
 
@@ -95,70 +95,35 @@ internal static class QuestionableTools
         yield return new McpTool
         {
             Name = "do_tribe_dailies",
-            Description = "Starts a background job that does today's quests for one allied society (beast tribe) with Questionable, to farm " +
-                          "its reputation: the quests already accepted, the rank-up and story quests that open once the reputation bar is " +
-                          "full (shown in blue in the game), and the day's daily quests the allowances left allow. After each quest it looks " +
-                          "again, so a rank-up reached on the way is done too. Follow it with get_job; stop_questing or cancel_job stops it " +
-                          "(after a fight). Questionable's own priority list is put back afterwards.",
+            Description = "Starts a background job that does today's allied society (beast tribe) quests with Questionable's Do dailies, for " +
+                          "one or several societies: the unlock, rank-up and story quests that are open first (a rank-up reached on the way " +
+                          "too), then the day's dailies, each society's accepted in one visit and handed in together, the allowances spread " +
+                          "over the societies in the order given. Returns Do dailies' own preview: the story quests, the dailies it would " +
+                          "take, the ones it will not accept and why, and societies it leaves out. A society that offers a choice between " +
+                          "story quests that shut each other out (such as the Qitari stelae) is held back: that choice is the player's. With " +
+                          "dry_run only the preview. Follow the job with get_job; stop_questing or cancel_job stops it (after a fight), and " +
+                          "when the player stops Questionable the job is paused; resume_job carries on. Its result adds up every run: the " +
+                          "quests done, the ones left and why, and each society's reputation before and after. Needs Questionable 16 or newer.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
-                    "tribe": { "type": "string", "description": "The allied society's name, such as Amalj'aa, Pelupelu or Yok Huy (see get_questing_status)." },
-                    "timeout_minutes": { "type": "integer", "minimum": 5, "maximum": 1440, "description": "Give up after this long (default 180)." }
-                  },
-                  "required": ["tribe"]
+                    "tribes": { "type": "array", "items": { "type": "string" }, "description": "The allied societies, in the order their dailies get the allowances, such as [\"Pixies\", \"Dwarves\"] (see get_questing_status)." },
+                    "tribe": { "type": "string", "description": "One allied society, such as Amalj'aa, Pelupelu or Yok Huy (instead of 'tribes')." },
+                    "dry_run": { "type": "boolean", "description": "Only show what Do dailies would do now (default false)." },
+                    "timeout_minutes": { "type": "integer", "minimum": 5, "maximum": 1440, "description": "Give up after this long (default 240)." }
+                  }
                 }
                 """,
             ReadOnly = false,
-            Handler = async (args, ct) =>
-            {
-                var query = args.String("tribe") ?? throw new ToolException("'tribe' is required.");
-                var (tribe, plan, rank) = await Game.RunLoggedIn(() =>
-                {
-                    RequireLoaded();
-                    var t = FindTribe(query);
-                    return (t, PlanTribe(t.Id), TribeRank(t.Id));
-                }).ConfigureAwait(false);
-                if (rank.Rank == 0)
-                {
-                    var unlock = await Game.Run(() => TribeUnlockQuest(tribe.Id)).ConfigureAwait(false);
-                    throw new ToolException($"The {tribe.Name} are not unlocked yet." + (unlock is { } u ? $" Their quests start with {u.Name}: complete_quest can do it, with the quests before it." : ""));
-                }
-                if (plan.Count == 0)
-                {
-                    var allowances = await Game.Run(Allowances).ConfigureAwait(false);
-                    return new
-                    {
-                        done = true,
-                        message = allowances == 0 ? "No allied society allowances are left today. They come back at the daily reset (15:00 UTC)."
-                                                  : $"There is nothing more to do for the {tribe.Name} today.",
-                        reputation = rank,
-                    };
-                }
-                var unknown = await Game.Run(() => Unsupported(plan)).ConfigureAwait(false);
-                var job = jobs().Start($"Allied society quests: {tribe.Name}",
-                    [new JobManager.Step
-                    {
-                        Id = "quests", Tool = "do_quests",
-                        Args = new JsonObject { ["tribe"] = tribe.Id.ToString(), ["timeout_minutes"] = args.Int("timeout_minutes", 180, 5, 1440) },
-                        Note = $"Do today's {tribe.Name} quests",
-                    }], client());
-                return new
-                {
-                    started = JobManager.Describe(job),
-                    quests = plan.Select(Describe),
-                    noPath = unknown.Count > 0 ? unknown.Select(q => q.Name) : null,
-                    reputation = rank,
-                };
-            },
+            Handler = (args, _) => StartTribeDailies(args, jobs(), client()),
         };
 
         yield return new McpTool
         {
             Name = "do_quests",
             Description = "Does quests with Questionable until they are done: with 'quest', that quest and the quests it needs first; with " +
-                          "'tribe', the day's quests of an allied society (rank-up quests included). A quest counts as completed only when " +
+                          "'tribes' (or 'tribe'), the day's allied society quests with Questionable's Do dailies (see do_tribe_dailies). A quest counts as completed only when " +
                           "the game's quest state shows it turned in (out of the journal, completed) on two checks in a row. Looks again after each quest. Gives " +
                           "Questionable the quests as its priority list (its own list is put back afterwards), has it accept several quests that " +
                           "are ready at once before doing them, and stops it when done, after a fight; on the last quest it turns on Questionable's " +
@@ -173,7 +138,8 @@ internal static class QuestionableTools
                   "type": "object",
                   "properties": {
                     "quest": { "type": "string", "description": "The quest's name or id." },
-                    "tribe": { "type": "string", "description": "The allied society's name or id." },
+                    "tribes": { "type": "array", "items": { "type": "string" }, "description": "Allied societies by name or id, in order." },
+                    "tribe": { "type": "string", "description": "One allied society's name or id." },
                     "timeout_minutes": { "type": "integer", "minimum": 5, "maximum": 1440, "description": "Give up after this long (default 240)." }
                   }
                 }
@@ -182,8 +148,8 @@ internal static class QuestionableTools
             Handler = async (args, ct) =>
             {
                 var quest = args.String("quest");
-                var tribeQuery = args.String("tribe");
-                if (quest is null == tribeQuery is null) throw new ToolException("Give either 'quest' or 'tribe'.");
+                var tribeNames = TribeNames(args);
+                if (quest is null == (tribeNames.Count == 0)) throw new ToolException("Give either 'quest' or 'tribes'.");
                 var timeout = TimeSpan.FromMinutes(args.Int("timeout_minutes", 240, 5, 1440));
                 if (quest is not null)
                 {
@@ -195,9 +161,8 @@ internal static class QuestionableTools
                         return plan.Quests;
                     }, timeout, ct).ConfigureAwait(false);
                 }
-                var tribe = await Game.RunLoggedIn(() => { RequireLoaded(); return FindTribe(tribeQuery!); }).ConfigureAwait(false);
-                var result = await Run(() => PlanTribe(tribe.Id), timeout, ct).ConfigureAwait(false);
-                return new { result.done, reputation = await Game.Run(() => TribeRank(tribe.Id)).ConfigureAwait(false), result.workarounds };
+                var tribes = await Game.RunLoggedIn(() => { RequireLoaded(); return tribeNames.Select(FindTribe).DistinctBy(t => t.Id).ToList(); }).ConfigureAwait(false);
+                return await RunDailies(tribes, timeout, ct).ConfigureAwait(false);
             },
         };
 
@@ -267,7 +232,7 @@ internal static class QuestionableTools
         var stopArmed = false;
         // The quests the stop flag was set for, so each is logged once, also across rounds.
         var armedQuests = new HashSet<uint>();
-        var skips = new StepSkips();
+        var look = new RunLook(workarounds);
         try
         {
             while (true)
@@ -317,12 +282,9 @@ internal static class QuestionableTools
 
                 var ids = batch.Select(q => q.QuestionableId).ToHashSet();
                 DateTime? elsewhereSince = null;
-                var stopped = new QuestionableStop();
-                var stall = new StallWatch(StallLimit);
+                look.NewRound();
                 // A quest counts as done only when the game's quest state says so on two checks in a row.
                 var turnedIn = new SteadyReading<uint?>(2);
-                // A step Questionable waits at for the player, on two checks in a row.
-                var waiting = new SteadyReading<string>(2);
                 while (true)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -330,21 +292,17 @@ internal static class QuestionableTools
                     await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
                     // The round's last quest: Questionable stops by itself as it is done, before it picks a quest of its own. Set on
                     // every look while it runs, as any stop clears it.
-                    var s = await Game.Run(() =>
+                    var (s, finished, armedNow) = await Game.Run(() =>
                     {
-                        var running = IsRunning();
-                        var current = QuestionableBridge.CurrentQuestId();
-                        return (Done: batch.FirstOrDefault(Finished), Running: running, Current: current,
-                                Position: Svc.Objects.LocalPlayer?.Position ?? default, Busy: Busy(),
-                                Waiting: running && QuestionableBridge.WaitingOnPlayer(), StopKind: running ? null : QuestionableBridge.StopKind(),
-                                Armed: running ? ArmStopAfterRound(batch, noPath, current) : null);
+                        var now = ReadLook();
+                        return (now, batch.FirstOrDefault(Finished), now.Running ? ArmStopAfterRound(batch, noPath, now.Current) : null);
                     }).ConfigureAwait(false);
-                    if (s.Armed is { } armed)
+                    if (armedNow is { } armed)
                     {
                         stopArmed = true;
                         if (armedQuests.Add(armed.Id)) Svc.Log.Information($"[MCP] {armed.Name} is the last quest: Questionable stops once it is done.");
                     }
-                    if (turnedIn.Confirm(s.Done?.Id) is not null && s.Done is { } done)
+                    if (turnedIn.Confirm(finished?.Id) is not null && finished is { } done)
                     {
                         completed.Add(done.Name);
                         break;
@@ -352,41 +310,13 @@ internal static class QuestionableTools
                     // All accepted: plan again, so Questionable gets them back as plain priority quests to do in order.
                     if (accepting.Count > 0 && await Game.Run(() => accepting.All(IsAccepted)).ConfigureAwait(false))
                         break;
-                    var on = batch.FirstOrDefault(q => q.QuestionableId == s.Current) ?? first;
-                    if (s.Waiting)
-                    {
-                        // "Meld any materia on X": Questionable waits for a click on Skip even when X already carries materia.
-                        if (await Game.Run(() => SkipDoneMeld(skips)).ConfigureAwait(false) is { } skipped)
-                        {
-                            Svc.Log.Information($"[MCP] {skipped}");
-                            workarounds.Used(QuestionableWorkarounds.SkipMeldedStep);
-                            stall = new StallWatch(StallLimit);
-                            continue;
-                        }
-                        if (waiting.Confirm(await Game.Run(() => CurrentStep()?.Key ?? "").ConfigureAwait(false)) is not null)
-                            throw new ToolException(await Game.Run(() => WaitsForYou(on)).ConfigureAwait(false));
-                    }
-                    else waiting.Confirm(null);
-                    if (s.Running && stall.Stalled(DateTime.UtcNow, s.Position, s.Busy))
-                    {
-                        var (forPlayer, task) = await Game.Run(() => (QuestionableWait.ForPlayer(false, CurrentStep()?.InteractionType, stalled: true), OnTask())).ConfigureAwait(false);
-                        if (forPlayer) throw new ToolException(await Game.Run(() => WaitsForYou(on)).ConfigureAwait(false));
-                        var note = $"Questionable has not moved for {StallLimit.TotalMinutes:0} minutes on {on.Name}.{task}";
-                        Svc.Log.Information($"[MCP] {note}");
-                        JobManager.Instance?.StepProgress(ToolName, note);
-                        continue;
-                    }
-                    switch (stopped.Next(s.Running, s.Busy, s.StopKind))
+                    var on = (batch.FirstOrDefault(q => q.QuestionableId == s.Current) ?? first).Name;
+                    switch (await look.Judge(s, on).ConfigureAwait(false))
                     {
                         case QuestionableStopAction.Pause:
-                            if (JobManager.Instance?.PauseRunning(ToolName, "You stopped Questionable, so the job is paused; resume_job carries on.") == true)
-                                ct.ThrowIfCancellationRequested();
-                            throw new ToolException($"You stopped Questionable while it was on {on.Name}.");
+                            throw PlayerStopped(on, ct);
                         case QuestionableStopAction.Fail:
-                            var why = await Game.Run(() => QuestionableBridge.StopReason()).ConfigureAwait(false);
-                            throw new ToolException($"Questionable stopped on its own while on {on.Name}" +
-                                                    (why is { Length: > 0 } ? $": \"{why}\"" + (s.StopKind is { Length: > 0 } k && k != "Finished" ? $" ({k})." : ".")
-                                                                            : ". Its window says why (a duty, a level, a step it cannot do)."));
+                            throw new ToolException(await Game.Run(() => StoppedOnItsOwn(on, s.StopKind)).ConfigureAwait(false));
                     }
                     elsewhereSince = s.Current is { Length: > 0 } c && !ids.Contains(c) ? elsewhereSince ?? DateTime.UtcNow : null;
                     if (DateTime.UtcNow - elsewhereSince > TimeSpan.FromSeconds(30))
@@ -464,12 +394,6 @@ internal static class QuestionableTools
         return (target, plan, candidates.Where(q => q.Id != target.Id).ToList());
     }
 
-    private static IReadOnlyList<QuestInfo> PlanTribe(byte tribe)
-    {
-        var quests = TribeQuests(tribe).Select(q => new TribeQuest(q, IsAccepted(q), !IsAccepted(q) && Ready(q)));
-        return TribePlan.Next(quests, Allowances());
-    }
-
     /// <summary>
     /// Sets Questionable's "stop after the current quest" flag for the round's last quest (<see cref="RoundEnd.Arm"/>). The quest it
     /// is set for, or null. Framework thread.
@@ -505,7 +429,7 @@ internal static class QuestionableTools
     }
 
     /// <summary>What to tell the player when Questionable leaves its current step to them. Framework thread.</summary>
-    private static string WaitsForYou(QuestInfo quest)
+    private static string WaitsForYou(string quest)
     {
         var step = CurrentStep();
         var what = step?.InteractionType switch
@@ -514,7 +438,7 @@ internal static class QuestionableTools
             "SinglePlayerDuty" => "a quest battle it cannot run",
             _ => "a step to do by hand",
         };
-        return $"Questionable waits for you on {quest.Name}: {what}" + (step?.Comment is { Length: > 0 } c ? $" (\"{c}\")." : ".") +
+        return $"Questionable waits for you on {quest}: {what}" + (step?.Comment is { Length: > 0 } c ? $" (\"{c}\")." : ".") +
                " Do that step yourself (a duty also with AutoDuty), then start again.";
     }
 
@@ -720,9 +644,9 @@ internal static class QuestionableTools
 
     private static bool IsRunning() => QuestionableBridge.IsRunning();
 
-    private static string Join(IEnumerable<string> names)
+    private static string Join(IEnumerable<string> names, string last = "and")
     {
         var list = names.ToList();
-        return list.Count <= 1 ? string.Join("", list) : string.Join(", ", list.Take(list.Count - 1)) + " and " + list[^1];
+        return list.Count <= 1 ? string.Join("", list) : string.Join(", ", list.Take(list.Count - 1)) + $" {last} " + list[^1];
     }
 }

@@ -54,7 +54,15 @@ public static class QuestionableWorkarounds
         "Questionable waits at the step until you press Skip.",
         "16.0.0.8");
 
-    public static IReadOnlyList<Workaround> All { get; } = [CloseBlockingWindow, SkipMeldedStep];
+    // Do dailies does a society's open story quests before its dailies, the nearer giver's first (DailiesPlan.Choose orders them by
+    // travel), also two that shut each other out for good (QuestLock both ways: the Qitari's Third Stela, A Famine for Fishmen or
+    // A Feast for Fishmen). PreviewDailies lists both among its RankUps.
+    public static readonly Workaround LeaveStoryChoice = new("leave_story_choice",
+        "Holds back an allied society whose open story quests include a choice between quests that shut each other out, such as the Qitari stelae, so the choice is yours.",
+        "Do dailies takes the quest of whichever giver is nearer, a permanent story choice.",
+        "16.0.0.8");
+
+    public static IReadOnlyList<Workaround> All { get; } = [CloseBlockingWindow, SkipMeldedStep, LeaveStoryChoice];
 }
 
 /// <summary>What XIV MCP does where Satisfier falls short in custom deliveries with player_ranks_up (deliver_custom_delivery and the jobs that run it).</summary>

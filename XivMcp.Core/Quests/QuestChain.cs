@@ -108,27 +108,6 @@ public static class QuestionablePriority
     }
 }
 
-/// <summary>An allied society quest and where it stands today: accepted, or offered and ready to accept.</summary>
-public sealed record TribeQuest(QuestInfo Quest, bool Accepted, bool Ready);
-
-/// <summary>Which allied society quests to do next.</summary>
-public static class TribePlan
-{
-    /// <summary>
-    /// Accepted quests first (they are under way, and accepted dailies already used their allowance), then the rank-up and story
-    /// quests that are ready (a full reputation bar gains nothing more until the rank-up is done; they need no allowance), then the
-    /// day's dailies, as many as the allowances left allow.
-    /// </summary>
-    public static IReadOnlyList<QuestInfo> Next(IEnumerable<TribeQuest> quests, int allowances)
-    {
-        var all = quests.ToList();
-        var accepted = all.Where(q => q.Accepted).Select(q => q.Quest);
-        var story = all.Where(q => !q.Accepted && q.Ready && !q.Quest.Repeatable).Select(q => q.Quest).OrderBy(q => q.SocietyRank).ThenBy(q => q.Id);
-        var dailies = all.Where(q => !q.Accepted && q.Ready && q.Quest.Repeatable).Select(q => q.Quest).OrderBy(q => q.Id).Take(Math.Max(0, allowances));
-        return [.. accepted, .. story, .. dailies];
-    }
-}
-
 /// <summary>Picking one quest out of a list by what the player calls it.</summary>
 public static class QuestMatch
 {
