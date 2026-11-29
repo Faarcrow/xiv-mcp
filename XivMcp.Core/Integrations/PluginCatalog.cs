@@ -34,6 +34,7 @@ public static class PluginCatalog
         new("TriadBuddy", "TriadBuddy", Official),
         new("Questionable", "Questionable", "https://love.puni.sh/ment.json"),
         new("GatherChill", "Gather & Chill", "https://puni.sh/api/repository/ice"),
+        new("MappingTheRealm", "MappingTheRealm", "https://puni.sh/api/repository/knightmore"),
         // Saucy uses these for features XIV MCP does not drive (GATE movement, pausing for retainers).
         new("BossMod", "Boss Mod", "https://puni.sh/api/repository/veyn"),
         new("AutoRetainer", "AutoRetainer", "https://love.puni.sh/ment.json"),

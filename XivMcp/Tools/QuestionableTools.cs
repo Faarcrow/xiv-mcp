@@ -4,7 +4,6 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
-using Dalamud.Game.Chat;
 using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
@@ -21,8 +20,10 @@ namespace XivMcp.Tools;
 /// Questing with Questionable (integration "Questionable"): a quest with the quests it needs first, the day's allied society
 /// quests with the rank-up quests once the reputation bar is full, and the main scenario. XIV MCP works out what to do from the
 /// game's Quest sheet, hands it to Questionable as its priority list (the player's own list is put back afterwards) and watches
-/// until it is done. Stopping waits for a fight to end first. Questionable's IPC: IsRunning, GetCurrentQuestId, StartQuest,
-/// IsQuestComplete, IsReadyToAcceptQuest, IsQuestAccepted, IsQuestLockedReason, Clear/Add/Import/ExportQuestPriority and Stop.
+/// until it is done. Stopping waits for a fight to end first. Questionable 16 and newer, only through its IPC: IsRunning,
+/// GetCurrentQuestId, StartQuest, IsReadyToAcceptQuest, IsQuestLockedReason, HasQuestPath, Clear/Add/Import/ExportQuestPriority,
+/// MarkAcceptOnly, SetStopAfterCurrentQuest, GetStopKind, GetStopReason, IsWaitingOnPlayer, GetCurrentStepData, SkipStep,
+/// GetCurrentTask, GetRemainingTasks and Stop.
 /// </summary>
 internal static class QuestionableTools
 {
@@ -49,8 +50,9 @@ internal static class QuestionableTools
                           "for each quest, and lets Questionable do them in order (accepting, walking, talking, fighting with its combat " +
                           "module). Stops when the quest is complete. Follow it with get_job; stop_questing or cancel_job stops it (after a " +
                           "fight). Questionable's own priority list is put back afterwards. Quests Questionable has no path for are named before " +
-                          "starting. When Questionable reaches a step it leaves to the player (a duty it cannot run, a solo duty, something " +
-                          "by hand), the job fails with what Questionable said; when it stops making progress, it is started again.",
+                          "starting. When Questionable reaches a step it leaves to the player (a duty it cannot run, a quest battle, something " +
+                          "by hand), the job fails and names the step; when the player stops Questionable, the job is paused; when Questionable " +
+                          "stops on its own, the job fails with Questionable's reason.",
             InputSchema = """
                 {
                   "type": "object",
@@ -134,7 +136,7 @@ internal static class QuestionableTools
                         reputation = rank,
                     };
                 }
-                var unknown = await Game.Run(() => { RefuseWrongJob(plan); return Unsupported(plan); }).ConfigureAwait(false);
+                var unknown = await Game.Run(() => Unsupported(plan)).ConfigureAwait(false);
                 var job = jobs().Start($"Allied society quests: {tribe.Name}",
                     [new JobManager.Step
                     {
@@ -158,12 +160,14 @@ internal static class QuestionableTools
             Description = "Does quests with Questionable until they are done: with 'quest', that quest and the quests it needs first; with " +
                           "'tribe', the day's quests of an allied society (rank-up quests included). A quest counts as completed only when " +
                           "the game's quest state shows it turned in (out of the journal, completed) on two checks in a row. Looks again after each quest. Gives " +
-                          "Questionable the quests as its priority list (its own list is put back afterwards) and stops it when done, after a " +
-                          "fight; on the last quest it gives Questionable for the current job, it turns on Questionable's stop-after-this-quest, " +
-                          "so Questionable stops as that quest is done instead of going on to a quest of its own. Starts Questionable again when the character stands still for 2 minutes (at most 3 times). Fails when Questionable stops on its own, waits for the player (a duty, a solo duty, a step by hand) or turns to another quest. " +
-                          "Where Questionable falls short (the job to accept a quest on, a step already done, a prompt it leaves open) it steps in; " +
-                          "the result's 'workarounds' names Questionable's version and the workarounds used. Meant as a job step; complete_quest and " +
-                          "do_tribe_dailies start it.",
+                          "Questionable the quests as its priority list (its own list is put back afterwards), has it accept several quests that " +
+                          "are ready at once before doing them, and stops it when done, after a fight; on the last quest it turns on Questionable's " +
+                          "stop-after-this-quest, so Questionable stops as that quest is done instead of going on to a quest of its own. Pauses " +
+                          "the job when the player stops Questionable. Fails when Questionable stops on its own (with its reason), waits for the " +
+                          "player (a duty, a quest battle, a step by hand) or turns to another quest; when the character stands still for 2 " +
+                          "minutes, the job's log says so and names Questionable's task. Where Questionable falls short (a step already done, a " +
+                          "window left open) it steps in; the result's 'workarounds' names Questionable's version and the workarounds used. Needs " +
+                          "Questionable 16 or newer. Meant as a job step; complete_quest and do_tribe_dailies start it.",
             InputSchema = """
                 {
                   "type": "object",
@@ -246,6 +250,8 @@ internal static class QuestionableTools
 
     private sealed record RunResult(bool done, List<string> completed, WorkaroundReport workarounds);
 
+    private const string ToolName = "do_quests";
+
     /// <summary>
     /// Gives Questionable the planned quests and watches it, planning again whenever one of them is done, until nothing is left.
     /// Its priority list is put back and it is stopped (after a fight) at the end, however the run ends. Where Questionable falls
@@ -257,9 +263,8 @@ internal static class QuestionableTools
         var backup = await Game.Run(() => Ipc<string>("ExportQuestPriority")).ConfigureAwait(false);
         var completed = new List<string>();
         var workarounds = new WorkaroundLog(PluginId, await Game.Run(() => PluginCompat.Version(PluginId)).ConfigureAwait(false));
-        using var chat = new QuestionableChat();
         var stopArmed = false;
-        // The quests the stop flag was set for, so each counts once in the workarounds, also across rounds.
+        // The quests the stop flag was set for, so each is logged once, also across rounds.
         var armedQuests = new HashSet<uint>();
         var skips = new StepSkips();
         try
@@ -269,30 +274,18 @@ internal static class QuestionableTools
                 var quests = await Game.Run(plan).ConfigureAwait(false);
                 if (quests.Count == 0) return new RunResult(true, completed, workarounds.Report());
 
-                var (first, job, accepted, noPath) = await Game.Run(() =>
+                var (first, noPath) = await Game.Run(() =>
                 {
-                    RefuseWrongJob(quests);
                     var noPath = Unsupported(quests).Select(q => q.Id).ToHashSet();
                     var next = quests.FirstOrDefault(q => !noPath.Contains(q.Id))
                                ?? throw new ToolException($"Questionable has no path for {Join(quests.Select(q => q.Name))}.");
-                    if (!IsAccepted(next) && !Ipc<string, bool>("IsReadyToAcceptQuest", next.QuestionableId))
+                    if (!IsAccepted(next) && !Ready(next))
                     {
                         var (_, reason) = Ipc<string, (bool, string)>("IsQuestLockedReason", next.QuestionableId);
                         throw new ToolException($"{next.Name} cannot be accepted yet" + (reason.Length > 0 ? $" ({reason})." : ".") + LevelWarning([next]));
                     }
-                    // Quests remember the job they were accepted on, and Questionable picks it without looking at levels (see
-                    // QuestionableWorkarounds.PickJob): accept on one that can do it.
-                    var job = IsAccepted(next) ? QuestJobs.ForAccepted(AcceptedJob(next) ?? 0, Gearsets.CurrentJob(), GearsetJobs()) : JobFor(next)
-                              ?? throw new ToolException($"No gearset is saved for a job that can do {next.Name} ({JobNames(next.Jobs)}).");
-                    return (next, job, IsAccepted(next), noPath);
+                    return (next, noPath);
                 }).ConfigureAwait(false);
-
-                if (job != await Game.Run(Gearsets.CurrentJob).ConfigureAwait(false))
-                {
-                    await StopAfterFight(ct).ConfigureAwait(false);
-                    await Gearsets.Switch(await Game.Run(() => JobAbbreviation(job)).ConfigureAwait(false), ct).ConfigureAwait(false);
-                    workarounds.Used(accepted ? QuestionableWorkarounds.BackToAcceptedJob : QuestionableWorkarounds.PickJob);
-                }
 
                 // A window that holds the character (the retainer list AutoRetainer's retainer sense opens at a bell, a shop) keeps
                 // Questionable from teleporting: it then waits forever. Close it first.
@@ -302,122 +295,96 @@ internal static class QuestionableTools
                     workarounds.Used(QuestionableWorkarounds.CloseBlockingWindow);
                 }
 
-                // Only the quests this job can do: the others come in a later round, after switching.
+                // Questionable picks the job for each quest itself, so it gets every quest at once.
                 var (batch, accepting) = await Game.Run(() =>
                 {
-                    var current = Gearsets.CurrentJob();
-                    var mine = quests.Where(q => q.Id == first.Id || (IsAccepted(q) ? true : JobFor(q) == current)).ToList();
+                    var all = quests.Where(q => !noPath.Contains(q.Id)).ToList();
                     Ipc<bool>("ClearQuestPriority");
-                    foreach (var q in mine) Ipc<string, bool>("AddQuestPriority", q.QuestionableId);
-                    // Several quests ready at once (the day's allied society quests, often three from one NPC): accept them all
-                    // first, as Questionable's "Accept all quests" does, then do them, instead of walking back for each.
-                    var together = QuestBatch.AcceptTogether(mine, q => !IsAccepted(q) && Ready(q));
-                    IReadOnlyList<QuestInfo> flagged = together.Count > 0 && MarkAcceptOnly(together) ? together : [];
-                    var start = flagged.FirstOrDefault() ?? first;
+                    foreach (var q in all) Ipc<string, bool>("AddQuestPriority", q.QuestionableId);
+                    // Several quests ready at once (the day's allied society quests, often three from one NPC): Questionable accepts the
+                    // ones flagged accept-only first, as its journal's "Accept all quests" does, instead of walking back for each. It does
+                    // not do them while flagged: once all are accepted the round ends, and the next one gives them back unflagged.
+                    var together = QuestBatch.AcceptTogether(all, q => !IsAccepted(q) && Ready(q))
+                                             .Where(q => Ipc<string, bool>("MarkAcceptOnly", q.QuestionableId)).ToList();
+                    var start = together.FirstOrDefault() ?? first;
                     if (!IsRunning() && !Ipc<string, bool>("StartQuest", start.QuestionableId))
                         throw new ToolException($"Questionable did not start {start.Name}.");
-                    return (mine, flagged);
+                    return (all, together);
                 }).ConfigureAwait(false);
-                if (accepting.Count > 0) workarounds.Used(QuestionableWorkarounds.AcceptTogether);
 
                 var ids = batch.Select(q => q.QuestionableId).ToHashSet();
                 DateTime? elsewhereSince = null;
-                var stopped = new QuestionableStop(MaxRestarts);
+                var stopped = new QuestionableStop();
                 var stall = new StallWatch(StallLimit);
                 // A quest counts as done only when the game's quest state says so on two checks in a row.
                 var turnedIn = new SteadyReading<uint?>(2);
-                var restarts = 0;
+                // A step Questionable waits at for the player, on two checks in a row.
+                var waiting = new SteadyReading<string>(2);
                 while (true)
                 {
                     ct.ThrowIfCancellationRequested();
                     if (DateTime.UtcNow > until) throw new ToolException($"Not done after {timeout.TotalMinutes:0} minutes; stopped while on {first.Name}.");
                     await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
                     // The round's last quest: Questionable stops by itself as it is done, before it picks a quest of its own. Set on
-                    // every look while it runs, as any stop (a restart, a stop of its own) clears it.
+                    // every look while it runs, as any stop clears it.
                     var s = await Game.Run(() =>
                     {
                         var running = IsRunning();
                         var current = Ipc<string?>("GetCurrentQuestId");
                         return (Done: batch.FirstOrDefault(Finished), Running: running, Current: current,
                                 Position: Svc.Objects.LocalPlayer?.Position ?? default, Busy: Busy(),
+                                Waiting: running && Ipc<bool>("IsWaitingOnPlayer"), StopKind: running ? null : Ipc<string>("GetStopKind"),
                                 Armed: running ? ArmStopAfterRound(batch, noPath, current) : null);
                     }).ConfigureAwait(false);
                     if (s.Armed is { } armed)
                     {
                         stopArmed = true;
-                        if (armedQuests.Add(armed.Id)) workarounds.Used(QuestionableWorkarounds.StopAfterRound);
+                        if (armedQuests.Add(armed.Id)) Svc.Log.Information($"[MCP] {armed.Name} is the last quest: Questionable stops once it is done.");
                     }
                     if (turnedIn.Confirm(s.Done?.Id) is not null && s.Done is { } done)
                     {
                         completed.Add(done.Name);
-                        // Questionable's "stopping as requested" is no reason to quote in a later error.
-                        chat.Clear();
                         break;
                     }
                     // All accepted: plan again, so Questionable gets them back as plain priority quests to do in order.
                     if (accepting.Count > 0 && await Game.Run(() => accepting.All(IsAccepted)).ConfigureAwait(false))
                         break;
-                    // Questionable can get stuck (walking towards a spot in another zone after a teleport went wrong) while it still
-                    // reports running: starting it again from its current step gets it going.
-                    // A step for the player (a duty it cannot run, a solo duty, something by hand): Questionable waits for it.
-                    // "Meld any materia on X": Questionable waits for a click on Skip even when X already carries materia.
-                    // Handing in an HQ turn-in asks "Do you really want to trade a high-quality item?", which Questionable at times leaves open.
-                    if (await Game.Run(ConfirmHqTurnIn).ConfigureAwait(false))
+                    var on = batch.FirstOrDefault(q => q.QuestionableId == s.Current) ?? first;
+                    if (s.Waiting)
                     {
-                        Svc.Log.Information("[MCP] Confirmed handing in a high-quality item for the quest.");
-                        workarounds.Used(QuestionableWorkarounds.ConfirmHqTurnIn);
-                        stall = new StallWatch(StallLimit);
-                        continue;
+                        // "Meld any materia on X": Questionable waits for a click on Skip even when X already carries materia.
+                        if (await Game.Run(() => SkipDoneMeld(skips)).ConfigureAwait(false) is { } skipped)
+                        {
+                            Svc.Log.Information($"[MCP] {skipped}");
+                            workarounds.Used(QuestionableWorkarounds.SkipMeldedStep);
+                            stall = new StallWatch(StallLimit);
+                            continue;
+                        }
+                        if (waiting.Confirm(await Game.Run(() => CurrentStep()?.Key ?? "").ConfigureAwait(false)) is not null)
+                            throw new ToolException(await Game.Run(() => WaitsForYou(on)).ConfigureAwait(false));
                     }
-                    if (await Game.Run(() => SkipDoneMeld(skips)).ConfigureAwait(false) is { } skipped)
-                    {
-                        Svc.Log.Information($"[MCP] {skipped.Message}");
-                        workarounds.Used(skipped.Workaround);
-                        stall = new StallWatch(StallLimit);
-                        continue;
-                    }
-                    if (chat.Last is { } said && QuestionableMessage.NeedsPlayer(said))
-                        throw new ToolException($"Questionable waits for you: \"{QuestionableMessage.Text(said)}\" Do that step yourself (a duty also with AutoDuty), then start again.");
+                    else waiting.Confirm(null);
                     if (s.Running && stall.Stalled(DateTime.UtcNow, s.Position, s.Busy))
                     {
-                        if (++restarts > MaxRestarts)
-                            throw new ToolException($"Questionable made no progress on {first.Name} after {MaxRestarts} restarts." + chat.Said +
-                                                    await Game.Run(StuckOn).ConfigureAwait(false));
-                        var again = s.Current is { Length: > 0 } cur && ids.Contains(cur) ? cur : first.QuestionableId;
-                        Svc.Log.Information($"[MCP] Questionable made no progress for {StallLimit.TotalMinutes:0} minutes; restarting it on quest {again} ({restarts}/{MaxRestarts}).");
-                        await StopAfterFight(ct).ConfigureAwait(false);
-                        await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
-                        await BackToAcceptedJob(batch.FirstOrDefault(q => q.QuestionableId == again) ?? first, workarounds, ct).ConfigureAwait(false);
-                        await Game.Run(() => Ipc<string, bool>("StartQuest", again)).ConfigureAwait(false);
+                        var (forPlayer, task) = await Game.Run(() => (QuestionableWait.ForPlayer(false, CurrentStep()?.InteractionType, stalled: true), OnTask())).ConfigureAwait(false);
+                        if (forPlayer) throw new ToolException(await Game.Run(() => WaitsForYou(on)).ConfigureAwait(false));
+                        var note = $"Questionable has not moved for {StallLimit.TotalMinutes:0} minutes on {on.Name}.{task}";
+                        Svc.Log.Information($"[MCP] {note}");
+                        JobManager.Instance?.StepProgress(ToolName, note);
                         continue;
                     }
-                    // vnavmesh found no path (in the air, say): from where the character is once landed, it usually does.
-                    if (!s.Running && chat.Last is { } failed && QuestionableMessage.NavigationFailed(failed) && restarts < MaxRestarts)
+                    switch (stopped.Next(s.Running, s.Busy, s.StopKind))
                     {
-                        restarts++;
-                        var again = s.Current is { Length: > 0 } cur && ids.Contains(cur) ? cur : first.QuestionableId;
-                        Svc.Log.Information($"[MCP] Questionable found no path ({QuestionableMessage.Text(failed)}); starting it again on quest {again} ({restarts}/{MaxRestarts}).");
-                        chat.Clear();
-                        var landBy = DateTime.UtcNow.AddSeconds(30);
-                        while (DateTime.UtcNow < landBy && await Game.Run(() => Svc.Condition[ConditionFlag.InFlight]).ConfigureAwait(false))
-                            await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
-                        await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
-                        await Game.Run(() => Ipc<string, bool>("StartQuest", again)).ConfigureAwait(false);
-                        continue;
+                        case QuestionableStopAction.Pause:
+                            if (JobManager.Instance?.PauseRunning(ToolName, "You stopped Questionable, so the job is paused; resume_job carries on.") == true)
+                                ct.ThrowIfCancellationRequested();
+                            throw new ToolException($"You stopped Questionable while it was on {on.Name}.");
+                        case QuestionableStopAction.Fail:
+                            var why = await Game.Run(() => Ipc<string>("GetStopReason")).ConfigureAwait(false);
+                            throw new ToolException($"Questionable stopped on its own while on {on.Name}" +
+                                                    (why is { Length: > 0 } ? $": \"{why}\"" + (s.StopKind is { Length: > 0 } k && k != "Finished" ? $" ({k})." : ".")
+                                                                            : ". Its window says why (a duty, a level, a step it cannot do)."));
                     }
-                    // Questionable often stops by itself after a craft, a cutscene or a dialogue choice although the quest goes on.
-                    var verdict = stopped.Next(DateTime.UtcNow, s.Running, s.Busy);
-                    if (verdict == QuestionableStopAction.Restart)
-                    {
-                        var again = s.Current is { Length: > 0 } cur && ids.Contains(cur) ? cur : first.QuestionableId;
-                        Svc.Log.Information($"[MCP] Questionable stopped by itself; starting it again on quest {again}.");
-                        await BackToAcceptedJob(batch.FirstOrDefault(q => q.QuestionableId == again) ?? first, workarounds, ct).ConfigureAwait(false);
-                        await Game.Run(() => Ipc<string, bool>("StartQuest", again)).ConfigureAwait(false);
-                        stall = new StallWatch(StallLimit);
-                        continue;
-                    }
-                    if (verdict == QuestionableStopAction.Fail)
-                        throw new ToolException($"Questionable stopped on its own while on {first.Name}." + (chat.Said is { Length: > 0 } why ? why : " Its window says why (a duty, a level, a step it cannot do)."));
                     elsewhereSince = s.Current is { Length: > 0 } c && !ids.Contains(c) ? elsewhereSince ?? DateTime.UtcNow : null;
                     if (DateTime.UtcNow - elsewhereSince > TimeSpan.FromSeconds(30))
                         throw new ToolException($"Questionable turned to another quest ({s.Current}) instead of {first.Name}, so it was stopped.");
@@ -431,7 +398,8 @@ internal static class QuestionableTools
             {
                 if (!Loaded) return true;
                 // Questionable clears the flag when it stops; set while it was stopped, it would outlast the run.
-                if (stopArmed) StopAfterCurrentQuest(false, "clearing it");
+                if (stopArmed) Ipc<bool, bool>("SetStopAfterCurrentQuest", false);
+                // Also clears the accept-only flags.
                 Ipc<bool>("ClearQuestPriority");
                 if (QuestionablePriority.Decode(backup).Count > 0) Ipc<string, bool>("ImportQuestPriority", backup);
                 return true;
@@ -439,9 +407,8 @@ internal static class QuestionableTools
         }
     }
 
-    /// <summary>How long the character may stand still, not busy, before Questionable is started again, and how often.</summary>
+    /// <summary>How long the character may stand still, not busy, before the job's log says so, and a duty is taken as the player's.</summary>
     private static readonly TimeSpan StallLimit = TimeSpan.FromMinutes(2);
-    private const int MaxRestarts = 3;
 
     /// <summary>Busy in a way that is progress without moving: talking, fighting, a cutscene, a zone change, gathering, crafting.</summary>
     private static bool Busy()
@@ -471,32 +438,6 @@ internal static class QuestionableTools
         return fought;
     }
 
-    /// <summary>Questionable's chat messages while a run lasts: they say why it stops or what it waits for.</summary>
-    private sealed class QuestionableChat : IDisposable
-    {
-        private string? last;
-
-        public QuestionableChat() => Svc.Chat.ChatMessage += OnChat;
-
-        public string? Last => last;
-
-        /// <summary>Forgets the last message, once it was acted on (Questionable started again after it).</summary>
-        public void Clear() => last = null;
-
-        /// <summary>" Questionable said: …", or "" when it said nothing.</summary>
-        public string Said => last is { } l && QuestionableMessage.Text(l) is { } t ? $" Questionable said: \"{t}\"" : "";
-
-        private void OnChat(IChatMessage m)
-        {
-            // Questionable tags its messages "[QST v…]"; with a chat type that has a sender, the tag is the sender.
-            var sender = m.Sender.TextValue;
-            var text = sender.StartsWith("QST", StringComparison.Ordinal) ? $"[{sender}] {m.Message.TextValue}" : m.Message.TextValue;
-            if (QuestionableMessage.Text(text) is not null) last = text;
-        }
-
-        public void Dispose() => Svc.Chat.ChatMessage -= OnChat;
-    }
-
     // ------------------------------------------------------------------ Planning (framework thread)
 
     private static (QuestInfo Target, QuestPlan Plan, List<QuestInfo> Alternatives) PlanQuest(string query)
@@ -517,219 +458,72 @@ internal static class QuestionableTools
     }
 
     /// <summary>
-    /// Flags quests "accept only" in Questionable's priority list, as its journal's "Accept all quests" does: Questionable then
-    /// accepts each of them before doing any. Its IPC has no call for this, so it goes through reflection into Questionable's
-    /// QuestController; false (and the quests are done one after another) when that fails, for example after a Questionable update.
-    /// </summary>
-    private static bool MarkAcceptOnly(IReadOnlyList<QuestInfo> quests)
-    {
-        try
-        {
-            var controller = QuestController();
-            var priority = controller.GetType().GetProperty("PriorityManager", Any)?.GetValue(controller) ?? throw new InvalidOperationException("no PriorityManager");
-            var mark = priority.GetType().GetMethods(Any).FirstOrDefault(m => m.Name == "MarkAcceptOnly" && m.GetParameters().Length == 1)
-                       ?? throw new InvalidOperationException("no MarkAcceptOnly");
-            var elementId = mark.GetParameters()[0].ParameterType;
-            var fromString = elementId.GetMethod("FromString", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, [typeof(string)])
-                             ?? throw new InvalidOperationException("no ElementId.FromString");
-            foreach (var q in quests) mark.Invoke(priority, [fromString.Invoke(null, [q.QuestionableId])]);
-            return true;
-        }
-        catch (Exception e)
-        {
-            Svc.Log.Warning($"[MCP] Questionable's accept-only flag is out of reach ({e.Message}); quests are accepted one after another.");
-            return false;
-        }
-    }
-
-    /// <summary>
     /// Sets Questionable's "stop after the current quest" flag for the round's last quest (<see cref="RoundEnd.Arm"/>). The quest it
     /// is set for, or null. Framework thread.
     /// </summary>
     private static QuestInfo? ArmStopAfterRound(IReadOnlyList<QuestInfo> batch, IReadOnlySet<uint> noPath, string? current)
     {
         var left = RoundEnd.Left(batch, Finished, noPath);
-        return RoundEnd.Arm(left, current, left.Count == 1 && IsAccepted(left[0])) && StopAfterCurrentQuest(true, "setting it") ? left[0] : null;
+        if (!RoundEnd.Arm(left, current, left.Count == 1 && IsAccepted(left[0]))) return null;
+        Ipc<bool, bool>("SetStopAfterCurrentQuest", true);
+        return left[0];
     }
 
-    // Warned about since the flag was last in reach: a Questionable reload can put it out of reach for a moment.
-    private static bool stopFlagOutOfReach;
-
-    /// <summary>
-    /// Questionable's "stop after the current quest" flag (QuestController.StopAfterCurrentQuest, the flag button in its quest window),
-    /// which is not on its IPC: through reflection, like the accept-only flag. False when out of reach, for example after a
-    /// Questionable update; then Questionable goes on as before. Framework thread.
-    /// </summary>
-    private static bool StopAfterCurrentQuest(bool on, string doing)
+    /// <summary>The step Questionable is on, as its IPC's GetCurrentStepData hands it over (Dalamud converts it by the names).</summary>
+    internal sealed class QuestionableStep
     {
-        try
-        {
-            var controller = QuestController();
-            var flag = controller.GetType().GetProperty("StopAfterCurrentQuest", Any) ?? throw new InvalidOperationException("no StopAfterCurrentQuest");
-            if (flag.GetValue(controller) is bool now && now != on) flag.SetValue(controller, on);
-            stopFlagOutOfReach = false;
-            return true;
-        }
-        catch (Exception e)
-        {
-            if (!stopFlagOutOfReach)
-                Svc.Log.Warning($"[MCP] Questionable's stop-after-this-quest flag is out of reach ({e.Message}) while {doing}" +
-                                (on ? "; it may go on to a quest of its own after the last one." : "."));
-            stopFlagOutOfReach = true;
-            return false;
-        }
+        public string QuestId { get; set; } = "";
+        public byte Sequence { get; set; }
+        public int Step { get; set; }
+        public string InteractionType { get; set; } = "";
+        public string? Comment { get; set; }
+
+        public string Key => $"{QuestId}/{Sequence}/{Step}";
     }
 
-    private const System.Reflection.BindingFlags Any =
-        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+    /// <summary>The step Questionable is on, or null without one. Framework thread.</summary>
+    private static QuestionableStep? CurrentStep() => Ipc<QuestionableStep?>("GetCurrentStepData");
 
-    /// <summary>Questionable's QuestController, from its service provider (no IPC covers the task queue or accept-only flags).</summary>
-    private static object QuestController()
-    {
-        var local = DalamudInternals.Find(PluginId);
-        // Dalamud keeps it in LocalPlugin's private "instance" field (typed object); dev plugins derive from LocalPlugin.
-        var plugin = PluginInstance(local) ?? throw new InvalidOperationException("no plugin instance");
-        var services = plugin.GetType().GetField("_serviceProvider", Any)?.GetValue(plugin) as IServiceProvider
-                       ?? throw new InvalidOperationException("no service provider");
-        var controllerType = plugin.GetType().Assembly.GetType("Questionable.Controller.QuestController") ?? throw new InvalidOperationException("no QuestController");
-        return services.GetService(controllerType) ?? throw new InvalidOperationException("QuestController not registered");
-    }
-
-    /// <summary>
-    /// The task Questionable is running and the ones queued after it, as its window would show them if it listed the running one too
-    /// (its "Remaining tasks" leave it out). Null when out of reach.
-    /// </summary>
-    private static object? Tasks()
-    {
-        try
-        {
-            var controller = QuestController();
-            var queue = controller.GetType().GetProperty("TaskQueue", Any)?.GetValue(controller) ?? throw new InvalidOperationException("no TaskQueue");
-            var executor = queue.GetType().GetProperty("CurrentTaskExecutor", Any)?.GetValue(queue);
-            var task = executor?.GetType().GetProperty("CurrentTask", Any)?.GetValue(executor);
-            var remaining = (queue.GetType().GetProperty("RemainingTasks", Any)?.GetValue(queue) as System.Collections.IEnumerable)?.Cast<object>()
-                            .Select(t => t.ToString()).Take(10).ToList();
-            var occupied = controller.GetType().GetField("_gameFunctions", Any)?.GetValue(controller) is { } gf
-                           ? gf.GetType().GetMethod("IsOccupied", Any, Type.EmptyTypes)?.Invoke(gf, null) as bool?
-                           : null;
-            return new { current = task?.ToString(), currentType = task?.GetType().FullName, remaining, occupied };
-        }
-        catch (Exception e)
-        {
-            return new { error = e.Message };
-        }
-    }
-
-    /// <summary>
-    /// The manual steps one run of quests skipped or looked at: the step Skip was last pressed at (pressed once per step), the craft
-    /// step whose Artisan list was last stopped (once per step), and the craft or purchase step looked at last with whether its
-    /// items were owned at the first look. Kept per run, so a later run (the same daily the next day, a retried job) looks at its
-    /// steps afresh.
-    /// </summary>
+    /// <summary>The step Skip was last pressed at, per run of quests (pressed once per step), so a later run looks at its steps afresh.</summary>
     private sealed class StepSkips
     {
         public string? LastSkipped;
-        public string? ListStopped;
-        public readonly OwnedAtStart Owned = new();
     }
 
     /// <summary>
     /// When Questionable waits at a manual "meld materia on X" step and an X in the bags, armoury or worn gear already carries
-    /// materia, presses its Skip (QuestController.Skip(questId, sequence), what its window's Skip button calls) once. Returns the
-    /// workaround and what it did, or null. Framework thread.
+    /// materia, presses its Skip (SkipStep on its IPC) once. Returns what it did, or null. Framework thread.
     /// </summary>
-    private static (Workaround Workaround, string Message)? SkipDoneMeld(StepSkips skips)
+    private static string? SkipDoneMeld(StepSkips skips)
     {
-        try
-        {
-            if (!Loaded) return null;
-            var controller = QuestController();
-            var progress = controller.GetType().GetProperty("CurrentQuest", Any)?.GetValue(controller);
-            if (progress is null) return null;
-            var quest = progress.GetType().GetProperty("Quest", Any)?.GetValue(progress);
-            var sequence = progress.GetType().GetProperty("Sequence", Any)?.GetValue(progress) as byte?;
-            var stepIndex = progress.GetType().GetProperty("Step", Any)?.GetValue(progress) as int?;
-            if (quest is null || sequence is null || stepIndex is null) return null;
-            var seq = quest.GetType().GetMethod("FindSequence", Any)?.Invoke(quest, [sequence.Value]);
-            var step = seq?.GetType().GetMethod("FindStep", Any)?.Invoke(seq, [stepIndex.Value]);
-            if (step is null) return null;
-            var type = step.GetType().GetProperty("InteractionType", Any)?.GetValue(step)?.ToString();
-            var comment = step.GetType().GetProperty("Comment", Any)?.GetValue(step) as string;
-            var questId = quest.GetType().GetProperty("Id", Any)?.GetValue(quest);
-            var key = $"{questId}/{sequence}/{stepIndex}";
-            if (key == skips.LastSkipped || questId is null) return null;
-            (Workaround, string) done;
-            if (XivMcp.Quests.ManualStep.MeldItem(type, comment) is { } itemName)
-            {
-                if (!HasMelded(itemName)) return null;
-                done = (QuestionableWorkarounds.SkipMeldedStep, $"Questionable waited for \"{comment}\"; {itemName} already carries materia, so its step was skipped.");
-            }
-            else if (CraftStepDone(step, type, key, skips) is { } crafted)
-            {
-                // Questionable's own step: the Artisan list was stopped, and Questionable finishes the step without a skip.
-                if (!crafted.Skip) return (QuestionableWorkarounds.SkipOwnedItemsStep, crafted.Message);
-                done = (QuestionableWorkarounds.SkipOwnedItemsStep, crafted.Message);
-            }
-            else return null;
-            var skip = controller.GetType().GetMethods(Any).FirstOrDefault(m => m.Name == "Skip" && m.GetParameters().Length == 2);
-            if (skip is null) return null;
-            skip.Invoke(controller, [questId, sequence.Value]);
-            skips.LastSkipped = key;
-            return done;
-        }
-        catch (Exception e)
-        {
-            Svc.Log.Debug($"[MCP] Checking Questionable's manual step failed: {e.Message}");
-            return null;
-        }
+        if (CurrentStep() is not { } step || step.Key == skips.LastSkipped) return null;
+        if (ManualStep.MeldItem(step.InteractionType, step.Comment) is not { } itemName || !HasMelded(itemName)) return null;
+        if (!Ipc<bool>("SkipStep")) return null;
+        skips.LastSkipped = step.Key;
+        return $"Questionable waited for \"{step.Comment}\"; {itemName} already carries materia, so its step was skipped.";
     }
 
-    /// <summary>
-    /// A craft or purchase step whose items are in the bags (<see cref="OwnedAtStart"/>). Owned when the step started: stops the
-    /// Artisan list Questionable started for a craft (it would craft the quest's items again), and the step is to be skipped. Made
-    /// during the step: the step is Questionable's, which finishes it, so only an Artisan list still running for it is stopped (it
-    /// would go on to the quest's other turn-ins), once. Returns what to log and whether to skip; null when there is nothing to do.
-    /// Framework thread.
-    /// </summary>
-    private static unsafe (string Message, bool Skip)? CraftStepDone(object step, string? type, string key, StepSkips skips)
+    /// <summary>What to tell the player when Questionable leaves its current step to them. Framework thread.</summary>
+    private static string WaitsForYou(QuestInfo quest)
     {
-        if (!XivMcp.Quests.CraftStep.Covers(type)) return null;
-        var itemId = step.GetType().GetProperty("ItemId", Any)?.GetValue(step) as uint?;
-        var count = step.GetType().GetProperty("ItemCount", Any)?.GetValue(step) as int?;
-        var quality = step.GetType().GetProperty("ItemQuality", Any)?.GetValue(step)?.ToString();
-        if (itemId is not { } id || id == 0) return null;
-        var im = FFXIVClientStructs.FFXIV.Client.Game.InventoryManager.Instance();
-        var nq = im->GetInventoryItemCount(id, false, false);
-        var hq = im->GetInventoryItemCount(id, true, false);
-        var craft = type == XivMcp.Quests.CraftStep.Craft;
-        switch (skips.Owned.Next(key, XivMcp.Quests.CraftStep.IsDone(type, count, nq, hq, quality)))
+        var step = CurrentStep();
+        var what = step?.InteractionType switch
         {
-            case OwnedItemsAction.Skip:
-                if (craft && (CraftGatherTools.Ipc("Artisan.IsListRunning") == true || CraftGatherTools.Ipc("Artisan.IsBusy") == true))
-                    CraftGatherTools.StopArtisan();
-                return ($"Questionable's {(craft ? "craft" : "purchase")} step for {count}x {Items.Name(id)} was skipped: the bags already hold {nq + hq}.", true);
-            // Questionable's own craft for the step bounds what it asks Artisan for by what the bags hold; only the list does not.
-            case OwnedItemsAction.StopList when craft && key != skips.ListStopped && CraftGatherTools.Ipc("Artisan.IsListRunning") == true:
-                CraftGatherTools.StopArtisan();
-                skips.ListStopped = key;
-                return ($"The bags hold the {count}x {Items.Name(id)} of Questionable's craft step, so the Artisan list it started was stopped; Questionable finishes the step.", false);
-            default:
-                return null;
-        }
+            "Duty" => "a duty it cannot run",
+            "SinglePlayerDuty" => "a quest battle it cannot run",
+            _ => "a step to do by hand",
+        };
+        return $"Questionable waits for you on {quest.Name}: {what}" + (step?.Comment is { Length: > 0 } c ? $" (\"{c}\")." : ".") +
+               " Do that step yourself (a duty also with AutoDuty), then start again.";
     }
 
-    /// <summary>
-    /// During a quest conversation, answers "Do you really want to trade a high-quality item?" with Yes: the quest asks for the
-    /// item (often HQ), and the prompt otherwise stays up until the turn-in times out. Framework thread.
-    /// </summary>
-    private static unsafe bool ConfirmHqTurnIn()
+    /// <summary>" Its task: X (next: …)." for a message, or "" when it runs none.</summary>
+    private static string OnTask()
     {
-        if (!Svc.Condition[ConditionFlag.OccupiedInQuestEvent] || !GameWindows.Ready("SelectYesno")) return false;
-        var yesno = GameWindows.Addon("SelectYesno");
-        var prompts = GameWindows.Texts(TradeTools.HighQualityPrompt);
-        if (!GameWindows.AllTexts(yesno).Any(t => prompts.Any(p => t.StartsWith(p, StringComparison.OrdinalIgnoreCase)))) return false;
-        RetainerUi.Fire(yesno, true, 0);
-        return true;
+        var task = Ipc<string>("GetCurrentTask");
+        var next = Ipc<List<string>>("GetRemainingTasks").FirstOrDefault();
+        return task is { Length: > 0 } ? $" Its task: {task}" + (next is null ? "." : $" (next: {next}).")
+             : next is null ? "" : $" It has no task running (next: {next}).";
     }
 
     /// <summary>Whether a piece of gear of that name (bags, armoury, worn) has materia melded. Framework thread.</summary>
@@ -761,120 +555,13 @@ internal static class QuestionableTools
         return false;
     }
 
-    /// <summary>" It was stuck on task X (next: …)." for an error message, or nothing when the task is out of reach.</summary>
-    private static string StuckOn()
-    {
-        try
-        {
-            var controller = QuestController();
-            var queue = controller.GetType().GetProperty("TaskQueue", Any)?.GetValue(controller);
-            var executor = queue?.GetType().GetProperty("CurrentTaskExecutor", Any)?.GetValue(queue);
-            var task = executor?.GetType().GetProperty("CurrentTask", Any)?.GetValue(executor);
-            var next = (queue?.GetType().GetProperty("RemainingTasks", Any)?.GetValue(queue) as System.Collections.IEnumerable)?.Cast<object>().FirstOrDefault();
-            return task is null ? next is null ? "" : $" It had no task running (next: {next})."
-                                : $" It was stuck on its task {task}" + (next is null ? "." : $" (next: {next}).");
-        }
-        catch
-        {
-            return "";
-        }
-    }
-
-    private static object? PluginInstance(object local)
-    {
-        for (var t = local.GetType(); t != null; t = t.BaseType)
-            if (t.GetField("instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly) is { } field)
-                return field.GetValue(local);
-        return null;
-    }
-
-    /// <summary>Gathering quests accepted as Fisher cannot be finished: Questionable gathers them as Miner or Botanist.</summary>
-    private static void RefuseWrongJob(IEnumerable<QuestInfo> quests)
-    {
-        var wrong = quests.Where(q => AcceptedJob(q) is { } j && QuestJobs.AcceptedAsFisherInstead(q.Jobs, j)).ToList();
-        if (wrong.Count > 0)
-            throw new ToolException($"{Join(wrong.Select(q => q.Name))} {(wrong.Count == 1 ? "was" : "were")} accepted as Fisher, but Questionable only does " +
-                                    $"{(wrong.Count == 1 ? "it" : "them")} as Miner or Botanist. Abandon {(wrong.Count == 1 ? "it" : "them")} in the journal and start again.");
-    }
-
-    /// <summary>The job to accept a quest on (the current one when it may), or null when no gearset fits.</summary>
-    private static uint? JobFor(QuestInfo q) =>
-        q.Jobs.Count == 0 ? Gearsets.CurrentJob() : QuestJobs.Pick(q.Jobs, Gearsets.CurrentJob(), GearsetJobs(), q.Level);
-
-    private static unsafe List<JobOption> GearsetJobs()
-    {
-        var levels = PlayerState.Instance()->ClassJobLevels.ToArray();
-        var jobs = Svc.Data.GetExcelSheet<ClassJob>();
-        return Gearsets.All().Where(s => s.MissingItems == 0)
-                       .Select(s => new JobOption(s.JobId, jobs.GetRowOrDefault(s.JobId) is { ExpArrayIndex: >= 0 and var i } && i < levels.Length ? levels[i] : 0))
-                       .ToList();
-    }
-
-    /// <summary>
-    /// Switches back to the job an accepted quest was accepted on when the character is on another one (a craft step's Artisan
-    /// list switches crafters), before Questionable is started again: only that job can turn the quest in.
-    /// </summary>
-    private static async Task BackToAcceptedJob(QuestInfo quest, WorkaroundLog workarounds, CancellationToken ct)
-    {
-        var (job, current) = await Game.Run(() => (Job: IsAccepted(quest) ? QuestJobs.ForAccepted(AcceptedJob(quest) ?? 0, Gearsets.CurrentJob(), GearsetJobs()) : Gearsets.CurrentJob(),
-                                                   Current: Gearsets.CurrentJob())).ConfigureAwait(false);
-        if (job == current) return;
-        Svc.Log.Information($"[MCP] {quest.Name} was accepted as {await Game.Run(() => JobAbbreviation(job)).ConfigureAwait(false)}; switching back before Questionable goes on.");
-        await StopAfterFight(ct).ConfigureAwait(false);
-        await Gearsets.Switch(await Game.Run(() => JobAbbreviation(job)).ConfigureAwait(false), ct).ConfigureAwait(false);
-        workarounds.Used(QuestionableWorkarounds.BackToAcceptedJob);
-    }
-
-    /// <summary>The job a quest was accepted on, or null when it is not accepted.</summary>
-    private static unsafe uint? AcceptedJob(QuestInfo q)
-    {
-        foreach (ref var w in QuestManager.Instance()->NormalQuests)
-            if (w.QuestId == (ushort)(q.Id & 0xFFFF)) return w.AcceptClassJob;
-        return null;
-    }
-
-    private static string JobAbbreviation(uint job) => Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(job)?.Abbreviation.ExtractText() ?? job.ToString();
-
-    private static string JobNames(IEnumerable<uint> jobs) => string.Join(", ", jobs.Select(JobAbbreviation));
-
-    /// <summary>The jobs a quest's ClassJobCategory allows: the sheet has a column per class and job, named by its abbreviation.</summary>
-    private static readonly Dictionary<uint, List<uint>> AllowedByCategory = [];
-
-    private static List<uint> AllowedJobs(ClassJobCategory category)
-    {
-        if (AllowedByCategory.TryGetValue(category.RowId, out var known)) return known;
-        var allowed = new List<uint>();
-        foreach (var job in Svc.Data.GetExcelSheet<ClassJob>())
-        {
-            if (job.RowId == 0) continue;
-            if (typeof(ClassJobCategory).GetProperty(job.Abbreviation.ExtractText()) is { PropertyType: var t } p && t == typeof(bool) && (bool)p.GetValue(category)!)
-                allowed.Add(job.RowId);
-        }
-        return AllowedByCategory[category.RowId] = allowed;
-    }
-
     private static void Refuse(IReadOnlyList<string> problems)
     {
         if (problems.Count > 0) throw new ToolException(string.Join(" ", problems));
     }
 
-    /// <summary>The planned quests Questionable has no path for: added to an empty priority list, they do not show up in it.</summary>
-    private static List<QuestInfo> Unsupported(IReadOnlyList<QuestInfo> quests)
-    {
-        var backup = Ipc<string>("ExportQuestPriority");
-        try
-        {
-            Ipc<bool>("ClearQuestPriority");
-            foreach (var q in quests) Ipc<string, bool>("AddQuestPriority", q.QuestionableId);
-            var queued = QuestionablePriority.Decode(Ipc<string>("ExportQuestPriority")).ToHashSet();
-            return quests.Where(q => !queued.Contains(q.QuestionableId)).ToList();
-        }
-        finally
-        {
-            Ipc<bool>("ClearQuestPriority");
-            if (QuestionablePriority.Decode(backup).Count > 0) Ipc<string, bool>("ImportQuestPriority", backup);
-        }
-    }
+    /// <summary>The planned quests Questionable has no path for.</summary>
+    private static List<QuestInfo> Unsupported(IReadOnlyList<QuestInfo> quests) => quests.Where(q => !KnownToQuestionable(q.Id)).ToList();
 
     private static List<string>? Duties(IReadOnlyList<QuestInfo> quests)
     {
@@ -907,7 +594,6 @@ internal static class QuestionableTools
         Society = (byte)q.BeastTribe.RowId,
         SocietyRank = (byte)q.BeastReputationRank.RowId,
         Repeatable = q.IsRepeatable,
-        Jobs = q.ClassJobCategory0.ValueNullable is { } c && c.RowId > 1 ? AllowedJobs(c) : [],
     };
 
     /// <summary>Quests by id (the sheet row, or the quest number) or name: exact names first, else names containing the text.</summary>
@@ -964,13 +650,8 @@ internal static class QuestionableTools
 
     private static bool Ready(QuestInfo q) => Ipc<string, bool>("IsReadyToAcceptQuest", q.QuestionableId);
 
-    /// <summary>Whether Questionable has a path for a quest: for quests it does not know, it reports them locked without a reason.</summary>
-    private static bool KnownToQuestionable(uint id)
-    {
-        var questionableId = (id & 0xFFFF).ToString();
-        var (locked, reason) = Ipc<string, (bool, string)>("IsQuestLockedReason", questionableId);
-        return !locked || reason.Length > 0;
-    }
+    /// <summary>Whether Questionable has a path for a quest.</summary>
+    private static bool KnownToQuestionable(uint id) => Ipc<string, bool>("HasQuestPath", (id & 0xFFFF).ToString());
 
     private static unsafe QuestInfo? NextMainScenarioQuest()
     {
@@ -993,6 +674,8 @@ internal static class QuestionableTools
     private static object Status()
     {
         if (!Loaded) return new { loaded = false };
+        RequireLoaded();
+        var running = IsRunning();
         var current = Ipc<string?>("GetCurrentQuestId");
         var priority = QuestionablePriority.Decode(Ipc<string>("ExportQuestPriority"));
         var tribes = Svc.Data.GetExcelSheet<BeastTribe>().Where(t => t.RowId != 0)
@@ -1002,8 +685,9 @@ internal static class QuestionableTools
         return new
         {
             loaded = true,
-            running = IsRunning(),
-            tasks = Tasks(),
+            running,
+            tasks = new { current = Ipc<string>("GetCurrentTask") is { Length: > 0 } task ? task : null, remaining = Ipc<List<string>>("GetRemainingTasks").Take(10) },
+            lastStop = !running && Ipc<string>("GetStopReason") is { Length: > 0 } reason ? new { kind = Ipc<string>("GetStopKind"), reason } : null,
             currentQuest =current is { Length: > 0 } && ushort.TryParse(current, out var c) && Find(c + 65536u) is { } cq ? Describe(cq) : current,
             priorityList = priority.Select(p => ushort.TryParse(p, out var n) && Find(n + 65536u) is { } q ? q.Name : p),
             nextMainScenarioQuest = NextMainScenarioQuest() is { } msq ? Describe(msq) : null,
@@ -1019,6 +703,8 @@ internal static class QuestionableTools
     private static void RequireLoaded()
     {
         if (!Loaded) throw new ToolException("Questionable is not loaded.");
+        if (PluginCompat.Version(PluginId) is var version && !QuestionableVersion.Supported(version))
+            throw new ToolException($"XIV MCP needs Questionable {QuestionableVersion.Required} or newer; this is Questionable {version}.");
     }
 
     private static bool IsRunning() => Ipc<bool>("IsRunning");

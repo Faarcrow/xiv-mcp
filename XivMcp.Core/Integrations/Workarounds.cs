@@ -39,67 +39,22 @@ public sealed class WorkaroundLog(string pluginId, string? version)
 /// <summary>What XIV MCP does where Questionable falls short while it does quests (do_quests and the jobs that run it).</summary>
 public static class QuestionableWorkarounds
 {
-    // On accepting, Questionable keeps the current job whenever the quest allows it, even below the quest's level, and otherwise
-    // takes the job its settings name or the first allowed job with a gearset (Interact.cs, AcceptQuest).
-    public static readonly Workaround PickJob = new("pick_job",
-        "Before a quest is accepted, switches to a gearset of a job that may do it: your current job when it has the level, else the highest level one, and Miner or Botanist for gathering quests.",
-        "Questionable accepts the quest on your current job when the quest allows it, whatever its level, else on the job its settings name.",
-        "15.756.3.64");
-
-    // Questionable switches back to the accepted job before an interaction only with its SameJobThroughoutQuest setting, which is
-    // off by default (Interact.cs, Configuration.cs).
-    public static readonly Workaround BackToAcceptedJob = new("back_to_accepted_job",
-        "Before Questionable goes on with an accepted quest, switches back to the job it was accepted on, which a craft step can leave.",
-        "Questionable does this only when its setting to switch to the job a quest was accepted with is on, which it is not by default.",
-        "15.756.3.64");
-
     // Seen at a free company bell: AutoRetainer's retainer list was open and Questionable waited for a teleport that never came
-    // (XIV MCP ed3d290). Not traced in Questionable's code.
+    // (XIV MCP ed3d290). Questionable 16 waits while the character is occupied (QuestController, GameFunctions.IsOccupied) and
+    // closes no window it did not open.
     public static readonly Workaround CloseBlockingWindow = new("close_blocking_window",
         "Closes a window that holds your character, such as a shop or the retainer list at a bell, before starting Questionable.",
         "Questionable starts with the window open, and waits when it has to teleport.",
-        "15.756.3.64");
-
-    // Questionable's "Accept all quests" (QuestPriorityManager.MarkAcceptOnly) is not on its IPC, so XIV MCP reaches it through
-    // reflection into QuestController.
-    public static readonly Workaround AcceptTogether = new("accept_together",
-        "Has Questionable accept several quests that are ready at once (often the day's allied society quests from one NPC) before doing any, as its Accept all quests does.",
-        "Questionable accepts and does them one after another, going back to the NPC for each.",
-        "15.756.3.64");
-
-    // Questionable answers this prompt (Addon 102434) only while it runs and is on a quest (YesNoChoiceHandler.HandleTravelYesNo).
-    // The Lance's Lesson and A Winter's Sale were seen stopping at it anyway (XIV MCP 037be68).
-    public static readonly Workaround ConfirmHqTurnIn = new("confirm_hq_turn_in",
-        "Answers Yes when a quest conversation asks whether to hand in a high-quality item.",
-        "Questionable answers it while it runs, but turn-ins were seen stopping at the question.",
-        "15.756.3.64");
+        "16.0.0.8");
 
     // The manual meld steps of the class quests are WaitForManualProgress with no skip condition (e.g. QuestPaths, CRP
-    // 142_The Lance's Lesson.json); Skip is not on Questionable's IPC, so XIV MCP calls QuestController.Skip through reflection.
+    // 142_The Lance's Lesson.json); XIV MCP reads the step with GetCurrentStepData and presses SkipStep, both on the IPC.
     public static readonly Workaround SkipMeldedStep = new("skip_melded_step",
         "Presses Questionable's Skip at a step that waits for you to meld materia on an item, when that item already has materia.",
         "Questionable waits at the step until you press Skip.",
-        "15.756.3.64");
+        "16.0.0.8");
 
-    // Craft.cs starts the quest's Artisan list before it counts the bags, and the list crafts every turn-in again, also past the step's
-    // count. With the items owned, ShopController buys nothing, and Questionable was seen staying in the open shop. Its Skip only
-    // stops it at such a step, so a step whose items it made itself is left to it (it finishes it once nothing is crafting).
-    public static readonly Workaround SkipOwnedItemsStep = new("skip_owned_items_step",
-        "Stops the Artisan list Questionable started for a craft step once the step's items are in your bags, and presses Questionable's Skip at a craft or purchase step whose items were already there when the step began.",
-        "Questionable has Artisan craft the quest's items again, using up materials, and can stay in an open shop.",
-        "15.756.3.64");
-
-    // Once its priority list is done Questionable picks its next quest itself (QuestController, "New quest") and starts its tasks, a
-    // teleport often first, within a second or two: faster than XIV MCP sees the quest done (seen 2026-11-25, Qitari dailies and
-    // Chief Concerns, both followed by a teleport to Garlemald). StopAfterCurrentQuest is checked as its quest completes, before that
-    // pick; it is not on the IPC, and every Stop clears it.
-    public static readonly Workaround StopAfterRound = new("stop_after_round",
-        "On the last quest XIV MCP gave Questionable, turns on its stop-after-this-quest flag, so it stops as that quest is done.",
-        "Questionable goes on to a quest of its own choosing (from the journal or the main scenario), often with a teleport.",
-        "15.756.3.64");
-
-    public static IReadOnlyList<Workaround> All { get; } =
-        [PickJob, BackToAcceptedJob, CloseBlockingWindow, AcceptTogether, ConfirmHqTurnIn, SkipMeldedStep, SkipOwnedItemsStep, StopAfterRound];
+    public static IReadOnlyList<Workaround> All { get; } = [CloseBlockingWindow, SkipMeldedStep];
 }
 
 /// <summary>What XIV MCP does where Satisfier falls short in custom deliveries with player_ranks_up (deliver_custom_delivery and the jobs that run it).</summary>

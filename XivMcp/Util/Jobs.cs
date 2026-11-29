@@ -220,6 +220,23 @@ internal sealed class JobManager : IDisposable, ICache
 
     private bool playerInConversation;
 
+    /// <summary>
+    /// Pauses the running job if its current step is <paramref name="tool"/>, because the player took over (they stopped the plugin
+    /// the step drives): the game is left as it is, without recovery, and the step's cancellation ends it. False when no such step runs.
+    /// </summary>
+    public bool PauseRunning(string tool, string reason)
+    {
+        string id;
+        lock (sync)
+        {
+            if (runningJobId is not { } running || jobs.FirstOrDefault(j => j.Id == running)?.Current is not { } step || step.Tool != tool) return false;
+            playerInConversation = true;
+            id = running;
+        }
+        Pause(id, reason);
+        return true;
+    }
+
     public string? RunningJobName
     {
         get { lock (sync) return runningJobId is { } id ? jobs.FirstOrDefault(j => j.Id == id)?.Name : null; }
@@ -439,7 +456,7 @@ internal sealed class JobManager : IDisposable, ICache
             lock (sync)
             {
                 if ((error is not null || interrupted) && leftToPlayer)
-                    AddLog(job, $"{step.Id}: no recovery: the player is in a conversation they want to see.");
+                    AddLog(job, $"{step.Id}: no recovery: the game is left as the player has it (a conversation they want to see, or they took over).");
                 if (recovery is { Actions.Count: > 0 } || recovery?.Problem is not null)
                     AddLog(job, $"{step.Id}: recovery: {string.Join(" ", recovery.Actions)}{(recovery.Problem is { } p ? $" Not free: {p}" : " The character is free.")}");
                 runningJobId = null;

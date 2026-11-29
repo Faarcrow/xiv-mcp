@@ -22,9 +22,6 @@ public sealed record QuestInfo(uint Id, string Name)
     public int Level { get; init; }
     public bool MainScenario { get; init; }
 
-    /// <summary>The jobs (ClassJob rows) that may accept the quest; empty when any may.</summary>
-    public IReadOnlyList<uint> Jobs { get; init; } = [];
-
     /// <summary>The allied society (beast tribe) the quest belongs to, 0 for none, and the rank it is for.</summary>
     public byte Society { get; init; }
     public byte SocietyRank { get; init; }
@@ -132,42 +129,6 @@ public static class TribePlan
     }
 }
 
-/// <summary>A job the character has a gearset for, and its level.</summary>
-public sealed record JobOption(uint JobId, int Level);
-
-/// <summary>Which job to accept a quest on: quests remember the job they were accepted on.</summary>
-public static class QuestJobs
-{
-    public const uint Miner = 16, Botanist = 17, Fisher = 18;
-
-    /// <summary>
-    /// The job to accept a quest on, from the jobs the quest allows: the current one when it is allowed and has the level, else the
-    /// highest level allowed job with a gearset. Gathering quests are never done as Fisher when Miner or Botanist may do them:
-    /// Questionable's paths gather as Miner or Botanist. Null when no allowed job has a gearset.
-    /// </summary>
-    public static uint? Pick(IReadOnlyCollection<uint> allowed, uint current, IEnumerable<JobOption> gearsets, int questLevel)
-    {
-        var usable = allowed.Where(j => j != Fisher || !GathersOnLand(allowed)).ToHashSet();
-        var options = gearsets.Where(o => usable.Contains(o.JobId)).GroupBy(o => o.JobId).Select(g => g.First()).ToList();
-        if (options.Count == 0) return null;
-        if (options.FirstOrDefault(o => o.JobId == current) is { } now && now.Level >= questLevel) return current;
-        return options.OrderByDescending(o => o.Level >= questLevel).ThenByDescending(o => o.Level).First().JobId;
-    }
-
-    /// <summary>
-    /// The job to go on with an accepted quest: the one it was accepted on (the game only lets that job turn it in, and a craft
-    /// step can leave the character on another crafter), as long as it has a gearset; else the current one.
-    /// </summary>
-    public static uint ForAccepted(uint acceptedJob, uint current, IEnumerable<JobOption> gearsets) =>
-        acceptedJob != 0 && gearsets.Any(o => o.JobId == acceptedJob) ? acceptedJob : current;
-
-    /// <summary>A gathering quest that was accepted as Fisher although Miner or Botanist may do it: Questionable cannot finish it.</summary>
-    public static bool AcceptedAsFisherInstead(IReadOnlyCollection<uint> allowed, uint acceptedJob) =>
-        acceptedJob == Fisher && GathersOnLand(allowed);
-
-    private static bool GathersOnLand(IReadOnlyCollection<uint> allowed) => allowed.Contains(Miner) || allowed.Contains(Botanist);
-}
-
 /// <summary>Picking one quest out of a list by what the player calls it.</summary>
 public static class QuestMatch
 {
@@ -215,68 +176,54 @@ public sealed class StallWatch(TimeSpan limit, float distance = 2f)
     }
 }
 
-public enum QuestionableStopAction { Continue, Restart, Fail }
+/// <summary>XIV MCP drives Questionable 16 and newer, through the IPC calls it added then (stop kind, step data, skip, stop flag).</summary>
+public static class QuestionableVersion
+{
+    public const int Required = 16;
+
+    /// <summary>Whether the loaded version ("16.0.0.8") is one XIV MCP drives.</summary>
+    public static bool Supported(string? version) => Version.TryParse(version, out var v) && v.Major >= Required;
+}
+
+public enum QuestionableStopAction { Wait, Pause, Fail }
 
 /// <summary>
-/// Questionable often stops by itself after a step it hands off (a craft through Artisan, a cutscene, a dialogue choice) although
-/// the quest goes on. Stopped for 10 seconds while the character is free: start it again, a few times; running again for
-/// 2 minutes gives the restarts back. Time in a cutscene or craft doesn't count.
+/// What a run does once Questionable stopped while the run's quests are not done, from the stop kind it reports (its IPC's
+/// GetStopKind): "PlayerStopped" when the player stopped it (Esc, its Stop button, moving the character) pauses the run; any other
+/// stop ("Finished" short of the run's quests, a problem such as "Stuck", or "") fails it with Questionable's reason. It waits until
+/// Questionable has been stopped for a few looks in a row with the character free first: a stop as the run's last quest completes is
+/// seen as done in the meantime, and the player may be finishing something.
 /// </summary>
-public sealed class QuestionableStop(int maxRestarts)
+public sealed class QuestionableStop(int looks = 3)
 {
-    public static readonly TimeSpan Grace = TimeSpan.FromSeconds(10);
-    public static readonly TimeSpan Recovered = TimeSpan.FromMinutes(2);
-    private DateTime? stoppedSince, runningSince;
-    private int restarts;
+    public const string PlayerStopped = "PlayerStopped";
+    private int stopped;
 
-    public QuestionableStopAction Next(DateTime now, bool running, bool busy)
+    public QuestionableStopAction Next(bool running, bool busy, string? kind)
     {
-        if (running)
+        if (running || busy)
         {
-            stoppedSince = null;
-            runningSince ??= now;
-            if (now - runningSince >= Recovered) restarts = 0;
-            return QuestionableStopAction.Continue;
+            stopped = 0;
+            return QuestionableStopAction.Wait;
         }
-        runningSince = null;
-        if (busy)
-        {
-            stoppedSince = null;
-            return QuestionableStopAction.Continue;
-        }
-        stoppedSince ??= now;
-        if (now - stoppedSince <= Grace) return QuestionableStopAction.Continue;
-        stoppedSince = null;
-        return restarts++ < maxRestarts ? QuestionableStopAction.Restart : QuestionableStopAction.Fail;
+        if (++stopped < looks) return QuestionableStopAction.Wait;
+        stopped = 0;
+        return kind == PlayerStopped ? QuestionableStopAction.Pause : QuestionableStopAction.Fail;
     }
 }
 
-/// <summary>What Questionable prints in chat, tagged "[QST v…]": why it stopped or what it waits for.</summary>
-public static class QuestionableMessage
+/// <summary>Steps Questionable leaves to the player.</summary>
+public static class QuestionableWait
 {
-    private const string Tag = "[QST";
-
-    /// <summary>The message without its tag, or null when Questionable did not send it.</summary>
-    public static string? Text(string chat)
-    {
-        var start = chat.IndexOf(Tag, StringComparison.Ordinal);
-        if (start < 0) return null;
-        var end = chat.IndexOf(']', start);
-        return end < 0 ? null : chat[(end + 1)..].Trim();
-    }
-
-    /// <summary>The notices Questionable sends when a step needs the player: a duty it cannot run (or have AutoDuty run), a solo duty, or something to do by hand.</summary>
-    private static readonly string[] NeedsPlayerNotices = ["Duty", "Single player duty", "Manual interaction required"];
-
-    public static bool NeedsPlayer(string chat) =>
-        Text(chat) is { } text && NeedsPlayerNotices.Any(n => text.StartsWith(n, StringComparison.OrdinalIgnoreCase));
-
     /// <summary>
-    /// Questionable stopped because vnavmesh found no path (often while still in the air): a path from where the character is now,
-    /// once landed, usually works, so starting it again is worth a try.
+    /// Whether the player has to do the current step: Questionable says it waits for them (its IPC's IsWaitingOnPlayer, at a step to
+    /// do by hand), or it stands still at a duty or a quest battle, which it leaves to the player when it can't run them itself (or
+    /// have AutoDuty or Boss Mod run them).
     /// </summary>
-    public static bool NavigationFailed(string chat) =>
-        Text(chat) is { } text && text.Contains("not able to find a path", StringComparison.OrdinalIgnoreCase);
+    /// <param name="interactionType">The current step's interaction type (its IPC's GetCurrentStepData).</param>
+    /// <param name="stalled">The character stood still, not busy, for the run's stall limit.</param>
+    public static bool ForPlayer(bool waitingOnPlayer, string? interactionType, bool stalled) =>
+        waitingOnPlayer || stalled && interactionType is "Duty" or "SinglePlayerDuty";
 }
 
 /// <summary>When a quest of a run counts as done.</summary>

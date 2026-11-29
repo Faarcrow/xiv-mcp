@@ -123,58 +123,6 @@ public class TribePlanTests
     }
 }
 
-public class QuestJobTests
-{
-    private const uint Min = 16, Btn = 17, Fsh = 18, Pld = 19, Blm = 25;
-    private static readonly JobOption[] Sets = [new(Min, 100), new(Btn, 95), new(Fsh, 100), new(Pld, 100), new(Blm, 80)];
-
-    [Fact]
-    public void Gathering_quests_are_never_done_as_fisher()
-    {
-        Assert.Equal(Min, QuestJobs.Pick([Min, Btn, Fsh], Fsh, Sets, 90));
-        Assert.Equal(Btn, QuestJobs.Pick([Min, Btn, Fsh], Btn, Sets, 90));
-        Assert.Equal(Fsh, QuestJobs.Pick([Fsh], Min, Sets, 90));
-    }
-
-    [Fact]
-    public void An_accepted_quest_goes_back_to_the_job_it_was_accepted_on()
-    {
-        // A class quest's craft step left the character on another crafter (Artisan switches jobs): the turn-in needs the class.
-        Assert.Equal(Pld, QuestJobs.ForAccepted(acceptedJob: Pld, current: Blm, gearsets: Sets));
-        Assert.Equal(Blm, QuestJobs.ForAccepted(acceptedJob: Blm, current: Blm, gearsets: Sets));
-    }
-
-    [Fact]
-    public void An_accepted_quest_stays_on_the_current_job_when_the_accepting_job_is_unknown_or_has_no_gearset()
-    {
-        Assert.Equal(Blm, QuestJobs.ForAccepted(acceptedJob: 0, current: Blm, gearsets: Sets));
-        Assert.Equal(Blm, QuestJobs.ForAccepted(acceptedJob: 33, current: Blm, gearsets: Sets));
-    }
-
-    [Fact]
-    public void The_current_job_stays_when_it_may_do_the_quest()
-    {
-        Assert.Equal(Blm, QuestJobs.Pick([Pld, Blm], Blm, Sets, 70));
-        Assert.Equal(Pld, QuestJobs.Pick([Pld, Blm], Blm, Sets, 90));
-        Assert.Equal(Pld, QuestJobs.Pick([Pld, Blm], Min, Sets, 50));
-    }
-
-    [Fact]
-    public void Only_jobs_with_a_gearset_can_be_picked()
-    {
-        Assert.Null(QuestJobs.Pick([30], Min, Sets, 50));
-        Assert.Null(QuestJobs.Pick([], Min, Sets, 50));
-    }
-
-    [Fact]
-    public void A_gathering_quest_accepted_as_fisher_cannot_be_done()
-    {
-        Assert.True(QuestJobs.AcceptedAsFisherInstead([Min, Btn, Fsh], Fsh));
-        Assert.False(QuestJobs.AcceptedAsFisherInstead([Min, Btn, Fsh], Min));
-        Assert.False(QuestJobs.AcceptedAsFisherInstead([Fsh], Fsh));
-    }
-}
-
 public class AcceptedQuestMatchTests
 {
     private static readonly QuestInfo[] Journal = [new(70800, "Toil for the Soil"), new(71051, "A Familiar Issue"), new(69637, "Irresistible"), new(69576, "A New Path of Resistance")];
@@ -235,77 +183,80 @@ public class StallWatchTests
 
 public class QuestionableStopTests
 {
-    private static readonly System.DateTime T0 = new(2026, 11, 21, 18, 0, 0, System.DateTimeKind.Utc);
-
     [Fact]
-    public void Running_or_a_short_pause_is_fine()
+    public void Running_or_busy_is_no_stop()
     {
-        var stop = new QuestionableStop(maxRestarts: 2);
-        Assert.Equal(QuestionableStopAction.Continue, stop.Next(T0, running: true, busy: false));
-        Assert.Equal(QuestionableStopAction.Continue, stop.Next(T0, running: false, busy: false));
-        Assert.Equal(QuestionableStopAction.Continue, stop.Next(T0.AddSeconds(8), running: false, busy: false));
+        var stop = new QuestionableStop(looks: 3);
+        Assert.Equal(QuestionableStopAction.Wait, stop.Next(running: true, busy: false, kind: ""));
+        Assert.Equal(QuestionableStopAction.Wait, stop.Next(running: false, busy: true, kind: "Stuck"));
+        Assert.Equal(QuestionableStopAction.Wait, stop.Next(running: false, busy: true, kind: "Stuck"));
+        Assert.Equal(QuestionableStopAction.Wait, stop.Next(running: false, busy: true, kind: "Stuck"));
     }
 
     [Fact]
-    public void A_cutscene_or_craft_does_not_count_as_stopped()
+    public void Stopped_for_a_few_looks_with_the_character_free_counts()
     {
-        var stop = new QuestionableStop(maxRestarts: 2);
-        stop.Next(T0, running: false, busy: true);
-        Assert.Equal(QuestionableStopAction.Continue, stop.Next(T0.AddSeconds(60), running: false, busy: true));
-        // The 10 seconds count from the end of the cutscene.
-        Assert.Equal(QuestionableStopAction.Continue, stop.Next(T0.AddSeconds(65), running: false, busy: false));
-        Assert.Equal(QuestionableStopAction.Restart, stop.Next(T0.AddSeconds(76), running: false, busy: false));
+        var stop = new QuestionableStop(looks: 3);
+        Assert.Equal(QuestionableStopAction.Wait, stop.Next(running: false, busy: false, kind: "Stuck"));
+        Assert.Equal(QuestionableStopAction.Wait, stop.Next(running: false, busy: false, kind: "Stuck"));
+        Assert.Equal(QuestionableStopAction.Fail, stop.Next(running: false, busy: false, kind: "Stuck"));
     }
 
     [Fact]
-    public void Stopped_for_good_is_restarted_a_few_times_then_fails()
+    public void A_look_while_running_or_busy_starts_the_count_again()
     {
-        var stop = new QuestionableStop(maxRestarts: 2);
-        stop.Next(T0, running: false, busy: false);
-        Assert.Equal(QuestionableStopAction.Restart, stop.Next(T0.AddSeconds(11), running: false, busy: false));
-        stop.Next(T0.AddSeconds(12), running: false, busy: false);
-        Assert.Equal(QuestionableStopAction.Restart, stop.Next(T0.AddSeconds(23), running: false, busy: false));
-        stop.Next(T0.AddSeconds(24), running: false, busy: false);
-        Assert.Equal(QuestionableStopAction.Fail, stop.Next(T0.AddSeconds(35), running: false, busy: false));
+        var stop = new QuestionableStop(looks: 2);
+        stop.Next(running: false, busy: false, kind: "");
+        stop.Next(running: false, busy: true, kind: "");
+        Assert.Equal(QuestionableStopAction.Wait, stop.Next(running: false, busy: false, kind: ""));
+        Assert.Equal(QuestionableStopAction.Fail, stop.Next(running: false, busy: false, kind: ""));
     }
 
     [Fact]
-    public void Running_again_for_a_while_gives_the_restarts_back()
+    public void The_player_stopping_Questionable_pauses_anything_else_fails()
     {
-        var stop = new QuestionableStop(maxRestarts: 1);
-        stop.Next(T0, running: false, busy: false);
-        Assert.Equal(QuestionableStopAction.Restart, stop.Next(T0.AddSeconds(11), running: false, busy: false));
-        stop.Next(T0.AddSeconds(12), running: true, busy: false);
-        stop.Next(T0.AddSeconds(200), running: true, busy: false);
-        stop.Next(T0.AddSeconds(201), running: false, busy: false);
-        Assert.Equal(QuestionableStopAction.Restart, stop.Next(T0.AddSeconds(212), running: false, busy: false));
+        QuestionableStopAction After(string kind)
+        {
+            var stop = new QuestionableStop(looks: 1);
+            return stop.Next(running: false, busy: false, kind: kind);
+        }
+        Assert.Equal(QuestionableStopAction.Pause, After("PlayerStopped"));
+        Assert.Equal(QuestionableStopAction.Fail, After("Finished"));
+        Assert.Equal(QuestionableStopAction.Fail, After("MissingPath"));
+        Assert.Equal(QuestionableStopAction.Fail, After(""));
     }
 }
 
-public class QuestionableMessageTests
+public class QuestionableWaitTests
 {
     [Fact]
-    public void Reads_what_questionable_says_in_chat()
+    public void A_step_Questionable_waits_on_the_player_for_is_theirs()
     {
-        const string duty = "[QST v15.756.3.30] Duty - Could not use AutoDuty to queue for The Clyteum, required item level: 750, current item level: 742.";
-        Assert.Equal("Duty - Could not use AutoDuty to queue for The Clyteum, required item level: 750, current item level: 742.", QuestionableMessage.Text(duty));
-        Assert.True(QuestionableMessage.NeedsPlayer(duty));
-        Assert.True(QuestionableMessage.NeedsPlayer("[QST v1] Single player duty - The Big Sleep"));
-        Assert.True(QuestionableMessage.NeedsPlayer("[QST v1] Manual interaction required - Use the lever"));
-        Assert.False(QuestionableMessage.NeedsPlayer("[QST v15.756.3.30] Set next quest to 5264 (Toil for the Soil)."));
-        Assert.Null(QuestionableMessage.Text("You obtain 2,697 gil."));
+        Assert.True(QuestionableWait.ForPlayer(waitingOnPlayer: true, "WaitForManualProgress", stalled: false));
+        Assert.False(QuestionableWait.ForPlayer(waitingOnPlayer: false, "WaitForManualProgress", stalled: false));
     }
 
     [Fact]
-    public void A_path_that_navmesh_could_not_find_is_worth_another_try()
+    public void A_duty_or_quest_battle_is_theirs_once_Questionable_stands_still_at_it()
     {
-        // Seen while flying to Snow on the Mountain: started again after landing, Questionable went on.
-        const string noPath = "[QST v15.756.3.56] vnavmesh was not able to find a path! Please report this to Questionable developers. " +
-                              "5336_Snow on the Mountain / 1 / 1 Land-and-retry timed out, still InFlight";
-        Assert.True(QuestionableMessage.NavigationFailed(noPath));
-        Assert.False(QuestionableMessage.NeedsPlayer(noPath));
-        Assert.False(QuestionableMessage.NavigationFailed("[QST v1] Duty - Could not use AutoDuty to queue for The Clyteum."));
-        Assert.False(QuestionableMessage.NavigationFailed("vnavmesh was not able to find a path!")); // not from Questionable
+        Assert.True(QuestionableWait.ForPlayer(waitingOnPlayer: false, "Duty", stalled: true));
+        Assert.True(QuestionableWait.ForPlayer(waitingOnPlayer: false, "SinglePlayerDuty", stalled: true));
+        Assert.False(QuestionableWait.ForPlayer(waitingOnPlayer: false, "Duty", stalled: false));
+        Assert.False(QuestionableWait.ForPlayer(waitingOnPlayer: false, "Interact", stalled: true));
+        Assert.False(QuestionableWait.ForPlayer(waitingOnPlayer: false, null, stalled: true));
+    }
+}
+
+public class QuestionableVersionTests
+{
+    [Fact]
+    public void Questionable_16_and_newer_is_driven()
+    {
+        Assert.True(QuestionableVersion.Supported("16.0.0.8"));
+        Assert.True(QuestionableVersion.Supported("17.0.0.0"));
+        Assert.False(QuestionableVersion.Supported("15.756.3.64"));
+        Assert.False(QuestionableVersion.Supported(null));
+        Assert.False(QuestionableVersion.Supported(""));
     }
 }
 
