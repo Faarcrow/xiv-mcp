@@ -116,3 +116,31 @@ public class GlamourPlateTests
         Assert.Equal([(0, 1, JetBlack)], missing);
     }
 }
+
+public class EquipLookTests
+{
+    [Fact]
+    public void Any_copy_matches_without_a_look_and_none_wants_a_copy_without_a_glamour()
+    {
+        Assert.True(EquipLook.Matches(17492, null));
+        Assert.True(EquipLook.Matches(0, EquipLook.None));
+        Assert.False(EquipLook.Matches(17492, EquipLook.None));
+    }
+
+    [Fact]
+    public void A_look_matches_the_copy_showing_it_also_from_an_hq_item()
+    {
+        Assert.True(EquipLook.Matches(17492, 17492));
+        Assert.True(EquipLook.Matches(1_017_492, 17492));
+        Assert.False(EquipLook.Matches(0, 17492));
+        Assert.False(EquipLook.Matches(22510, 17492));
+    }
+
+    [Fact]
+    public void For_a_plates_base_an_undyed_copy_comes_first()
+    {
+        Assert.True(EquipLook.Rank(EquipLook.None, 0, 0) < EquipLook.Rank(EquipLook.None, 6, 0));
+        Assert.Equal(EquipLook.Rank(null, 6, 0), EquipLook.Rank(null, 0, 0));
+    }
+}
+

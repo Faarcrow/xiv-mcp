@@ -64,6 +64,8 @@ internal static partial class FashionTools
             slots = Outfit.Choices.Select(c => new
             {
                 slot = GearSlots.Name(c.Slot), item = c.Piece?.Name, source = c.Piece?.Source.ToString() ?? "Empty", retainer = c.Piece?.Retainer,
+                on = c.Piece?.Base is { } b ? $"{b.Name} ({b.Source switch { PieceSource.Vendor => "bought for it", PieceSource.Worn => "the gear set's own piece", _ => "spare" }})" : null,
+                piece = c.Piece?.Look is not null ? Items.Name(c.Piece.ItemId) : null,
                 matchesHint = c.Piece?.Matches, dye = c.Dye == DyeChange.None ? null : c.Dye.ToString(),
                 color = c.Dye == DyeChange.None ? null : Wanted.GetValueOrDefault(c.Slot).Name,
                 channel = c.Dye is DyeChange.Dye or DyeChange.Replace ? c.Channel : (int?)null, points = c.Points,
@@ -93,7 +95,7 @@ internal static partial class FashionTools
     /// Gathers what the plans are made from, for the outfit worn now and every saved gear set (<paramref name="only"/> limits them to
     /// some; the outfit worn now counts as its gear set). Goes online for the hint lists and the market prices of pieces to buy there.
     /// </summary>
-    private static async Task<Gathered> Gather(WeeklyReport report, FashionSet set, RetainerTracker retainers, int maxMarketPrice,
+    private static async Task<Gathered> Gather(WeeklyReport report, FashionSet set, RetainerTracker retainers, GlamourTracker glamour, int maxMarketPrice,
                                                IReadOnlySet<int>? only, bool canSwitch, CancellationToken ct)
     {
         if (report.Hints.Count == 0) throw new ToolException("fashionreportxiv.com has no hints for this week yet.");
@@ -122,7 +124,7 @@ internal static partial class FashionTools
         var market = new HashSet<uint>();
         foreach (var wearer in wearers)
         {
-            var (slots, onMarket) = await Game.RunLoggedIn(() => Candidates(week, retainers, wearer)).ConfigureAwait(false);
+            var (slots, onMarket) = await Game.RunLoggedIn(() => Candidates(week, retainers, glamour, wearer)).ConfigureAwait(false);
             options.Add((wearer, slots));
             market.UnionWith(onMarket);
         }
@@ -223,7 +225,7 @@ internal static partial class FashionTools
             catch (ArgumentException) { continue; }
             hinted[slot] = names.Select(TryResolve).OfType<uint>().ToHashSet();
         }
-        // The site's own piece for a slot is a candidate even when the hint list lacks it, and is the only one that may come out of the dresser.
+        // The site's own piece for a slot is a candidate even when the hint list lacks it.
         var picks = new Dictionary<int, uint>();
         foreach (var piece in set.Pieces)
         {
@@ -301,19 +303,32 @@ internal static partial class FashionTools
             : new WornPiece(item->ItemId, item->GlamourId != 0 ? item->GlamourId % 1_000_000 % 500_000 : item->ItemId, item->GetStain(0), item->GetStain(1));
 
     /// <summary>Every judged slot with the pieces <paramref name="w"/> may take there, and the pieces only the market board has. Framework thread.</summary>
-    private static unsafe (List<FashionSlot> Slots, List<uint> Market) Candidates(WeekWants week, RetainerTracker retainers, Wearer w)
+    private static unsafe (List<FashionSlot> Slots, List<uint> Market) Candidates(WeekWants week, RetainerTracker retainers, GlamourTracker glamour, Wearer w)
     {
         var im = InventoryManager.Instance();
         // Changing to another gear set puts what is worn now into the armoury chest, and the set's own pieces are worn, not carried.
         InventoryType[] containers = w.Current ? Carried : [.. Carried, InventoryType.EquippedItems];
         var carried = new List<(uint ItemId, byte Stain, byte Stain2)>();
+        // Carried pieces that show another item's look (a glamour, e.g. from an earlier week's plate): they match by that look.
+        var glamoured = new List<(uint ItemId, uint Look, byte Stain, byte Stain2)>();
         foreach (var type in containers)
         {
             var c = im->GetInventoryContainer(type);
             for (var i = 0; c != null && i < c->Size; i++)
-                if (!w.Pieces.Contains((type, i)) && c->GetInventorySlot(i) is var s && s != null && s->ItemId != 0) carried.Add((s->ItemId, s->GetStain(0), s->GetStain(1)));
+            {
+                var s = c->GetInventorySlot(i);
+                if (w.Pieces.Contains((type, i)) || s == null || s->ItemId == 0) continue;
+                if (s->GlamourId != 0) glamoured.Add((s->ItemId, s->GlamourId % 1_000_000 % 500_000, s->GetStain(0), s->GetStain(1)));
+                else carried.Add((s->ItemId, s->GetStain(0), s->GetStain(1)));
+            }
         }
         var stored = retainers.Get(Svc.PlayerState.ContentId)?.Retainers.SelectMany(r => r.Items.Select(i => (r.Name, Item: i))).ToList() ?? [];
+        var inSets = Gearsets.ItemIds();
+        var spares = Spares(containers, w, inSets);
+        // The dresser's copies of each look with their first channel's dye, as last seen (the dresser is only sent once it is opened).
+        var dresserDyes = (glamour.Get(Svc.PlayerState.ContentId)?.DresserItems ?? [])
+            .ToLookup(d => d.ItemId % 1_000_000 % 500_000, d => d.Stain0);
+        var sparesTaken = new HashSet<uint>();
 
         var market = new List<uint>();
         var slots = new List<FashionSlot>();
@@ -339,7 +354,6 @@ internal static partial class FashionTools
                 var source =
                     copies.Count > 0 ? PieceSource.Carried
                     : retainer.Name is not null ? PieceSource.Retainer
-                    : week.Picks.GetValueOrDefault(slot) == id && InDresser(id) ? PieceSource.Dresser
                     : InArmoire(id) ? PieceSource.Armoire
                     : BuyableAtVendor(id) ? PieceSource.Vendor
                     : !item.IsUntradable && item.ItemSearchCategory.RowId != 0 ? PieceSource.Market
@@ -351,11 +365,47 @@ internal static partial class FashionTools
                 {
                     PieceSource.Carried => (copy.Stain, copy.Stain2),
                     PieceSource.Retainer => (retainer.Item.Stain, retainer.Item.Stain2),
-                    PieceSource.Dresser => (null, null), // the dresser's copy may be dyed; not changed here
                     _ => ((byte?)0, (byte?)0),
                 };
                 list.Add(new FashionCandidate(id, Items.Name(id), source, true, dye, Channels(id),
                     source == PieceSource.Vendor ? item.PriceMid : null, retainer.Name, source == PieceSource.Carried ? copies.Count : 1, dye2));
+            }
+
+            // A carried piece already showing a matching look, the one in the week's color first.
+            if (glamoured.Where(g => hintIds.Contains(g.Look) && Fits(g.ItemId, slot) && Wearable(g.ItemId, w))
+                    .OrderBy(g => stain is { } ws && (g.Stain == ws || g.Stain2 == ws) ? 0 : 1).FirstOrDefault() is { ItemId: not 0 } shown)
+            {
+                // dye_item finds a piece by its item, so a piece to dye must be the only copy: another (worn first) could take the dye.
+                var inColor = stain is { } ws && (shown.Stain == ws || shown.Stain2 == ws);
+                var copies = carried.Count(c => c.ItemId == shown.ItemId) + glamoured.Count(g => g.ItemId == shown.ItemId) + w.Worn.Values.Count(v => v.ItemId == shown.ItemId);
+                list.Add(new FashionCandidate(shown.ItemId, Items.Name(shown.Look), PieceSource.Carried, true, shown.Stain,
+                    copies > 1 && !inColor ? 0 : Channels(shown.Look), Stain2: shown.Stain2, Look: shown.Look));
+            }
+
+            // A matching look in the glamour dresser or armoire, put on another piece with a glamour plate: whatever the job can wear
+            // (since patch 7.4 any piece of the slot takes any look of it), on a spare piece, else one bought for it, else the gear set's
+            // own piece once the player approves.
+            // A look that also covers another slot (a robe's) would leave that slot judged as empty, so those are left out. One base per
+            // slot, and one candidate per matching look on it: a look that takes the week's dye may beat one that does not.
+            var lookIds = hintIds.Where(id => (InDresser(id) || InArmoire(id)) && Fits(id, slot) && !Blocks(id) && LookFits(id)
+                                              && !(worn.ItemId != 0 && worn.Look == id) && !list.Any(c => c.Look == id)).ToList();
+            if (lookIds.Count > 0)
+            {
+                var spare = spares.FirstOrDefault(sp => Fits(sp.ItemId, slot) && !sparesTaken.Contains(sp.ItemId));
+                PlateBase? onto = spare.ItemId != 0 ? new PlateBase(spare.ItemId, Items.Name(spare.ItemId), PieceSource.Carried)
+                    : CheapestAtVendor(slot, false, w, inSets.Contains) is { } vendor
+                        ? new PlateBase(vendor, Items.Name(vendor), PieceSource.Vendor, Svc.Data.GetExcelSheet<Item>().GetRow(vendor).PriceMid)
+                    : null;
+                if (onto is { Source: PieceSource.Carried }) sparesTaken.Add(onto.ItemId);
+                var own = worn.ItemId != 0 && !Blocks(worn.ItemId) && !spares.Any(sp => sp.ItemId == worn.ItemId)
+                    ? new PlateBase(worn.ItemId, Items.Name(worn.ItemId), PieceSource.Worn) : null;
+                foreach (var id in lookIds)
+                {
+                    // A dresser copy already in the week's color: the plate uses that copy, and no dye.
+                    var copyDye = stain is { } ws && dresserDyes[id].Contains((byte)ws) ? (byte)ws : (byte)0;
+                    if (onto is not null) list.Add(new FashionCandidate(id, Items.Name(id), PieceSource.Plate, true, copyDye, Channels(id), Base: onto));
+                    if (own is not null) list.Add(new FashionCandidate(id, Items.Name(id), PieceSource.Plate, true, copyDye, Channels(id), Base: own));
+                }
             }
 
             // Other pieces for the slot: one already in the week's color, one undyed to dye, one of any kind to fill it.
@@ -382,6 +432,34 @@ internal static partial class FashionTools
         }
         return (slots, market.Distinct().ToList());
     }
+
+    /// <summary>
+    /// Pieces a glamour plate's look may go on: carried (bags, armoury chest, and what is worn now when planning another gear set),
+    /// <paramref name="w"/> can wear, with no glamour and no dye, saved in no gear set, and not a weapon; the cheapest at a vendor first.
+    /// Framework thread.
+    /// </summary>
+    private static unsafe List<(uint ItemId, uint Value)> Spares(InventoryType[] containers, Wearer w, HashSet<uint> inSets)
+    {
+        var im = InventoryManager.Instance();
+        var spares = new List<(uint, uint)>();
+        foreach (var type in containers)
+        {
+            var c = im->GetInventoryContainer(type);
+            for (var i = 0; c != null && i < c->Size; i++)
+            {
+                var s = c->GetInventorySlot(i);
+                if (s == null || s->ItemId == 0 || w.Pieces.Contains((type, i)) || s->GlamourId != 0 || s->GetStain(0) != 0 || s->GetStain(1) != 0) continue;
+                if (inSets.Contains(s->ItemId) || Fits(s->ItemId, GearSlots.MainHand) || Fits(s->ItemId, GearSlots.OffHand) || !Wearable(s->ItemId, w)) continue;
+                spares.Add((s->ItemId, Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(s->ItemId)?.PriceLow ?? 0));
+            }
+        }
+        // A piece no vendor buys (0) is often a rare one (event or Mog Station gear): those come last.
+        return [.. spares.DistinctBy(x => x.Item1).OrderBy(x => x.Item2 == 0 ? uint.MaxValue : x.Item2)];
+    }
+
+    /// <summary>Whether a look can go on the player's pieces: not a weapon's, and made for their race and gender. Framework thread.</summary>
+    private static bool LookFits(uint itemId) =>
+        Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(itemId) is { } item && Svc.Objects.LocalPlayer is { } player && FitsBody(item, player.Customize.ToArray());
 
     /// <summary>
     /// What a dye of each wanted color costs the plan: one in the bags costs what replacing it would (its vendor price; one no vendor
@@ -452,11 +530,12 @@ internal static partial class FashionTools
             .Select(i => (i.RowId, Slot: GearSlots.Target(SlotFlags(i.RowId)) ?? -1, i.PriceMid, i.DyeCount > 0))
             .Where(i => i.Slot > GearSlots.OffHand).OrderBy(i => i.PriceMid).ToList());
 
-    private static uint? CheapestAtVendor(int slot, bool dyeable, Wearer w)
+    /// <summary>The cheapest gear a vendor sells this player for the slot, that <paramref name="w"/> can wear; none that <paramref name="skip"/> says.</summary>
+    private static uint? CheapestAtVendor(int slot, bool dyeable, Wearer w, Func<uint, bool>? skip = null)
     {
         var target = slot == GearSlots.RingLeft ? GearSlots.RingRight : slot;
         foreach (var g in VendorGear.Value)
-            if (g.Slot == target && (!dyeable || g.Dyeable) && Wearable(g.ItemId, w) && BuyableAtVendor(g.ItemId)) return g.ItemId;
+            if (g.Slot == target && (!dyeable || g.Dyeable) && skip?.Invoke(g.ItemId) != true && Wearable(g.ItemId, w) && BuyableAtVendor(g.ItemId)) return g.ItemId;
         return null;
     }
 
@@ -528,16 +607,13 @@ internal static partial class FashionTools
             }
             Add("close_retainer", new JsonObject { ["close_list"] = true }, "Closes the retainer list");
         }
-        var stored = pieces.Where(c => From(c, PieceSource.Armoire) || From(c, PieceSource.Dresser)).ToList();
-        if (stored.Count > 0)
-        {
-            Add("navigate_to", new JsonObject { ["destination"] = "inn" }, "Goes to the inn room");
-            foreach (var c in stored)
-                Add("retrieve_glamour_item", new JsonObject { ["item"] = c.Piece!.ItemId, ["from"] = From(c, PieceSource.Armoire) ? "armoire" : "dresser" },
-                    $"Takes {c.Piece.Name} out of the {(From(c, PieceSource.Armoire) ? "armoire" : "glamour dresser")}");
-        }
+        // Everything to buy first, then one visit to the inn room when the armoire or a glamour plate is needed, where the dye steps,
+        // putting on the pieces for the plate's looks and the plate follow. The plate's dyes are used up when it is saved, after the dye steps.
         foreach (var c in pieces.Where(c => From(c, PieceSource.Vendor)))
             Add("buy_item", new JsonObject { ["item"] = c.Piece!.ItemId, ["quantity"] = 1 }, $"Buys {c.Piece.Name}");
+        var looks = pieces.Where(c => From(c, PieceSource.Plate)).ToList();
+        foreach (var c in looks.Where(c => c.Piece!.Base!.Source == PieceSource.Vendor))
+            Add("buy_item", new JsonObject { ["item"] = c.Piece!.Base!.ItemId, ["quantity"] = 1 }, $"Buys {c.Piece.Base.Name} to wear {c.Piece.Name}'s look");
         foreach (var c in pieces.Where(c => From(c, PieceSource.Duty)))
         {
             var duty = plan.Duties[c.Piece!.ItemId];
@@ -551,8 +627,8 @@ internal static partial class FashionTools
             Add("buy_from_market_board", new JsonObject { ["item"] = c.Piece!.ItemId, ["quantity"] = 1, ["max_unit_price"] = maxMarketPrice },
                 $"Buys {c.Piece.Name} on the market board (at most {maxMarketPrice:N0} gil)");
 
-        var dyed = pieces.Where(c => c.Dye is DyeChange.Dye or DyeChange.Replace).ToList();
-        var uses = dyed.Select(c => (IReadOnlyList<uint>)plan.Wanted[c.Slot].DyeItems).ToList();
+        var dyed = pieces.Where(c => c.Dye is DyeChange.Dye or DyeChange.Replace && !From(c, PieceSource.Plate)).ToList();
+        var uses = dyed.Concat(looks.Where(c => c.Dye == DyeChange.Dye)).Select(c => (IReadOnlyList<uint>)plan.Wanted[c.Slot].DyeItems).ToList();
         foreach (var (dyeId, count) in FashionDyes.ToBuy(uses, item => dyesOwned.GetValueOrDefault(item)))
         {
             var dyeItem = Items.Name(dyeId);
@@ -560,6 +636,11 @@ internal static partial class FashionTools
             else Add("buy_from_market_board", new JsonObject { ["item"] = dyeId, ["quantity"] = count, ["max_unit_price"] = maxMarketPrice },
                      $"Buys {count} {dyeItem} on the market board");
         }
+
+        var stored = pieces.Where(c => From(c, PieceSource.Armoire)).ToList();
+        if (stored.Count > 0 || looks.Count > 0) Add("navigate_to", new JsonObject { ["destination"] = "inn" }, "Goes to the inn room");
+        foreach (var c in stored)
+            Add("retrieve_glamour_item", new JsonObject { ["item"] = c.Piece!.ItemId, ["from"] = "armoire" }, $"Takes {c.Piece.Name} out of the armoire");
         foreach (var c in dyed)
         {
             var color = plan.Wanted[c.Slot].Name;
@@ -570,14 +651,48 @@ internal static partial class FashionTools
             Add("dye_item", args, $"Dyes {c.Piece!.Name}{(From(c, PieceSource.Worn) ? " (worn)" : "")} {color}{(c.Channel != 1 ? $" (dye channel {c.Channel})" : "")}");
         }
 
+        if (looks.Count > 0)
+        {
+            // The looks go on the pieces worn when the plate is applied: put the pieces on first, then write and apply the plate.
+            var bases = looks.Where(c => c.Piece!.Base!.Source != PieceSource.Worn).ToList();
+            if (bases.Count > 0)
+            {
+                // A copy without a glamour: the spare one, not a copy that already shows something.
+                JsonNode Plain(FashionChoice c) => new JsonObject { ["item"] = c.Piece!.Base!.ItemId, ["look"] = "none" };
+                var equip = new JsonObject { ["items"] = new JsonArray(bases.Where(c => c.Slot != GearSlots.RingLeft).Select(Plain).ToArray()) };
+                if (bases.FirstOrDefault(c => c.Slot == GearSlots.RingLeft) is { } leftBase) equip["left_ring"] = Plain(leftBase);
+                Add("equip_items", equip, $"Puts on {string.Join(", ", bases.Select(c => c.Piece!.Base!.Name))} for the plate's looks");
+            }
+            // The week's color is named also when the stored copy has it: then the copy in that color is used, and no dye.
+            var plate = new JsonArray(looks.Select(c =>
+            {
+                var look = new JsonObject { ["slot"] = PlateSlotName(c.Slot), ["item"] = c.Piece!.ItemId };
+                if (c.Dye is DyeChange.Dye or DyeChange.AlreadyRight) look["dyes"] = new JsonArray(plan.Wanted[c.Slot].Name);
+                return (JsonNode)look;
+            }).ToArray());
+            Add("edit_glamour_plate", new JsonObject { ["looks"] = plate },
+                $"Puts {string.Join(", ", looks.Select(c => c.Piece!.Name + (c.Dye is DyeChange.Dye or DyeChange.AlreadyRight ? $" ({plan.Wanted[c.Slot].Name})" : "")))} on a glamour plate and applies it");
+        }
+
         foreach (var c in pieces.Where(c => From(c, PieceSource.Vendor) || From(c, PieceSource.Market))) BoughtForReport[c.Piece!.ItemId] = 0;
+        foreach (var c in looks.Where(c => c.Piece!.Base!.Source == PieceSource.Vendor)) BoughtForReport[c.Piece!.Base!.ItemId] = 0;
 
         if (judging)
         {
-            var put = pieces.Where(c => !From(c, PieceSource.Worn)).ToList();
-            var args = new JsonObject { ["items"] = new JsonArray(put.Where(c => c.Slot != GearSlots.RingLeft).Select(c => (JsonNode)c.Piece!.ItemId).ToArray()) };
-            if (put.FirstOrDefault(c => c.Slot == GearSlots.RingLeft) is { } left) args["left_ring"] = left.Piece!.ItemId;
-            Add("present_fashion_report", args, "Puts on the outfit, presents it to the Masked Rose, and throws away cheap pieces it bought");
+            var put = pieces.Where(c => !From(c, PieceSource.Worn) && !From(c, PieceSource.Plate)).ToList();
+            // A piece that shows another item's look is put on as that very copy.
+            JsonNode Piece(FashionChoice c) => c.Piece!.Look is { } look ? new JsonObject { ["item"] = c.Piece.ItemId, ["look"] = look } : c.Piece.ItemId;
+            var args = new JsonObject { ["items"] = new JsonArray(put.Where(c => c.Slot != GearSlots.RingLeft).Select(Piece).ToArray()) };
+            if (put.FirstOrDefault(c => c.Slot == GearSlots.RingLeft) is { } left) args["left_ring"] = Piece(left);
+            // The job put pieces on for the report: present_fashion_report puts the gear set back on after the judging. Kept in the step's
+            // memory, which only this job sets, so a present the player asks for later leaves their outfit alone.
+            var putOn = pieces.Any(c => !From(c, PieceSource.Worn) && c.Piece!.Base?.Source != PieceSource.Worn);
+            steps.Add(new JobManager.Step
+            {
+                Id = $"s{steps.Count + 1}", Tool = "present_fashion_report", Args = args,
+                Note = "Puts on the outfit, presents it to the Masked Rose, and throws away cheap pieces it bought",
+                Memory = putOn ? new JsonObject { ["restoreGearset"] = true } : null,
+            });
         }
         return steps;
     }
@@ -621,6 +736,11 @@ internal static partial class FashionTools
         return plan.Wanted.Values.SelectMany(w => w.DyeItems).Distinct().ToDictionary(i => i, i => im->GetInventoryItemCount(i));
     }
 
+    private static string PlateSlotName(int slot) => slot switch
+    {
+        GearSlots.RingRight => "right_ring", GearSlots.RingLeft => "left_ring", GearSlots.OffHand => "off_hand", _ => DyeSlotName(slot),
+    };
+
     private static string DyeSlotName(int slot) => slot switch
     {
         GearSlots.MainHand => "weapon", GearSlots.Head => "head", GearSlots.Body => "body", GearSlots.Hands => "hands",
@@ -634,11 +754,20 @@ internal static partial class FashionTools
     private static async Task<bool> ApproveDyeReplacements(Planned plan, Permissions.Caller? caller, CancellationToken ct)
     {
         var replaced = plan.Changes.Where(c => c.Dye == DyeChange.Replace).ToList();
-        if (replaced.Count == 0) return true;
+        var looks = plan.Changes.Where(c => c.Piece!.ReplacesLook).ToList();
+        if (replaced.Count == 0 && looks.Count == 0) return true;
         var lines = await Game.RunLoggedIn(() => replaced.Select(c =>
-            $"{c.Piece!.Name}: {Svc.Data.GetExcelSheet<Stain>().GetRowOrDefault(c.Piece.Stain ?? 0)?.Name.ExtractText() ?? "?"} → {plan.Wanted[c.Slot].Name}").ToList()).ConfigureAwait(false);
-        lines.Add("Without this, nothing is done: no outfit reaches the score without changing these dyes.");
-        var request = new Consent.Request($"Replace the dye on {replaced.Count} piece{(replaced.Count == 1 ? "" : "s")} for the Fashion Report?", lines)
+            $"{c.Piece!.Name}: {Svc.Data.GetExcelSheet<Stain>().GetRowOrDefault(c.Piece.Stain ?? 0)?.Name.ExtractText() ?? "?"} → {plan.Wanted[c.Slot].Name}")
+            .Concat(looks.Select(c => $"{c.Piece!.Base!.Name}: looks like {(plan.Wearer.Worn.TryGetValue(c.Slot, out var w) ? Items.Name(w.Look) : "itself")} → {c.Piece.Name}, and keeps that look"))
+            .ToList()).ConfigureAwait(false);
+        lines.Add("Without this, nothing is done: no outfit reaches the score without these changes.");
+        var what = (replaced.Count, looks.Count) switch
+        {
+            (0, var n) => $"Change the look of {n} of your gear set's piece{(n == 1 ? "" : "s")}",
+            (var n, 0) => $"Replace the dye on {n} piece{(n == 1 ? "" : "s")}",
+            _ => "Replace dyes and looks on your pieces",
+        };
+        var request = new Consent.Request($"{what} for the Fashion Report?", lines)
         {
             Deadline = DateTime.UtcNow + ConsentTimeout,
             Source = caller?.Name ?? "your AI assistant",
