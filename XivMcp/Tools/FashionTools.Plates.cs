@@ -1,0 +1,482 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Excel.Sheets;
+using XivMcp.Fashion;
+using XivMcp.Mcp;
+using XivMcp.Util;
+using PlateFlag = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentMiragePrismMiragePlateData.ItemFlag;
+using PlateSource = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentMiragePrismMiragePlateData.ItemSource;
+
+namespace XivMcp.Tools;
+
+/// <summary>
+/// Writing a glamour plate at a glamour dresser, as the plate editor does: the looks go in through the editor's own functions (as if
+/// picked from the dresser or armoire list and dyed), and Save, its confirmation and Apply are the editor's buttons.
+/// </summary>
+internal static partial class FashionTools
+{
+    private const string DresserWindow = "MiragePrismPrismBox", PlateEditor = "MiragePrismMiragePlate", PlateConfirm = "MiragePrismMiragePlateConfirm";
+    private static readonly TimeSpan PlateConsentTimeout = TimeSpan.FromMinutes(2);
+
+    /// <summary>A look asked for: the plate slot, the item and the dye colors (0 = keep the color the look has).</summary>
+    private sealed record PlateRequest(int Slot, Item Item, byte Want0, byte Want1);
+
+    /// <summary>
+    /// A look for a plate slot: where it is stored (a dresser slot or an armoire row), whether the plate holds it already (then it stays
+    /// and only its dyes may change), the dyes it has there or in the stored copy, and the dyes wanted.
+    /// </summary>
+    private sealed record PlateLook(int Slot, uint ItemId, string Name, PlateSource Source, uint SourceId, uint StoredId, bool OnPlate,
+                                    byte Have0, byte Have1, byte Want0, byte Want1)
+    {
+        public byte Final0 => Want0 != 0 ? Want0 : Have0;
+        public byte Final1 => Want1 != 0 ? Want1 : Have1;
+    }
+
+    /// <summary>Where a dyed channel takes its dye from: a stack in the bags.</summary>
+    private readonly record struct DyeFrom(InventoryType Container, int Index, uint ItemId);
+
+    private static McpTool EditPlateTool(Configuration config, GlamourTracker glamour) => new()
+    {
+        Name = "edit_glamour_plate",
+        Description = "Puts looks from the glamour dresser or the armoire on a glamour plate, with dyes, saves it and applies it to the gear worn " +
+                      "now, as the plate editor at a glamour dresser does. Needs the player in an inn room (navigate_to inn first): XIV MCP walks " +
+                      "to the dresser and opens it. The plate's other slots are cleared, so applying it only changes the slots given. Which " +
+                      "plate: 'plate', else the one chosen in /xivmcp (Items & retainers), else the plate XIV MCP wrote before while it still " +
+                      "holds what XIV MCP put there, else the last empty one, counting down from 20. A plate in use is only overwritten after " +
+                      "the player approves in game, unless it is the one chosen in /xivmcp. Dyes come from the bags and are used up when the " +
+                      "plate is saved, like dyeing; a channel left out or given as \"\" keeps the color the look has. Applying puts each look " +
+                      "on the piece worn in that slot (since patch 7.4 any piece of the slot takes it, a weapon only one of its job), and the " +
+                      "look stays on that piece; when a worn piece shows another look, which it would lose, the player is asked first. " +
+                      "Requires 'Items & retainers' in /xivmcp.",
+        InputSchema = """
+            {
+              "type": "object",
+              "properties": {
+                "looks": {
+                  "type": "array", "minItems": 1, "maxItems": 12,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "slot": { "type": "string", "description": "weapon, off_hand, head, body, hands, legs, feet, ears, neck, wrists, right_ring or left_ring." },
+                      "item": { "type": ["string", "integer"], "description": "Item name or id, stored in the glamour dresser or the armoire." },
+                      "dyes": { "type": "array", "maxItems": 2, "items": { "type": "string" }, "description": "Dye colors for its first and second dye channel, in the client's language or in English, e.g. [\"Soot Black\"] or [\"\", \"Soot Black\"]. \"\" or left out: the color the look has." }
+                    },
+                    "required": ["slot", "item"]
+                  }
+                },
+                "plate": { "type": "integer", "minimum": 1, "maximum": 20, "description": "The plate to write (default: the setting in /xivmcp, else as described)." },
+                "apply": { "type": "boolean", "description": "Apply the plate to the gear worn now once it is saved (default true)." }
+              },
+              "required": ["looks"]
+            }
+            """,
+        ReadOnly = false,
+        Handler = async (args, ct) =>
+        {
+            var requested = await Game.RunLoggedIn(() => PlateRequests(args.Array("looks") ?? throw new ToolException("'looks' is required."))).ConfigureAwait(false);
+            int? plate = null;
+            if (args.Node("plate") is { } p)
+            {
+                if (p is not JsonValue v || !v.TryGetValue<int>(out var n) || n is < 1 or > GlamourPlates.Count)
+                    throw new ToolException($"'plate' is a glamour plate number from 1 to {GlamourPlates.Count}.");
+                plate = n;
+            }
+            return await EditPlate(requested, plate, args.Bool("apply", true), config, glamour, args.Caller, ct).ConfigureAwait(false);
+        },
+    };
+
+    /// <summary>The looks asked for, checked: a slot each, an item that goes in it, and dye colors it has channels for. Framework thread.</summary>
+    private static List<PlateRequest> PlateRequests(JsonArray looks)
+    {
+        var requests = new List<PlateRequest>();
+        foreach (var node in looks)
+        {
+            if (node is not JsonObject look) throw new ToolException("Each look is an object with 'slot' and 'item'.");
+            int slot;
+            try { slot = GlamourPlates.SlotNamed(look["slot"]?.ToString() ?? throw new ToolException("Each look needs a 'slot'.")); }
+            catch (ArgumentException ex) { throw new ToolException(ex.Message); }
+            if (requests.Any(r => r.Slot == slot)) throw new ToolException($"Two looks for the {GearSlots.Name(GlamourPlates.Slots[slot])} slot.");
+            var item = ResolveItem(look["item"]?.ToString() ?? throw new ToolException("Each look needs an 'item'."));
+            var name = item.Name.ExtractText();
+            if (!PlateFits(item, GlamourPlates.Slots[slot])) throw new ToolException($"{name} does not go in the {GearSlots.Name(GlamourPlates.Slots[slot])} slot.");
+            // Dyes by channel: an empty entry keeps that channel's color, so ["", "Soot Black"] dyes only the second.
+            var stains = new byte[2];
+            if (look["dyes"] is { } dyes)
+            {
+                if (dyes is not JsonArray list || list.Count > 2) throw new ToolException("'dyes' is a list of at most two dye colors.");
+                for (var i = 0; i < list.Count; i++)
+                {
+                    if (list[i]?.ToString() is not { Length: > 0 } color) continue;
+                    if (i >= item.DyeCount)
+                        throw new ToolException(item.DyeCount == 0 ? $"{name} cannot be dyed." : $"{name} has only {item.DyeCount} dye channel{(item.DyeCount == 1 ? "" : "s")}.");
+                    stains[i] = StainNamed(color);
+                }
+            }
+            requests.Add(new PlateRequest(slot, item, stains[0], stains[1]));
+        }
+        return requests;
+    }
+
+    private static bool PlateFits(Item item, int gearSlot)
+    {
+        if (item.EquipSlotCategory.ValueNullable is not { } c) return false;
+        sbyte[] flags = [c.MainHand, c.OffHand, c.Head, c.Body, c.Gloves, c.Waist, c.Legs, c.Feet, c.Ears, c.Neck, c.Wrists, c.FingerL, c.FingerR, c.SoulCrystal];
+        var target = GearSlots.Target(flags);
+        return target == gearSlot || target is GearSlots.RingRight or GearSlots.RingLeft && gearSlot is GearSlots.RingRight or GearSlots.RingLeft;
+    }
+
+    private static byte StainNamed(string color)
+    {
+        try { return (byte)XivMcp.Gear.DyeColors.Find(DyeTools.Colors(), color).Id; }
+        catch (ArgumentException ex) { throw new ToolException($"{ex.Message} (dye colors as the game names them, e.g. Soot Black)"); }
+    }
+
+    private static string StainName(byte stain) => Svc.Data.GetExcelSheet<Stain>().GetRowOrDefault(stain)?.Name.ExtractText() ?? $"dye {stain}";
+
+    private static IReadOnlyList<uint> DyeItemsFor(byte stain) =>
+        Svc.Data.GetExcelSheet<Stain>().GetRowOrDefault(stain)?.Item.Where(i => i.RowId != 0).Select(i => i.RowId).ToList() ?? [];
+
+    private static async Task<object> EditPlate(List<PlateRequest> requested, int? plateArg, bool apply, Configuration config, GlamourTracker glamour,
+                                                Permissions.Caller? caller, CancellationToken ct)
+    {
+        var saved = false;
+        var unchanged = false;
+        try
+        {
+            // A plate editor the player left open: unsaved changes are theirs, so it stops; otherwise it is closed and opened from the dresser.
+            if (await Game.Run(() => RetainerUi.Ready(PlateEditor)).ConfigureAwait(false))
+            {
+                if (await Game.Run(() => { unsafe { var d = AgentMiragePrismMiragePlate.Instance()->Data; return d != null && d->HasChanges; } }).ConfigureAwait(false))
+                    throw new ToolException("The glamour plate editor is open with changes that are not saved: save or close it first.");
+                await Game.Run(() => { FireIn(PlateEditor, 18, 0u); return true; }).ConfigureAwait(false);
+                await WaitFor(() => !RetainerUi.Ready(PlateEditor), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+            }
+            await OpenStorage("Glamour Dresser", GlamourDressers, DresserWindow, ct).ConfigureAwait(false);
+            if (!await WaitFor(() => { unsafe { return MirageManager.Instance()->PrismBoxLoaded; } }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
+                throw new ToolException("The glamour dresser's items did not load.");
+            var stored = await Game.RunLoggedIn(() => requested.Select(StoredLook).ToList()).ConfigureAwait(false);
+
+            await Game.Run(() => { FireIn(DresserWindow, 5u, null, null); return true; }).ConfigureAwait(false);
+            if (!await WaitFor(() => { unsafe { return RetainerUi.Ready(PlateEditor) && AgentMiragePrismMiragePlate.Instance()->Data != null && MirageManager.Instance()->GlamourPlatesLoaded; } },
+                    TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
+                throw new ToolException("The glamour plate editor did not open.");
+
+            var (plate, ask, holds, before) = await Game.Run(() => ChoosePlate(plateArg, config.GlamourPlateForXivMcp, glamour)).ConfigureAwait(false);
+            if (ask != PlateAsk.No) await ApproveOverwrite(plate, ask, holds, caller, ct).ConfigureAwait(false);
+            // What the plate holds already stays; the dyes are checked against it before anything changes.
+            var looks = stored.Select(l => OnPlate(l, before[l.Slot])).ToList();
+            var dyes = await Game.RunLoggedIn(() => AllocateDyes(looks)).ConfigureAwait(false);
+
+            if (!await Game.Run(() => PlateHolds(plate, looks)).ConfigureAwait(false))
+            {
+                await Game.Run(() => { FireIn(PlateEditor, 17, (uint)(plate - 1)); return true; }).ConfigureAwait(false);
+                if (!await WaitFor(() => { unsafe { var d = AgentMiragePrismMiragePlate.Instance()->Data; return d != null && d->SelectedMiragePlateIndex == plate - 1; } },
+                        TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+                    throw new ToolException($"Glamour plate {plate} could not be selected in the editor.");
+                await Task.Delay(300, ct).ConfigureAwait(false);
+
+                // The editor can load an item's data a frame late: set the looks again until every slot holds what it should.
+                var set = false;
+                for (var attempt = 0; attempt < 4 && !set; attempt++)
+                {
+                    set = await Game.Run(() => SetPlateLooks(looks, dyes)).ConfigureAwait(false);
+                    if (!set) await Task.Delay(300, ct).ConfigureAwait(false);
+                }
+                if (!set) throw new ToolException("The plate editor did not take every look and dye; nothing was saved.");
+
+                await Game.Run(() => { FireIn(PlateEditor, 14, 0u); return true; }).ConfigureAwait(false);
+                if (await WaitFor(() => RetainerUi.Ready(PlateConfirm), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+                    await Game.Run(() => { FireIn(PlateConfirm, 0); return true; }).ConfigureAwait(false);
+                saved = await WaitFor(() => PlateHolds(plate, looks), TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+                var changed = await Game.Run(() => !PlateEntries(plate).SequenceEqual(before)).ConfigureAwait(false);
+                if (changed) await Game.Run(() => { RememberPlate(plate, glamour); return true; }).ConfigureAwait(false);
+                if (!saved)
+                    throw new ToolException(changed
+                        ? $"Glamour plate {plate} was saved, but does not hold exactly the looks and dyes asked for."
+                        : $"Glamour plate {plate} was not saved.");
+            }
+            else
+            {
+                saved = unchanged = true;
+                await Game.Run(() => { RememberPlate(plate, glamour); return true; }).ConfigureAwait(false);
+            }
+
+            List<object>? applied = null;
+            if (apply)
+            {
+                await ApproveLostLooks(plate, looks, caller, ct).ConfigureAwait(false);
+                await Game.Run(() => { FireIn(PlateEditor, 15, 0u); return true; }).ConfigureAwait(false);
+                await WaitFor(() => WornLooks(looks).All(w => w.Worn is null || w.Shows), TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+                applied = await Game.Run(() => WornLooks(looks).Select(w => (object)new
+                {
+                    slot = GearSlots.Name(GlamourPlates.Slots[w.Look.Slot]), piece = w.Worn ?? "nothing worn", look = w.Look.Name,
+                    shows = w.Worn is null ? (bool?)null : w.Shows,
+                }).ToList()).ConfigureAwait(false);
+            }
+            return new
+            {
+                plate,
+                written = looks.Select(l => new
+                {
+                    slot = GearSlots.Name(GlamourPlates.Slots[l.Slot]), item = l.Name,
+                    from = l.OnPlate ? "already on the plate" : l.Source == PlateSource.PrismBox ? "glamour dresser" : "armoire",
+                    dyes = new[] { l.Final0, l.Final1 }.Where(s => s != 0).Select(StainName).ToList(),
+                }),
+                dyesUsed = looks.SelectMany(l => GlamourPlates.DyesUsed(l.Have0, l.Have1, l.Want0, l.Want1)).GroupBy(s => s)
+                    .Select(g => new { dye = StainName(g.Key), count = g.Count() }),
+                applied,
+                note = (unchanged ? "The plate held these looks already: nothing was saved, and no dye was used. " : "") +
+                       (apply ? "Each look stays on the piece it was applied to." : unchanged ? "Not applied." : "Saved, not applied."),
+            };
+        }
+        finally
+        {
+            // Not the caller's token: a call given up on (an app timing out during an approval) still closes the windows.
+            await ClosePlateWindows(saved, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Where a look is stored: the dresser first (a copy with the wanted dyes if there is one), else the armoire. Framework thread.</summary>
+    private static unsafe PlateLook StoredLook(PlateRequest r)
+    {
+        var name = r.Item.Name.ExtractText();
+        var mirage = MirageManager.Instance();
+        var copies = new List<int>();
+        for (var i = 0; i < mirage->PrismBoxItemIds.Length; i++)
+            if (mirage->PrismBoxItemIds[i] is var stored && stored != 0 && stored % 1_000_000 % 500_000 == r.Item.RowId) copies.Add(i);
+        if (copies.Count > 0)
+        {
+            var best = copies.OrderBy(i => GlamourPlates.DyesUsed(mirage->PrismBoxStain0Ids[i], mirage->PrismBoxStain1Ids[i], r.Want0, r.Want1).Count()).First();
+            return new PlateLook(r.Slot, r.Item.RowId, name, PlateSource.PrismBox, (uint)best, mirage->PrismBoxItemIds[best], false,
+                mirage->PrismBoxStain0Ids[best], mirage->PrismBoxStain1Ids[best], r.Want0, r.Want1);
+        }
+        if (CabinetRow(r.Item.RowId) is { } row && UIState.Instance()->Cabinet.IsCabinetLoaded() && UIState.Instance()->Cabinet.IsItemInCabinet(row))
+            return new PlateLook(r.Slot, r.Item.RowId, name, PlateSource.Cabinet, row, r.Item.RowId, false, 0, 0, r.Want0, r.Want1);
+        throw new ToolException($"{name} is not in your glamour dresser or armoire.");
+    }
+
+    /// <summary>A look the plate holds already keeps its place there, and its dyes are the plate's: a dye it has already is not used again.</summary>
+    private static PlateLook OnPlate(PlateLook look, PlateEntry entry) =>
+        entry.Plain.ItemId == look.ItemId ? look with { OnPlate = true, Have0 = entry.Stain0, Have1 = entry.Stain1 } : look;
+
+    private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
+
+    /// <summary>The stack each changed channel takes its dye from (see <see cref="GlamourPlates.AllocateDyes"/>); throws naming what is missing. Framework thread.</summary>
+    private static unsafe Dictionary<(int Slot, int Channel), DyeFrom> AllocateDyes(List<PlateLook> looks)
+    {
+        var im = InventoryManager.Instance();
+        var places = new List<DyeFrom>();
+        var stacks = new List<DyeStack>();
+        foreach (var type in Bags)
+        {
+            var c = im->GetInventoryContainer(type);
+            for (var i = 0; c != null && i < c->Size; i++)
+            {
+                var s = c->GetInventorySlot(i);
+                if (s == null || s->ItemId == 0) continue;
+                places.Add(new DyeFrom(type, i, s->ItemId));
+                stacks.Add(new DyeStack(s->ItemId, s->Quantity));
+            }
+        }
+        var (taken, missing) = GlamourPlates.AllocateDyes(looks.Select(l => (l.Have0, l.Have1, l.Want0, l.Want1)).ToList(), DyeItemsFor, stacks);
+        if (missing.Count > 0)
+            throw new ToolException("The bags are missing dyes: " + string.Join("; ", missing.Select(m =>
+                $"{StainName(m.Color)} for {looks[m.Look].Name} ({(DyeItemsFor(m.Color) is { Count: > 0 } items ? Items.Name(items[0]) : "a dye")})")) + ". Nothing was changed.");
+        return taken.ToDictionary(t => (looks[t.Key.Look].Slot, t.Key.Channel), t => places[t.Value]);
+    }
+
+    /// <summary>The plate to write, whether to ask first, what it holds now (for the question) and its slots before anything changes. Framework thread.</summary>
+    private static unsafe (int Plate, PlateAsk Ask, List<string> Holds, PlateEntry[] Before) ChoosePlate(int? plateArg, int setting, GlamourTracker glamour)
+    {
+        var plates = Enumerable.Range(1, GlamourPlates.Count).Select(p => (IReadOnlyList<PlateEntry>)PlateEntries(p)).ToList();
+        var snapshot = glamour.Get(Svc.PlayerState.ContentId);
+        var ownLooks = snapshot?.OwnPlateLooks?.Select(i => new PlateEntry(i.ItemId, i.Stain0, i.Stain1)).ToList();
+        var (plate, ask) = GlamourPlates.Choose(plates, plateArg, setting, snapshot?.OwnPlate, ownLooks);
+        var before = PlateEntries(plate);
+        var holds = before.Select((e, i) => (e, i)).Where(x => x.e.ItemId != 0)
+            .Select(x => $"{GearSlots.Name(GlamourPlates.Slots[x.i])}: {Items.Name(x.e.Plain.ItemId)}" +
+                         string.Concat(new[] { x.e.Stain0, x.e.Stain1 }.Where(s => s != 0).Select(s => $", {StainName(s)}"))).ToList();
+        return (plate, ask, holds, before);
+    }
+
+    /// <summary>A saved plate's 12 slots. Framework thread.</summary>
+    private static unsafe PlateEntry[] PlateEntries(int plate)
+    {
+        ref var saved = ref MirageManager.Instance()->GlamourPlates[plate - 1];
+        var entries = new PlateEntry[12];
+        for (var i = 0; i < 12; i++) entries[i] = new PlateEntry(saved.ItemIds[i], saved.Stain0Ids[i], saved.Stain1Ids[i]);
+        return entries;
+    }
+
+    private static async Task ApproveOverwrite(int plate, PlateAsk ask, List<string> holds, Permissions.Caller? caller, CancellationToken ct)
+    {
+        var why = ask == PlateAsk.AllInUse
+            ? "Every glamour plate is in use. XIV MCP would put its looks on this one, and what is on it now is lost. Choose a plate XIV MCP may use in /xivmcp (Items & retainers) to stop this question."
+            : "Your assistant asked for this plate. XIV MCP would put its looks on it, and what is on it now is lost.";
+        await AskOrStop($"Overwrite glamour plate {plate}?", [.. holds, why], "no glamour plate was changed", caller, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Asks before applying onto worn pieces that show another look: the plate's look replaces it, and the old look is gone from them.</summary>
+    private static async Task ApproveLostLooks(int plate, List<PlateLook> looks, Permissions.Caller? caller, CancellationToken ct)
+    {
+        var lost = await Game.Run(() => LostLooks(looks)).ConfigureAwait(false);
+        if (lost.Count == 0) return;
+        await AskOrStop($"Apply glamour plate {plate} to your worn gear?", [.. lost, "Each piece keeps the plate's look; the look it shows now is gone from it."],
+            $"glamour plate {plate} was saved, not applied", caller, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The worn pieces in the plate's slots that show a look other than the plate's, as lines for the player. Framework thread.</summary>
+    private static unsafe List<string> LostLooks(List<PlateLook> looks)
+    {
+        var equipped = InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems);
+        var lines = new List<string>();
+        foreach (var look in looks)
+        {
+            var worn = equipped->GetInventorySlot(GlamourPlates.Slots[look.Slot]);
+            if (worn == null || worn->ItemId == 0 || worn->GlamourId == 0 || worn->GlamourId % 1_000_000 % 500_000 == look.ItemId) continue;
+            lines.Add($"{Items.Name(worn->ItemId)}: looks like {Items.Name(worn->GlamourId % 1_000_000 % 500_000)}, would look like {look.Name}.");
+        }
+        return lines;
+    }
+
+    private static async Task AskOrStop(string title, List<string> lines, string otherwise, Permissions.Caller? caller, CancellationToken ct)
+    {
+        var request = new Consent.Request(title, lines) { Deadline = DateTime.UtcNow + PlateConsentTimeout, Source = caller?.Name ?? "your AI assistant" };
+        if (await Consent.Ask(request, PlateConsentTimeout, ct).ConfigureAwait(false) != Permissions.ApprovalDecision.Denied) return;
+        throw new ToolException(DateTime.UtcNow >= request.Deadline
+            ? $"No answer in game within {PlateConsentTimeout.TotalSeconds:0} s; {otherwise}."
+            : $"The player declined in game; {otherwise}.");
+    }
+
+    /// <summary>
+    /// Puts the looks in the editor's open plate and clears its other slots, through the editor's functions for picking an item and
+    /// dyeing it. True once every slot holds what it should, its dyes included. Framework thread.
+    /// </summary>
+    private static unsafe bool SetPlateLooks(List<PlateLook> looks, Dictionary<(int Slot, int Channel), DyeFrom> dyes)
+    {
+        var agent = AgentMiragePrismMiragePlate.Instance();
+        var data = agent->Data;
+        if (data == null) throw new ToolException("The glamour plate editor closed.");
+        var (selected, context) = (data->SelectedItemIndex, data->ContextMenuItemIndex);
+        for (var slot = 0; slot < 12; slot++)
+        {
+            data->SelectedItemIndex = (uint)slot;
+            if (looks.FirstOrDefault(l => l.Slot == slot) is not { } look)
+            {
+                if (data->CurrentItems[slot].ItemId != 0) agent->ClearItemData((uint)slot);
+                continue;
+            }
+            if (!look.OnPlate && (data->CurrentItems[slot].ItemId != look.StoredId || data->CurrentItems[slot].Source != look.Source))
+                agent->SetSelectedItemData(look.Source, look.SourceId, look.StoredId, look.Have0, look.Have1);
+            if (!GlamourPlates.DyesUsed(look.Have0, look.Have1, look.Want0, look.Want1).Any() || SlotDyes(data, slot) == (look.Final0, look.Final1)) continue;
+            data->ContextMenuItemIndex = (uint)slot;
+            if (look.Final0 != 0) data->CurrentItems[slot].Flags |= PlateFlag.HasStain0;
+            if (look.Final1 != 0) data->CurrentItems[slot].Flags |= PlateFlag.HasStain1;
+            // A changed channel takes its dye from a stack in the bags; one that keeps its color passes the color's dye item without a
+            // stack, as the editor does for a color the slot has already.
+            InventoryItem* Dye(int channel, byte color, out uint itemId)
+            {
+                itemId = 0;
+                if (color == 0) return null;
+                if (!dyes.TryGetValue((slot, channel), out var d))
+                {
+                    itemId = DyeItemsFor(color) is { Count: > 0 } items ? items[0] : 0;
+                    return null;
+                }
+                itemId = d.ItemId;
+                return InventoryManager.Instance()->GetInventoryContainer(d.Container)->GetInventorySlot(d.Index);
+            }
+            var item0 = Dye(0, look.Final0, out var id0);
+            var item1 = Dye(1, look.Final1, out var id1);
+            agent->SetSelectedItemStains(item0, look.Final0, id0, item1, look.Final1, id1);
+        }
+        (data->SelectedItemIndex, data->ContextMenuItemIndex) = (selected, context);
+        data->HasChanges = true;
+        for (var slot = 0; slot < 12; slot++)
+        {
+            var look = looks.FirstOrDefault(l => l.Slot == slot);
+            if (look is null ? data->CurrentItems[slot].ItemId != 0
+                : data->CurrentItems[slot].ItemId % 1_000_000 % 500_000 != look.ItemId || SlotDyes(data, slot) != (look.Final0, look.Final1))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>The dyes an editor slot will have once saved: a pending dye, else the one it has.</summary>
+    private static unsafe (byte, byte) SlotDyes(AgentMiragePrismMiragePlateData* data, int slot)
+    {
+        ref var item = ref data->CurrentItems[slot];
+        return (item.PendingStainIds[0] != 0 ? item.PendingStainIds[0] : item.StainIds[0], item.PendingStainIds[1] != 0 ? item.PendingStainIds[1] : item.StainIds[1]);
+    }
+
+    /// <summary>Whether the saved plate holds exactly the looks, with their dyes, and nothing else. Framework thread.</summary>
+    private static unsafe bool PlateHolds(int plate, List<PlateLook> looks)
+    {
+        if (!MirageManager.Instance()->GlamourPlatesLoaded) return false;
+        var entries = PlateEntries(plate);
+        for (var slot = 0; slot < 12; slot++)
+        {
+            var look = looks.FirstOrDefault(l => l.Slot == slot);
+            var entry = entries[slot].Plain;
+            if (look is null ? entry.ItemId != 0 : entry != new PlateEntry(look.ItemId, look.Final0, look.Final1)) return false;
+        }
+        return true;
+    }
+
+    private static void RememberPlate(int plate, GlamourTracker glamour) =>
+        glamour.RememberOwnPlate(plate, PlateEntries(plate).Select(e => new PlateItem(e.ItemId, e.Stain0, e.Stain1)).ToList());
+
+    /// <summary>For each look, the piece worn in its slot (null when none) and whether it shows the look now. Framework thread.</summary>
+    private static unsafe List<(PlateLook Look, string? Worn, bool Shows)> WornLooks(List<PlateLook> looks)
+    {
+        var equipped = InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems);
+        return looks.Select(l =>
+        {
+            var worn = equipped->GetInventorySlot(GlamourPlates.Slots[l.Slot]);
+            if (worn == null || worn->ItemId == 0) return (l, (string?)null, false);
+            var shows = worn->GlamourId % 1_000_000 % 500_000 == l.ItemId && worn->GetStain(0) == l.Final0 && worn->GetStain(1) == l.Final1;
+            return (l, Items.Name(worn->ItemId), shows);
+        }).ToList();
+    }
+
+    /// <summary>
+    /// Closes the confirmation if it is still up, the plate editor (dropping changes not saved) with its close button, then the dresser,
+    /// which only shows again a moment after the editor closed; the character stays busy with the dresser until it is closed too.
+    /// </summary>
+    private static async Task ClosePlateWindows(bool saved, CancellationToken ct)
+    {
+        try
+        {
+            if (await Game.Run(() => RetainerUi.Ready(PlateConfirm)).ConfigureAwait(false)) await Game.Run(() => Close(PlateConfirm)).ConfigureAwait(false);
+            if (await Game.Run(() => RetainerUi.Ready(PlateEditor)).ConfigureAwait(false))
+            {
+                if (!saved) await Game.Run(() => { unsafe { var d = AgentMiragePrismMiragePlate.Instance()->Data; if (d != null) d->HasChanges = false; } return true; }).ConfigureAwait(false);
+                await Game.Run(() => { FireIn(PlateEditor, 18, 0u); return true; }).ConfigureAwait(false);
+                await WaitFor(() => !RetainerUi.Ready(PlateEditor), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+            }
+            if (await WaitFor(() => RetainerUi.Ready(DresserWindow), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+            {
+                await Game.Run(() => Close(DresserWindow)).ConfigureAwait(false);
+                await WaitFor(() => !RetainerUi.Ready(DresserWindow), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+            }
+            // The game lets go of the character a moment after the dresser closed: return once it has, so the next step finds it free.
+            await WaitFor(() => !Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInQuestEvent], TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) { Svc.Log.Warning($"[MCP] Closing the glamour plate windows: {ex.Message}"); }
+    }
+
+    private static unsafe void FireIn(string window, params object?[] values)
+    {
+        var ptr = RetainerUi.Ptr(window);
+        if (ptr.IsNull) throw new ToolException($"The {window} window closed unexpectedly.");
+        RetainerUi.Fire((AtkUnitBase*)ptr.Address, true, values);
+    }
+}

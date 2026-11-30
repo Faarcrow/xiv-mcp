@@ -25,7 +25,7 @@ namespace XivMcp.Tools;
 /// The Fashion Report and what it needs: putting on gear, taking items out of the glamour dresser or armoire, this week's report
 /// (fashionreportxiv.com), presenting to the Masked Rose, and one job that does all of it for a ready-made set.
 /// </summary>
-internal static class FashionTools
+internal static partial class FashionTools
 {
     private const string ReportUrl = "https://fashionreportxiv.com/api/report-state";
     private const uint MaskedRose = 1025176;
@@ -45,8 +45,10 @@ internal static class FashionTools
         InventoryType.ArmoryRings,
     ];
 
-    public static IEnumerable<McpTool> Create(Configuration config, RetainerTracker retainers, Func<JobManager> jobs, Func<string?> client)
+    public static IEnumerable<McpTool> Create(Configuration config, RetainerTracker retainers, GlamourTracker glamour, Func<JobManager> jobs, Func<string?> client)
     {
+        yield return EditPlateTool(config, glamour);
+
         yield return new McpTool
         {
             Name = "equip_items",

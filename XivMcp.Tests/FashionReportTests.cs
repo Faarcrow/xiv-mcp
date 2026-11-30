@@ -204,8 +204,9 @@ public class GoldSaucerStandaloneTests
     {
         Assert.Equal("items_retainers", PermissionCatalog.CoreTools["equip_items"]);
         Assert.Equal("items_retainers", PermissionCatalog.CoreTools["retrieve_glamour_item"]);
+        Assert.Equal("items_retainers", PermissionCatalog.CoreTools["edit_glamour_plate"]);
         Assert.Equal("online", PermissionCatalog.CoreTools["get_fashion_report"]);
-        foreach (var t in new[] { "equip_items", "retrieve_glamour_item", "get_fashion_report", "present_fashion_report", "complete_fashion_report" })
+        foreach (var t in new[] { "equip_items", "retrieve_glamour_item", "edit_glamour_plate", "get_fashion_report", "present_fashion_report", "complete_fashion_report" })
             Assert.NotNull(ToolSummaries.For(t));
     }
 
