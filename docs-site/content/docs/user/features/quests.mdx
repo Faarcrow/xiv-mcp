@@ -47,8 +47,8 @@ Some steps Questionable leaves to you: a duty it cannot run (or cannot have [Aut
 XIV MCP moves on from these steps by itself, as if you pressed Questionable's Skip (they are [workarounds](#workarounds)):
 
 - **"Meld materia on …"** when that piece of gear (in your bags, armoury or worn) already carries materia.
-- **Buying an ingredient** at a shop when your bags already hold enough of it (Questionable can otherwise hang in the open shop).
-- **Crafting a turn-in** that is already in your bags in the asked quality. Questionable has Artisan craft every item of the quest otherwise, again, which uses up materials meant for other turn-ins.
+- **Buying an ingredient** at a shop when your bags already held enough of it before the step (Questionable can otherwise hang in the open shop).
+- **Crafting a turn-in** that was already in your bags in the asked quality before the step. Items Questionable crafts or buys for the step itself are left to it: it finishes such a step on its own. Questionable has Artisan craft every item of the quest otherwise, again, which uses up materials meant for other turn-ins. For the same reason, when Questionable crafts the items itself with Artisan's list for the quest, XIV MCP stops the list once the step's items are in your bags.
 
 When Questionable stops making progress, for example after a teleport took you to the wrong place, XIV MCP starts it again: when you stand in the same spot for two minutes without talking, fighting, gathering, crafting, a cutscene or a zone change. When Questionable stops because vnavmesh found no path (often while still flying), XIV MCP waits until you have landed and starts it again. Questionable also often stops by itself after a step it hands off, such as a craft, a cutscene or a dialogue choice, although the quest goes on. When it has stood still for 10 seconds after such a step, XIV MCP starts it again. After three restarts in a row the job stops.
 
@@ -92,7 +92,7 @@ When the quests need different jobs, XIV MCP does the quests of one job, then sw
 
 ## Workarounds
 
-Most of what this page describes is XIV MCP planning the quests and watching Questionable. Some of it is XIV MCP stepping in where Questionable falls short: picking the jobs, accepting several ready quests at once, the steps it skips, and the Yes to a high-quality turn-in.
+Most of what this page describes is XIV MCP planning the quests and watching Questionable. Some of it is XIV MCP stepping in where Questionable falls short: picking the jobs, accepting several ready quests at once, the steps it skips, the Yes to a high-quality turn-in, and stopping it after the last quest.
 
 The job's result names the Questionable version it ran with and the workarounds it used, with how often (`workarounds`). Every workaround, with what Questionable does on its own and the Questionable version it was last checked against, is on [Plugins XIV MCP uses](/docs/user/plugins#questionable).
 
@@ -103,5 +103,7 @@ The job's result names the Questionable version it ran with and the workarounds 
 ## Questionable's priority list
 
 XIV MCP gives Questionable the quests to do as its priority list. Your own list is put back when the job ends, however it ends.
+
+Once the quests on its list are done, Questionable would go on to a quest of its own choosing, from your journal or the main scenario, and often teleports for it within a second or two. So on the last quest XIV MCP gave it, XIV MCP turns on Questionable's "stop after this quest" (the flag button in its quest window), and Questionable stops as that quest is done. Its window shows it stopping during that quest, and it says in chat when it stops; if you turn the flag off, XIV MCP turns it on again. When the job ends, the flag is off again.
 
 <Callout type="warn">Questionable walks, teleports (which costs gil), talks to NPCs and fights on its own. Set up its combat module in Questionable's settings, and stay near the game while it quests.</Callout>
