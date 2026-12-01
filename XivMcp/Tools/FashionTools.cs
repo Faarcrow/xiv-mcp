@@ -512,8 +512,7 @@ internal static class FashionTools
 
         var player = Svc.Objects.LocalPlayer ?? throw new ToolException("Not logged in.");
         if (item.LevelEquip > player.Level) throw new ToolException($"{name} needs level {item.LevelEquip}; you are {player.Level}.");
-        if (item.ClassJobCategory.ValueNullable is { } jobs && player.ClassJob.ValueNullable is { } job
-            && typeof(ClassJobCategory).GetProperty(job.Abbreviation.ExtractText())?.GetValue(jobs) is false)
+        if (item.ClassJobCategory.ValueNullable is { } jobs && player.ClassJob.ValueNullable is { } job && JobCategories.Includes(jobs, job.RowId) is false)
             throw new ToolException($"{name} can't be worn as {job.Name.ExtractText()}: switch to a job that can (switch_gearset).");
 
         var from = Find(item.RowId) ?? throw new ToolException($"You don't carry {name} (bags or armoury chest).");
