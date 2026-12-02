@@ -116,7 +116,9 @@ internal static partial class QuestionableTools
                           "story quests that shut each other out (such as the Qitari stelae) gets it from the player first. With " +
                           "dry_run only the preview. Follow the job with get_job; stop_questing or cancel_job stops it (after a fight), and " +
                           "when the player stops Questionable the job is paused; resume_job carries on. Its result adds up every run: the " +
-                          "quests done, the ones left and why, and each society's reputation before and after. Needs Questionable 16 or newer.",
+                          "quests done, the ones left and why, and each society's reputation before and after. When the daily reset (15:00 " +
+                          "UTC) comes during the job, the society quests already accepted are finished, no new ones are taken, and the job " +
+                          "ends. Needs Questionable 16 or newer.",
             InputSchema = """
                 {
                   "type": "object",
@@ -287,9 +289,11 @@ internal static partial class QuestionableTools
     /// Its priority list is put back and it is stopped (after a fight) at the end, however the run ends. Where Questionable falls
     /// short it steps in, and counts each <see cref="QuestionableWorkarounds"/> it used.
     /// </summary>
+    /// <param name="isDone">When a planned quest counts as done; <see cref="Finished"/> unless given.</param>
     private static async Task<RunResult> Run(Func<IReadOnlyList<QuestInfo>> plan, TimeSpan timeout, WorkaroundLog workarounds, StoryWatch? story,
-                                             CancellationToken ct)
+                                             CancellationToken ct, Func<QuestInfo, bool>? isDone = null)
     {
+        isDone ??= Finished;
         var until = DateTime.UtcNow + timeout;
         var backup = await Game.Run(() => QuestionableBridge.ExportPriority()).ConfigureAwait(false);
         var completed = new List<string>();
@@ -305,7 +309,7 @@ internal static partial class QuestionableTools
         // Why Questionable stopped or turned away, when the round's quests it has left are all set aside. Framework thread.
         string? OnlySetAsideLeft(IReadOnlyList<QuestInfo> batch, IReadOnlySet<uint> noPath, string? on)
         {
-            var left = RoundEnd.Left(batch, Finished, noPath);
+            var left = RoundEnd.Left(batch, isDone, noPath);
             return left.Count > 0 && left.All(q => Aside(q, on)) ? AsideMessage(left) : null;
         }
         try
@@ -370,8 +374,8 @@ internal static partial class QuestionableTools
                     var (s, finished, armedNow) = await Game.Run(() =>
                     {
                         var now = ReadLook();
-                        return (now, batch.FirstOrDefault(Finished),
-                                now.Running ? ArmStopAfterRound(batch, noPath, now.Current, q => Finished(q) || Aside(q, now.Current)) : null);
+                        return (now, batch.FirstOrDefault(isDone),
+                                now.Running ? ArmStopAfterRound(batch, noPath, now.Current, q => isDone(q) || Aside(q, now.Current)) : null);
                     }).ConfigureAwait(false);
                     if (armedNow is { } armed)
                     {

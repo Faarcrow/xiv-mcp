@@ -45,6 +45,17 @@ public class DailiesTests
     }
 
     [Fact]
+    public void A_quest_finished_after_the_daily_reset_counts_as_done()
+    {
+        // Handed in after the reset, Do dailies listed it as left ("Daily quest is no longer accepted").
+        var tally = new DailiesTally();
+        tally.Add(DailiesOutcome.Parse(Result(false, """["3916"]""", """{"3069":""}"""))!);
+        tally.MarkDone([3069, 3916]);
+        Assert.Equal([3916, 3069], tally.Done);
+        Assert.Empty(tally.Unfinished);
+    }
+
+    [Fact]
     public void The_tally_survives_the_step_memory()
     {
         var tally = new DailiesTally();

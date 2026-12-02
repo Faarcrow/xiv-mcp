@@ -86,6 +86,17 @@ public sealed class DailiesTally
         societies = new(outcome.Societies);
     }
 
+    /// <summary>Quests done outside Do dailies (the ones finished after the daily reset): counted as done, no longer as left.</summary>
+    public void MarkDone(IEnumerable<ushort> ids)
+    {
+        foreach (var id in ids)
+        {
+            if (!done.Contains(id) && !rankUps.Contains(id)) done.Add(id);
+            unfinished.Remove(id);
+            notAccepted.Remove(id);
+        }
+    }
+
     public JsonObject ToJson() => new()
     {
         ["runs"] = Runs,

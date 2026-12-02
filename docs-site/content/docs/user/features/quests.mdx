@@ -100,6 +100,8 @@ When a society offers a choice between two story quests that shut each other out
 
 When you stop Questionable during the job, the job is paused, and `resume_job` starts Do dailies again. Do dailies reports only on its last start, so the job adds up every run: the job's result lists the dailies and story quests done, the ones accepted but not finished and the ones not accepted with Questionable's reason, and each society's reputation before and after.
 
+The job is for one game day. When the daily reset (15:00 UTC) comes while it runs, Do dailies would go on with the new day's allowances, so XIV MCP stops it instead (after a fight). The societies' quests still in your journal are finished, no new ones are taken, and the job ends; its result says the reset came. The same happens when you resume a paused job after the reset. Start the job again for the new day's quests.
+
 ## Watching the story
 
 Questionable skips the talk and cutscenes of the quests it does, and answers their dialogue choices. To watch the story of some quests yourself, name them in `watch` (on `complete_quest`, `do_tribe_dailies` and `do_quests`): kinds of quests as the game's journal sorts them (`main_scenario`, `chronicles`, `sidequests`, `allied_society`, `class_job`, `other`), `all`, or quests by name. A kind covers its story quests; dailies are only watched when you name them.

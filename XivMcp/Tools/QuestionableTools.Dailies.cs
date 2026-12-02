@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -110,7 +111,8 @@ internal static partial class QuestionableTools
     /// results of the job's runs (a stop by the player pauses the job, and resuming starts Do dailies again) are added up in the job
     /// step's memory (<see cref="DailiesTally"/>), with each society's reputation from the first run. A story choice that opens during
     /// the run (a rank-up on the way makes one ready) is not left to Do dailies either: Questionable is stopped as it turns to one of
-    /// its quests, before it travels or talks, and Do dailies starts again after the player has chosen.
+    /// its quests, before it travels or talks, and Do dailies starts again after the player has chosen. The run is for one game day:
+    /// at the daily reset the quests already accepted are finished and no new ones taken (<c>FinishDay</c>).
     /// </summary>
     private static async Task<object> RunDailies(IReadOnlyList<Tribe> tribes, TimeSpan timeout, WorkaroundLog workarounds, StoryWatch? story,
                                                  CancellationToken ct)
@@ -119,7 +121,15 @@ internal static partial class QuestionableTools
         var memory = JobManager.Instance?.StepMemory(ToolName, lend: false);
         var tally = DailiesTally.FromJson(memory?["dailies"] as JsonObject);
         var before = memory?["reputation"] as JsonObject ?? await Game.Run(() => ReputationJson(tribes)).ConfigureAwait(false);
-        void Save() => JobManager.Instance?.SetStepMemory(ToolName, new JsonObject { ["dailies"] = tally.ToJson(), ["reputation"] = before.DeepClone() });
+        // The game day the job is for ends at the next daily reset, kept across the job's own restarts (a retry or a resume after it).
+        var dayEnds = memory?["dayEnds"] is JsonValue saved && saved.TryGetValue<string>(out var text)
+                      && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)
+            ? at
+            : DailyReset.After(DateTime.UtcNow);
+        void Save() => JobManager.Instance?.SetStepMemory(ToolName, new JsonObject
+        {
+            ["dailies"] = tally.ToJson(), ["reputation"] = before.DeepClone(), ["dayEnds"] = dayEnds.ToString("O", CultureInfo.InvariantCulture),
+        });
         Save();
         var look = new RunLook(workarounds);
         var counted = true;
@@ -149,10 +159,32 @@ internal static partial class QuestionableTools
             return outcome;
         }
 
+        // The daily reset came: Do dailies would start on the new day's allowances. Questionable is stopped (after a fight), the
+        // societies' quests still in the journal are finished as a plain quest list, no new ones are taken, and the job ends.
+        async Task<object> FinishDay()
+        {
+            running = false;
+            await StopAfterFight(CancellationToken.None).ConfigureAwait(false);
+            if (!counted) await Count().ConfigureAwait(false);
+            var left = await Game.Run(() => AcceptedSocietyQuests(tribes)).ConfigureAwait(false);
+            JobManager.Instance?.StepProgress(ToolName, "The daily reset (15:00 UTC) came: " +
+                (left.Count > 0 ? $"finishing {Join(left.Select(q => q.Name))}, taking no new quests." : "no quest is left in the journal, so the job ends."));
+            if (left.Count > 0)
+            {
+                Svc.Log.Information($"[MCP] Daily reset during Do dailies: finishing {Join(left.Select(q => q.Name))} without taking new quests.");
+                // A daily handed in after the reset is not on the new day's list of completed dailies: out of the journal is done.
+                await Run(() => left.Where(IsAccepted).ToList(), timeout, workarounds, story, ct, isDone: q => !IsAccepted(q)).ConfigureAwait(false);
+                await Game.Run(() => { tally.MarkDone(left.Where(q => !IsAccepted(q)).Select(q => (ushort)(q.Id & 0xFFFF))); return true; }).ConfigureAwait(false);
+                Save();
+            }
+            return await Game.Run(() => DailiesResult(tribes, tally, before, workarounds, dayTurned: true)).ConfigureAwait(false);
+        }
+
         try
         {
             while (true)
             {
+                if (DateTime.UtcNow >= dayEnds) return await FinishDay().ConfigureAwait(false);
                 // A story choice is the player's, made first: Do dailies would take the nearer giver's. Questionable then does the quest
                 // taken (its story watched as asked), so the other is shut out before Do dailies runs. No time limit counts the choice.
                 var choosing = DateTime.UtcNow;
@@ -192,6 +224,7 @@ internal static partial class QuestionableTools
                     await Task.Delay(LookEvery, ct).ConfigureAwait(false);
                     if (story?.PlayerInStory == true) until += LookEvery;
                     var now = await Game.Run(ReadLook).ConfigureAwait(false);
+                    if (DateTime.UtcNow >= dayEnds) return await FinishDay().ConfigureAwait(false);
                     // Stopped for a story choice: once it has stopped, its result counts, and the next start offers the choice.
                     if (await Game.Run(() => choiceAhead).ConfigureAwait(false) is not null)
                     {
@@ -220,10 +253,18 @@ internal static partial class QuestionableTools
         }
     }
 
-    /// <summary>The job's result once Do dailies finished: every run added up, and each society's reputation then and now.</summary>
-    private static object DailiesResult(IReadOnlyList<Tribe> tribes, DailiesTally tally, JsonObject before, WorkaroundLog workarounds) => new
+    /// <summary>
+    /// The job's result once Do dailies finished (or the day did, <paramref name="dayTurned"/>): every run added up, and each society's
+    /// reputation then and now.
+    /// </summary>
+    private static object DailiesResult(IReadOnlyList<Tribe> tribes, DailiesTally tally, JsonObject before, WorkaroundLog workarounds,
+                                        bool dayTurned = false) => new
     {
         done = true,
+        dailyReset = dayTurned
+            ? "The daily reset (15:00 UTC) came during the job: the quests accepted before it were finished, and no new ones were taken. " +
+              "Start again for the new day's quests."
+            : null,
         completedDailies = Names(tally.Done.Where(id => !tally.RankUps.Contains(id))),
         completedStoryQuests = tally.RankUps.Count > 0 ? Names(tally.RankUps) : null,
         acceptedButUnfinished = tally.Unfinished.Count > 0 ? Reasons(tally.Unfinished) : null,
@@ -251,6 +292,13 @@ internal static partial class QuestionableTools
             json[t.Id.ToString()] = $"{r.RankName} {r.Value}/{r.Needed}";
         }
         return json;
+    }
+
+    /// <summary>The quests of these societies in the journal now, dailies and story quests alike. Framework thread.</summary>
+    private static List<QuestInfo> AcceptedSocietyQuests(IReadOnlyList<Tribe> tribes)
+    {
+        var ids = tribes.Select(t => (uint)t.Id).ToHashSet();
+        return [.. Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().Where(q => ids.Contains(q.BeastTribe.RowId)).Select(ToInfo).Where(IsAccepted)];
     }
 
     /// <summary>A quest by Questionable's number ("3916"), or null. Framework thread.</summary>
