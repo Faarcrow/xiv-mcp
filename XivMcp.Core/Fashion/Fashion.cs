@@ -71,7 +71,14 @@ public sealed record FashionPiece(string Slot, string Item, string? Dye);
 /// A ready-made set (easy 80 or easy 100 points): its pieces, dyes for slots it doesn't fill, whether the site marks it as this week's,
 /// and when the site last updated it (UTC; null when the site does not say).
 /// </summary>
-public sealed record FashionSet(IReadOnlyList<FashionPiece> Pieces, IReadOnlyList<(string Slot, string Dye)> OtherDyes, bool Fresh, DateTime? PostedUtc = null);
+public sealed record FashionSet(IReadOnlyList<FashionPiece> Pieces, IReadOnlyList<(string Slot, string Dye)> OtherDyes, bool Fresh, DateTime? PostedUtc = null)
+{
+    /// <summary>
+    /// The set as far as it goes with the site's hints: all of it when the site has posted it for the week its hints are for, otherwise
+    /// (the hints are up, the set is still the week before's) no pieces and no dyes, as they match other hints.
+    /// </summary>
+    public FashionSet ForTheHints => Fresh ? this : this with { Pieces = [], OtherDyes = [] };
+}
 
 public sealed record FashionHint(string Hint, string Slot);
 

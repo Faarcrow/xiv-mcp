@@ -292,6 +292,16 @@ public class FashionSiteDataTests
     }
 
     [Fact]
+    public void The_sites_set_only_counts_for_the_hints_once_it_is_posted_for_their_week()
+    {
+        FashionSet lastWeeks = new([new FashionPiece("body", "Scion Adventurer's Jacket", "Soot Black")], [("feet", "Chestnut Brown")], Fresh: false);
+        Assert.Empty(lastWeeks.ForTheHints.Pieces);
+        Assert.Empty(lastWeeks.ForTheHints.OtherDyes);
+        var posted = lastWeeks with { Fresh = true };
+        Assert.Same(posted, posted.ForTheHints);
+    }
+
+    [Fact]
     public void The_weeks_dyes_come_from_the_sites_dye_data_before_the_sets()
     {
         const string json = """

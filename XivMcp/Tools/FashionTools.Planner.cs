@@ -59,6 +59,8 @@ internal static partial class FashionTools
                                                   bool allowReplace, CancellationToken ct)
     {
         if (report.Hints.Count == 0) throw new ToolException("fashionreportxiv.com has no hints for this week yet.");
+        // From the hints until the site posts its set, its set is the week before's: its pieces don't match these hints.
+        set = set.ForTheHints;
         var lists = new Dictionary<FashionHint, IReadOnlyList<string>>();
         foreach (var hint in report.Hints) lists[hint] = await HintItemNames(hint, ct).ConfigureAwait(false);
 
