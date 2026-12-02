@@ -38,7 +38,7 @@ internal static class DyeTools
             Name = "dye_item",
             Description = "Dyes a piece of gear the player has (equipped, in the bags or the armoury chest) with a color, like the Dye entry of " +
                           "its context menu, or the piece worn in a 'slot' (head, body, hands, legs, feet, ears, neck, wrists, ring; a glamoured piece's " +
-                          "glamour takes the color): 'dye' is the color's name as the game calls it (e.g. \"Soot Black\", \"Snow White\", \"Metallic Silver\"), " +
+                          "glamour takes the color): 'dye' is the color's name as the game calls it, in the client's language or in English (e.g. \"Soot Black\", \"Snow White\", \"Metallic Silver\"), " +
                           "'channel' 1 or 2 for gear with two dye channels. Uses one dye item from the bags: for most colors \"Standard Spectrum " +
                           "Dye\" (the result names it); fails if it is missing. Out of combat only. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
@@ -47,7 +47,7 @@ internal static class DyeTools
                   "properties": {
                     "item": { "type": ["string", "integer"], "description": "The gear's name or item id." },
                     "slot": { "type": "string", "description": "Instead of 'item': the piece worn in this slot, e.g. \"hands\"." },
-                    "dye": { "type": "string", "description": "The color, e.g. \"Soot Black\"." },
+                    "dye": { "type": "string", "description": "The color, in the client's language or in English, e.g. \"Soot Black\"." },
                     "channel": { "type": "integer", "minimum": 1, "maximum": 2, "description": "Which dye channel (default 1)." }
                   },
                   "required": ["dye"]
@@ -140,7 +140,7 @@ internal static class DyeTools
         if (channel > item.DyeCount) throw new ToolException($"{name} has only one dye channel.");
 
         Stain stain;
-        try { stain = NameMatch.Single(Svc.Data.GetExcelSheet<Stain>().Where(s => s.RowId != 0 && !s.Name.IsEmpty), dyeQuery, s => s.Name.ExtractText()); }
+        try { stain = Svc.Data.GetExcelSheet<Stain>().GetRow(XivMcp.Gear.DyeColors.Find(Colors(), dyeQuery).Id); }
         catch (ArgumentException ex) { throw new ToolException($"{ex.Message} (dye colors as the game names them, e.g. Soot Black)"); }
         var stainName = stain.Name.ExtractText();
         try { XivMcp.Gear.DyeWindow.PickTab(stain.Shade); }
@@ -155,6 +155,18 @@ internal static class DyeTools
         }
         var dyeName = have != 0 ? items.GetRowOrDefault(have)?.Name.ExtractText() ?? "" : "";
         return new DyePlan(where, index, item.RowId, name, stain.RowId, stain.Shade, stain.SubOrder, stainName, dyeName, current == stain.RowId);
+    }
+
+    /// <summary>
+    /// The dye colors with their names in the client's language and in English: guides and websites (and the Fashion Report's guide)
+    /// name colors in English, which a client in another language calls otherwise.
+    /// </summary>
+    private static List<XivMcp.Gear.DyeColor> Colors()
+    {
+        var english = Svc.Data.GetExcelSheet<Stain>(Dalamud.Game.ClientLanguage.English);
+        return Svc.Data.GetExcelSheet<Stain>().Where(s => s.RowId != 0 && !s.Name.IsEmpty)
+            .Select(s => new XivMcp.Gear.DyeColor(s.RowId, s.Name.ExtractText(), english.GetRowOrDefault(s.RowId)?.Name.ExtractText() ?? ""))
+            .ToList();
     }
 
     private static unsafe byte CurrentStain(InventoryType container, int slot, uint itemId, int channel)
