@@ -62,6 +62,11 @@ internal static class MappingTheRealmBridge
             : Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, uint, float, object?, Task>("MappingTheRealm.PathToInteractableById")
                 .InvokeFunc(territory, baseId, range, null), ct);
 
+    /// <summary>To a place in a zone, into the game's interaction range of whichever of these NPCs or objects is there.</summary>
+    public static Task ToAnyInteractable(uint territory, Vector3 position, uint[] baseIds, CancellationToken ct) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint[], object?, Task>("MappingTheRealm.PathToAnyInteractable")
+            .InvokeFunc(territory, position, baseIds, null), ct);
+
     /// <summary>
     /// To reachable ground within <paramref name="radius"/> of a point in a zone; <paramref name="withHeight"/> false measures on the
     /// ground only (map positions have no height).

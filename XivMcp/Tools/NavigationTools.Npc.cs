@@ -14,8 +14,15 @@ namespace XivMcp.Tools;
 /// <summary>Where NPCs and places are: NPC spots, map coordinates, map markers and zone names.</summary>
 internal static partial class NavigationTools
 {
-    /// <summary>A place where an NPC stands.</summary>
-    internal sealed record NpcSpot(uint NpcId, string Name, uint Territory, uint Map, Vector3 Position, bool ExactHeight);
+    /// <summary>
+    /// A place where an NPC stands. <paramref name="SameSpot"/>: other NPCs of its name placed on the same spot, of which the game
+    /// shows one per story stage (Ehll Tou in the Firmament stands there three times, and only one can be talked to).
+    /// </summary>
+    internal sealed record NpcSpot(uint NpcId, string Name, uint Territory, uint Map, Vector3 Position, bool ExactHeight, IReadOnlyList<uint>? SameSpot = null)
+    {
+        /// <summary>The NPC and its copies on the same spot.</summary>
+        public IReadOnlyList<uint> Ids => SameSpot is { Count: > 0 } copies ? [NpcId, .. copies] : [NpcId];
+    }
 
     /// <summary>An NPC spot from a zone and map coordinates (as Item Vendor Location reports them, on the zone's default map). Framework thread.</summary>
     internal static NpcSpot? FindNpc(uint npcId, uint territory, float mapX, float mapY)

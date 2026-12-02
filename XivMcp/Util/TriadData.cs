@@ -64,8 +64,16 @@ internal static class TriadData
         if (pick is null) return null;
         var best = matches.First(m => m.Id == pick.Id);
         var display = char.ToUpperInvariant(best.Name[0]) + best.Name[1..];
-        return Locate(best.Id, display);
+        if (Locate(best.Id, display) is not { } spot) return null;
+        // The game shows one NPC of several on a spot per story stage: whichever can be talked to is the one.
+        var copies = matches.Where(m => m.Id != best.Id && m.Name.Equals(best.Name, StringComparison.OrdinalIgnoreCase) &&
+                                        Places.Value[m.Id] is var p && p.Territory == spot.Territory &&
+                                      Vector3.Distance(p.Position, spot.Position) <= SameSpotRange).Select(m => m.Id).ToList();
+        return copies.Count > 0 ? spot with { SameSpot = copies } : spot;
     }
+
+    /// <summary>How close two NPCs of a name stand to count as one spot, in yalms.</summary>
+    private const float SameSpotRange = 2f;
 
     private static Dictionary<uint, (uint, uint, Vector3)> BuildPlaces()
     {
