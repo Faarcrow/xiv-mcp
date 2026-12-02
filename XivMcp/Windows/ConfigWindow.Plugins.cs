@@ -45,7 +45,8 @@ internal sealed partial class ConfigWindow
                                  "its own settings.");
         ImGui.PopTextWrapPos();
         var ready = entries.Count(e => e.Shape == PluginShape.Ready);
-        ImGui.TextColored(Muted, $"{ready} of {entries.Count} ready.");
+        var covered = entries.Count(e => e.CoveredBy is not null);
+        ImGui.TextColored(Muted, $"{ready} of {entries.Count} ready" + (covered > 0 ? $", {covered} not needed (another plugin does its part)." : "."));
         ImGui.Spacing();
 
         var inner = ImGui.GetContentRegionAvail().X;
@@ -66,6 +67,7 @@ internal sealed partial class ConfigWindow
         var (icon, color) = e.Shape switch
         {
             PluginShape.Ready => e.AllReady ? (FontAwesomeIcon.CheckCircle, Green) : (FontAwesomeIcon.ExclamationCircle, Amber),
+            _ when e.CoveredBy is not null => (FontAwesomeIcon.Circle, Muted),
             PluginShape.NotInstalled => (FontAwesomeIcon.Circle, Muted),
             _ => (FontAwesomeIcon.TimesCircle, Red),
         };
@@ -73,7 +75,7 @@ internal sealed partial class ConfigWindow
         ImGui.SameLine();
         ImGui.TextUnformatted(e.Plugin.Name);
         ImGui.SameLine();
-        ImGui.TextColored(e.Shape is PluginShape.Off or PluginShape.TooOld ? Red : Muted, e.Shape switch
+        ImGui.TextColored((e.Shape is PluginShape.Off or PluginShape.TooOld) && e.CoveredBy is null ? Red : Muted, e.Shape switch
         {
             PluginShape.Ready => e.Version ?? "",
             PluginShape.NotInstalled => "not installed",
@@ -85,6 +87,7 @@ internal sealed partial class ConfigWindow
         using var _ = ImRaii.PushIndent(indent, false);
         ImGui.PushTextWrapPos(left + inner);
         foreach (var use in e.UsedFor) ImGui.TextColored(Muted, use);
+        if (e.CoveredBy is { } by) ImGui.TextColored(Muted, $"Not needed: {string.Join(" and ", by)} {(by.Count == 1 ? "does" : "do")} this.");
         if (e.Needs.Count > 0)
         {
             ImGui.TextColored(Muted, "Needs:");
@@ -97,6 +100,7 @@ internal sealed partial class ConfigWindow
         }
         ImGui.PopTextWrapPos();
 
+        if (e.CoveredBy is not null) return;
         if (e.Shape != PluginShape.Ready)
             PluginInstall.Draw(Install(e.Plugin.InternalName, e.Shape, e.MinVersion), left + indent, inner - indent, PluginRepos, showReason: false);
         // Only a plugin that is ready shows what it still needs: until then its own buttons come first.

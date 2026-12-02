@@ -61,4 +61,20 @@ public class PluginGuideTests
         Assert.Equal(PluginShape.Ready, wah.Needs.Single(n => n.Need.PluginId == "BossMod").Shape);
         Assert.False(wah.AllReady);
     }
+
+    [Fact]
+    public void A_plugin_another_ready_one_stands_in_for_is_not_needed()
+    {
+        var entries = PluginGuide.Entries(World(("WahTools", "20.0.0.89", true), ("BossMod", "7.5.8.5", true)));
+        Assert.Equal(["Boss Mod"], entries.Single(e => e.Plugin.InternalName == "WrathCombo").CoveredBy);
+        Assert.Null(entries.Single(e => e.Plugin.InternalName == "BossMod").CoveredBy);
+        // Nothing stands in for MappingTheRealm.
+        Assert.Null(entries.Single(e => e.Plugin.InternalName == "MappingTheRealm").CoveredBy);
+    }
+
+    [Fact]
+    public void A_plugin_s_own_work_comes_first()
+    {
+        Assert.StartsWith("Fishing, ocean fishing voyages and hunting", PluginGuide.UsedFor("WahTools")[0]);
+    }
 }

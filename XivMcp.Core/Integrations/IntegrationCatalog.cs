@@ -170,8 +170,8 @@ public static class IntegrationCatalog
 
     private static ToolRequirement[] QuestTravel =>
     [
-        new("vnavmesh", Need.Improves, "MappingTheRealm walks on its navigation mesh.", "Questionable can't move you, and stops."),
-        new("MappingTheRealm", Need.Improves, "Questionable moves to quest objectives in any zone with it.", "Questionable can't move you, and stops."),
+        new("vnavmesh", Need.Improves, "MappingTheRealm walks on its navigation mesh.", "Questionable cannot move you, and stops."),
+        new("MappingTheRealm", Need.Improves, "Questionable moves to quest objectives in any zone with it.", "Questionable cannot move you, and stops."),
     ];
 
     /// <summary>Whether a tool of an integration is offered: its plugin, or one of the plugins that also make it available, is loaded.</summary>
