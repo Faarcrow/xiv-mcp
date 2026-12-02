@@ -206,7 +206,7 @@ internal static partial class QuestionableTools
             {
                 var (running, next) = await Game.RunLoggedIn(() => { RequireLoaded(); return (IsRunning(), NextMainScenarioQuest()); }).ConfigureAwait(false);
                 if (running) return "Questionable is already running. stop_questing stops it.";
-                await LeaveIdleCamera(ct).ConfigureAwait(false);
+                await HandOver(ct).ConfigureAwait(false);
                 if (next is { } quest)
                 {
                     var started = await Game.Run(() => QuestionableBridge.StartQuest(quest.QuestionableId)).ConfigureAwait(false);
@@ -285,15 +285,7 @@ internal static partial class QuestionableTools
                 // The closing talk of a watched quest can still be open as it counts as done: the player finishes it first, as no time
                 // limit counts.
                 if (story is not null) until += await story.WaitOutAsync(ct).ConfigureAwait(false);
-                // A window that holds the character (the retainer list AutoRetainer's retainer sense opens at a bell, a shop) keeps
-                // Questionable from teleporting: it then waits forever. Close it first.
-                if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false))
-                {
-                    await Recovery.Run(ct).ConfigureAwait(false);
-                    workarounds.Used(QuestionableWorkarounds.CloseBlockingWindow);
-                }
-
-                await LeaveIdleCamera(ct).ConfigureAwait(false);
+                await HandOver(ct).ConfigureAwait(false);
                 // Questionable picks the job for each quest itself, so it gets every quest at once.
                 var (batch, accepting) = await Game.Run(() =>
                 {
@@ -391,12 +383,15 @@ internal static partial class QuestionableTools
     }
 
     /// <summary>
-    /// Ends the game's idle camera (<see cref="IdleCamera"/>) before Questionable is started. Started during it, Questionable stood
-    /// still at its first mount-up ("Want to use mount") until a key press ended the camera, and the stall check counts the camera
-    /// as busy, so nothing noticed. The game clears the camera's flag a frame later, hence the short wait.
+    /// Hands Questionable a character it can move, before every start. A window that holds the character (the retainer list
+    /// AutoRetainer opens at a bell, a shop) is closed: Questionable waits while the character is occupied and closes no window it
+    /// did not open, so it would wait for good. The game's idle camera (<see cref="IdleCamera"/>) is ended: started during it,
+    /// Questionable stood still at its first mount-up ("Want to use mount") until a key press ended the camera, and the stall check
+    /// counts the camera as busy, so nothing noticed. The game clears the camera's flag a frame later, hence the short wait.
     /// </summary>
-    private static async Task LeaveIdleCamera(CancellationToken ct)
+    private static async Task HandOver(CancellationToken ct)
     {
+        if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false)) await Recovery.Run(ct).ConfigureAwait(false);
         if (await Game.Run(IdleCamera.Leave).ConfigureAwait(false)) await Task.Delay(250, ct).ConfigureAwait(false);
     }
 

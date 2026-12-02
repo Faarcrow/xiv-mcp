@@ -73,7 +73,7 @@ When Questionable stops on its own before the quests are done, the job stops too
 
 When you stand in the same spot for two minutes without talking, fighting, gathering, crafting, a cutscene or a zone change, the job's log says so and names the task Questionable is on. XIV MCP does not start Questionable again: Questionable watches for that itself, and tries again.
 
-If the game's idle camera is on when XIV MCP starts Questionable (you were away, and the game switched to it), XIV MCP ends it first, as a key press would: Questionable otherwise stands still at its first mount-up.
+Before it starts Questionable, XIV MCP hands it a character it can move. A window that holds your character (the retainer list at a bell, a shop) is closed first: Questionable waits while you are busy and leaves windows it did not open alone. If the game's idle camera is on (you were away, and the game switched to it), XIV MCP ends it, as a key press would: Questionable otherwise stands still at its first mount-up.
 
 ## Allied society quests
 
@@ -120,7 +120,7 @@ Questionable picks the job for each quest itself: one that may do the quest and 
 
 ## Workarounds
 
-Most of what this page describes is XIV MCP planning the quests and watching Questionable. A little of it is XIV MCP stepping in where Questionable falls short: closing a window that holds your character before starting it, the meld step it skips, leaving story choices of allied societies to you, and holding TextAdvance while Questionable is stopped in a story you watch.
+Most of what this page describes is XIV MCP planning the quests and watching Questionable. A little of it is XIV MCP stepping in where Questionable falls short: the meld step it skips, leaving story choices of allied societies to you, and holding TextAdvance while Questionable is stopped in a story you watch.
 
 The job's result names the Questionable version it ran with and the workarounds it used, with how often (`workarounds`). Every workaround, with what Questionable does on its own and the Questionable version it was last checked against, is on [Plugins XIV MCP uses](/docs/user/plugins#questionable).
 

@@ -52,13 +52,13 @@ public class WorkaroundTests
     {
         var log = new WorkaroundLog("Questionable", "16.0.0.8");
         log.Used(QuestionableWorkarounds.SkipMeldedStep);
-        log.Used(QuestionableWorkarounds.CloseBlockingWindow);
+        log.Used(QuestionableWorkarounds.HoldTextAdvance);
         log.Used(QuestionableWorkarounds.SkipMeldedStep);
 
         var report = log.Report();
         Assert.Equal("Questionable", report.Plugin);
         Assert.Equal("16.0.0.8", report.Version);
-        Assert.Equal(["skip_melded_step", "close_blocking_window"], report.Used.Select(u => u.Id));
+        Assert.Equal(["skip_melded_step", "hold_text_advance"], report.Used.Select(u => u.Id));
         Assert.Equal([2, 1], report.Used.Select(u => u.Count));
         Assert.Equal(QuestionableWorkarounds.SkipMeldedStep.Does, report.Used[0].Does);
         Assert.Equal(QuestionableWorkarounds.SkipMeldedStep.CheckedAgainst, report.Used[0].CheckedAgainst);

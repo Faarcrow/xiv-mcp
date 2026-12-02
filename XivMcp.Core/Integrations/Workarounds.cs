@@ -45,14 +45,6 @@ public sealed class WorkaroundLog(string pluginId, string? version)
 /// <summary>What XIV MCP does where Questionable falls short while it does quests (do_quests and the jobs that run it).</summary>
 public static class QuestionableWorkarounds
 {
-    // Seen at a free company bell: AutoRetainer's retainer list was open and Questionable waited for a teleport that never came
-    // (XIV MCP ed3d290). Questionable 16 waits while the character is occupied (QuestController, GameFunctions.IsOccupied) and
-    // closes no window it did not open.
-    public static readonly Workaround CloseBlockingWindow = new("close_blocking_window",
-        "Closes a window that holds your character, such as a shop or the retainer list at a bell, before starting Questionable.",
-        "Questionable starts with the window open, and waits when it has to teleport.",
-        "16.0.0.8");
-
     // The manual meld steps of the class quests are WaitForManualProgress with no skip condition (e.g. QuestPaths, CRP
     // 142_The Lance's Lesson.json); XIV MCP reads the step with GetCurrentStepData and presses SkipStep, both on the IPC.
     public static readonly Workaround SkipMeldedStep = new("skip_melded_step",
@@ -76,7 +68,7 @@ public static class QuestionableWorkarounds
         "Questionable gives TextAdvance back as it stops, and your own TextAdvance settings can skip the rest of the scene.",
         "16.0.0.8");
 
-    public static IReadOnlyList<Workaround> All { get; } = [CloseBlockingWindow, SkipMeldedStep, LeaveStoryChoice, HoldTextAdvance];
+    public static IReadOnlyList<Workaround> All { get; } = [SkipMeldedStep, LeaveStoryChoice, HoldTextAdvance];
 }
 
 /// <summary>What XIV MCP does where Satisfier falls short in custom deliveries with player_ranks_up (deliver_custom_delivery and the jobs that run it).</summary>

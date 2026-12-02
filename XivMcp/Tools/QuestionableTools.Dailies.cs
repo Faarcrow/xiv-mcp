@@ -139,12 +139,7 @@ internal static partial class QuestionableTools
         }
 
         if (story is not null) until += await story.WaitOutAsync(ct).ConfigureAwait(false);
-        if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false))
-        {
-            await Recovery.Run(ct).ConfigureAwait(false);
-            workarounds.Used(QuestionableWorkarounds.CloseBlockingWindow);
-        }
-        await LeaveIdleCamera(ct).ConfigureAwait(false);
+        await HandOver(ct).ConfigureAwait(false);
         await Game.Run(() =>
         {
             if (IsRunning()) throw new ToolException("Questionable is already running. stop_questing stops it.");
