@@ -121,7 +121,8 @@ internal static class ShopTools
                 try
                 {
                     var item = await Game.RunLoggedIn(() => Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."))).ConfigureAwait(false);
-                    await Game.Run(() => RequireUnlocked(item.RowId)).ConfigureAwait(false);
+                    var selling = (await ItemUseData.Get(ct).ConfigureAwait(false)).Index.ShopsSelling(item.RowId);
+                    await Game.Run(() => RequireUnlocked(item.RowId, selling)).ConfigureAwait(false);
                     var offer = ItemVendorLocationLoaded
                         ? await Game.Run(() => PickOffer(item.RowId, args.String("npc"))).ConfigureAwait(false)
                         : await AskForShop(item, steps, ct).ConfigureAwait(false);
@@ -801,12 +802,11 @@ internal static class ShopTools
     /// Names of the shops (SpecialShop) that sell an item, and of the exchange categories that lead to them. The exchange window
     /// names its sub-pages after these shops, so the page is found by name in the window (see <see cref="ExchangePages"/>).
     /// </summary>
-    private static (HashSet<string> Shops, HashSet<string> Categories) InclusionShopNames(uint itemId)
+    private static (HashSet<string> Shops, HashSet<string> Categories) InclusionShopNames(IReadOnlyList<uint> selling)
     {
-        var specials = Svc.Data.GetExcelSheet<SpecialShop>()
-            .Where(s => s.Item.Any(i => i.ReceiveItems.Any(r => r.Item.RowId == itemId))).ToList();
-        var shops = specials.Select(s => s.Name.ExtractText().Trim()).Where(n => n.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var ids = specials.Select(s => s.RowId).ToHashSet();
+        var sheet = Svc.Data.GetExcelSheet<SpecialShop>();
+        var shops = selling.Select(id => sheet.GetRow(id).Name.ExtractText().Trim()).Where(n => n.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ids = selling.ToHashSet();
         var series = Svc.Data.GetSubrowExcelSheet<InclusionShopSeries>();
         var categories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var category in Svc.Data.GetExcelSheet<InclusionShopCategory>())
@@ -820,14 +820,13 @@ internal static class ShopTools
     /// Refuses before travelling when every exchange that sells the item needs a quest the character hasn't done: the game leaves
     /// those pages out of the exchange window, so the item would just be missing there.
     /// </summary>
-    private static bool RequireUnlocked(uint itemId)
+    private static bool RequireUnlocked(uint itemId, IReadOnlyList<uint> selling)
     {
         if (Svc.Data.GetExcelSheet<Item>().TryGetRow(itemId, out var item) &&
             ShopUnlocks.AlreadyLearned(Svc.Unlocks.IsItemUnlockable(item), Svc.Unlocks.IsItemUnlocked(item), item.IsUnique))
             throw new ToolException($"{item.Name.ExtractText()} is already learned, so shops won't sell it again (and it isn't needed).");
-        var quests = Svc.Data.GetExcelSheet<SpecialShop>()
-            .Where(s => s.Item.Any(i => i.ReceiveItems.Any(r => r.Item.RowId == itemId)))
-            .Select(s => s.Quest.RowId);
+        var sheet = Svc.Data.GetExcelSheet<SpecialShop>();
+        var quests = selling.Select(id => sheet.GetRow(id).Quest.RowId);
         if (ShopUnlocks.MissingQuest(quests, FishingTools.SoldForGil(itemId), QuestManager.IsQuestComplete) is not { } quest) return true;
         var questName = Svc.Data.GetExcelSheet<Quest>().TryGetRow(quest, out var row) ? row.Name.ExtractText() : $"#{quest}";
         throw new ToolException($"{Items.Name(itemId)} can't be bought yet: the exchanges that sell it need the quest \"{questName}\" " +
@@ -851,7 +850,8 @@ internal static class ShopTools
     {
         bool Visible() { unsafe { var a = Addon("InclusionShop"); return a != null && InclusionIndex(a, itemId) >= 0; } }
         if (await Game.Run(Visible).ConfigureAwait(false)) return;
-        var (shops, likely) = await Game.Run(() => InclusionShopNames(itemId)).ConfigureAwait(false);
+        var selling = (await ItemUseData.Get(ct).ConfigureAwait(false)).Index.ShopsSelling(itemId);
+        var (shops, likely) = await Game.Run(() => InclusionShopNames(selling)).ConfigureAwait(false);
         var categories = await Game.Run(() => ExchangePages.Categories(InclusionText)).ConfigureAwait(false);
         var order = Enumerable.Range(0, categories.Count).OrderBy(p => likely.Contains(categories[p].Trim()) ? 0 : 1).ToList();
         foreach (var page in order)
