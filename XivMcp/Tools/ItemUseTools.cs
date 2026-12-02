@@ -73,6 +73,8 @@ internal static class ItemUseTools
                     }
                 }
 
+                // Exchanges some NPC opens first: those without one are mostly old or unused rows.
+                uses = uses.OrderBy(u => u.Kind == ItemUseKind.Exchange && !data.ShopNpcs.ContainsKey(u.Source) ? 1 : 0).ToList();
                 var groups = ItemUsePages.Page(uses, kinds, limit, offset);
                 return await Game.Run(() => (object?)new
                 {
@@ -157,6 +159,12 @@ internal static class ItemUseTools
             water = Svc.Data.GetExcelSheet<AquariumWater>().GetRowOrDefault(u.Other)?.Name.ExtractText(),
         },
         ItemUseKind.Quest => QuestHandIn(u),
+        ItemUseKind.RelicTrade => new
+        {
+            gives = new { id = u.Other, name = Items.Name(u.Other), amount = Svc.Data.GetExcelSheet<AnimaWeapon5TradeItem>().GetRowOrDefault(u.Source)?.ReceiveQuantity },
+            amount = u.Amount,
+            what = "Crystal Sand for the Heavensward relic (Anima) weapons, traded at an NPC",
+        },
         _ => new { gives = ItemRef(u.Other) },
     };
 
@@ -191,9 +199,10 @@ internal static class ItemUseTools
                     minCollectability = c.CollectabilityCost > 0 ? c.CollectabilityCost : (ushort?)null,
                 };
             }).ToList(),
-            npcs = npcs.Take(3).Select(id => new { npc = ItemSourceTools.NpcName(id), npcId = id }).ToList(),
+            npcs = npcs.Length > 0 ? npcs.Take(3).Select(id => new { npc = ItemSourceTools.NpcName(id), npcId = id }).ToList() : null,
             npcsLeftOut = npcs.Length > 3 ? npcs.Length - 3 : (int?)null,
-            needsQuest = quest != 0 ? new { id = quest, name = Excel.NameOf<Quest>(quest), done = QuestDone(quest) } : null,
+            npcNote = npcs.Length == 0 ? "No NPC that opens this exchange was found in the game data." : null,
+            needsQuest = quest != 0 ? new { id = quest, name = QuestName(quest), done = QuestDone(quest) } : null,
             needsAchievement = entry.AchievementUnlock.RowId != 0 ? Excel.Ref(entry.AchievementUnlock) : null,
         };
     }
@@ -245,7 +254,7 @@ internal static class ItemUseTools
             turnIn = shop?.RewardType == 1 ? "Collectable Appraiser" : shop?.Name.ExtractText(),
             levels = row is { } r ? $"{r.LevelMin}-{r.LevelMax}" : null,
             reward,
-            needsQuest = shop?.Quest.RowId is { } q and not 0 ? new { id = q, name = Excel.NameOf<Quest>(q), done = QuestDone(q) } : null,
+            needsQuest = shop?.Quest.RowId is { } q and not 0 ? new { id = q, name = QuestName(q), done = QuestDone(q) } : null,
         };
     }
 
@@ -288,12 +297,18 @@ internal static class ItemUseTools
 
     private static object QuestHandIn(ItemUse u) => new
     {
-        quest = Excel.NameOf<Quest>(u.Source)?.Trim(),
+        quest = QuestName(u.Source),
         questId = u.Source,
         done = QuestDone(u.Source),
         accepted = QuestAccepted(u.Source),
         note = "Read from the quest's script: the quest asks for it at some step (best effort).",
     };
+
+    /// <summary>A quest's name without the journal icon (a private-use glyph) some names start with.</summary>
+    private static string? QuestName(uint quest) =>
+        Excel.NameOf<Quest>(quest) is { } name
+            ? new string(name.SkipWhile(c => char.IsWhiteSpace(c) || c is >= '\uE000' and <= '\uF8FF').ToArray()).TrimEnd()
+            : null;
 
     private static bool? QuestDone(uint quest) => Svc.ClientState.IsLoggedIn ? QuestManager.IsQuestComplete(quest) : null;
 

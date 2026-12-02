@@ -155,6 +155,12 @@ internal static class ItemUseData
         foreach (var fish in Svc.Data.GetExcelSheet<AquariumFish>())
             if (fish.Item.RowId != 0) b.Add(fish.Item.RowId, new ItemUse(ItemUseKind.Aquarium, fish.RowId, 0, fish.Size, fish.AquariumWater.RowId));
 
+        foreach (var trade in Svc.Data.GetExcelSheet<AnimaWeapon5TradeItem>())
+            if (trade.CrystalSand.RowId != 0)
+                for (var i = 0; i < trade.Item.Count; i++)
+                    if (trade.Item[i].RowId != 0)
+                        b.Add(trade.Item[i].RowId, new ItemUse(ItemUseKind.RelicTrade, trade.RowId, 0, trade.Quantity[i], trade.CrystalSand.RowId));
+
         // Quest hand-ins, as the quest's script names them (best effort: the script, not the journal, lists them).
         foreach (var quest in Svc.Data.GetExcelSheet<Quest>())
         {
@@ -183,6 +189,10 @@ internal static class ItemUseData
         foreach (var npc in Svc.Data.GetExcelSheet<ENpcBase>())
             foreach (var entry in npc.ENpcData)
                 Visit(npc.RowId, entry, 0);
+        // The gemstone traders: a FateShop row is the NPC, listing the exchanges its stock grows through.
+        foreach (var trader in Svc.Data.GetExcelSheet<FateShop>())
+            foreach (var shop in trader.SpecialShop)
+                if (IsSpecialShop(shop.RowId)) Add(shop.RowId, trader.RowId);
         return found.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
 
         void Add(uint shop, uint npc)

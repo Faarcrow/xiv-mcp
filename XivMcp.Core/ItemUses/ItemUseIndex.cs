@@ -40,6 +40,9 @@ public enum ItemUseKind : byte
     /// <summary>Handed in for a quest, read from the quest's script: Source = quest.</summary>
     Quest,
 
+    /// <summary>Traded for Crystal Sand for the Heavensward relic (Anima) weapons: Source = AnimaWeapon5TradeItem row.</summary>
+    RelicTrade,
+
     /// <summary>Desynthesizing it can give this item: Other = the result (FFXIV Teamcraft's data).</summary>
     Desynthesis,
 
@@ -179,6 +182,7 @@ public static class ItemUsePages
         [ItemUseKind.GrandCompanySupply] = "grand_company_supply",
         [ItemUseKind.Aquarium] = "aquarium",
         [ItemUseKind.Quest] = "quest",
+        [ItemUseKind.RelicTrade] = "relic_trade",
         [ItemUseKind.Desynthesis] = "desynthesis",
         [ItemUseKind.Reduction] = "reduction",
     };
@@ -207,7 +211,7 @@ public static class ItemUsePages
     public static IReadOnlyList<string> NotChecked(bool online) =>
     [
         .. online ? Array.Empty<string>() : ["what it desynthesizes or reduces into (needs Online lookups)"],
-        "hand-ins that only an NPC's menu knows about (such as relic weapon steps traded at an NPC)",
+        "hand-ins that only an NPC's menu knows about (such as most relic weapon steps)",
         "quest hand-ins the quest's script does not name",
         "using it directly (see facts.usable) and selling it (see facts)",
     ];
