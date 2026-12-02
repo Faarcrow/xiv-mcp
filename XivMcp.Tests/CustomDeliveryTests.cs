@@ -706,19 +706,40 @@ public class PlayerRankUpTests
     }
 
     [Fact]
-    public void A_hand_over_by_xiv_mcp_must_be_counted_within_seconds()
+    public void A_hand_over_whose_window_stays_open_did_not_land()
+    {
+        var wait = new HandInWait(Asked, deliveriesLeft: 3, handedOver: true);
+        Assert.Equal(HandIn.Wait, wait.Poll(Asked.AddSeconds(2), inConversation: true, rankChanged: false, deliveriesLeftNow: 3, handOverWindowOpen: true));
+        Assert.Equal(HandIn.Wait, wait.Poll(Asked.AddSeconds(8), inConversation: true, rankChanged: false, deliveriesLeftNow: 3, handOverWindowOpen: true));
+        Assert.Equal(HandIn.NotCounted, wait.Poll(Asked.AddSeconds(12), inConversation: true, rankChanged: false, deliveriesLeftNow: 3, handOverWindowOpen: true));
+    }
+
+    [Fact]
+    public void A_story_after_the_hand_over_waits_for_the_count_as_long_as_it_plays()
+    {
+        // Adkiragh, 2026-12-02: not counted within 10 seconds of Hand Over, counted during the rank-up story.
+        var wait = new HandInWait(Asked, deliveriesLeft: 1, handedOver: true);
+        Assert.Equal(HandIn.Wait, wait.Poll(Asked.AddSeconds(12), inConversation: true, rankChanged: false, deliveriesLeftNow: 1));
+        Assert.Equal(HandIn.Wait, wait.Poll(Asked.AddMinutes(45), inConversation: true, rankChanged: false, deliveriesLeftNow: 1));
+        Assert.Equal(HandIn.Wait, wait.Poll(Asked.AddMinutes(46), inConversation: true, rankChanged: false, deliveriesLeftNow: 0));
+        Assert.Equal(HandIn.WentIn, wait.Poll(Asked.AddMinutes(46.1), inConversation: true, rankChanged: false, deliveriesLeftNow: 0));
+    }
+
+    [Fact]
+    public void A_hand_over_with_no_story_and_no_count_is_not_counted()
     {
         var wait = new HandInWait(Asked, deliveriesLeft: 3, handedOver: true);
         Assert.Equal(HandIn.Wait, wait.Poll(Asked.AddSeconds(2), inConversation: true, rankChanged: false, deliveriesLeftNow: 3));
-        Assert.Equal(HandIn.Wait, wait.Poll(Asked.AddSeconds(8), inConversation: true, rankChanged: false, deliveriesLeftNow: 3));
-        Assert.Equal(HandIn.NotCounted, wait.Poll(Asked.AddSeconds(12), inConversation: true, rankChanged: false, deliveriesLeftNow: 3));
+        Assert.Equal(HandIn.Wait, wait.Poll(Asked.AddSeconds(4), inConversation: false, rankChanged: false, deliveriesLeftNow: 3));
+        Assert.Equal(HandIn.Wait, wait.Poll(Asked.AddSeconds(12), inConversation: false, rankChanged: false, deliveriesLeftNow: 3));
+        Assert.Equal(HandIn.NotCounted, wait.Poll(Asked.AddSeconds(15), inConversation: false, rankChanged: false, deliveriesLeftNow: 3));
     }
 
     [Fact]
     public void A_hand_over_counted_at_the_limit_still_gets_its_second_look()
     {
         var wait = new HandInWait(Asked, deliveriesLeft: 3, handedOver: true);
-        Assert.Equal(HandIn.Wait, wait.Poll(Asked.AddSeconds(10.5), inConversation: true, rankChanged: false, deliveriesLeftNow: 2));
+        Assert.Equal(HandIn.Wait, wait.Poll(Asked.AddSeconds(10.5), inConversation: true, rankChanged: false, deliveriesLeftNow: 2, handOverWindowOpen: true));
         Assert.Equal(HandIn.WentIn, wait.Poll(Asked.AddSeconds(12.5), inConversation: true, rankChanged: false, deliveriesLeftNow: 2));
     }
 

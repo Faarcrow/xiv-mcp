@@ -18,7 +18,11 @@ public static class PlayerRankUp
     /// <summary>How long XIV MCP waits at most, also while the player is in a conversation.</summary>
     public static readonly TimeSpan HardLimit = TimeSpan.FromHours(2);
 
-    /// <summary>How long the game gets to count a delivery after XIV MCP pressed Hand Over (in game it took a second or two).</summary>
+    /// <summary>
+    /// How long the game gets to count a delivery after XIV MCP pressed Hand Over while no story plays: the hand-over window still open,
+    /// or the player out of any conversation. A story that starts means the game took the item; it may count it only partway into
+    /// the story (Adkiragh, 2026-12-02: not within 10 seconds, counted during the story; Kai-Shirr, 2026-11-24: at Hand Over).
+    /// </summary>
     public static readonly TimeSpan HandOverLimit = TimeSpan.FromSeconds(10);
 
     /// <summary>How long the game may hold the character after the rank changed with no window and no cutscene left.</summary>
@@ -43,7 +47,7 @@ public static class PlayerRankUp
         $"XIV MCP pressed Hand Over for {item}, but {client}'s deliveries left did not go down within {HandOverLimit.TotalSeconds:0} seconds, " +
         (windowOpen
             ? "and the hand-over window was still open, so the click did not land. Retry this step to hand it in again."
-            : "and the hand-over window closed. Check get_custom_deliveries: when the delivery went in after all, skip this step; otherwise " +
+            : "and no story followed. Check get_custom_deliveries: when the delivery went in after all, skip this step; otherwise " +
               "retry it.");
 
     public static string WentInShort(string item, string client) =>
@@ -82,23 +86,33 @@ public sealed class HandInWait(DateTime asked, int deliveriesLeft, bool handedOv
 {
     private bool freeSinceAsked;
     private int wentInPolls;
+    private DateTime? outSince;
 
     /// <summary>The player is in a conversation they started after the ask: nothing may touch it.</summary>
     public bool PlayersConversation { get; private set; }
 
     /// <param name="rankChanged">The client's rank is not the one it had when the delivery started.</param>
     /// <param name="deliveriesLeftNow">The client's deliveries left this week now.</param>
-    public HandIn Poll(DateTime now, bool inConversation, bool rankChanged, int deliveriesLeftNow)
+    /// <param name="handOverWindowOpen">The hand-over window is still open (after XIV MCP's Hand Over: the click did not land).</param>
+    public HandIn Poll(DateTime now, bool inConversation, bool rankChanged, int deliveriesLeftNow, bool handOverWindowOpen = false)
     {
         if (!inConversation) freeSinceAsked = true;
         PlayersConversation = inConversation && freeSinceAsked;
+        outSince = inConversation ? null : outSince ?? now;
         if (rankChanged) return HandIn.RankedUp;
-        // The delivery is counted at Hand Over; the rank changes later, in the client's story (judged then: PlayerRankUp.AfterStory).
-        // A second look makes sure the count holds.
+        // The delivery is counted at Hand Over or partway into the client's story; the rank changes later, in the story (judged
+        // then: PlayerRankUp.AfterStory). A second look makes sure the count holds.
         wentInPolls = deliveriesLeftNow < deliveriesLeft ? wentInPolls + 1 : 0;
         if (wentInPolls >= 2) return HandIn.WentIn;
         var waited = now - asked;
-        if (handedOver && wentInPolls == 0 && waited > PlayerRankUp.HandOverLimit) return HandIn.NotCounted;
+        if (handedOver)
+        {
+            // After XIV MCP's Hand Over a conversation without the hand-over window is the client's story: the game took the item, and
+            // the story is the player's, with no time limit. The limits below are for the player's own hand-in.
+            if ((inConversation && !handOverWindowOpen) || wentInPolls > 0) return HandIn.Wait;
+            var stillFor = handOverWindowOpen ? waited : now - (outSince ?? now);
+            return waited > PlayerRankUp.HandOverLimit && stillFor > PlayerRankUp.HandOverLimit ? HandIn.NotCounted : HandIn.Wait;
+        }
         if (waited > PlayerRankUp.HardLimit) return PlayersConversation ? HandIn.TimedOutInConversation : HandIn.TimedOut;
         return waited > PlayerRankUp.Limit && !PlayersConversation ? HandIn.TimedOut : HandIn.Wait;
     }
