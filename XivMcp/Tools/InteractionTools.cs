@@ -168,12 +168,14 @@ internal static class InteractionTools
                           $"the object must be within about {MaxInteractDistance} yalms. Summoning bell: retainer automation and dialogue-skipping plugins, " +
                           "if running, are paused while XIV MCP uses the bell (so they don't start processing ventures) and resume when the bell is closed; " +
                           "dialogue boxes the bell shows before the retainer list are advanced (summoningBell.dialogueAdvanced has their text). " +
+                          "name 'summoning_bell' picks the nearest summoning bell, whatever the client's language. When a summoning bell is already " +
+                          "open, nothing is clicked and the result says so (alreadyOpen). " +
                           "Returns which windows opened. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
-                    "name": { "type": "string", "description": "Object name (e.g. \"Summoning Bell\", \"Company Chest\", \"Voyage Control Panel\")." },
+                    "name": { "type": "string", "description": "Object name (e.g. \"Company Chest\", \"Voyage Control Panel\"), or summoning_bell for the nearest summoning bell." },
                     "game_object_id": { "type": "integer", "description": "Exact gameObjectId from get_nearby_objects (alternative to name)." }
                   }
                 }
@@ -186,16 +188,21 @@ internal static class InteractionTools
                 var id = args.Node("game_object_id") is { } n ? (ulong?)ulong.Parse(n.ToString()) : null;
                 if (name is null && id is null) throw new ToolException("Give 'name' or 'game_object_id'.");
 
+                string? openBell = null;
                 var target = await Game.RunLoggedIn(() =>
                 {
                     InventoryActionTools.EnsureNotBusy();
-                    var obj = FindObject(name, id);
+                    var obj = name?.Equals("summoning_bell", StringComparison.OrdinalIgnoreCase) == true ? NearestBell() : FindObject(name, id);
+                    var isBell = IsSummoningBell(obj);
+                    if (isBell && Svc.Condition[ConditionFlag.OccupiedSummoningBell])
+                    {
+                        compat.AcquireBell();
+                        openBell = obj.Name.TextValue;
+                        return default;
+                    }
                     var distance = Game.DistanceToPlayer(obj.Position) ?? float.MaxValue;
                     if (distance > MaxInteractDistance)
                         throw new ToolException($"{obj.Name.TextValue} is {distance:0.#} yalms away; walk within ~{MaxInteractDistance} yalms first.");
-                    var isBell = IsSummoningBell(obj);
-                    if (isBell && Svc.Condition[ConditionFlag.OccupiedSummoningBell])
-                        throw new ToolException("The summoning bell is already open: use open_retainer, get_retainers or move_gil.");
                     if (isBell) compat.AcquireBell();
                     var before = VisibleAddons();
                     var conditionsBefore = Svc.Condition.AsReadOnlySet().ToHashSet();
@@ -203,6 +210,13 @@ internal static class InteractionTools
                     return (Name: obj.Name.TextValue, Distance: distance, IsBell: isBell, Before: before, ConditionsBefore: conditionsBefore, Result: result,
                             Address: obj.Address, Position: obj.Position);
                 }).ConfigureAwait(false);
+                if (openBell is not null)
+                    return await Svc.Framework.RunOnFrameworkThread(() => (object?)new
+                    {
+                        interactedWith = openBell,
+                        alreadyOpen = true,
+                        summoningBell = new { retainerListOpen = RetainerUi.RetainerListOpen, next = BellNext },
+                    }).ConfigureAwait(false);
 
                 // Report what the interaction opened.
                 bool Reacted() => VisibleAddons().Except(target.Before).Any() || !Svc.Condition.AsReadOnlySet().SetEquals(target.ConditionsBefore);
@@ -246,7 +260,7 @@ internal static class InteractionTools
                             retainerListOpen = RetainerUi.RetainerListOpen,
                             dialogueAdvanced = bellSaid is { Count: > 0 } ? bellSaid : null,
                             autoRetainer = compat.AutoRetainerLoaded ? "paused while XIV MCP uses the bell; resumes when the bell is closed" : "not installed",
-                            next = "Use open_retainer / get_retainers / transfer_retainer_items; close_retainer with close_list=true closes the bell.",
+                            next = BellNext,
                         }
                         : null,
                 }).ConfigureAwait(false);
@@ -580,6 +594,16 @@ internal static class InteractionTools
         obj.Name.TextValue.Equals(name, StringComparison.OrdinalIgnoreCase);
 
     private static readonly Lazy<string?> BellName = new(() => Svc.Data.GetExcelSheet<EObjName>().GetRowOrDefault(2000401)?.Singular.ExtractText());
+
+    private const string BellNext = "Use open_retainer / get_retainers / transfer_retainer_items; close_retainer with close_list=true closes the bell.";
+
+    /// <summary>The nearest targetable summoning bell, found by its object rather than its name (which depends on the client's language).</summary>
+    private static IGameObject NearestBell()
+    {
+        var self = Svc.Objects.LocalPlayer!;
+        return Svc.Objects.Where(o => o.IsTargetable && IsSummoningBell(o)).OrderBy(o => System.Numerics.Vector3.Distance(o.Position, self.Position)).FirstOrDefault()
+               ?? throw new ToolException("No summoning bell nearby: navigate_to summoning_bell first.");
+    }
 
     private static IGameObject FindObject(string? name, ulong? id)
     {
