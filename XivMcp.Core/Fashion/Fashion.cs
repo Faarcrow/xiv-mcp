@@ -40,6 +40,27 @@ public static class GearSlots
         return null;
     }
 
+    /// <summary>
+    /// The slot a piece goes in when the outfit names a hand (the Fashion Report judges each hand on its own): a ring for a hand in
+    /// particular (<paramref name="into"/>) goes there; when the outfit has a left-hand ring, its other rings go on the right hand,
+    /// even when the left one is free, so the left-hand ring does not replace them. Other pieces keep <paramref name="target"/>.
+    /// </summary>
+    public static int Hand(int target, int? into, bool outfitHasLeftRing)
+    {
+        var ring = target is RingRight or RingLeft;
+        if (into is { } hand) return ring ? hand : throw new ArgumentException("Only a ring can be put on a hand in particular.");
+        return ring && outfitHasLeftRing ? RingRight : target;
+    }
+
+    /// <summary>An outfit's pieces by the slot the guide names: the left-hand ring apart, all the others in their order.</summary>
+    public static (IReadOnlyList<uint> Items, uint? LeftRing) SplitLeftRing(IEnumerable<(string Slot, uint ItemId)> pieces)
+    {
+        var all = pieces.ToList();
+        var left = all.Where(p => p.Slot.Trim().Equals("left_ring", StringComparison.OrdinalIgnoreCase)).Select(p => (uint?)p.ItemId).FirstOrDefault();
+        var items = all.Where(p => !p.Slot.Trim().Equals("left_ring", StringComparison.OrdinalIgnoreCase)).Select(p => p.ItemId).ToList();
+        return (items, left);
+    }
+
     /// <summary>How many copies of an item can be worn at once: two of a ring (one per hand), one of anything else.</summary>
     public static int CopiesWearable(IReadOnlyList<sbyte> category) => IsRing(category) ? 2 : 1;
 
@@ -58,7 +79,8 @@ public static class GearSlots
         "ear" or "ears" or "earrings" => Ears,
         "neck" or "necklace" => Neck,
         "wrist" or "wrists" or "bracelets" => Wrists,
-        "ring" or "rings" or "finger" => RingRight,
+        "ring" or "rings" or "finger" or "right_ring" or "right ring" => RingRight,
+        "left_ring" or "left ring" => RingLeft,
         _ => throw new ArgumentException($"'{name}' is not a gear slot."),
     };
 }
@@ -146,6 +168,38 @@ public static class FashionPlan
         : w.OnMarket ? ItemSource.Market
         : w.FromDuty ? ItemSource.Duty
         : ItemSource.None;
+}
+
+/// <summary>How many dyes the Fashion Report job buys, so every dye step finds one in the bags.</summary>
+public static class FashionDyes
+{
+    /// <summary>
+    /// The dye items to buy, with how many of each. Each entry of <paramref name="uses"/> is one dye step, in the job's order: the dye
+    /// items of its color in the order dye_item tries them (it takes the first one in the bags). Every purchase comes before the first
+    /// dye step, so a bought dye can be taken by a step that an <paramref name="owned"/> one would have covered. The steps are counted
+    /// with the owned and bought dyes together, and a step left without one buys the first dye item of its color, until none is short.
+    /// </summary>
+    public static IReadOnlyDictionary<uint, int> ToBuy(IReadOnlyList<IReadOnlyList<uint>> uses, Func<uint, int> owned)
+    {
+        var buy = new Dictionary<uint, int>();
+        while (FirstShort(uses, owned, buy) is { } candidates)
+            buy[candidates[0]] = buy.GetValueOrDefault(candidates[0]) + 1;
+        return buy;
+    }
+
+    /// <summary>The dye items of the first step that finds none in the bags once <paramref name="buy"/> is bought; null when every step has one.</summary>
+    private static IReadOnlyList<uint>? FirstShort(IReadOnlyList<IReadOnlyList<uint>> uses, Func<uint, int> owned, Dictionary<uint, int> buy)
+    {
+        var left = new Dictionary<uint, int>();
+        foreach (var candidates in uses.Where(c => c.Count > 0))
+        {
+            foreach (var item in candidates) left.TryAdd(item, owned(item) + buy.GetValueOrDefault(item));
+            var have = candidates.FirstOrDefault(i => left[i] > 0);
+            if (have == 0) return candidates;
+            left[have]--;
+        }
+        return null;
+    }
 }
 
 /// <summary>When the Masked Rose judges: from Friday 08:00 UTC until the weekly reset on Tuesday 08:00 UTC.</summary>

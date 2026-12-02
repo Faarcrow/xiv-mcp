@@ -60,22 +60,24 @@ internal static class FashionTools
         {
             Name = "equip_items",
             Description = "Puts on pieces of gear from the bags or the armoury chest, each into its slot (rings into a free ring slot; name a ring " +
-                          "twice to wear it on both hands), as if the player equipped them, one after another as the server confirms each. Waits for a gear change still in progress (e.g. right after switch_gearset) to finish first and tries a piece the game drops up to 3 times; concurrent calls wait for each other. Checks that the current job and level can wear each one. Out of combat only. Requires 'Items & " +
+                          "twice to wear it on both hands; 'left_ring' puts a ring on the left hand in particular), as if the player equipped them, one after another as the server confirms each. Waits for a gear change still in progress (e.g. right after switch_gearset) to finish first and tries a piece the game drops up to 3 times; concurrent calls wait for each other. Checks that the current job and level can wear each one. Out of combat only. Requires 'Items & " +
                           "retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
-                    "items": { "type": "array", "items": { "type": ["string", "integer"] }, "minItems": 1, "description": "Item names or ids." }
-                  },
-                  "required": ["items"]
+                    "items": { "type": "array", "items": { "type": ["string", "integer"] }, "description": "Item names or ids." },
+                    "left_ring": { "type": ["string", "integer"], "description": "A ring to put on the left hand in particular (name or id), after 'items'." }
+                  }
                 }
                 """,
             ReadOnly = false,
             Handler = async (args, ct) =>
             {
-                var items = (args.Node("items")?.AsArray() ?? throw new ToolException("'items' is required.")).Select(n => n?.ToString() ?? "").ToList();
-                return new { equipped = await EquipAll(items, ct).ConfigureAwait(false) };
+                var items = args.Array("items")?.Select(n => n?.ToString() ?? "").ToList() ?? [];
+                var left = args.Node("left_ring")?.ToString();
+                if (items.Count == 0 && left is null) throw new ToolException("Give 'items' or 'left_ring'.");
+                return new { equipped = await EquipAll(items, ct, leftRing: left).ConfigureAwait(false) };
             },
         };
 
@@ -197,6 +199,7 @@ internal static class FashionTools
                   "type": "object",
                   "properties": {
                     "items": { "type": "array", "items": { "type": ["string", "integer"] }, "description": "Gear to put on first (names or ids)." },
+                    "left_ring": { "type": ["string", "integer"], "description": "A ring to put on the left hand in particular (a week's ring hint is for one hand). With it, rings in 'items' go on the right hand." },
                     "use_vip_card": { "type": "boolean", "description": "Use a Gold Saucer VIP Card right before presenting (default: the setting in /xivmcp, on unless turned off)." }
                   }
                 }
@@ -207,7 +210,7 @@ internal static class FashionTools
                 var vipCard = args.Node("use_vip_card") is { } v ? v.GetValue<bool>() : config.FashionReportVipCard;
                 if (!FashionSchedule.IsJudgingOpen(DateTime.UtcNow)) throw new ToolException("The Masked Rose only judges from Friday 08:00 UTC until the weekly reset on Tuesday.");
                 var steps = new List<string>();
-                await EquipAll(args.Array("items")?.Select(n => n?.ToString() ?? "") ?? [], ct, item => steps.Add($"Put on {item}.")).ConfigureAwait(false);
+                await EquipAll(args.Array("items")?.Select(n => n?.ToString() ?? "") ?? [], ct, item => steps.Add($"Put on {item}."), args.Node("left_ring")?.ToString()).ConfigureAwait(false);
                 // Only what complete_fashion_report bought for the report, never items a caller names.
                 var discard = config.FashionReportDiscard ? BoughtForReport.Keys.ToList() : [];
                 return await Present(steps, vipCard, discard, config.FashionReportDiscardMaxValue, config.AllowOnlineData, ct).ConfigureAwait(false);
@@ -251,7 +254,8 @@ internal static class FashionTools
                 foreach (var p in pieces.Where(p => p.Source == ItemSource.None))
                     if (await DutyTools.FindFarmDuty(p.ItemId, ct).ConfigureAwait(false) is { } duty) duties[p.ItemId] = duty;
                 pieces = pieces.Select(p => duties.ContainsKey(p.ItemId) ? p with { Source = ItemSource.Duty } : p).ToList();
-                return await Plan(report, setName, set, pieces, jobs(), client(), args.Int("max_market_price", 50_000, 1, int.MaxValue), duties, args.Caller, ct)
+                var dyes = await Game.RunLoggedIn(() => DyesToBuy(set, pieces)).ConfigureAwait(false);
+                return await Plan(report, setName, set, pieces, jobs(), client(), args.Int("max_market_price", 50_000, 1, int.MaxValue), duties, dyes, args.Caller, ct)
                     .ConfigureAwait(false);
             },
         };
@@ -288,10 +292,7 @@ internal static class FashionTools
         var already = false;
         if (piece.Dye is { } dye)
         {
-            var row = Svc.Data.GetExcelSheet<Stain>(Dalamud.Game.ClientLanguage.English).FirstOrDefault(s => s.Name.ExtractText().Equals(dye, StringComparison.OrdinalIgnoreCase));
-            if (row.RowId == 0) throw new ToolException($"The dye color '{dye}' is not known to the game.");
-            stain = row.RowId;
-            var dyeItems = row.Item.Where(i => i.RowId != 0).Select(i => i.RowId).ToList();
+            (stain, var dyeItems) = DyeItemsOf(dye);
             var im = InventoryManager.Instance();
             var have = dyeItems.FirstOrDefault(i => im->GetInventoryItemCount(i) > 0);
             haveDye = have != 0;
@@ -302,13 +303,34 @@ internal static class FashionTools
         return new PieceState(piece, item.RowId, name, where, FashionPlan.Choose(where), stain, dyeItem, haveDye, already);
     }
 
+    /// <summary>A dye color (as guides name it, in English) and its dye items, in the order dye_item tries them.</summary>
+    private static (uint Stain, List<uint> Items) DyeItemsOf(string dye)
+    {
+        var row = Svc.Data.GetExcelSheet<Stain>(Dalamud.Game.ClientLanguage.English).FirstOrDefault(s => s.Name.ExtractText().Equals(dye, StringComparison.OrdinalIgnoreCase));
+        if (row.RowId == 0) throw new ToolException($"The dye color '{dye}' is not known to the game.");
+        return (row.RowId, row.Item.Where(i => i.RowId != 0).Select(i => i.RowId).ToList());
+    }
+
+    /// <summary>
+    /// The dyes the job buys: one for each dye step (the set's pieces not dyed yet, and the colors for slots it has no piece for)
+    /// that the dyes in the bags don't cover. Framework thread.
+    /// </summary>
+    private static unsafe IReadOnlyDictionary<uint, int> DyesToBuy(FashionSet set, List<PieceState> pieces)
+    {
+        var uses = pieces.Where(p => p.Piece.Dye is not null && !p.AlreadyDyed).Select(p => p.Piece.Dye!)
+            .Concat(set.OtherDyes.Select(d => d.Dye))
+            .Select(dye => (IReadOnlyList<uint>)DyeItemsOf(dye).Items).ToList();
+        var im = InventoryManager.Instance();
+        return FashionDyes.ToBuy(uses, item => im->GetInventoryItemCount(item));
+    }
+
     /// <summary>
     /// The job: get the pieces (grouped by place), dye them, and present at the end. A set that cannot be presented as it is (judging
     /// closed, an earlier week's set) is asked about in game once the plan is known, with what it buys.
     /// </summary>
     private static async Task<object> Plan(WeeklyReport report, string setName, FashionSet set, List<PieceState> pieces, JobManager jobs, string? client,
                                            int maxMarketPrice, Dictionary<uint, (uint TerritoryType, string Name, string Mode)> duties,
-                                           Permissions.Caller? caller, CancellationToken ct)
+                                           IReadOnlyDictionary<uint, int> dyes, Permissions.Caller? caller, CancellationToken ct)
     {
         var missing = pieces.Where(p => p.Source == ItemSource.None).ToList();
         if (missing.Count > 0)
@@ -318,12 +340,18 @@ internal static class FashionTools
         var steps = new List<JobManager.Step>();
         void Add(string tool, JsonObject args, string note) => steps.Add(new JobManager.Step { Id = $"s{steps.Count + 1}", Tool = tool, Args = args, Note = note });
 
-        foreach (var group in pieces.Where(p => p.Source == ItemSource.Retainer).GroupBy(p => p.Where.Retainer))
+        var fromRetainers = pieces.Where(p => p.Source == ItemSource.Retainer).GroupBy(p => p.Where.Retainer).ToList();
+        if (fromRetainers.Count > 0)
         {
-            if (steps.All(s => s.Tool != "navigate_to" || s.Args["destination"]?.ToString() != "summoning_bell"))
-                Add("navigate_to", new JsonObject { ["destination"] = "summoning_bell" }, "Goes to a summoning bell");
-            var transfers = new JsonArray(group.Select(p => (JsonNode)new JsonObject { ["item_id"] = p.ItemId, ["from"] = group.Key, ["to"] = "player", ["stacks"] = 1 }).ToArray());
-            Add("transfer_retainer_items", new JsonObject { ["transfers"] = transfers }, $"Takes {string.Join(", ", group.Select(p => p.Name))} from {group.Key}");
+            // transfer_retainer_items needs the retainer list open; closing it afterwards lets a paused retainer plugin go on.
+            Add("navigate_to", new JsonObject { ["destination"] = "summoning_bell" }, "Goes to a summoning bell");
+            Add("interact_with_object", new JsonObject { ["name"] = "summoning_bell" }, "Opens the retainer list");
+            foreach (var group in fromRetainers)
+            {
+                var transfers = new JsonArray(group.Select(p => (JsonNode)new JsonObject { ["item_id"] = p.ItemId, ["from"] = group.Key, ["to"] = "player", ["stacks"] = 1 }).ToArray());
+                Add("transfer_retainer_items", new JsonObject { ["transfers"] = transfers }, $"Takes {string.Join(", ", group.Select(p => p.Name))} from {group.Key}");
+            }
+            Add("close_retainer", new JsonObject { ["close_list"] = true }, "Closes the retainer list");
         }
         var stored = pieces.Where(p => p.Source is ItemSource.GlamourDresser or ItemSource.Armoire).ToList();
         if (stored.Count > 0)
@@ -347,12 +375,12 @@ internal static class FashionTools
         foreach (var p in pieces.Where(p => p.Source == ItemSource.Market))
             Add("buy_from_market_board", new JsonObject { ["item"] = p.ItemId, ["quantity"] = 1, ["max_unit_price"] = maxMarketPrice },
                 $"Buys {p.Name} on the market board (at most {maxMarketPrice:N0} gil)");
-        foreach (var dyeItem in pieces.Where(p => p.Piece.Dye is not null && !p.HaveDye && !p.AlreadyDyed && p.DyeItem is not null).Select(p => p.DyeItem!).Distinct())
+        foreach (var (dyeId, count) in dyes)
         {
-            var dyeId = ResolveItem(dyeItem).RowId;
-            if (SoldByVendor(dyeId)) Add("buy_item", new JsonObject { ["item"] = dyeItem, ["quantity"] = 1 }, $"Buys {dyeItem}");
-            else Add("buy_from_market_board", new JsonObject { ["item"] = dyeItem, ["quantity"] = 1, ["max_unit_price"] = maxMarketPrice },
-                     $"Buys {dyeItem} on the market board");
+            var dyeItem = Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(dyeId)?.Name.ExtractText() ?? dyeId.ToString();
+            if (SoldByVendor(dyeId)) Add("buy_item", new JsonObject { ["item"] = dyeId, ["quantity"] = count }, $"Buys {count} {dyeItem}");
+            else Add("buy_from_market_board", new JsonObject { ["item"] = dyeId, ["quantity"] = count, ["max_unit_price"] = maxMarketPrice },
+                     $"Buys {count} {dyeItem} on the market board");
         }
         foreach (var p in pieces.Where(p => p.Piece.Dye is not null && !p.AlreadyDyed))
             Add("dye_item", new JsonObject { ["item"] = p.ItemId, ["dye"] = p.Piece.Dye }, $"Dyes {p.Name} {p.Piece.Dye}");
@@ -363,14 +391,17 @@ internal static class FashionTools
 
         var judging = FashionSchedule.IsJudgingOpen(DateTime.UtcNow);
         if (judging)
-            Add("present_fashion_report", new JsonObject
-            {
-                ["items"] = new JsonArray(pieces.Select(p => (JsonNode)p.ItemId).ToArray()),
-
-            }, "Puts on the outfit, presents it to the Masked Rose, and throws away cheap pieces it bought");
+        {
+            // A week's ring hint is for one hand: the site's piece for the left ring goes on the left hand.
+            var (items, left) = GearSlots.SplitLeftRing(pieces.Select(p => (p.Piece.Slot, p.ItemId)));
+            var present = new JsonObject { ["items"] = new JsonArray(items.Select(id => (JsonNode)id).ToArray()) };
+            if (left is { } leftRing) present["left_ring"] = leftRing;
+            Add("present_fashion_report", present, "Puts on the outfit, presents it to the Masked Rose, and throws away cheap pieces it bought");
+        }
         if (steps.Count == 0) throw new ToolException("Nothing to do: judging is closed (Friday to the Tuesday reset) and you have everything already.");
 
-        var spend = FashionApproval.SpendLine(steps.Count(s => s.Tool == "buy_item"), steps.Count(s => s.Tool == "buy_from_market_board"), maxMarketPrice);
+        int Bought(string tool) => steps.Where(s => s.Tool == tool).Sum(s => s.Args["quantity"]?.GetValue<int>() ?? 1);
+        var spend = FashionApproval.SpendLine(Bought("buy_item"), Bought("buy_from_market_board"), maxMarketPrice);
         await ApproveUnready(ReportStatus.Of(report, set, DateTime.UtcNow), set, spend, caller, ct).ConfigureAwait(false);
         foreach (var p in pieces.Where(p => p.Source is ItemSource.Vendor or ItemSource.Market)) BoughtForReport[p.ItemId] = 0;
 
@@ -525,7 +556,7 @@ internal static class FashionTools
     /// Puts on an item; <paramref name="copies"/> is how many of it should be worn afterwards (2 for a ring named twice). Waits for
     /// the server to confirm the earlier inventory change first: a move sent while one is pending is dropped by the game.
     /// </summary>
-    private static async Task<object> Equip(string query, CancellationToken ct, int copies = 1)
+    private static async Task<object> Equip(string query, CancellationToken ct, int copies = 1, int? into = null, bool outfitHasLeftRing = false)
     {
         // Right after a job change the game drops gear moves (e.g. the first piece after switch_gearset): try again after a moment.
         int? slot = null;
@@ -533,10 +564,10 @@ internal static class FashionTools
         {
             if (!await InventoryActionTools.WaitForNoPendingOperation(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
                 throw new ToolException("The game is still busy with an earlier inventory change.");
-            var (itemId, name, target, wanted) = await Game.RunLoggedIn(() => PrepareEquip(query, copies)).ConfigureAwait(false);
+            var (itemId, name, target, wanted, hand) = await Game.RunLoggedIn(() => PrepareEquip(query, copies, into, outfitHasLeftRing)).ConfigureAwait(false);
             if (target is null) return slot is null ? new { item = name, already = true } : (object)new { item = name, slot, attempts = attempt - 1 };
             slot = target;
-            var worn = await WaitFor(() => WornCount(itemId) >= wanted, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+            var worn = await WaitFor(() => hand is { } s ? WornIn(s) == itemId : WornCount(itemId) >= wanted, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
             switch (EquipRetry.Next(attempt, worn))
             {
                 case EquipStep.Done:
@@ -555,7 +586,7 @@ internal static class FashionTools
     /// Puts on several items, one after another, once a gear change still in progress (e.g. switch_gearset) has finished. One
     /// inventory action at a time: concurrent calls wait for each other.
     /// </summary>
-    private static async Task<List<object>> EquipAll(IEnumerable<string> items, CancellationToken ct, Action<string>? onEach = null)
+    private static async Task<List<object>> EquipAll(IEnumerable<string> items, CancellationToken ct, Action<string>? onEach = null, string? leftRing = null)
     {
         await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -567,8 +598,13 @@ internal static class FashionTools
             {
                 // Naming a ring twice puts on two copies, one per hand.
                 asked[item.Trim()] = asked.GetValueOrDefault(item.Trim()) + 1;
-                done.Add(await Equip(item, ct, asked[item.Trim()]).ConfigureAwait(false));
+                done.Add(await Equip(item, ct, asked[item.Trim()], outfitHasLeftRing: leftRing is not null).ConfigureAwait(false));
                 onEach?.Invoke(item);
+            }
+            if (leftRing is not null)
+            {
+                done.Add(await Equip(leftRing, ct, into: GearSlots.RingLeft).ConfigureAwait(false));
+                onEach?.Invoke(leftRing);
             }
             return done;
         }
@@ -577,9 +613,9 @@ internal static class FashionTools
 
     /// <summary>
     /// Checks the item and moves it into its slot; returns the slot (null if enough copies are worn already) and how many copies
-    /// should be worn. Framework thread.
+    /// should be worn, and the hand a ring was put on in particular (see <see cref="GearSlots.Hand"/>). Framework thread.
     /// </summary>
-    private static unsafe (uint ItemId, string Name, int? Slot, int Wanted) PrepareEquip(string query, int copies)
+    private static unsafe (uint ItemId, string Name, int? Slot, int Wanted, int? Hand) PrepareEquip(string query, int copies, int? into = null, bool outfitHasLeftRing = false)
     {
         var item = ResolveItem(query);
         var name = item.Name.ExtractText();
@@ -587,22 +623,31 @@ internal static class FashionTools
         var flags = new[] { category.MainHand, category.OffHand, category.Head, category.Body, category.Gloves, category.Waist, category.Legs,
                             category.Feet, category.Ears, category.Neck, category.Wrists, category.FingerL, category.FingerR, category.SoulCrystal };
         var wanted = Math.Clamp(copies, 1, GearSlots.CopiesWearable(flags));
-        if (WornCount(item.RowId) >= wanted) return (item.RowId, name, null, wanted);
+        // A ring named twice goes on both hands; otherwise a ring of an outfit with a left-hand ring goes on the right hand.
+        var hand = into ?? (outfitHasLeftRing && wanted == 1 && GearSlots.CopiesWearable(flags) == 2 ? GearSlots.RingRight : null);
+        if (hand is { } forced ? WornIn(forced) == item.RowId : WornCount(item.RowId) >= wanted) return (item.RowId, name, null, wanted, hand);
         if (Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat]) throw new ToolException("Can't change gear during combat.");
         var equipped = InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems);
         var slot = GearSlots.Target(flags, s => equipped->GetInventorySlot(s)->ItemId != 0, s => equipped->GetInventorySlot(s)->ItemId == item.RowId)
             ?? throw new ToolException($"{name} is not gear.");
+        // A ring for one hand in particular (the Fashion Report judges each hand on its own).
+        if (hand is not null)
+        {
+            try { slot = GearSlots.Hand(slot, hand, outfitHasLeftRing); }
+            catch (ArgumentException) { throw new ToolException($"{name} is not a ring."); }
+        }
 
         var player = Svc.Objects.LocalPlayer ?? throw new ToolException("Not logged in.");
         if (item.LevelEquip > player.Level) throw new ToolException($"{name} needs level {item.LevelEquip}; you are {player.Level}.");
-        if (item.ClassJobCategory.ValueNullable is { } jobs && player.ClassJob.ValueNullable is { } job
-            && typeof(ClassJobCategory).GetProperty(job.Abbreviation.ExtractText())?.GetValue(jobs) is false)
+        if (item.ClassJobCategory.ValueNullable is { } jobs && player.ClassJob.ValueNullable is { } job && JobCategories.Includes(jobs, job.RowId) is false)
             throw new ToolException($"{name} can't be worn as {job.Name.ExtractText()}: switch to a job that can (switch_gearset).");
 
         var from = Find(item.RowId) ?? throw new ToolException($"You don't carry {name} (bags or armoury chest).");
         InventoryManager.Instance()->MoveItemSlot(from.Container, (ushort)from.Slot, InventoryType.EquippedItems, (ushort)slot, true);
-        return (item.RowId, name, slot, wanted);
+        return (item.RowId, name, slot, wanted, hand);
     }
+
+    private static unsafe uint WornIn(int slot) => InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems)->GetInventorySlot(slot)->ItemId;
 
     private static unsafe int WornCount(uint itemId)
     {

@@ -18,7 +18,7 @@ fashionreportxiv.com posts two ready-made outfits each week: one with easy-to-ge
 |---|---|
 | `get_fashion_report` | This week's theme, hints and ready-made sets from [fashionreportxiv.com](https://fashionreportxiv.com), with where you have each piece and whether you have its dye. Also when judging opens and closes, and whether you unlocked the Fashion Report. Until the site posts this week's set, it only says which week the site shows and which week it is now. Goes online (*Online lookups*). |
 | `complete_fashion_report` | Starts one background job for the "easy 80" set (or "easy 100"): gets the pieces, dyes them, puts them on and presents the outfit. |
-| `present_fashion_report` | Puts on the given pieces, walks to the Masked Rose and presents your outfit for judging. |
+| `present_fashion_report` | Puts on the given pieces (with `left_ring`, a ring for the left hand in particular; the other rings then go on the right hand), walks to the Masked Rose and presents your outfit for judging. |
 
 > "Do this week's Fashion Report for the easy 80 points."
 
@@ -27,7 +27,7 @@ fashionreportxiv.com posts two ready-made outfits each week: one with easy-to-ge
 `complete_fashion_report` reads this week's set and plans every piece:
 
 1. **Getting each piece**, the cheapest way first: you carry it already; a retainer has it (a summoning bell, then `transfer_retainer_items`); it is in your glamour dresser or armoire (your inn room, then `retrieve_glamour_item`); a vendor sells it (`buy_item`); it is bought on the market board (`buy_from_market_board`), at most `max_market_price` gil (50,000 by default) and only in a city with a market board; or, with **AutoDuty**, a dungeon that drops it is run until it drops (`run_duty`). Pieces with no known way stop the job before it starts; `get_item_sources` shows other ways, such as crafting.
-2. **The dyes**, with `dye_item`: the pieces' colors, and the colors the set gives slots it has no piece for (e.g. "hands: Plum Purple"), on whatever you wear there. Most colors come from **Standard Spectrum Dye** now; if you have none, the job buys one from a vendor or on the market board.
+2. **The dyes**, with `dye_item`: the pieces' colors, and the colors the set gives slots it has no piece for (e.g. "hands: Plum Purple"), on whatever you wear there. Most colors come from **Standard Spectrum Dye** now. Each color uses one dye, so the job buys one for every color your bags do not cover, from a vendor or on the market board.
 3. **Presenting** as the last step: it puts on the pieces, walks to the Masked Rose and presents. The best of your 4 weekly attempts counts.
 
 Right before presenting, XIV MCP uses a **Gold Saucer VIP Card** from your bags (more MGP), unless its bonus is already active. The card only works while standing still, so XIV MCP stops, gets off the mount and waits a moment first. Turn this off in `/xivmcp` → Modules → Gold Saucer → *Use a Gold Saucer VIP Card for the Fashion Report* (on by default), or pass `use_vip_card` to `present_fashion_report`. Without a card in your bags, the job presents anyway.
@@ -72,8 +72,8 @@ Things to ask:
 
 1. XIV MCP goes to the opponent: it teleports and walks with Lifestream and vnavmesh, or shows you the way and waits.
 2. It talks to them to start the match.
-3. Saucy picks the deck, plays and rematches until it has played enough matches, or until a card drops.
-4. For a card or all cards, XIV MCP checks after each drop whether you have what you wanted, and starts another round if not.
+3. Saucy picks the deck, plays and rematches until it has played enough matches, until a card drops, or (for all of an opponent's cards) until every card you are missing from them has dropped, with its "Farm all NPC cards once" mode and "Missing cards only".
+4. For a card or all cards, XIV MCP checks when Saucy stops whether you have what you wanted, and starts another round if not.
 
 A card that drops arrives in your bags as an item. It counts as had for "until you have the card", but only joins your collection once you use (register) it.
 

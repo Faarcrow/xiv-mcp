@@ -41,7 +41,7 @@ internal static partial class NavigationTools
                           "otherwise XIV MCP shows the player the way and waits: it puts the flag on the map and asks them to walk, names the " +
                           "aetheryte to teleport to, or asks them to enter the inn room or house. Tell the player when that happens. Destinations: " +
                           "summoning_bell (nearby one, otherwise the preferred bell location from /xivmcp, falling back to the inn), company_chest (FC " +
-                          "house, or its workshop if the chest stands there), workshop (FC workshop, walks to the voyage control panel), inn, home, fc_house, apartment, object (by name in the " +
+                          "house, or its workshop if the chest stands there), workshop (FC workshop, walks to the voyage control panel), inn (stays put when already in an inn room), home, fc_house, apartment, object (by name in the " +
                           "current zone), npc (an NPC anywhere in the world by name, from the game data: travels to its zone and walks up to it), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels there and walks to the water until Cast can be used, as a Fisher). In zones whose aethernet the game's aetheryte list leaves out (the Firmament, the Cosmic Exploration zones) it takes that aethernet when it is shorter than walking, and it reaches the Firmament from the Foundation aetheryte. Waits until arrived and returns the steps taken; then use interact_with_object. Fails with the reason and the steps so far when it can't get there or times out (a job then waits). " +
                           "stop_navigation aborts. Teleports cost gil as usual. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = $$"""
@@ -50,6 +50,7 @@ internal static partial class NavigationTools
                   "properties": {
                     "destination": { "type": "string", "enum": [{{string.Join(", ", Destinations.Select(d => $"\"{d}\""))}}] },
                     "name": { "type": "string", "description": "For destination=object: the object's name (e.g. \"Material Supplier\"). For destination=npc: the NPC's name (e.g. \"Masked Rose\"). For destination=fishing_spot: the spot's name or id." },
+                    "zone": { "type": "string", "description": "For destination=npc: part of the zone's or area's name (e.g. \"Pillars\" or \"Ishgard\"), when NPCs of the same name stand in several places. Without it the one that stands there for good and is nearest is picked." },
                     "timeout_seconds": { "type": "integer", "description": "Give up after this long (default 600, max 1800). The player may need a while when they walk or teleport themselves." }
                   },
                   "required": ["destination"]
@@ -73,7 +74,7 @@ internal static partial class NavigationTools
                 try
                 {
                     await WaitUntilFreeToTravel(cts.Token).ConfigureAwait(false);
-                    var result = await Navigate(destination, name, config, steps, cts.Token).ConfigureAwait(false);
+                    var result = await Navigate(destination, name, args.String("zone"), config, steps, cts.Token).ConfigureAwait(false);
                     return new { arrived = true, destination, at = result, steps };
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -140,7 +141,7 @@ internal static partial class NavigationTools
 
     // ------------------------------------------------------------------ flow
 
-    private static async Task<object> Navigate(string destination, string? name, Configuration config, List<string> steps, CancellationToken ct)
+    private static async Task<object> Navigate(string destination, string? name, string? zone, Configuration config, List<string> steps, CancellationToken ct)
     {
         switch (destination)
         {
@@ -157,8 +158,9 @@ internal static partial class NavigationTools
             case "npc":
             {
                 var territory = await Game.Run(() => (uint)Svc.ClientState.TerritoryType).ConfigureAwait(false);
-                var spot = await Task.Run(() => TriadData.FindNpc(name!, territory), ct).ConfigureAwait(false)
-                           ?? throw new ToolException($"No NPC named '{name}' has a place in the game data.");
+                var spot = await Task.Run(() => TriadData.FindNpc(name!, territory, zone), ct).ConfigureAwait(false)
+                           ?? throw new ToolException(zone is null ? $"No NPC named '{name}' has a place in the game data."
+                                                                   : $"No NPC named '{name}' stands in a zone matching '{zone}'.");
                 return await GoToNpc(spot, steps, ct).ConfigureAwait(false);
             }
 
@@ -220,6 +222,12 @@ internal static partial class NavigationTools
     /// </summary>
     private static async Task TravelTo(string where, List<string> steps, CancellationToken ct)
     {
+        // Lifestream's inn shortcut has no check for being in an inn room: it would teleport out to the city's aetheryte and walk back in.
+        if (where == "inn" && await Game.Run(() => CurrentIntendedUse() == XivMcp.Maps.PlayerGuidance.InnUse).ConfigureAwait(false))
+        {
+            steps.Add("Already in an inn room.");
+            return;
+        }
         if (!LifestreamLoaded)
         {
             await GuidePlace(where, steps, ct).ConfigureAwait(false);
@@ -372,8 +380,9 @@ internal static partial class NavigationTools
                     await Task.Delay(250, ct).ConfigureAwait(false);
                     continue;
                 }
-                var distance =await Game.Run(() => Game.DistanceToPlayer(t.Position) ?? float.MaxValue).ConfigureAwait(false);
-                if (approach.Stalled(distance, DateTime.UtcNow))
+                var (distance, left) = await Game.Run(() => (Game.DistanceToPlayer(t.Position) ?? float.MaxValue,
+                    Svc.Objects.LocalPlayer is { } p ? PathLeft(p.Position) : null)).ConfigureAwait(false);
+                if (approach.Stalled(left ?? distance, DateTime.UtcNow))
                 {
                     await Game.Run(() => { StopMoving(); return true; }).ConfigureAwait(false);
                     steps.Add($"vnavmesh: stopped, no longer getting closer ({distance:0.#} yalms away).");
@@ -412,6 +421,23 @@ internal static partial class NavigationTools
             {
                 await Task.Delay(500, ct).ConfigureAwait(false);
             }
+        }
+    }
+
+    /// <summary>
+    /// Waits until the character has not been casting for a second (up to 15 seconds): a teleport asked for during a cast is refused.
+    /// A cast can still begin right after; travel asks again when refused.
+    /// Casts often come in a row right after a step, e.g. Saucy registering the cards that just dropped, one item use each.
+    /// </summary>
+    private static async Task WaitOutCasts(CancellationToken ct)
+    {
+        var until = DateTime.UtcNow.AddSeconds(15);
+        var freeSince = DateTime.UtcNow;
+        while (DateTime.UtcNow < until)
+        {
+            if (await Game.Run(() => Svc.Condition[ConditionFlag.Casting]).ConfigureAwait(false)) freeSince = DateTime.UtcNow;
+            else if (DateTime.UtcNow - freeSince >= TimeSpan.FromSeconds(1)) return;
+            await Task.Delay(200, ct).ConfigureAwait(false);
         }
     }
 
