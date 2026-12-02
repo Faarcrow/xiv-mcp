@@ -211,11 +211,7 @@ public static class ToolSummaries
         ["run_crafting_list"] = "Crafts a whole crafting list, using your materials.",
         ["prepare_craft_plan"] = "Writes a crafting list for a project and works out each craft in advance. Crafts nothing yet.",
 
-        // GatherBuddy Reborn
-        ["get_gather_lists"] = "Lists your gathering lists.",
-        ["set_gather_list"] = "Creates or changes a gathering list. The old lists are backed up first.",
-        ["delete_gather_list"] = "Deletes a gathering list. The old lists are backed up first.",
-        ["set_auto_gather"] = "Turns automatic gathering on or off. While it is on, your character moves and gathers on its own.",
+        // Gather & Chill
         ["gather_until"] = "Gathers until you have the amounts you need, moving your character from node to node.",
 
         // Item Vendor Location

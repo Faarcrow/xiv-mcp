@@ -263,7 +263,7 @@ internal sealed partial class ConfigWindow : Window
     /// <summary>How XIV MCP works with the other plugins installed. Plugins that aren't installed aren't mentioned.</summary>
     private void DrawCompatibility()
     {
-        if (compat is not { } c || !(c.AutoRetainer || c.YesAlready || c.TextAdvance || c.Fcch || c.WaymarkPresetPlugin || c.Vnavmesh || c.Lifestream || c.Artisan || c.GatherBuddy || c.ItemVendorLocation))
+        if (compat is not { } c || !(c.AutoRetainer || c.YesAlready || c.TextAdvance || c.Fcch || c.WaymarkPresetPlugin || c.Vnavmesh || c.Lifestream || c.Artisan || c.GatherChill || c.ItemVendorLocation))
         {
             ImGui.TextColored(Muted, "None of the plugins XIV MCP works with are installed.");
             return;
@@ -286,13 +286,13 @@ internal sealed partial class ConfigWindow : Window
         if (c.WaymarkPresetPlugin)
             CompatRow("WaymarkPresetPlugin", "its preset library is available, library presets are placed through it");
         if (c.Vnavmesh)
-            CompatRow("vnavmesh", "used by Navigation to walk to objects");
+            CompatRow("vnavmesh", "MappingTheRealm walks on its navigation mesh; XIV MCP stops any walk with it");
         if (c.Lifestream)
-            CompatRow("Lifestream", "used by Navigation for teleports, houses, inns and the workshop (its property priority is respected)");
+            CompatRow("Lifestream", "used by Navigation to go into inn rooms, houses and the workshop (its property priority is respected)");
         if (c.Artisan)
             CompatRow("Artisan", "crafts and crafting lists can be started and lists edited");
-        if (c.GatherBuddy)
-            CompatRow("GatherBuddy Reborn", "auto-gather can be started and its lists edited");
+        if (c.GatherChill)
+            CompatRow("Gather & Chill", "gathers until the bags hold what a task needs, in a job of its own");
         if (c.ItemVendorLocation)
             CompatRow("Item Vendor Location", "used by Market & purchases to find vendors and where they stand");
     }

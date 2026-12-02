@@ -11,17 +11,14 @@ using XivMcp.Util;
 namespace XivMcp.Tools;
 
 /// <summary>
-/// Artisan (crafting) and GatherBuddy Reborn (auto gathering). Running things goes through their IPC; their lists have no IPC, so
-/// lists are edited in their own config files with the plugin briefly unloaded (see PluginTools.ModifyPluginJson).
+/// Artisan (crafting). Running things goes through its IPC; its lists have no IPC, so lists are edited in its own config file with the
+/// plugin briefly unloaded (see PluginTools.ModifyPluginJson). Gathering is Gather &amp; Chill's (gather_until).
 /// </summary>
 internal static class CraftGatherTools
 {
     internal const string Artisan = "Artisan";
-    internal const string GatherBuddy = "GatherbuddyReborn";
-    internal const string GatherListsFile = "GatherbuddyReborn/auto_gather_lists.json";
 
     public static bool ArtisanLoaded => PluginCompat.IsLoaded(Artisan);
-    public static bool GatherBuddyLoaded => PluginCompat.IsLoaded(GatherBuddy);
 
     public static IEnumerable<McpTool> Create(Configuration config)
     {
@@ -281,180 +278,6 @@ internal static class CraftGatherTools
                 return new { deleted, backup };
             },
         };
-
-        // ================================================================== GatherBuddy Reborn
-
-        yield return new McpTool
-        {
-            Name = "get_gather_lists",
-            Description = "GatherBuddy Reborn's auto-gather lists (name, folder, active, items with quantities) and the auto-gather state " +
-                          "(enabled, waiting, status text). Requires GatherBuddy Reborn.",
-            Handler = (_, _) => Game.Run<object?>(() =>
-            {
-                RequireGatherBuddy();
-                var lists = PluginTools.ReadPluginJson(GatherBuddy, GatherListsFile) as JsonArray ?? [];
-                return new
-                {
-                    state = GatherState(),
-                    lists = lists.OfType<JsonObject>().Select((l, i) => new
-                    {
-                        index = i,
-                        name = l["Name"]?.ToString(),
-                        folder = l["FolderPath"]?.ToString() is { Length: > 0 } f ? f : null,
-                        active = l["Enabled"]?.GetValue<bool>() == true,
-                        fallback = l["Fallback"]?.GetValue<bool>() == true ? true : (bool?)null,
-                        items = (l["ItemIds"] as JsonArray ?? []).Select(n => n!.GetValue<uint>()).Select(id => new
-                        {
-                            itemId = id,
-                            name = InventoryTools.ItemName(id),
-                            quantity = l["Quantities"]?[id.ToString()]?.GetValue<uint>(),
-                            enabled = l["EnabledItems"]?[id.ToString()]?.GetValue<bool>() != false,
-                        }).ToList(),
-                    }).ToList(),
-                };
-            }),
-        };
-
-        yield return new McpTool
-        {
-            Name = "set_gather_list",
-            Description = "Creates or edits a GatherBuddy Reborn auto-gather list: name, items as [{ \"item\": name/id, \"quantity\": n, \"enabled\": true }], " +
-                          "active (whether auto-gather uses it), folder, description. Editing an existing list (by name or index) replaces its items unless " +
-                          "append=true. GatherBuddy has no IPC for lists, so it is briefly unloaded, its list file updated (with a backup) and loaded again " +
-                          "— refused while auto-gather runs. Requires GatherBuddy Reborn and 'Crafting & gathering'.",
-            InputSchema = """
-                {
-                  "type": "object",
-                  "properties": {
-                    "list": { "type": "string", "description": "Existing list name or index to edit; omit to create a new list." },
-                    "name": { "type": "string" },
-                    "items": {
-                      "type": "array",
-                      "items": { "type": "object", "properties": { "item": { "type": "string" }, "quantity": { "type": "integer" }, "enabled": { "type": "boolean" } } }
-                    },
-                    "active": { "type": "boolean", "description": "Use this list for auto-gather." },
-                    "folder": { "type": "string" },
-                    "description": { "type": "string" },
-                    "append": { "type": "boolean", "description": "Add/update items instead of replacing all (default false)." }
-                  }
-                }
-                """,
-            ReadOnly = false,
-            Destructive = true,
-            Handler = async (args, _) =>
-            {
-                RequireEnabled();
-                var listArg = args.String("list");
-                var name = args.String("name");
-                var append = args.Bool("append", false);
-                if (listArg is null && name is null) throw new ToolException("A new list needs a 'name'.");
-                var items = await Game.RunLoggedIn(() =>
-                {
-                    RequireGatherBuddy();
-                    EnsureGatherIdle();
-                    return (args.Node("items") as JsonArray ?? []).OfType<JsonObject>().Select(r =>
-                    {
-                        var a = new ToolArgs(r);
-                        return (Id: ResolveGatherable(a.String("item") ?? throw new ToolException("Each item needs 'item'.")),
-                                Quantity: (uint)a.Int("quantity", 1, 1, 999999), Enabled: a.Bool("enabled", true));
-                    }).ToList();
-                }).ConfigureAwait(false);
-
-                string? listName = null;
-                var backup = await PluginTools.ModifyPluginJson(GatherBuddy, GatherListsFile, root =>
-                {
-                    var lists = root as JsonArray ?? throw new ToolException("GatherBuddy's list file has an unexpected format.");
-                    JsonObject list;
-                    if (listArg is not null)
-                    {
-                        list = MatchGatherList(lists, listArg) ?? throw new ToolException($"No GatherBuddy list '{listArg}'.");
-                        if (!append) { list["ItemIds"] = new JsonArray(); list["Quantities"] = new JsonObject(); list["EnabledItems"] = new JsonObject(); }
-                    }
-                    else
-                    {
-                        list = new JsonObject
-                        {
-                            ["ItemIds"] = new JsonArray(), ["Quantities"] = new JsonObject(), ["PrefferedLocations"] = new JsonObject(),
-                            ["EnabledItems"] = new JsonObject(), ["Name"] = name, ["Description"] = "", ["FolderPath"] = "",
-                            ["Order"] = lists.Count, ["Enabled"] = false, ["Fallback"] = false, ["RemoveCompletedItems"] = false,
-                        };
-                        lists.Add(list);
-                    }
-                    if (name is not null) list["Name"] = name;
-                    if (args.Node("active") is not null) list["Enabled"] = args.Bool("active", false);
-                    if (args.String("folder") is { } folder) list["FolderPath"] = folder;
-                    if (args.String("description") is { } description) list["Description"] = description;
-                    var ids = (JsonArray)list["ItemIds"]!;
-                    foreach (var (id, quantity, enabled) in items)
-                    {
-                        if (!ids.Any(n => n!.GetValue<uint>() == id)) ids.Add(id);
-                        list["Quantities"]![id.ToString()] = quantity;
-                        list["EnabledItems"]![id.ToString()] = enabled;
-                    }
-                    listName = list["Name"]?.ToString();
-                    return root;
-                }).ConfigureAwait(false);
-
-                return new
-                {
-                    list = listName,
-                    mode = listArg is null ? "created" : append ? "updated" : "replaced",
-                    items = items.Select(i => new { itemId = i.Id, name = InventoryTools.ItemName(i.Id), quantity = i.Quantity, enabled = i.Enabled }).ToList(),
-                    backup,
-                    note = "GatherBuddy Reborn was reloaded with the new list.",
-                };
-            },
-        };
-
-        yield return new McpTool
-        {
-            Name = "delete_gather_list",
-            Description = "Deletes a GatherBuddy Reborn auto-gather list (by name or index), with a backup. GatherBuddy is briefly reloaded. Requires " +
-                          "GatherBuddy Reborn and 'Crafting & gathering'.",
-            InputSchema = """
-                { "type": "object", "properties": { "list": { "type": "string", "description": "List name or index." } }, "required": ["list"] }
-                """,
-            ReadOnly = false,
-            Destructive = true,
-            Handler = async (args, _) =>
-            {
-                RequireEnabled();
-                var listArg = args.String("list") ?? throw new ToolException("'list' is required.");
-                await Game.RunLoggedIn(() => { RequireGatherBuddy(); EnsureGatherIdle(); return true; }).ConfigureAwait(false);
-                string? deleted = null;
-                var backup = await PluginTools.ModifyPluginJson(GatherBuddy, GatherListsFile, root =>
-                {
-                    var lists = root as JsonArray ?? throw new ToolException("GatherBuddy's list file has an unexpected format.");
-                    var list = MatchGatherList(lists, listArg) ?? throw new ToolException($"No GatherBuddy list '{listArg}'.");
-                    deleted = list["Name"]?.ToString();
-                    lists.Remove(list);
-                    return root;
-                }).ConfigureAwait(false);
-                return new { deleted, backup };
-            },
-        };
-
-        yield return new McpTool
-        {
-            Name = "set_auto_gather",
-            Description = "Starts or stops GatherBuddy Reborn's auto-gather (it gathers what the active auto-gather lists need). Requires GatherBuddy Reborn " +
-                          "and 'Crafting & gathering'.",
-            InputSchema = """
-                { "type": "object", "properties": { "enabled": { "type": "boolean" } }, "required": ["enabled"] }
-                """,
-            ReadOnly = false,
-            Handler = (args, _) =>
-            {
-                RequireEnabled();
-                var enabled = args.Bool("enabled", false);
-                return Game.RunLoggedIn<object?>(() =>
-                {
-                    RequireGatherBuddy();
-                    Svc.PluginInterface.GetIpcSubscriber<bool, object>("GatherBuddyReborn.SetAutoGatherEnabled").InvokeAction(enabled);
-                    return new { autoGather = enabled, state = GatherState() };
-                });
-            },
-        };
     }
 
     // ------------------------------------------------------------------ Artisan helpers
@@ -617,45 +440,6 @@ internal static class CraftGatherTools
             level = r?.RecipeLevelTable.ValueNullable?.ClassJobLevel,
             quantity,
         };
-    }
-
-    // ------------------------------------------------------------------ GatherBuddy helpers
-
-    internal static void RequireGatherBuddy()
-    {
-        if (!GatherBuddyLoaded) throw new ToolException("GatherBuddy Reborn is not installed or not enabled.");
-    }
-
-    internal static object GatherState() => new
-    {
-        autoGather = Ipc("GatherBuddyReborn.IsAutoGatherEnabled"),
-        waiting = Ipc("GatherBuddyReborn.IsAutoGatherWaiting"),
-        status = SafeString("GatherBuddyReborn.GetAutoGatherStatusText"),
-    };
-
-    private static void EnsureGatherIdle()
-    {
-        if (Ipc("GatherBuddyReborn.IsAutoGatherEnabled") == true)
-            throw new ToolException("GatherBuddy's auto-gather is running; stop it first (set_auto_gather enabled=false).");
-    }
-
-    internal static JsonObject? MatchGatherList(JsonArray lists, string listArg) =>
-        (int.TryParse(listArg, out var index) && index >= 0 && index < lists.Count ? lists[index] as JsonObject : null)
-        ?? lists.OfType<JsonObject>().FirstOrDefault(l => string.Equals(l["Name"]?.ToString(), listArg, StringComparison.OrdinalIgnoreCase))
-        ?? (lists.OfType<JsonObject>().Where(l => Game.Matches(l["Name"]?.ToString(), listArg)).ToList() is { Count: 1 } one ? one[0] : null);
-
-    /// <summary>Item id of a gatherable (or fish) by id or name — GatherBuddy's own name matching first, then the item sheet.</summary>
-    internal static uint ResolveGatherable(string item)
-    {
-        if (uint.TryParse(item, out var id)) return id;
-        try
-        {
-            var identified = Svc.PluginInterface.GetIpcSubscriber<string, uint>("GatherBuddyReborn.Identify").InvokeFunc(item);
-            if (identified != 0) return identified;
-        }
-        catch { /* fall back to the item sheet */ }
-        var match = Svc.Data.GetExcelSheet<Item>().FirstOrDefault(i => i.Name.ExtractText().Equals(item, StringComparison.OrdinalIgnoreCase));
-        return match.RowId != 0 ? match.RowId : throw new ToolException($"GatherBuddy doesn't know a gatherable called '{item}'.");
     }
 
     // ------------------------------------------------------------------ IPC helpers

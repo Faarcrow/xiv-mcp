@@ -65,13 +65,9 @@ public static class IntegrationCatalog
             ["run_crafting_list"] = [GameUi],
             ["prepare_craft_plan"] = [EditSettings],
         }),
-        new("GatherbuddyReborn", "GatherBuddy Reborn", "Auto-gathering and its gather lists.", new Dictionary<string, string[]>
+        new("GatherChill", "Gather & Chill", "Gathering until the bags hold what you need.", new Dictionary<string, string[]>
         {
-            ["get_gather_lists"] = [],
-            ["set_gather_list"] = [EditSettings],
-            ["delete_gather_list"] = [EditSettings],
-            ["set_auto_gather"] = [MoveCharacter, GameUi],
-            ["gather_until"] = [MoveCharacter, GameUi, EditSettings],
+            ["gather_until"] = [MoveCharacter, GameUi],
         }),
         new("ItemVendorLocation", "Item Vendor Location", "Which NPCs sell an item and where they stand.", new Dictionary<string, string[]>
         {

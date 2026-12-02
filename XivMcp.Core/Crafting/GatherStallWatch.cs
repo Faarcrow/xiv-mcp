@@ -5,14 +5,15 @@ using System.Linq;
 namespace XivMcp.Crafting;
 
 /// <summary>
-/// What the character is doing while GatherBuddy auto-gathers. <see cref="Busy"/>: gathering, fishing or spearfishing, mounted or
-/// flying, walking a path, casting (teleport) or loading a zone. <see cref="Waiting"/>: GatherBuddy waits for a timed node.
+/// What the character is doing while Gather &amp; Chill gathers. <see cref="Busy"/>: gathering, fishing or spearfishing, mounted or
+/// flying, walking a path, casting (teleport) or loading a zone. <see cref="Waiting"/>: Gather &amp; Chill waits for a timed node.
 /// </summary>
 public readonly record struct GatherActivity(bool Busy, bool Waiting, float X, float Y, float Z);
 
 /// <summary>
-/// Notices GatherBuddy hanging: auto-gather stays on, but no target count changes and the character just stands there (not
-/// gathering, fishing, travelling or waiting for a timed node) for a whole window.
+/// Notices the gathering plugin hanging: its job stays on, but no target count changes and the character just stands there (not
+/// gathering, fishing, travelling or waiting for a timed node) for a whole window. Gather &amp; Chill can circle nodes it never finds
+/// valid (Questionable 16 guards its own gathering steps against the same).
 /// </summary>
 public sealed class GatherStallWatch
 {
@@ -46,18 +47,17 @@ public sealed class GatherStallWatch
         return window > TimeSpan.Zero && now - lastActivity >= window;
     }
 
-    /// <summary>Starts the idle clock again, e.g. after GatherBuddy was started again.</summary>
+    /// <summary>Starts the idle clock again.</summary>
     public void Reset(DateTime now) => lastActivity = now;
 
     public TimeSpan IdleFor(DateTime now) => now - lastActivity;
 
-    /// <summary>GatherBuddy waits for a timed node: its IPC says so, or its status text does.</summary>
-    public static bool IsWaiting(bool? ipcWaiting, string? status) =>
-        ipcWaiting == true || (status?.Contains("waiting", StringComparison.OrdinalIgnoreCase) ?? false);
+    /// <summary>Gather &amp; Chill waits for a timed node: its job's message says so.</summary>
+    public static bool IsWaiting(string? status) => status?.Contains("waiting", StringComparison.OrdinalIgnoreCase) ?? false;
 
     public static string Message(IEnumerable<string> missing, string? status, TimeSpan idle) =>
-        $"GatherBuddy seems stuck: the character has stood idle for {(int)idle.TotalMinutes} minutes and no count changed " +
-        $"({(string.IsNullOrWhiteSpace(status) ? "GatherBuddy shows no status" : $"GatherBuddy's status: \"{status}\"")}). " +
+        $"Gather & Chill seems stuck: the character has stood idle for {(int)idle.TotalMinutes} minutes and no count changed " +
+        $"({(string.IsNullOrWhiteSpace(status) ? "Gather & Chill shows no status" : $"Gather & Chill's status: \"{status}\"")}). " +
         $"Still missing: {string.Join(", ", missing)}. Skip these items or get them separately (e.g. fish them with fish_until, " +
         "buy them, or gather them by hand), then run gather_until again without them.";
 

@@ -502,7 +502,7 @@ internal static class PluginTools
     }
 
     /// <summary>
-    /// Safely changes another plugin's JSON file (used by the Artisan / GatherBuddy integrations, which have no IPC for their lists):
+    /// Safely changes another plugin's JSON file (used by the Artisan integration, which has no IPC for its lists):
     /// unloads the plugin if loaded (it would overwrite the file from memory), re-reads the file, applies <paramref name="modify"/>,
     /// backs up the old version, writes the new one and loads the plugin again.
     /// </summary>

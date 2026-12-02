@@ -18,8 +18,7 @@ namespace XivMcp.Tools;
 /// </summary>
 internal static class LongRunningTools
 {
-    private const string TempGatherList = "MCP job";
-    private const string TempFallbackList = "MCP job fallback";
+    private const uint MinerJob = 16, BotanistJob = 17; // ClassJob rows
 
     public static IEnumerable<McpTool> Create(Configuration config)
     {
@@ -32,28 +31,23 @@ internal static class LongRunningTools
         yield return new McpTool
         {
             Name = "gather_until",
-            Description = "Gathers with GatherBuddy Reborn until the bags hold the wanted quantities, then stops. Give 'items' ([{ item, quantity }] " +
-                          "— quantity = how many you want to have in the bags) or an existing GatherBuddy 'list' (its quantities are the targets). " +
-                          "'until' ([{ item, quantity }]) stops on other items instead, e.g. the aethersand GatherBuddy reduces gathered " +
-                          "collectables into (the gathered items then never stay in the bags): give the collectables in 'items' with a high " +
-                          "quantity and the aethersand in 'until'. Other active auto-gather lists are switched off meanwhile and restored " +
-                          "afterwards. When GatherBuddy switches itself off before the targets are reached (e.g. between the windows of timed " +
-                          "nodes), it is started again, up to 'restarts' times (default 20). Fails (job: pending) when that runs out, or the bags " +
-                          "are full. Meant as a job step (start_job) — it can run for hours. Requires GatherBuddy Reborn and 'Crafting & " +
-                          "gathering' in /xivmcp.",
+            Description = "Gathers with Gather & Chill until the bags hold the wanted quantities: 'items' ([{ item, quantity }], quantity = how many " +
+                          "you want to have in the bags). Gather & Chill travels to the nodes and gathers, in a job of its own that leaves your saved " +
+                          "gather list alone; 'job' limits it to Miner or Botanist routes. Fails when Gather & Chill has no route for an item, when " +
+                          "its job ends short (with its reason), when the bags are full, when the character stands idle for 'stall_minutes' with no " +
+                          "count changing (default 6; waiting for a timed node never counts), and at the timeout. Meant as a job step (start_job): " +
+                          "it can run for hours. Requires Gather & Chill and 'Crafting & gathering' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
                     "items": { "type": "array", "items": { "type": "object", "properties": { "item": { "type": "string" }, "quantity": { "type": "integer" } }, "required": ["item", "quantity"] } },
-                    "list": { "type": "string", "description": "Existing GatherBuddy list (name or index) instead of items." },
-                    "fallback": { "type": "array", "description": "Items GatherBuddy only gathers while nothing from 'items' can be (its fallback list), e.g. a fish between the windows of timed nodes. Quantity defaults to 9999.", "items": { "type": "object", "properties": { "item": { "type": "string" }, "quantity": { "type": "integer" } }, "required": ["item"] } },
-                    "until": { "type": "array", "description": "Stop once the bags hold these instead of the gathered items' quantities.", "items": { "type": "object", "properties": { "item": { "type": "string" }, "quantity": { "type": "integer" } }, "required": ["item", "quantity"] } },
-                    "restarts": { "type": "integer", "minimum": 0, "maximum": 200, "description": "How often to start GatherBuddy again when it switches itself off (default 20)." },
-                    "stall_minutes": { "type": "integer", "minimum": 0, "maximum": 240, "description": "Fail when the character stands idle this long with no count changing while GatherBuddy claims to gather (default 6; 0 turns the check off). Waiting for a timed node never counts." },
+                    "job": { "type": "string", "enum": ["miner", "botanist"], "description": "Only gather with this job's routes." },
+                    "stall_minutes": { "type": "integer", "minimum": 0, "maximum": 240, "description": "Fail when the character stands idle this long with no count changing (default 6; 0 turns the check off). Waiting for a timed node never counts." },
                     "session_minutes": { "type": "integer", "minimum": 1, "description": "Gather for at most this long, then stop without failing (done=false), e.g. before a break; a later gather_until step carries on." },
                     "timeout_minutes": { "type": "integer", "description": "Give up after this long (default 600)." }
-                  }
+                  },
+                  "required": ["items"]
                 }
                 """,
             ReadOnly = false,
@@ -61,185 +55,83 @@ internal static class LongRunningTools
             {
                 RequireEnabled();
                 var timeout = TimeSpan.FromMinutes(args.Int("timeout_minutes", 600, 1, 24 * 60));
-                await Game.RunLoggedIn(() => { CraftGatherTools.RequireGatherBuddy(); InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
-
-                // Targets and the list GatherBuddy should work on.
-                var listArg = args.String("list");
-                var items = args.Node("items") as JsonArray;
-                if (listArg is null && (items is null || items.Count == 0)) throw new ToolException("Give 'items' or 'list'.");
-                var targets = new Dictionary<uint, int>();
-                if (items is not null)
-                    await Game.Run(() =>
-                    {
-                        foreach (var o in items.OfType<JsonObject>())
-                        {
-                            var a = new ToolArgs(o);
-                            targets[CraftGatherTools.ResolveGatherable(a.String("item") ?? throw new ToolException("Each item needs 'item'."))] = a.Int("quantity", 1, 1, 99999);
-                        }
-                        return true;
-                    }).ConfigureAwait(false);
-                var maxRestarts = args.Int("restarts", 20, 0, 200);
                 var stallWindow = TimeSpan.FromMinutes(args.Int("stall_minutes", (int)GatherStallWatch.DefaultWindow.TotalMinutes, 0, 240));
                 TimeSpan? session = args.Node("session_minutes") is null ? null : TimeSpan.FromMinutes(args.Int("session_minutes", 60, 1, 24 * 60));
-                Dictionary<uint, int>? until = null;
-                if (args.Node("until") is JsonArray untilItems && untilItems.Count > 0)
-                    until = await Game.Run(() => untilItems.OfType<JsonObject>().Select(o => new ToolArgs(o)).ToDictionary(
-                        a => Items.Resolve(a.String("item") ?? throw new ToolException("Each 'until' entry needs 'item'.")).RowId,
-                        a => a.Int("quantity", 1, 1, 99999))).ConfigureAwait(false);
+                uint? job = args.String("job")?.ToLowerInvariant() switch { "miner" => MinerJob, "botanist" => BotanistJob, null => null, var j => throw new ToolException($"Unknown job '{j}'.") };
+                var items = args.Node("items") as JsonArray is { Count: > 0 } list ? list : throw new ToolException("Give 'items'.");
 
-                // Fallback items go into a list of their own that GatherBuddy only works on while nothing from the main list can be
-                // gathered (e.g. a fish between the windows of timed nodes).
-                var fallback = new Dictionary<uint, int>();
-                if (args.Node("fallback") is JsonArray fallbackItems && fallbackItems.Count > 0)
-                    await Game.Run(() =>
-                    {
-                        foreach (var a in fallbackItems.OfType<JsonObject>().Select(o => new ToolArgs(o)))
-                            fallback[CraftGatherTools.ResolveGatherable(a.String("item") ?? throw new ToolException("Each 'fallback' entry needs 'item'."))] = a.Int("quantity", 9999, 1, 99999);
-                        return true;
-                    }).ConfigureAwait(false);
-
-                List<string> restore = [];
-                string? usedList = null;
-                await PluginTools.ModifyPluginJson(CraftGatherTools.GatherBuddy, CraftGatherTools.GatherListsFile, root =>
+                var (targets, need) = await Game.RunLoggedIn(() =>
                 {
-                    var lists = root as JsonArray ?? throw new ToolException("GatherBuddy's list file has an unexpected format.");
-                    JsonObject list;
-                    if (listArg is not null)
-                    {
-                        list = CraftGatherTools.MatchGatherList(lists, listArg) ?? throw new ToolException($"No GatherBuddy list '{listArg}'.");
-                        foreach (var id in (list["ItemIds"] as JsonArray ?? []).Select(n => n!.GetValue<uint>()))
-                            if (list["EnabledItems"]?[id.ToString()]?.GetValue<bool>() != false)
-                                targets[id] = list["Quantities"]?[id.ToString()]?.GetValue<int>() ?? 1;
-                    }
-                    else
-                    {
-                        list = lists.OfType<JsonObject>().FirstOrDefault(l => l["Name"]?.ToString() == TempGatherList) ?? new JsonObject
-                        {
-                            ["PrefferedLocations"] = new JsonObject(), ["Name"] = TempGatherList, ["Description"] = "Created by an XIV MCP job; removed when done.",
-                            ["FolderPath"] = "MCP", ["Order"] = lists.Count, ["Fallback"] = false, ["RemoveCompletedItems"] = false,
-                        };
-                        if (!lists.Contains(list)) lists.Add(list);
-                        list["ItemIds"] = new JsonArray(targets.Keys.Select(k => (JsonNode)JsonValue.Create(k)).ToArray());
-                        list["Quantities"] = new JsonObject(targets.Select(t => new KeyValuePair<string, JsonNode?>(t.Key.ToString(), JsonValue.Create(t.Value))));
-                        list["EnabledItems"] = new JsonObject(targets.Select(t => new KeyValuePair<string, JsonNode?>(t.Key.ToString(), JsonValue.Create(true))));
-                    }
-                    usedList = list["Name"]?.ToString();
-                    JsonObject? fallbackList = null;
-                    if (fallback.Count > 0)
-                    {
-                        fallbackList = lists.OfType<JsonObject>().FirstOrDefault(l => l["Name"]?.ToString() == TempFallbackList) ?? new JsonObject
-                        {
-                            ["PrefferedLocations"] = new JsonObject(), ["Name"] = TempFallbackList, ["Description"] = "Created by an XIV MCP job; removed when done.",
-                            ["FolderPath"] = "MCP", ["Order"] = lists.Count, ["RemoveCompletedItems"] = false,
-                        };
-                        if (!lists.Contains(fallbackList)) lists.Add(fallbackList);
-                        fallbackList["Fallback"] = true;
-                        fallbackList["ItemIds"] = new JsonArray(fallback.Keys.Select(k => (JsonNode)JsonValue.Create(k)).ToArray());
-                        fallbackList["Quantities"] = new JsonObject(fallback.Select(t => new KeyValuePair<string, JsonNode?>(t.Key.ToString(), JsonValue.Create(t.Value))));
-                        fallbackList["EnabledItems"] = new JsonObject(fallback.Select(t => new KeyValuePair<string, JsonNode?>(t.Key.ToString(), JsonValue.Create(true))));
-                    }
-                    foreach (var other in lists.OfType<JsonObject>().Where(l => l != list && l != fallbackList && l["Enabled"]?.GetValue<bool>() == true))
-                    {
-                        restore.Add(other["Name"]?.ToString() ?? "");
-                        other["Enabled"] = false;
-                    }
-                    list["Enabled"] = true;
-                    if (fallbackList is not null) fallbackList["Enabled"] = true;
-                    return root;
+                    GatherChillBridge.Require();
+                    InventoryActionTools.EnsureNotBusy();
+                    if (GatherChillBridge.Busy) throw new ToolException("Gather & Chill is gathering already. Stop it in its window first.");
+                    var targets = new Dictionary<uint, int>();
+                    foreach (var a in items.OfType<JsonObject>().Select(o => new ToolArgs(o)))
+                        targets[Items.Resolve(a.String("item") ?? throw new ToolException("Each item needs 'item'.")).RowId] = a.Int("quantity", 1, 1, 99999);
+                    var need = targets.Where(t => Items.CountInBags(t.Key) < t.Value).Select(t => (ItemId: t.Key, Amount: t.Value - Items.CountInBags(t.Key))).ToArray();
+                    var noRoute = need.Where(n => !GatherChillBridge.CanGather(n.ItemId)).Select(n => Items.Name(n.ItemId)).ToList();
+                    if (noRoute.Count > 0) throw new ToolException($"Gather & Chill has no route for {string.Join(", ", noRoute)}. Get those another way.");
+                    return (targets, need);
                 }).ConfigureAwait(false);
-                if (targets.Count == 0) throw new ToolException("Nothing to gather (the list has no enabled items).");
-
                 var started = DateTime.UtcNow;
+                if (need.Length == 0)
+                    return new { done = true, gathered = Describe(targets, await Game.Run(() => Have(targets)).ConfigureAwait(false)), minutes = 0.0 };
+
+                // A window that holds the character (the retainer list at a bell) keeps the gathering from starting.
+                if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false)) await Recovery.Run(ct).ConfigureAwait(false);
+                var gatherJob = await Game.Run(() =>
+                {
+                    var (result, id, message) = GatherChillBridge.StartList(need, job);
+                    return result == GatherChillBridge.Start.Started ? id
+                        : throw new ToolException($"Gather & Chill did not start gathering ({result}{(message.Length > 0 ? $": {message}" : "")}).");
+                }).ConfigureAwait(false);
+                var over = false;
                 try
                 {
-                    await WaitForPlugin(CraftGatherTools.GatherBuddy, ct).ConfigureAwait(false);
-                    // GatherBuddy only reports "Player is busy" while a window holds the character, e.g. the retainer list a retainer
-                    // plugin opened at the bell after the last step: free the character first.
-                    if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false)) await Recovery.Run(ct).ConfigureAwait(false);
-                    await Game.Run(() => { Svc.PluginInterface.GetIpcSubscriber<bool, object>("GatherBuddyReborn.SetAutoGatherEnabled").InvokeAction(true); return true; }).ConfigureAwait(false);
-                    await Task.Delay(5000, ct).ConfigureAwait(false);
-                    var goal = until ?? targets;
-                    var restarts = 0;
                     string? lastProgress = null;
                     var stall = new GatherStallWatch(stallWindow, DateTime.UtcNow);
                     while (true)
                     {
-                        ct.ThrowIfCancellationRequested();
+                        await Task.Delay(5000, ct).ConfigureAwait(false);
                         var state = await Game.Run(() =>
                         {
-                            var status = CraftGatherTools.SafeString("GatherBuddyReborn.GetAutoGatherStatusText");
-                            return (
-                                Have: goal.ToDictionary(t => t.Key, t => Items.CountInBags(t.Key)),
-                                Running: CraftGatherTools.Ipc("GatherBuddyReborn.IsAutoGatherEnabled") == true,
-                                Status: status,
-                                Free: Items.FreeBagSlots(),
-                                Activity: GatherActivityNow(GatherStallWatch.IsWaiting(CraftGatherTools.Ipc("GatherBuddyReborn.IsAutoGatherWaiting"), status)));
+                            var (jobState, _, _, message) = GatherChillBridge.Job(gatherJob);
+                            return (Have: Have(targets), Job: jobState, Message: message, Free: Items.FreeBagSlots(),
+                                    Activity: GatherActivityNow(GatherStallWatch.IsWaiting(message)));
                         }).ConfigureAwait(false);
-                        var missing = goal.Where(t => state.Have[t.Key] < t.Value).ToList();
-                        var progress = string.Join(" · ", goal.Select(t => $"{Items.Name(t.Key)} {state.Have[t.Key]}/{t.Value}"));
+                        var missing = targets.Where(t => state.Have[t.Key] < t.Value).ToList();
+                        var progress = string.Join(" · ", targets.Select(t => $"{Items.Name(t.Key)} {state.Have[t.Key]}/{t.Value}"));
                         if (progress != lastProgress)
                         {
                             JobManager.Instance?.StepProgress("gather_until", progress);
                             lastProgress = progress;
                         }
-                        if (missing.Count == 0)
-                            return new { done = true, gathered = Describe(goal, state.Have), restarts, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1) };
+                        var minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1);
+                        if (missing.Count == 0) return new { done = true, gathered = Describe(targets, state.Have), minutes };
+                        if (state.Job is GatherChillBridge.JobState.Succeeded or GatherChillBridge.JobState.Failed or GatherChillBridge.JobState.Cancelled
+                            or GatherChillBridge.JobState.Unknown)
+                        {
+                            over = true;
+                            throw new ToolException($"Gather & Chill's job ended ({state.Job}{(state.Message.Length > 0 ? $": {state.Message}" : "")}); still missing " +
+                                                    $"{Missing(missing, state.Have)}.");
+                        }
                         if (state.Free == 0) throw new ToolException($"Bags are full; still missing {Missing(missing, state.Have)}.");
-                        if (session is { } s && DateTime.UtcNow - started > s)
-                            return new { done = false, session = "over", gathered = Describe(goal, state.Have), restarts, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1) };
+                        if (session is { } s && DateTime.UtcNow - started > s) return new { done = false, session = "over", gathered = Describe(targets, state.Have), minutes };
                         if (DateTime.UtcNow - started > timeout) throw new ToolException($"Timed out; still missing {Missing(missing, state.Have)}.");
-                        if (!state.Running)
-                        {
-                            if (restarts >= maxRestarts)
-                                throw new ToolException($"GatherBuddy stopped ({state.Status ?? "no status"}) after {restarts} restart(s); still missing {Missing(missing, state.Have)}.");
-                            restarts++;
-                            Svc.Log.Information($"[MCP] gather_until: GatherBuddy stopped ({state.Status}); starting it again ({restarts}/{maxRestarts}).");
-                            await Task.Delay(30000, ct).ConfigureAwait(false);
-                            await Game.Run(() => { Svc.PluginInterface.GetIpcSubscriber<bool, object>("GatherBuddyReborn.SetAutoGatherEnabled").InvokeAction(true); return true; }).ConfigureAwait(false);
-                            await Task.Delay(5000, ct).ConfigureAwait(false);
-                            stall.Reset(DateTime.UtcNow);
-                            continue;
-                        }
-                        // A retainer plugin can open the retainer list while the character stands near a bell; never a gathering node.
-                        if (await Game.Run(() => Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedSummoningBell]).ConfigureAwait(false))
-                        {
-                            var freed = await Recovery.Run(ct).ConfigureAwait(false);
-                            if (freed.Actions.Count > 0) JobManager.Instance?.StepProgress("gather_until", $"recovery: {string.Join(" ", freed.Actions)}");
-                            stall.Reset(DateTime.UtcNow);
-                        }
                         if (stall.Observe(DateTime.UtcNow, state.Have, state.Activity))
                         {
-                            Svc.Log.Warning($"[MCP] gather_until: GatherBuddy idle for {stall.IdleFor(DateTime.UtcNow).TotalMinutes:0} min ({state.Status}); giving up.");
+                            Svc.Log.Warning($"[MCP] gather_until: Gather & Chill idle for {stall.IdleFor(DateTime.UtcNow).TotalMinutes:0} min ({state.Message}); giving up.");
                             throw new ToolException(GatherStallWatch.Message(missing.Select(m => $"{m.Value - state.Have[m.Key]}x {Items.Name(m.Key)}"),
-                                state.Status, stall.IdleFor(DateTime.UtcNow)));
+                                state.Message, stall.IdleFor(DateTime.UtcNow)));
                         }
-                        await Task.Delay(10000, ct).ConfigureAwait(false);
                     }
                 }
                 finally
                 {
-                    await Game.Run(() => { try { Svc.PluginInterface.GetIpcSubscriber<bool, object>("GatherBuddyReborn.SetAutoGatherEnabled").InvokeAction(false); } catch { } return true; }).ConfigureAwait(false);
+                    if (!over) await Game.Run(() => { GatherChillBridge.Cancel(gatherJob); return true; }).ConfigureAwait(false);
                     // The goal can be reached in the middle of a node: leave it, or the next step (a craft) is refused.
                     try { await LeaveGatheringNode(CancellationToken.None).ConfigureAwait(false); }
                     catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not leave the gathering node: {ex.Message}"); }
-                    // Put the player's lists back as they were (and drop the temporary one).
-                    try
-                    {
-                        await Task.Delay(1500, CancellationToken.None).ConfigureAwait(false);
-                        await PluginTools.ModifyPluginJson(CraftGatherTools.GatherBuddy, CraftGatherTools.GatherListsFile, root =>
-                        {
-                            var lists = (JsonArray)root;
-                            foreach (var l in lists.OfType<JsonObject>())
-                            {
-                                if (restore.Contains(l["Name"]?.ToString() ?? "")) l["Enabled"] = true;
-                                else if (l["Name"]?.ToString() == usedList && listArg is not null) l["Enabled"] = false;
-                            }
-                            if (listArg is null && lists.OfType<JsonObject>().FirstOrDefault(l => l["Name"]?.ToString() == TempGatherList) is { } temp) lists.Remove(temp);
-                            if (lists.OfType<JsonObject>().FirstOrDefault(l => l["Name"]?.ToString() == TempFallbackList) is { } tempFallback) lists.Remove(tempFallback);
-                            return root;
-                        }).ConfigureAwait(false);
-                    }
-                    catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not restore GatherBuddy lists: {ex.Message}"); }
                 }
             },
         };
@@ -362,11 +254,7 @@ internal static class LongRunningTools
     }
 
     /// <summary>
-    /// What the character is doing for the stall check: gathering, fishing/spearfishing, mounted or flying, walking a path,
-    /// teleporting or loading a zone counts as busy. Framework thread.
-    /// </summary>
-    /// <summary>
-    /// Gets the character away from a gathering node: GatherBuddy can be switched off while the node's window is still open, and
+    /// Gets the character away from a gathering node: the gathering plugin can stop while the node's window is still open, and
     /// the game then refuses crafting and most other commands ("Unable to execute command while gathering"). Waits for a running
     /// gathering action to finish, then closes the node window.
     /// </summary>
@@ -379,6 +267,10 @@ internal static class LongRunningTools
             await Recovery.Run(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// What the character is doing for the stall check: gathering, fishing/spearfishing, mounted or flying, walking a path,
+    /// teleporting or loading a zone counts as busy. Framework thread.
+    /// </summary>
     private static GatherActivity GatherActivityNow(bool waiting)
     {
         var c = Svc.Condition;
@@ -389,6 +281,8 @@ internal static class LongRunningTools
         var pos = Svc.Objects.LocalPlayer?.Position ?? default;
         return new GatherActivity(busy, waiting, pos.X, pos.Y, pos.Z);
     }
+
+    private static Dictionary<uint, int> Have(Dictionary<uint, int> targets) => targets.ToDictionary(t => t.Key, t => Items.CountInBags(t.Key));
 
     private static object Describe(Dictionary<uint, int> targets, Dictionary<uint, int> have) =>
         targets.Select(t => new { item = Items.Name(t.Key), target = t.Value, inBags = have[t.Key] }).ToList();

@@ -99,7 +99,7 @@ public class CorePolicyTests
         // Integrations inherit the switch their tools needed before.
         Assert.Equal(PolicyMode.Allow, p.ModeFor(PermissionCatalog.ForIntegration("AutoDuty")!.Id, Access.Write));
         Assert.Equal(PolicyMode.Allow, p.ModeFor(PermissionCatalog.ForIntegration("Artisan")!.Id, Access.Write));
-        Assert.Equal(PolicyMode.Allow, p.ModeFor(PermissionCatalog.ForIntegration("GatherbuddyReborn")!.Id, Access.Write));
+        Assert.Equal(PolicyMode.Allow, p.ModeFor(PermissionCatalog.ForIntegration("GatherChill")!.Id, Access.Write));
         Assert.Equal(PolicyMode.Deny, p.ModeFor(PermissionCatalog.ForIntegration("FCCH")!.Id, Access.Write));
     }
 }

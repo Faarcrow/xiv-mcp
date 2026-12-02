@@ -281,8 +281,7 @@ internal static class LoginTools
         if (Svc.Condition[ConditionFlag.Crafting] || Svc.Condition[ConditionFlag.Gathering]) throw new ToolException("Can't log out while crafting or gathering.");
         if (PluginCompat.Ipc<bool>("AutoRetainer.GetMultiModeEnabled") == true)
             throw new ToolException("AutoRetainer multi mode is enabled and switches characters itself; disable it first.");
-        if (PluginCompat.IsLoaded("GatherbuddyReborn") && PluginCompat.Ipc<bool>("GatherBuddyReborn.IsAutoGatherEnabled") == true)
-            throw new ToolException("GatherBuddy's auto-gather is running; stop it first.");
+        if (GatherChillBridge.Busy) throw new ToolException("Gather & Chill is gathering; stop it first.");
         if (PluginCompat.IsLoaded("Artisan") && (PluginCompat.Ipc<bool>("Artisan.IsBusy") == true || PluginCompat.Ipc<bool>("Artisan.IsListRunning") == true))
             throw new ToolException("Artisan is crafting; stop it first.");
         InventoryActionTools.EnsureNotBusy();

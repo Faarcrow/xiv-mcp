@@ -40,7 +40,7 @@ public class ToolSummaryTests
     public void Summaries_dont_name_the_plugin_doing_the_work() =>
         Assert.All(ToolSummaries.All, kv =>
         {
-            foreach (var plugin in new[] { "AutoDuty", "Artisan", "GatherBuddy", "Lifestream", "Item Vendor Location", "FCCH" })
+            foreach (var plugin in new[] { "AutoDuty", "Artisan", "Gather & Chill", "WahTools", "MappingTheRealm", "Lifestream", "Item Vendor Location", "FCCH" })
                 Assert.DoesNotContain(plugin, kv.Value);
         });
 

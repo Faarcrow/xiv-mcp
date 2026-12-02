@@ -79,19 +79,18 @@ public class GatherStallWatchTests
     }
 
     [Theory]
-    [InlineData(true, "Fishing...", true)]
-    [InlineData(null, "Waiting for the node to spawn", true)]
-    [InlineData(false, "waiting until 14:00 ET", true)]
-    [InlineData(false, "Fishing...", false)]
-    [InlineData(null, null, false)]
-    public void Waiting_comes_from_the_ipc_or_the_status_text(bool? ipc, string? status, bool expected) =>
-        Assert.Equal(expected, GatherStallWatch.IsWaiting(ipc, status));
+    [InlineData("Waiting for the node to spawn", true)]
+    [InlineData("waiting until 14:00 ET", true)]
+    [InlineData("Gathering Mogpom", false)]
+    [InlineData(null, false)]
+    public void Waiting_comes_from_the_status_text(string? status, bool expected) =>
+        Assert.Equal(expected, GatherStallWatch.IsWaiting(status));
 
     [Fact]
     public void Message_names_the_missing_items_and_the_status()
     {
         var message = GatherStallWatch.Message(["3x Mogpom"], "Fishing...", TimeSpan.FromMinutes(25.4));
-        Assert.Equal("GatherBuddy seems stuck: the character has stood idle for 25 minutes and no count changed (GatherBuddy's status: " +
+        Assert.Equal("Gather & Chill seems stuck: the character has stood idle for 25 minutes and no count changed (Gather & Chill's status: " +
                      "\"Fishing...\"). Still missing: 3x Mogpom. Skip these items or get them separately (e.g. fish them with fish_until, " +
                      "buy them, or gather them by hand), then run gather_until again without them.", message);
     }
@@ -100,7 +99,7 @@ public class GatherStallWatchTests
     public void Message_without_status()
     {
         var message = GatherStallWatch.Message(["3x Mogpom", "2x Raw Ruby"], null, TimeSpan.FromMinutes(6));
-        Assert.StartsWith("GatherBuddy seems stuck: the character has stood idle for 6 minutes and no count changed (GatherBuddy shows no status). " +
+        Assert.StartsWith("Gather & Chill seems stuck: the character has stood idle for 6 minutes and no count changed (Gather & Chill shows no status). " +
                           "Still missing: 3x Mogpom, 2x Raw Ruby.", message);
     }
 }

@@ -22,7 +22,6 @@ public static class PluginCatalog
         new("Lifestream", "Lifestream", "https://raw.githubusercontent.com/NightmareXIV/MyDalamudPlugins/main/pluginmaster.json"),
         new("AutoDuty", "AutoDuty", "https://puni.sh/api/repository/erdelf"),
         new("Artisan", "Artisan", "https://love.puni.sh/ment.json"),
-        new("GatherBuddyReborn", "GatherBuddy Reborn", "https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json"),
         new("ItemVendorLocation", "Item Vendor Location", Official),
         new("FCCH", "FCCH", "https://puni.sh/api/repository/nexai"),
         new("PennyPincher", "Penny Pincher", Official),

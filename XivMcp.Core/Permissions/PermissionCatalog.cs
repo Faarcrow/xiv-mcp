@@ -168,7 +168,7 @@ public sealed class CorePolicy
         p.Set("plugin_management", Access.Write, M(s.PluginManagement));
         p.Set(PermissionCatalog.IntegrationGroupId("AutoDuty"), Access.Write, M(s.GameNavigation));
         p.Set(PermissionCatalog.IntegrationGroupId("Artisan"), Access.Write, M(s.CraftingGathering));
-        p.Set(PermissionCatalog.IntegrationGroupId("GatherbuddyReborn"), Access.Write, M(s.CraftingGathering));
+        p.Set(PermissionCatalog.IntegrationGroupId("GatherChill"), Access.Write, M(s.CraftingGathering));
         p.Set(PermissionCatalog.IntegrationGroupId("FCCH"), Access.Write, M(s.ItemsRetainers));
         return p;
     }
