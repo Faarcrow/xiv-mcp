@@ -31,7 +31,7 @@ internal static partial class QuestionableTools
     {
         var candidates = FindQuests(query);
         if (candidates.Count == 0) throw new ToolException($"No quest named '{query}'.");
-        var target = candidates.Where(q => !IsComplete(q.Id)).OrderByDescending(q => IsAccepted(q) || Ready(q)).ThenByDescending(q => KnownToQuestionable(q.Id)).FirstOrDefault()
+        var target = candidates.Where(q => !Done(q.Id)).OrderByDescending(q => IsAccepted(q) || Ready(q)).ThenByDescending(q => KnownToQuestionable(q.Id)).FirstOrDefault()
                      ?? candidates[0];
         return (target, candidates.Where(q => q.Id != target.Id).ToList());
     }
