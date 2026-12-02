@@ -161,7 +161,7 @@ internal static class DyeTools
     /// The dye colors with their names in the client's language and in English: guides and websites (and the Fashion Report's guide)
     /// name colors in English, which a client in another language calls otherwise.
     /// </summary>
-    private static List<XivMcp.Gear.DyeColor> Colors()
+    internal static List<XivMcp.Gear.DyeColor> Colors()
     {
         var english = Svc.Data.GetExcelSheet<Stain>(Dalamud.Game.ClientLanguage.English);
         return Svc.Data.GetExcelSheet<Stain>().Where(s => s.RowId != 0 && !s.Name.IsEmpty)

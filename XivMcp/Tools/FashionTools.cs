@@ -54,8 +54,10 @@ internal static partial class FashionTools
         InventoryType.ArmoryRings,
     ];
 
-    public static IEnumerable<McpTool> Create(Configuration config, RetainerTracker retainers, Func<JobManager> jobs, Func<string?> client)
+    public static IEnumerable<McpTool> Create(Configuration config, RetainerTracker retainers, GlamourTracker glamour, Func<JobManager> jobs, Func<string?> client)
     {
+        yield return EditPlateTool(config, glamour);
+
         yield return new McpTool
         {
             Name = "equip_items",
