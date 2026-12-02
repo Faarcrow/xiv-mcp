@@ -3,7 +3,7 @@
     "Author": "IndividualGather",
     "Name": "XIV MCP",
     "InternalName": "XivMcp",
-    "AssemblyVersion": "0.3.0.152",
+    "AssemblyVersion": "0.3.0.153",
     "Description": "XIV MCP runs a local MCP server (only reachable from your own PC, protected by an access token) so any AI assistant that supports the Model Context Protocol (Claude, ChatGPT, Codex, LM Studio and others) can see your game and help with it.\n\nRead your character live: stats and jobs, gear, inventory, currencies, quests, achievements and unlocks, party, targets, nearby objects, FATEs and the game's data sheets. Retainers and submersibles are remembered between visits.\n\nOptional modules, each behind its own switch in /xivmcp: game interaction and navigation, inventory and retainers, market and purchases (every non-gil purchase asks you in game), crafting and gathering, quests, custom deliveries, fishing, submersibles, plugin management, and background jobs that run for hours on their own.\n\nDocumentation: https://individualgather.github.io/xiv-mcp/",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/IndividualGather/xiv-mcp",
@@ -28,12 +28,12 @@
     "IconUrl": "https://raw.githubusercontent.com/IndividualGather/xiv-mcp/master/XivMcp/images/icon.png",
     "Punchline": "Uplink AI assistants to Final Fantasy XIV through the Model Context Protocol.",
     "AcceptsFeedback": true,
-    "DownloadLinkInstall": "https://github.com/IndividualGather/xiv-mcp/releases/download/v0.3.0.152/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/IndividualGather/xiv-mcp/releases/download/v0.3.0.152/latest.zip",
-    "DownloadLinkTesting": "https://github.com/IndividualGather/xiv-mcp/releases/download/v0.3.0.152/latest.zip",
-    "LastUpdate": 1796242245,
+    "DownloadLinkInstall": "https://github.com/IndividualGather/xiv-mcp/releases/download/v0.3.0.153/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/IndividualGather/xiv-mcp/releases/download/v0.3.0.153/latest.zip",
+    "DownloadLinkTesting": "https://github.com/IndividualGather/xiv-mcp/releases/download/v0.3.0.153/latest.zip",
+    "LastUpdate": 1796244491,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "Changelog": "## What's Changed\n* Fashion Report: put a ring on the left hand in particular (#43, with review fixes) by @IndividualGather in https://github.com/IndividualGather/xiv-mcp/pull/76\n* Fashion Report: put a ring on the left hand in particular by @Faarcrow in https://github.com/IndividualGather/xiv-mcp/pull/43\n* Fashion Report: tell an earlier week's set apart, judging times, the unlock, and ask before an unready set (#44, with review fixes) by @IndividualGather in https://github.com/IndividualGather/xiv-mcp/pull/77\n* Fashion Report: tell an earlier week's set apart, give judging times and the unlock, ask before preparing a set that is not ready by @Faarcrow in https://github.com/IndividualGather/xiv-mcp/pull/44\n\n\n**Full Changelog**: https://github.com/IndividualGather/xiv-mcp/compare/v0.3.0.151...v0.3.0.152"
+    "Changelog": "## What's Changed\n* Fashion Report: plan the cheapest outfit for 80 or 100 points from the site's hint lists, the week's dyes and what the player has by @Faarcrow in https://github.com/IndividualGather/xiv-mcp/pull/45\n* edit_glamour_plate: put looks from the glamour dresser or armoire on a glamour plate by @Faarcrow in https://github.com/IndividualGather/xiv-mcp/pull/74\n\n\n**Full Changelog**: https://github.com/IndividualGather/xiv-mcp/compare/v0.3.0.152...v0.3.0.153"
   }
 ]
