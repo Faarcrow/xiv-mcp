@@ -640,7 +640,9 @@ internal static class CustomDeliveryTools
     /// </summary>
     private static async Task<string?> HandInRankUp(SatisfierBridge.Client c, DeliveryKind kind, CancellationToken ct)
     {
-        var handIn = new RankUpHandIn(c, (int)kind, c.Items[(int)kind]);
+        if (await Task.Run(() => RankUpHandIn.DeliveryEntry(c.Index), ct).ConfigureAwait(false) is not { } entry)
+            return $"the game data has no delivery entry for {c.Name}'s menu";
+        var handIn = new RankUpHandIn(c, (int)kind, c.Items[(int)kind], entry);
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (DateTime.UtcNow < deadline)
         {

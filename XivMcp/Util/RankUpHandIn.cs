@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
@@ -6,105 +7,90 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Excel.Sheets;
+using XivMcp.CustomDeliveries;
 using XivMcp.Tools;
 
 namespace XivMcp.Util;
 
 /// <summary>
-/// The delivery that ranks a client up, handed in by XIV MCP for player_ranks_up the way a player does it: talk to the client, pick
-/// the request in its delivery window, put the item in and press Hand Over. Everything after Hand Over is the client's story, which
-/// is the player's: nothing is clicked from then on. Satisfier is not used for it because it clicks through every line of dialogue
-/// while it turns in. One look and at most one action per <see cref="Step"/>, which is meant to be called a few times a second;
-/// framework thread.
+/// The rank-up hand-in in the game (<see cref="HandOverPlanner"/> decides): reads one look at the windows and carries out the planner's
+/// step. Satisfier is not used for it because it clicks through every line of dialogue while it turns in. Meant to be called a few
+/// times a second; framework thread.
 /// </summary>
-internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint itemId)
+internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint itemId, string deliveryEntry)
 {
     public enum Next { Wait, HandedOver, Failed }
 
-    private const int MaxTries = 3;
-    private int talks, delivers, fills;
-
-    /// <summary>How long a window that was acted on gets to answer before it is acted on again.</summary>
-    private static readonly TimeSpan Settle = TimeSpan.FromSeconds(1.5);
-
-    private enum Window { Client, Menu, Supply, Request }
-    private Window? acted;
-    private DateTime actedAt;
-
-    /// <summary>The window was just acted on and may still be answering: acting again could do it twice.</summary>
-    private bool Answering(Window window) => acted == window && DateTime.UtcNow - actedAt < Settle;
-
-    private void Acted(Window window)
-    {
-        acted = window;
-        actedAt = DateTime.UtcNow;
-    }
+    private readonly HandOverPlanner planner = new(client.Name, deliveryEntry);
 
     /// <summary>Why the hand-in failed (<see cref="Next.Failed"/>), for the player who is asked to do it instead.</summary>
     public string? Problem { get; private set; }
 
     public unsafe Next Step()
     {
-        // A question before the hand-over (the game asks e.g. when the scrips would cap) is the player's to answer.
-        if (RetainerUi.Ready("SelectYesno")) return Fail("the game asked a question");
-
-        var trade = AgentNpcTrade.Instance();
-        if (trade != null && trade->IsAgentActive())
+        var step = planner.Next(Look(), DateTime.UtcNow);
+        switch (step.Action)
         {
-            var request = (AddonRequest*)Svc.GameGui.GetAddonByName<AtkUnitBase>("Request", 1);
-            if (request == null || !request->AtkUnitBase.IsVisible || !request->AtkUnitBase.IsReady) return Next.Wait;
-            if (VentureTools.Click(&request->AtkUnitBase, request->HandOverButton)) return Next.HandedOver;
-            // The item list for the request is open, or the item is on its way into the slot.
-            if (trade->SelectedTurnInSlot >= 0 || RetainerUi.Ready("ContextIconMenu") || Answering(Window.Request)) return Next.Wait;
-            var index = RequestIndex();
-            if (index < 0) return Fail("the hand-over window does not ask for the item");
-            if (++fills > MaxTries) return Fail("the item did not go into the hand-over window");
-            Acted(Window.Request);
-            return Fill(trade, index) ? Next.Wait : Fail("the item could not be picked for the hand-over window");
-        }
-
-        // The client's lines before the delivery window (the story only starts after Hand Over).
-        if (RetainerUi.Ready("Talk"))
-        {
-            RetainerUi.ClickTalk();
-            return Next.Wait;
-        }
-
-        var supply = AgentSatisfactionSupply.Instance();
-        if (supply != null && supply->IsAgentActive() && supply->NpcInfo.Id == client.Index + 1)
-        {
-            var window = RaptureAtkUnitManager.Instance()->GetAddonById((ushort)supply->AddonId);
-            if (window == null || !window->IsVisible || !window->IsReady || RetainerUi.Ready("SelectString") || Answering(Window.Supply))
+            case HandOverAction.PressHandOver:
+                var request = (AddonRequest*)Svc.GameGui.GetAddonByName<AtkUnitBase>("Request", 1);
+                return request != null && VentureTools.Click(&request->AtkUnitBase, request->HandOverButton) ? Next.HandedOver : Next.Wait;
+            case HandOverAction.FillRequest:
+                return Fill(AgentNpcTrade.Instance(), step.Index) ? Next.Wait : Fail("the item could not be picked for the hand-over window");
+            case HandOverAction.AdvanceTalk:
+                RetainerUi.ClickTalk();
                 return Next.Wait;
-            if (++delivers > MaxTries) return Fail("the delivery window did not open the hand-over");
-            Acted(Window.Supply);
-            Deliver(supply, slot);
-            return Next.Wait;
+            case HandOverAction.PickRequest:
+                Deliver(AgentSatisfactionSupply.Instance(), slot);
+                return Next.Wait;
+            case HandOverAction.PickMenuEntry:
+                RetainerUi.SelectMenuIndex(step.Index);
+                return Next.Wait;
+            case HandOverAction.TalkToClient:
+                if (Client() is { } npc) InteractionTools.Interact(npc.Address, lineOfSight: true);
+                return Next.Wait;
+            case HandOverAction.Failed:
+                return Fail(step.Problem!);
+            default:
+                return Next.Wait;
         }
+    }
 
-        // The client's menu: its first entry opens the delivery window.
-        if (RetainerUi.Ready("SelectString"))
-        {
-            if (Answering(Window.Menu)) return Next.Wait;
-            Acted(Window.Menu);
-            RetainerUi.SelectMenuIndex(0);
-            return Next.Wait;
-        }
-
-        if (Svc.Condition[ConditionFlag.OccupiedInEvent] || Svc.Condition[ConditionFlag.OccupiedInQuestEvent] ||
-            Svc.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Svc.Condition[ConditionFlag.Occupied] || Answering(Window.Client))
-            return Next.Wait;
+    private unsafe HandOverLook Look()
+    {
+        var trade = AgentNpcTrade.Instance();
+        var tradeOpen = trade != null && trade->IsAgentActive();
+        var request = tradeOpen ? (AddonRequest*)Svc.GameGui.GetAddonByName<AtkUnitBase>("Request", 1) : null;
+        var requestReady = request != null && request->AtkUnitBase.IsVisible && request->AtkUnitBase.IsReady;
+        var handOver = requestReady && request->HandOverButton != null && request->HandOverButton->IsEnabled;
+        var supply = AgentSatisfactionSupply.Instance();
+        var supplyOpen = supply != null && supply->IsAgentActive() && supply->NpcInfo.Id == client.Index + 1;
+        var supplyWindow = supplyOpen ? RaptureAtkUnitManager.Instance()->GetAddonById((ushort)supply->AddonId) : null;
         var me = Svc.Objects.LocalPlayer;
-        var npc = Svc.Objects
+        var npc = Client();
+        return new HandOverLook(
+            Question: RetainerUi.Ready("SelectYesno"),
+            TradeOpen: tradeOpen,
+            RequestWindowReady: requestReady,
+            HandOverEnabled: handOver,
+            ChoosingItem: tradeOpen && (trade->SelectedTurnInSlot >= 0 || RetainerUi.Ready("ContextIconMenu")),
+            RequestIndex: tradeOpen ? RequestIndex() : -1,
+            Talk: RetainerUi.Ready("Talk"),
+            SupplyOpen: supplyOpen,
+            SupplyWindowReady: supplyWindow != null && supplyWindow->IsVisible && supplyWindow->IsReady,
+            Menu: RetainerUi.MenuEntries(),
+            Occupied: Svc.Condition[ConditionFlag.OccupiedInEvent] || Svc.Condition[ConditionFlag.OccupiedInQuestEvent] ||
+                      Svc.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Svc.Condition[ConditionFlag.Occupied],
+            ClientDistance: npc is not null && me is not null ? System.Numerics.Vector3.Distance(npc.Position, me.Position) : null);
+    }
+
+    private Dalamud.Game.ClientState.Objects.Types.IGameObject? Client()
+    {
+        var me = Svc.Objects.LocalPlayer;
+        return Svc.Objects
             .Where(o => o.ObjectKind == ObjectKind.EventNpc && o.IsTargetable && o.Name.TextValue.Equals(client.Name, StringComparison.OrdinalIgnoreCase))
             .OrderBy(o => me is null ? 0 : System.Numerics.Vector3.Distance(o.Position, me.Position))
             .FirstOrDefault();
-        if (npc is null || me is null) return Fail($"{client.Name} is not nearby");
-        if (System.Numerics.Vector3.Distance(npc.Position, me.Position) > 6f) return Fail($"the character is not next to {client.Name}");
-        if (++talks > MaxTries) return Fail($"talking to {client.Name} did not open the delivery window");
-        Acted(Window.Client);
-        InteractionTools.Interact(npc.Address, lineOfSight: true);
-        return Next.Wait;
     }
 
     private Next Fail(string problem)
@@ -121,7 +107,10 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         return -1;
     }
 
-    /// <summary>Picks the request's slot, then the first item the game offers for it, as clicking the slot and the item does.</summary>
+    /// <summary>
+    /// Picks the request's slot, then of the copies the game offers for it the one with the highest collectability
+    /// (<see cref="HandOverPlanner.BestOption"/>), as clicking the slot and the item does.
+    /// </summary>
     private static unsafe bool Fill(AgentNpcTrade* trade, int index)
     {
         var result = new AtkValue();
@@ -132,8 +121,11 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         values[3].SetInt(0);
         trade->ReceiveEvent(&result, values, 4, 0);
         if (trade->SelectedTurnInSlot != index || trade->SelectedTurnInSlotItemOptions <= 0) return false;
+        var options = new List<int>();
+        for (var i = 0; i < trade->SelectedTurnInSlotItemOptions && i < trade->SelectedTurnInSlotItemOptionValues.Length; i++)
+            options.Add(trade->SelectedTurnInSlotItemOptionValues[i].Value is var item && item != null ? item->SpiritbondOrCollectability : 0);
         values[0].SetInt(0);
-        values[1].SetInt(0);
+        values[1].SetInt(Math.Max(0, HandOverPlanner.BestOption(options)));
         trade->ReceiveEvent(&result, values, 4, 1);
         return true;
     }
@@ -147,4 +139,28 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         values[1].SetInt(slot);
         supply->ReceiveEvent(&result, values, 2, 0);
     }
+
+    /// <summary>
+    /// The client's menu entry that opens its delivery window, in the client's language: the "TOPMENU_000_001" line of its own dialogue
+    /// sheet ("Make a delivery ( remaining)."), which every client has. Null when the game data has none. Off the framework thread is fine.
+    /// </summary>
+    public static string? DeliveryEntry(int clientIndex)
+    {
+        if (Svc.Data.GetExcelSheet<SatisfactionNpc>().GetRowOrDefault((uint)clientIndex + 1) is not { } npc) return null;
+        if (Svc.Data.GetExcelSheet<ENpcBase>().GetRowOrDefault(npc.Npc.RowId) is not { } enpc) return null;
+        var talks = Svc.Data.GetExcelSheet<CustomTalk>();
+        foreach (var data in enpc.ENpcData)
+        {
+            if (data.RowId >> 16 != CustomTalkHandler || talks.GetRowOrDefault(data.RowId) is not { } talk) continue;
+            var sheet = Svc.Data.GetExcelSheet<QuestDialogueText>(name: $"custom/{(data.RowId & 0xFFFF) / 100:D3}/{talk.Name.ExtractText()}");
+            if (sheet is null) continue;
+            foreach (var row in sheet)
+                if (row.Key.ExtractText().EndsWith("_TOPMENU_000_001", StringComparison.Ordinal) && row.Value.ExtractText() is { Length: > 0 } line)
+                    return HandOverPlanner.EntryText(line);
+        }
+        return null;
+    }
+
+    /// <summary>EventHandlerType of a CustomTalk row: the high 16 bits of its id.</summary>
+    private const uint CustomTalkHandler = 0xB;
 }
