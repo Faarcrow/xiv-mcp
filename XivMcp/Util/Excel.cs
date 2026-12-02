@@ -118,8 +118,14 @@ internal static class Excel
             .Where(p => p.PropertyType != typeof(ExcelPage))
             .ToArray());
 
+    /// <summary>Set by <see cref="ToPlain"/> when <c>maxDepth</c> cut a nested value short ("[...]" or the type's name).</summary>
+    public sealed class Cuts
+    {
+        public bool Any { get; set; }
+    }
+
     /// <summary>Converts a Lumina row (or any value inside it) into plain JSON-friendly objects.</summary>
-    public static object? ToPlain(object? value, int depth = 0, int maxDepth = 2)
+    public static object? ToPlain(object? value, int depth = 0, int maxDepth = 2, Cuts? cuts = null)
     {
         switch (value)
         {
@@ -153,23 +159,31 @@ internal static class Excel
 
         if (value is IEnumerable enumerable)
         {
-            if (depth >= maxDepth + 1) return "[...]";
+            if (depth >= maxDepth + 1)
+            {
+                if (cuts is not null) cuts.Any = true;
+                return "[...]";
+            }
             var list = new List<object?>();
             foreach (var item in enumerable)
             {
                 if (list.Count >= 64) { list.Add("..."); break; }
-                list.Add(ToPlain(item, depth + 1, maxDepth));
+                list.Add(ToPlain(item, depth + 1, maxDepth, cuts));
             }
             return list;
         }
 
-        if (depth > maxDepth) return value.ToString();
+        if (depth > maxDepth)
+        {
+            if (cuts is not null) cuts.Any = true;
+            return value.ToString();
+        }
 
         var dict = new Dictionary<string, object?>();
         foreach (var prop in Properties(type))
         {
             var v = SafeGet(prop, value);
-            dict[prop.Name] = ToPlain(v, depth + 1, maxDepth);
+            dict[prop.Name] = ToPlain(v, depth + 1, maxDepth, cuts);
         }
         return dict;
     }

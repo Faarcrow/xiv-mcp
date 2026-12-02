@@ -76,6 +76,7 @@ internal static class GameDataTools
         {
             Name = "get_game_data_row",
             Description = "Returns all columns of one or more rows of a game data sheet by row id, resolving references to other sheets to { id, sheet, name }. " +
+                          "Lists inside lists (e.g. a SpecialShop's costs and rewards) only show as \"[...]\" at the default depth: raise depth to see them. " +
                           "Works without being logged in.",
             InputSchema = """
                 {
@@ -83,7 +84,7 @@ internal static class GameDataTools
                   "properties": {
                     "sheet": { "type": "string", "description": "Sheet name, e.g. Item." },
                     "ids": { "type": "array", "items": { "type": "integer" }, "description": "Row ids (max 20)." },
-                    "depth": { "type": "integer", "description": "How deep nested structures are expanded (default 2, max 4)." }
+                    "depth": { "type": "integer", "description": "How deep nested structures are expanded (default 2, max 4). Deeper values show as \"[...]\"." }
                   },
                   "required": ["sheet", "ids"]
                 }
@@ -94,9 +95,21 @@ internal static class GameDataTools
                 var ids = args.UIntList("ids");
                 if (ids.Count == 0) throw new ToolException("'ids' is required.");
                 var depth = args.Int("depth", 2, 0, 4);
-                return ids.Take(20).Select(id => Excel.GetRow(type, id) is { } row
-                    ? (object?)new { rowId = id, name = Excel.DisplayName(row), columns = Excel.ToPlain(row, 0, depth) }
-                    : new { rowId = id, error = "Row not found" }).ToList();
+                return ids.Take(20).Select(id =>
+                {
+                    if (Excel.GetRow(type, id) is not { } row) return (object?)new { rowId = id, error = "Row not found" };
+                    var cuts = new Excel.Cuts();
+                    var columns = Excel.ToPlain(row, 0, depth, cuts);
+                    return new
+                    {
+                        rowId = id,
+                        name = Excel.DisplayName(row),
+                        columns,
+                        note = !cuts.Any ? null
+                            : depth < 4 ? $"Some nested values were cut at depth {depth} (shown as \"[...]\"): ask again with a higher depth (max 4) to see them."
+                            : "Some nested values are deeper than depth 4 (shown as \"[...]\") and can't be expanded further here.",
+                    };
+                }).ToList();
             }),
         };
     }
