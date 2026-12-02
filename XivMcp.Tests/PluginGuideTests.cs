@@ -1,0 +1,64 @@
+using XivMcp.Api;
+using XivMcp.Integrations;
+
+namespace XivMcp.Tests;
+
+public class PluginGuideTests
+{
+    private static Func<string, PluginPresence?> World(params (string Id, string Version, bool Loaded)[] plugins) =>
+        id => plugins.FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { Id: not null } p
+            ? new PluginPresence(p.Id, p.Id, new Version(p.Version), p.Loaded)
+            : null;
+
+    [Fact]
+    public void Every_plugin_in_the_window_is_one_xiv_mcp_knows_how_to_install()
+    {
+        Assert.All(PluginGuide.Groups.SelectMany(g => g.Plugins), id => Assert.NotNull(PluginCatalog.Find(id)));
+        Assert.All(PluginGuide.Needs.Values.SelectMany(n => n).SelectMany(n => n.Any), id => Assert.NotNull(PluginCatalog.Find(id)));
+    }
+
+    [Fact]
+    public void Each_plugin_shows_once_in_one_group()
+    {
+        var all = PluginGuide.Groups.SelectMany(g => g.Plugins).ToList();
+        Assert.Equal(all.Count, all.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    [Fact]
+    public void A_plugin_is_used_for_what_the_tools_say_and_for_the_plugins_that_need_it()
+    {
+        var mtr = PluginGuide.UsedFor("MappingTheRealm");
+        Assert.Contains(mtr, p => p.StartsWith("Takes you there"));
+        Assert.Contains("Questionable needs it.", mtr);
+        Assert.Contains("WahTools needs it for hunting.", PluginGuide.UsedFor("WrathCombo"));
+    }
+
+    [Theory]
+    [InlineData(null, false, PluginShape.NotInstalled)]
+    [InlineData("1.0.0.18", false, PluginShape.Off)]
+    [InlineData("1.0.0.11", true, PluginShape.TooOld)]
+    [InlineData("1.0.0.13", true, PluginShape.Ready)]
+    public void A_plugin_is_ready_once_installed_on_and_new_enough(string? version, bool loaded, PluginShape expected)
+    {
+        var presence = version is null ? null : new PluginPresence("MappingTheRealm", "MappingTheRealm", new Version(version), loaded);
+        Assert.Equal(expected, PluginGuide.Shape(presence, PluginGuide.MinVersions["MappingTheRealm"]));
+    }
+
+    [Fact]
+    public void Questionable_15_is_too_old()
+    {
+        var entry = PluginGuide.Entries(World(("Questionable", "15.756.3.64", true))).Single(e => e.Plugin.InternalName == "Questionable");
+        Assert.Equal(PluginShape.TooOld, entry.Shape);
+    }
+
+    [Fact]
+    public void What_a_plugin_needs_is_shown_with_where_it_stands_and_either_of_two_will_do()
+    {
+        var entries = PluginGuide.Entries(World(("WahTools", "20.0.0.89", true), ("vnavmesh", "1.2.3.15", true), ("WrathCombo", "1.0.0.0", true)));
+        var wah = entries.Single(e => e.Plugin.InternalName == "WahTools");
+        Assert.Equal(PluginShape.Ready, wah.Shape);
+        Assert.Equal(PluginShape.NotInstalled, wah.Needs.Single(n => n.Need.PluginId == "Lifestream").Shape);
+        Assert.Equal(PluginShape.Ready, wah.Needs.Single(n => n.Need.PluginId == "BossMod").Shape);
+        Assert.False(wah.AllReady);
+    }
+}

@@ -54,7 +54,7 @@ internal sealed partial class ConfigWindow : Window
     private string? focusJob;
 
 
-    /// <summary>Opens the window on a tab ("Connect", "Modules", "Third-party", "Jobs", "Info"), focusing a job or a third-party plugin.</summary>
+    /// <summary>Opens the window on a tab ("Connect", "Modules", "Plugins", "Third-party", "Jobs", "Info"), focusing a job or a third-party plugin.</summary>
     public void Show(string tab, string? jobId = null, string? pluginId = null)
     {
         IsOpen = true;
@@ -79,6 +79,7 @@ internal sealed partial class ConfigWindow : Window
         if (!tabs) return;
         Tab(FontAwesomeIcon.Plug, "Connect", DrawConnect);
         Tab(FontAwesomeIcon.Cubes, "Modules", DrawPermissions);
+        Tab(FontAwesomeIcon.PuzzlePiece, "Plugins", DrawPlugins);
         Tab(FontAwesomeIcon.UserShield, ThirdPartyTabLabel(), DrawThirdParty);
         var activeJobs = plugin.Jobs?.AllForUi().Count(j => !j.Finished) ?? 0;
         Tab(FontAwesomeIcon.Tasks, activeJobs > 0 ? $"Jobs ({activeJobs})" : "Jobs", DrawJobs);
@@ -260,16 +261,16 @@ internal sealed partial class ConfigWindow : Window
         ImGui.TextColored(Muted, "Full log: pluginConfigs/XivMcp/audit.jsonl. Third-party plugins' activity is on their cards in Third-party plugins.");
     }
 
-    /// <summary>How XIV MCP works with the other plugins installed. Plugins that aren't installed aren't mentioned.</summary>
+    /// <summary>How XIV MCP makes way for the other plugins installed (pauses, waits). Plugins that aren't installed aren't mentioned.</summary>
     private void DrawCompatibility()
     {
-        if (compat is not { } c || !(c.AutoRetainer || c.YesAlready || c.TextAdvance || c.Fcch || c.WaymarkPresetPlugin || c.Vnavmesh || c.Lifestream || c.Artisan || c.GatherChill || c.ItemVendorLocation))
+        if (compat is not { } c || !(c.AutoRetainer || c.YesAlready || c.TextAdvance || c.Fcch || c.WaymarkPresetPlugin))
         {
-            ImGui.TextColored(Muted, "None of the plugins XIV MCP works with are installed.");
+            ImGui.TextColored(Muted, "None of the plugins XIV MCP makes way for are installed. The plugins it drives are on the Plugins tab.");
             return;
         }
         ImGui.PushTextWrapPos();
-        ImGui.TextColored(Muted, "How XIV MCP works with the other plugins you have installed.");
+        ImGui.TextColored(Muted, "How XIV MCP makes way for the other plugins you have installed. The plugins it drives are on the Plugins tab.");
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
         if (c.AutoRetainer)
@@ -285,16 +286,6 @@ internal sealed partial class ConfigWindow : Window
             CompatRow("FCCH", c.FcchBusy == true ? "busy, XIV MCP waits with item moves" : "used for free company chest transfers; item moves wait while it works");
         if (c.WaymarkPresetPlugin)
             CompatRow("WaymarkPresetPlugin", "its preset library is available, library presets are placed through it");
-        if (c.Vnavmesh)
-            CompatRow("vnavmesh", "MappingTheRealm walks on its navigation mesh; XIV MCP stops any walk with it");
-        if (c.Lifestream)
-            CompatRow("Lifestream", "used by Navigation to go into inn rooms, houses and the workshop (its property priority is respected)");
-        if (c.Artisan)
-            CompatRow("Artisan", "crafts and crafting lists can be started and lists edited");
-        if (c.GatherChill)
-            CompatRow("Gather & Chill", "gathers until the bags hold what a task needs, in a job of its own");
-        if (c.ItemVendorLocation)
-            CompatRow("Item Vendor Location", "used by Market & purchases to find vendors and where they stand");
     }
 
     private static readonly (string Id, string Label)[] BellLocations =

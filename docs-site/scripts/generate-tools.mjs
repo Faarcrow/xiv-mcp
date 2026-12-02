@@ -321,7 +321,7 @@ req.push(
   '</Step>',
   '</Steps>',
   '',
-  'Where XIV MCP shows a missing plugin, such as under *Market & purchases* or on a third-party plugin\'s card, an **Install** button opens the plugin installer at that plugin. For a plugin outside the main repository, the card also has **Copy repository URL** and **Open Dalamud settings**. Only add repositories you trust.',
+  '`/xivmcp` → **Plugins** lists every plugin XIV MCP drives, grouped by the job it does: whether it is installed, turned on and new enough, what XIV MCP uses it for, and what it needs in turn (MappingTheRealm walks on vnavmesh, for example). Where something is missing, an **Install**, **Enable** or **Update** button opens the plugin installer at that plugin, and for a plugin outside the main repository it also offers **Copy repository URL** and **Open Dalamud settings**. The same buttons show wherever XIV MCP finds a missing plugin, such as on a third-party plugin\'s card. Only add repositories you trust.',
   '',
   '| Plugin | Internal name | Repository |',
   '|---|---|---|',

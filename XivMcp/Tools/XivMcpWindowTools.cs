@@ -18,7 +18,7 @@ internal static class XivMcpWindowTools
     /// <summary>The tool's tab names and the window's tab keys.</summary>
     private static readonly Dictionary<string, string> Tabs = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["connect"] = "Connect", ["modules"] = "Modules", ["third_party"] = "Third-party", ["jobs"] = "Jobs", ["overlay"] = "Overlay", ["info"] = "Info",
+        ["connect"] = "Connect", ["modules"] = "Modules", ["plugins"] = "Plugins", ["third_party"] = "Third-party", ["jobs"] = "Jobs", ["overlay"] = "Overlay", ["info"] = "Info",
     };
 
     public static IEnumerable<McpTool> Create(Func<ConfigWindow> window, Func<OverlayWindow> overlay, Func<JobManager?> jobs, bool dev, Func<bool>? devEnabled = null)
@@ -28,13 +28,13 @@ internal static class XivMcpWindowTools
             Name = "show_xivmcp_window",
             Description = "Opens XIV MCP's own settings window in game (the one /xivmcp opens) on a tab, so the player can see something there: " +
                           "a background job (tab 'jobs', with 'job' to open and scroll to it), a third-party plugin's permissions (tab " +
-                          "'third_party', with 'plugin'), the modules, the connection settings, the overlay settings or the info tab. Use 'close' to close the window. " +
+                          "'third_party', with 'plugin'), the plugins XIV MCP drives and what each needs (tab 'plugins', for setting them up), the modules, the connection settings, the overlay settings or the info tab. Use 'close' to close the window. " +
                           "It only shows the window; nothing in it is changed. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
-                    "tab": { "type": "string", "enum": ["connect", "modules", "third_party", "jobs", "overlay", "info"], "description": "The tab to show (default jobs)." },
+                    "tab": { "type": "string", "enum": ["connect", "modules", "plugins", "third_party", "jobs", "overlay", "info"], "description": "The tab to show (default jobs)." },
                     "job": { "type": "string", "description": "A job id or name from list_jobs: opens the Jobs tab with that job unfolded." },
                     "plugin": { "type": "string", "description": "A third-party plugin's internal name: opens the Third-party tab with its card unfolded." },
                     "close": { "type": "boolean", "description": "Close the window instead (default false)." }
