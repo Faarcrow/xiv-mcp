@@ -94,10 +94,11 @@ public sealed record McpJobStep(
     string Tool,
     object? Args = null,
     string? Id = null,
-    string? Note = null);
+    string? Note = null,
+    bool Finally = false);
 ```
 
-One step of a job: any tool, its arguments (they may use `{{stepId.path}}` placeholders), an id for later steps to refer to, and a note for the job log.
+One step of a job: any tool, its arguments (they may use `{{stepId.path}}` placeholders), an id for later steps to refer to, and a note for the job log. A `Finally` step runs after the others, and also when the job is cancelled (see [Finally steps](/docs/developer/plugin-api/jobs#finally-steps)).
 
 ## `McpDependency`
 

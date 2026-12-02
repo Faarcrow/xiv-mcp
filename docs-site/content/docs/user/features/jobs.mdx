@@ -11,7 +11,7 @@ A job is a queue of tool calls that XIV MCP runs in the game, one after another,
 | `start_job` | Starts a job with its steps (tool and arguments). Later steps can use earlier results. |
 | `list_jobs` / `get_job` | Jobs with state, progress and the current step; one job's steps, results, errors and log, as they are at the moment of the call (`asOf`); `brief` shows only the current step in full |
 | `update_job` | For a pending or paused job: retries or skips the current step, adds steps or replaces the remaining ones |
-| `pause_job` / `resume_job` / `cancel_job` | Controls a job |
+| `pause_job` / `resume_job` / `cancel_job` | Controls a job. Cancelling still runs its finally steps; cancelling again stops them too |
 | `wait` | A step that waits a number of seconds, or until a time |
 
 ## Step by step or as a job
@@ -62,6 +62,7 @@ Your settings in `/xivmcp` apply the same way to both.
 - **One acting step at a time.** While a step runs, other tool calls that change something are refused, so they cannot collide with the job. Tools that only read are not blocked by a running step, and neither are waiting steps such as routes. They still follow their own settings. Outside jobs too, only one tool that acts in the game runs at a time; a step that comes up while another call acts waits for its turn.
 - **Passing states don't stop a job.** A step waits until your character has finished loading a zone before it starts, and a step that fails only because the game was briefly busy (still loading after travel, the market board not answering, a teleport still casting when the next step changes gear, a gearset whose job only changes once a fight is over, a meld while the crafting window is still closing, Artisan's solver hanging on one craft, Questionable stopping by itself right after a teleport or a craft) is run again by itself, up to twice.
 - **Failures wait for a fix.** When a step fails or is stopped, XIV MCP first gets your character out of any conversation or window the step left open (see `recover_game_state`), then the job becomes **pending** and waits for your assistant to retry, skip or change it. One exception: while a custom delivery leaves a client's rank-up to you, a conversation you started or the client's story is left alone (see [Watching a rank-up](/docs/user/features/custom-deliveries#watching-a-rank-up)).
+- **Finally steps put things back.** A step marked `finally` runs after the others, and also when the job is cancelled, like changing back to the gear set you wore at the start. Cancelling skips the steps left and runs these first; the job shows *cancelling* until they are done, and cancelling again (**Stop now**) stops them too. When a step fails, the job still waits as *pending*; pausing or a reload runs nothing. In **Jobs** they are marked *finally*.
 - **Jobs survive reloads.** After a plugin reload, jobs come back paused.
 - **Some steps pick up where they stopped.** A step that runs again after a pause or retry usually starts over. `run_crafting_list` and `craft_item` remember the crafts they already made and only craft the rest (see [Crafting and gathering](/docs/user/features/crafting-and-gathering)).
 

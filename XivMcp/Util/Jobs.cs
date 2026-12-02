@@ -17,7 +17,8 @@ namespace XivMcp.Util;
 /// a failed or stopped step puts the job into "pending" (waiting for the agent: retry, skip, change steps or cancel).
 /// Later steps can use earlier results: a string argument "{{stepId.path.to.value}}" is replaced by that value from the result of the
 /// step with that id. Jobs are kept in pluginConfigs/XivMcp/jobs.json; after a plugin reload a running job comes back paused.
-/// Only one job step runs at a time (the game has one character).
+/// Only one job step runs at a time (the game has one character). Finally steps run last, also when the job is cancelled (see
+/// XivMcp.Jobs.FinallySteps).
 /// </summary>
 internal sealed class JobManager : IDisposable, ICache
 {
@@ -39,6 +40,10 @@ internal sealed class JobManager : IDisposable, ICache
 
         /// <summary>What the step's tool keeps between its runs (resume after a pause, retry), e.g. crafts already made. Kept in jobs.json.</summary>
         public JsonObject? Memory { get; set; }
+
+        /// <summary>Runs after the job's other steps, and also when the job is cancelled: it puts back what the job changed.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Finally { get; set; }
     }
 
     public sealed class Job
@@ -55,6 +60,10 @@ internal sealed class JobManager : IDisposable, ICache
         public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
         public List<Step> Steps { get; set; } = [];
         public List<string> Log { get; set; } = [];
+
+        /// <summary>Cancelled while finally steps were left: the other steps are skipped, these run, and then the job is cancelled.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Cancelling { get; set; }
 
         public Step? Current => Steps.FirstOrDefault(s => s.State is StepState.Queued or StepState.Running or StepState.Interrupted or StepState.Failed);
         public bool Finished => State is JobState.Completed or JobState.Failed or JobState.Cancelled;
@@ -198,10 +207,14 @@ internal sealed class JobManager : IDisposable, ICache
         lock (sync)
         {
             if (runningJobId is not { } id || jobs.FirstOrDefault(j => j.Id == id) is not { } job || job.Current is not { } step || step.Tool != tool) return false;
-            foreach (var s in steps) s.Id = XivMcp.Jobs.StepInsert.Id(step.Id, s.Id);
+            foreach (var s in steps)
+            {
+                s.Id = XivMcp.Jobs.StepInsert.Id(step.Id, s.Id);
+                if (step.Finally) s.Finally = true;
+            }
             static bool Unfinished(Step s) => s.State is StepState.Queued or StepState.Failed or StepState.Interrupted;
             if (steps.Count > 0) Validate(steps, new Job { Steps = XivMcp.Jobs.StepInsert.Insert(job.Steps, step, [], s => s.Id, Unfinished) });
-            job.Steps = XivMcp.Jobs.StepInsert.Insert(job.Steps, step, steps, s => s.Id, Unfinished);
+            job.Steps = XivMcp.Jobs.FinallySteps.Arrange(XivMcp.Jobs.StepInsert.Insert(job.Steps, step, steps, s => s.Id, Unfinished), s => s.Finally);
             AddLog(job, $"{step.Id}: added {steps.Count} step(s) after it.");
             Changed();
             return true;
@@ -233,7 +246,7 @@ internal sealed class JobManager : IDisposable, ICache
     public Job Start(string name, List<Step> steps, string? client)
     {
         Validate(steps);
-        var job = new Job { Id = NewId(), Name = name, Client = client, Owner = account(), Steps = steps };
+        var job = new Job { Id = NewId(), Name = name, Client = client, Owner = account(), Steps = XivMcp.Jobs.FinallySteps.Arrange(steps, s => s.Finally) };
         lock (sync)
         {
             jobs.Add(job);
@@ -319,18 +332,41 @@ internal sealed class JobManager : IDisposable, ICache
         wake.Release();
     }
 
+    /// <summary>
+    /// Cancels a job. With finally steps left, the other steps that have not run are skipped (a running one is stopped) and the finally
+    /// steps run first; cancelling again stops the job at once.
+    /// </summary>
     public void Cancel(string id)
     {
         lock (sync)
         {
             var job = Find(id);
             if (job.Finished) return;
-            job.State = JobState.Cancelled;
-            job.Reason = "Cancelled.";
-            AddLog(job, "Cancelled.");
-            if (runningJobId == job.Id) stepCts?.Cancel();
-            Changed();
+            if (XivMcp.Jobs.FinallySteps.CleansUp(job.Steps, s => s.Finally, s => s.State is not (StepState.Done or StepState.Skipped), job.Cancelling))
+            {
+                job.Cancelling = true;
+                foreach (var s in XivMcp.Jobs.FinallySteps.SkippedByCancel(job.Steps, s => s.Finally, s => s.State is StepState.Queued or StepState.Failed or StepState.Interrupted))
+                {
+                    s.State = StepState.Skipped;
+                    s.FinishedUtc = DateTime.UtcNow;
+                }
+                job.Reason = "Cancelling: its finally steps run first. Cancel again to stop at once.";
+                AddLog(job, "Cancelled: the steps left are skipped, and the finally steps run.");
+                // A finally step running now goes on; any other running step is stopped, and the runner skips it.
+                if (runningJobId == job.Id) { if (job.Current is { Finally: false }) stepCts?.Cancel(); }
+                else job.State = JobState.Queued;
+                Changed();
+            }
+            else
+            {
+                job.State = JobState.Cancelled;
+                job.Reason = "Cancelled.";
+                AddLog(job, "Cancelled.");
+                if (runningJobId == job.Id) stepCts?.Cancel();
+                Changed();
+            }
         }
+        wake.Release();
     }
 
     /// <summary>Changes a job that is not running a step right now: retry / skip the current step, append or replace the remaining steps.</summary>
@@ -341,6 +377,8 @@ internal sealed class JobManager : IDisposable, ICache
             var job = Find(id);
             if (job.Finished) throw new ToolException($"Job {job.Id} has already {job.State.ToString().ToLowerInvariant()}.");
             if (runningJobId == job.Id) throw new ToolException("A step of this job is running; pause_job first.");
+            if (job.Cancelling && steps?.Any(s => !s.Finally) == true)
+                throw new ToolException("The job is being cancelled: only its finally steps run, so only finally steps can be added.");
             var current = job.Current;
             switch (action)
             {
@@ -356,13 +394,15 @@ internal sealed class JobManager : IDisposable, ICache
                     break;
                 case "append":
                     Validate(steps ?? throw new ToolException("append needs 'steps'."), job);
-                    job.Steps.AddRange(steps);
+                    job.Steps = XivMcp.Jobs.FinallySteps.Arrange(job.Steps.Concat(steps), s => s.Finally);
                     AddLog(job, $"Appended {steps.Count} step(s).");
                     break;
                 case "replace_remaining":
                     Validate(steps ?? throw new ToolException("replace_remaining needs 'steps'."), job);
-                    job.Steps.RemoveAll(s => s.State is StepState.Queued or StepState.Failed or StepState.Interrupted);
-                    job.Steps.AddRange(steps);
+                    // The finally steps left stay, unless new finally steps take their place.
+                    var newFinally = steps.Any(s => s.Finally);
+                    job.Steps.RemoveAll(s => s.State is StepState.Queued or StepState.Failed or StepState.Interrupted && (!s.Finally || newFinally));
+                    job.Steps = XivMcp.Jobs.FinallySteps.Arrange(job.Steps.Concat(steps), s => s.Finally);
                     AddLog(job, $"Replaced the remaining steps with {steps.Count} step(s).");
                     break;
                 default:
@@ -448,7 +488,15 @@ internal sealed class JobManager : IDisposable, ICache
                 runningJobId = null;
                 runningPassive = false;
                 step.FinishedUtc = DateTime.UtcNow;
-                if (interrupted)
+                if (job.Cancelling && !step.Finally && (interrupted || error is not null))
+                {
+                    // Stopped by the cancel: skipped, and the finally steps run next.
+                    step.State = StepState.Skipped;
+                    step.Error = error;
+                    AddLog(job, $"Step {step.Id} stopped by the cancel; the finally steps run next.");
+                    if (job.State == JobState.Running) job.State = JobState.Queued;
+                }
+                else if (interrupted)
                 {
                     step.State = StepState.Interrupted;
                     AddLog(job, $"Step {step.Id} interrupted ({job.State.ToString().ToLowerInvariant()}).");
@@ -508,13 +556,24 @@ internal sealed class JobManager : IDisposable, ICache
         step.State = StepState.Failed;
         step.Error = error;
         job.State = JobState.Pending;
-        job.Reason = $"Step {step.Id} ({step.Tool}) failed: {error} — waiting for retry, skip, new steps or cancel (update_job).";
+        var left = job.Steps.Where(s => s.Finally && s.State is StepState.Queued).Select(s => s.Note ?? s.Tool).ToList();
+        job.Reason = job.Cancelling
+            ? $"Step {step.Id} ({step.Tool}) failed while the job is being cancelled: {error}. Retry or skip it (update_job), or cancel again to stop at once."
+            : $"Step {step.Id} ({step.Tool}) failed: {error} — waiting for retry, skip, new steps or cancel (update_job)." +
+              (step.Finally || left.Count == 0 ? "" : $" Cancelling still runs its finally steps: {string.Join("; ", left)}.");
         AddLog(job, $"Step {step.Id} failed: {error}");
         Svc.Log.Information($"[MCP] Job '{job.Name}' pending: step {step.Id} ({step.Tool}) failed");
     }
 
     private void Complete(Job job)
     {
+        if (job.Cancelling)
+        {
+            job.State = JobState.Cancelled;
+            job.Reason = "Cancelled after its finally steps ran.";
+            AddLog(job, "Cancelled after the finally steps ran.");
+            return;
+        }
         job.State = JobState.Completed;
         job.Reason = null;
         AddLog(job, "Completed.");
@@ -656,6 +715,7 @@ internal sealed class JobManager : IDisposable, ICache
         id = j.Id,
         name = j.Name,
         state = j.State.ToString().ToLowerInvariant(),
+        cancelling = j.Cancelling ? true : (bool?)null,
         reason = j.Reason,
         progress = $"{j.Steps.Count(s => s.State is StepState.Done or StepState.Skipped)}/{j.Steps.Count}",
         currentStep = j.Current is { } c ? new { c.Id, c.Tool, state = c.State.ToString().ToLowerInvariant(), since = c.StartedUtc, c.Error } : null,
