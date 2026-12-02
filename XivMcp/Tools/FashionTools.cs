@@ -211,7 +211,7 @@ internal static partial class FashionTools
                   "type": "object",
                   "properties": {
                     "items": { "type": "array", "items": { "type": ["string", "integer"] }, "description": "Gear to put on first (names or ids)." },
-                    "left_ring": { "type": ["string", "integer"], "description": "A ring to put on the left hand in particular (a week's ring hint is for one hand). Rings in 'items' go on the right hand first." },
+                    "left_ring": { "type": ["string", "integer"], "description": "A ring to put on the left hand in particular (a week's ring hint is for one hand). With it, rings in 'items' go on the right hand." },
                     "use_vip_card": { "type": "boolean", "description": "Use a Gold Saucer VIP Card right before presenting (default: the setting in /xivmcp, on unless turned off)." }
                   }
                 }
@@ -242,8 +242,8 @@ internal static partial class FashionTools
                           "replaced after they approve in game. Then it starts one background job that gets the pieces, buys the dyes, dyes, " +
                           "puts the outfit on and presents it to the Masked Rose. When the score can't be reached it says how far the best " +
                           "outfit gets and starts nothing. The result's plan says about how much gil it spends ('gil'). When judging is closed (then the job only prepares the outfit) or the site's hints " +
-                          "are not this week's yet, the player is asked in game first, with the reasons and the planned outfit; if they " +
-                          "decline, the error repeats what they were told. Until the site has found the week's dyes, the plan leaves them out. Follow it with get_job. Goes online for the site's guide and hint lists (Online lookups in /xivmcp; " +
+                          "are not this week's yet, the player is asked in game once the job is planned, with the reasons, the planned outfit and what it " +
+                          "buys (nothing is asked when there is nothing to do); if they decline, the error repeats what they were told. Until the site has found the week's dyes, the plan leaves them out. Follow it with get_job. Goes online for the site's guide and hint lists (Online lookups in /xivmcp; " +
                           "kept for 5 minutes, shared with get_fashion_report) and market prices; each step follows its own module.",
             InputSchema = """
                 {
@@ -263,6 +263,8 @@ internal static partial class FashionTools
                 var maxMarketPrice = args.Int("max_market_price", 50_000, 1, int.MaxValue);
                 var (report, _) = await FetchReport(ct).ConfigureAwait(false);
                 var set = target == 100 ? report.Easy100 : report.Easy80;
+                if (!await Game.RunLoggedIn(Unlocked).ConfigureAwait(false))
+                    throw new ToolException($"The Fashion Report is not unlocked yet: complete {await Game.Run(UnlockQuestText).ConfigureAwait(false)}.");
                 // Dyes the player put on are only replaced when nothing else reaches the score, and only once they approve; the outfit
                 // they are then shown for starting is the one the job puts together.
                 var plan = await PlanOutfit(report, set, target, retainers, maxMarketPrice, false, ct).ConfigureAwait(false);
@@ -273,11 +275,14 @@ internal static partial class FashionTools
                 if (!plan.Outfit.ReachesTarget)
                     throw new ToolException($"No outfit reaches {plan.Target} points with what you have and can buy without replacing a dye you " +
                                             $"put on: the best gets {plan.Outfit.Score}. Plan: {System.Text.Json.JsonSerializer.Serialize(plan.Describe())}");
-                await ApproveUnready(ReportStatus.Of(report, set, DateTime.UtcNow), plan.Lines(), args.Caller, ct).ConfigureAwait(false);
                 var judging = FashionSchedule.IsJudgingOpen(DateTime.UtcNow);
                 var owned = await Game.RunLoggedIn(() => DyesOwned(plan)).ConfigureAwait(false);
                 var steps = Steps(plan, maxMarketPrice, judging, owned);
                 if (steps.Count == 0) throw new ToolException("Nothing to do: judging is closed (Friday to the Tuesday reset) and you are wearing the outfit already.");
+                // Asked once the job is known, so the player sees what it buys; with nothing to do, nobody is asked.
+                int Bought(string tool) => steps.Where(s => s.Tool == tool).Sum(s => s.Args["quantity"]?.GetValue<int>() ?? 1);
+                var spend = FashionApproval.SpendLine(Bought("buy_item"), Bought("buy_from_market_board"), maxMarketPrice);
+                await ApproveUnready(ReportStatus.Of(report, set, DateTime.UtcNow), plan.Lines(), spend, args.Caller, ct).ConfigureAwait(false);
                 var job = jobs().Start($"Fashion Report: {report.Theme}", steps, client());
                 return new
                 {
@@ -334,10 +339,10 @@ internal static partial class FashionTools
     /// week's. Nothing is asked when neither is true. Declining (or no answer) stops the call, and the error repeats what the player
     /// was told so the assistant knows why.
     /// </summary>
-    private static async Task ApproveUnready(ReportStatus status, IReadOnlyList<string> outfit, Permissions.Caller? caller, CancellationToken ct)
+    private static async Task ApproveUnready(ReportStatus status, IReadOnlyList<string> outfit, string? spend, Permissions.Caller? caller, CancellationToken ct)
     {
         // The plan needs this week's hints, not the site's ready-made set.
-        var reasons = FashionApproval.Reasons(status, outfit, setNeeded: false);
+        var reasons = FashionApproval.Reasons(status, outfit, setNeeded: false, spend);
         if (reasons.Count == 0) return;
         var request = new Consent.Request(FashionApproval.Title, reasons)
         {
@@ -426,7 +431,7 @@ internal static partial class FashionTools
     /// Puts on an item; <paramref name="copies"/> is how many of it should be worn afterwards (2 for a ring named twice). Waits for
     /// the server to confirm the earlier inventory change first: a move sent while one is pending is dropped by the game.
     /// </summary>
-    private static async Task<object> Equip(string query, CancellationToken ct, int copies = 1, int? into = null)
+    private static async Task<object> Equip(string query, CancellationToken ct, int copies = 1, int? into = null, bool outfitHasLeftRing = false)
     {
         // Right after a job change the game drops gear moves (e.g. the first piece after switch_gearset): try again after a moment.
         int? slot = null;
@@ -434,10 +439,10 @@ internal static partial class FashionTools
         {
             if (!await InventoryActionTools.WaitForNoPendingOperation(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
                 throw new ToolException("The game is still busy with an earlier inventory change.");
-            var (itemId, name, target, wanted) = await Game.RunLoggedIn(() => PrepareEquip(query, copies, into)).ConfigureAwait(false);
+            var (itemId, name, target, wanted, hand) = await Game.RunLoggedIn(() => PrepareEquip(query, copies, into, outfitHasLeftRing)).ConfigureAwait(false);
             if (target is null) return slot is null ? new { item = name, already = true } : (object)new { item = name, slot, attempts = attempt - 1 };
             slot = target;
-            var worn = await WaitFor(() => into is { } s ? WornIn(s) == itemId : WornCount(itemId) >= wanted, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+            var worn = await WaitFor(() => hand is { } s ? WornIn(s) == itemId : WornCount(itemId) >= wanted, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
             switch (EquipRetry.Next(attempt, worn))
             {
                 case EquipStep.Done:
@@ -468,7 +473,7 @@ internal static partial class FashionTools
             {
                 // Naming a ring twice puts on two copies, one per hand.
                 asked[item.Trim()] = asked.GetValueOrDefault(item.Trim()) + 1;
-                done.Add(await Equip(item, ct, asked[item.Trim()]).ConfigureAwait(false));
+                done.Add(await Equip(item, ct, asked[item.Trim()], outfitHasLeftRing: leftRing is not null).ConfigureAwait(false));
                 onEach?.Invoke(item);
             }
             if (leftRing is not null)
@@ -483,9 +488,9 @@ internal static partial class FashionTools
 
     /// <summary>
     /// Checks the item and moves it into its slot; returns the slot (null if enough copies are worn already) and how many copies
-    /// should be worn. Framework thread.
+    /// should be worn, and the hand a ring was put on in particular (see <see cref="GearSlots.Hand"/>). Framework thread.
     /// </summary>
-    private static unsafe (uint ItemId, string Name, int? Slot, int Wanted) PrepareEquip(string query, int copies, int? into = null)
+    private static unsafe (uint ItemId, string Name, int? Slot, int Wanted, int? Hand) PrepareEquip(string query, int copies, int? into = null, bool outfitHasLeftRing = false)
     {
         var item = ResolveItem(query);
         var name = item.Name.ExtractText();
@@ -493,16 +498,18 @@ internal static partial class FashionTools
         var flags = new[] { category.MainHand, category.OffHand, category.Head, category.Body, category.Gloves, category.Waist, category.Legs,
                             category.Feet, category.Ears, category.Neck, category.Wrists, category.FingerL, category.FingerR, category.SoulCrystal };
         var wanted = Math.Clamp(copies, 1, GearSlots.CopiesWearable(flags));
-        if (into is { } forced ? WornIn(forced) == item.RowId : WornCount(item.RowId) >= wanted) return (item.RowId, name, null, wanted);
+        // A ring named twice goes on both hands; otherwise a ring of an outfit with a left-hand ring goes on the right hand.
+        var hand = into ?? (outfitHasLeftRing && wanted == 1 && GearSlots.CopiesWearable(flags) == 2 ? GearSlots.RingRight : null);
+        if (hand is { } forced ? WornIn(forced) == item.RowId : WornCount(item.RowId) >= wanted) return (item.RowId, name, null, wanted, hand);
         if (Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat]) throw new ToolException("Can't change gear during combat.");
         var equipped = InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems);
         var slot = GearSlots.Target(flags, s => equipped->GetInventorySlot(s)->ItemId != 0, s => equipped->GetInventorySlot(s)->ItemId == item.RowId)
             ?? throw new ToolException($"{name} is not gear.");
         // A ring for one hand in particular (the Fashion Report judges each hand on its own).
-        if (into is { } hand)
+        if (hand is not null)
         {
-            if (slot is not (GearSlots.RingRight or GearSlots.RingLeft)) throw new ToolException($"{name} is not a ring.");
-            slot = hand;
+            try { slot = GearSlots.Hand(slot, hand, outfitHasLeftRing); }
+            catch (ArgumentException) { throw new ToolException($"{name} is not a ring."); }
         }
 
         var player = Svc.Objects.LocalPlayer ?? throw new ToolException("Not logged in.");
@@ -512,7 +519,7 @@ internal static partial class FashionTools
 
         var from = Find(item.RowId) ?? throw new ToolException($"You don't carry {name} (bags or armoury chest).");
         InventoryManager.Instance()->MoveItemSlot(from.Container, (ushort)from.Slot, InventoryType.EquippedItems, (ushort)slot, true);
-        return (item.RowId, name, slot, wanted);
+        return (item.RowId, name, slot, wanted, hand);
     }
 
     private static unsafe uint WornIn(int slot) => InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems)->GetInventorySlot(slot)->ItemId;

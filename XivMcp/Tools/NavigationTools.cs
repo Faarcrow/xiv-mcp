@@ -41,7 +41,7 @@ internal static partial class NavigationTools
                           "otherwise XIV MCP shows the player the way and waits: it puts the flag on the map and asks them to walk, names the " +
                           "aetheryte to teleport to, or asks them to enter the inn room or house. Tell the player when that happens. Destinations: " +
                           "summoning_bell (nearby one, otherwise the preferred bell location from /xivmcp, falling back to the inn), company_chest (FC " +
-                          "house, or its workshop if the chest stands there), workshop (FC workshop, walks to the voyage control panel), inn, home, fc_house, apartment, object (by name in the " +
+                          "house, or its workshop if the chest stands there), workshop (FC workshop, walks to the voyage control panel), inn (stays put when already in an inn room), home, fc_house, apartment, object (by name in the " +
                           "current zone), npc (an NPC anywhere in the world by name, from the game data: travels to its zone and walks up to it), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels there and walks to the water until Cast can be used, as a Fisher). In zones whose aethernet the game's aetheryte list leaves out (the Firmament, the Cosmic Exploration zones) it takes that aethernet when it is shorter than walking, and it reaches the Firmament from the Foundation aetheryte. Waits until arrived and returns the steps taken; then use interact_with_object. Fails with the reason and the steps so far when it can't get there or times out (a job then waits). " +
                           "stop_navigation aborts. Teleports cost gil as usual. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = $$"""
@@ -222,6 +222,12 @@ internal static partial class NavigationTools
     /// </summary>
     private static async Task TravelTo(string where, List<string> steps, CancellationToken ct)
     {
+        // Lifestream's inn shortcut has no check for being in an inn room: it would teleport out to the city's aetheryte and walk back in.
+        if (where == "inn" && await Game.Run(() => CurrentIntendedUse() == XivMcp.Maps.PlayerGuidance.InnUse).ConfigureAwait(false))
+        {
+            steps.Add("Already in an inn room.");
+            return;
+        }
         if (!LifestreamLoaded)
         {
             await GuidePlace(where, steps, ct).ConfigureAwait(false);
