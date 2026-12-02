@@ -39,6 +39,27 @@ public static class GearSlots
         return null;
     }
 
+    /// <summary>
+    /// The slot a piece goes in when the outfit names a hand (the Fashion Report judges each hand on its own): a ring for a hand in
+    /// particular (<paramref name="into"/>) goes there; when the outfit has a left-hand ring, its other rings go on the right hand,
+    /// even when the left one is free, so the left-hand ring does not replace them. Other pieces keep <paramref name="target"/>.
+    /// </summary>
+    public static int Hand(int target, int? into, bool outfitHasLeftRing)
+    {
+        var ring = target is RingRight or RingLeft;
+        if (into is { } hand) return ring ? hand : throw new ArgumentException("Only a ring can be put on a hand in particular.");
+        return ring && outfitHasLeftRing ? RingRight : target;
+    }
+
+    /// <summary>An outfit's pieces by the slot the guide names: the left-hand ring apart, all the others in their order.</summary>
+    public static (IReadOnlyList<uint> Items, uint? LeftRing) SplitLeftRing(IEnumerable<(string Slot, uint ItemId)> pieces)
+    {
+        var all = pieces.ToList();
+        var left = all.Where(p => p.Slot.Trim().Equals("left_ring", StringComparison.OrdinalIgnoreCase)).Select(p => (uint?)p.ItemId).FirstOrDefault();
+        var items = all.Where(p => !p.Slot.Trim().Equals("left_ring", StringComparison.OrdinalIgnoreCase)).Select(p => p.ItemId).ToList();
+        return (items, left);
+    }
+
     /// <summary>How many copies of an item can be worn at once: two of a ring (one per hand), one of anything else.</summary>
     public static int CopiesWearable(IReadOnlyList<sbyte> category) => IsRing(category) ? 2 : 1;
 
@@ -57,7 +78,8 @@ public static class GearSlots
         "ear" or "ears" or "earrings" => Ears,
         "neck" or "necklace" => Neck,
         "wrist" or "wrists" or "bracelets" => Wrists,
-        "ring" or "rings" or "finger" => RingRight,
+        "ring" or "rings" or "finger" or "right_ring" or "right ring" => RingRight,
+        "left_ring" or "left ring" => RingLeft,
         _ => throw new ArgumentException($"'{name}' is not a gear slot."),
     };
 }

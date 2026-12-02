@@ -74,6 +74,7 @@ public class GearSlotTests
     [InlineData("ear", GearSlots.Ears)]
     [InlineData("wrist", GearSlots.Wrists)]
     [InlineData("ring", GearSlots.RingRight)]
+    [InlineData("left_ring", GearSlots.RingLeft)]
     public void Fashion_report_slot_names_map_to_gear_slots(string name, int slot)
     {
         Assert.Equal(slot, GearSlots.FromName(name));
@@ -266,5 +267,61 @@ public class FashionCleanupTests
     public void The_vendor_price_counts_before_the_market_price()
     {
         Assert.True(FashionCleanup.ShouldDiscard(ItemSource.Vendor, 900, 20000, 5000));
+    }
+}
+
+/// <summary>A week's ring hint is for one hand: the left-hand ring goes on the left, and the outfit's other rings then on the right.</summary>
+public class RingHandTests
+{
+    [Fact]
+    public void Right_ring_names_the_right_hand()
+    {
+        Assert.Equal(GearSlots.RingRight, GearSlots.FromName("right_ring"));
+    }
+
+    [Fact]
+    public void A_left_hand_ring_goes_on_the_left_whatever_the_free_slot()
+    {
+        Assert.Equal(GearSlots.RingLeft, GearSlots.Hand(GearSlots.RingRight, into: GearSlots.RingLeft, outfitHasLeftRing: true));
+    }
+
+    [Fact]
+    public void Another_ring_of_an_outfit_with_a_left_hand_ring_goes_on_the_right_even_when_the_left_is_free()
+    {
+        Assert.Equal(GearSlots.RingRight, GearSlots.Hand(GearSlots.RingLeft, into: null, outfitHasLeftRing: true));
+    }
+
+    [Fact]
+    public void Without_a_left_hand_ring_a_ring_takes_the_free_slot_as_before()
+    {
+        Assert.Equal(GearSlots.RingLeft, GearSlots.Hand(GearSlots.RingLeft, into: null, outfitHasLeftRing: false));
+    }
+
+    [Fact]
+    public void Pieces_that_are_not_rings_keep_their_slot()
+    {
+        Assert.Equal(GearSlots.Head, GearSlots.Hand(GearSlots.Head, into: null, outfitHasLeftRing: true));
+    }
+
+    [Fact]
+    public void Only_a_ring_can_be_put_on_a_hand()
+    {
+        Assert.Throws<ArgumentException>(() => GearSlots.Hand(GearSlots.Head, into: GearSlots.RingLeft, outfitHasLeftRing: true));
+    }
+
+    [Fact]
+    public void An_outfit_splits_into_its_pieces_and_the_left_hand_ring()
+    {
+        var (items, left) = GearSlots.SplitLeftRing([("head", 1u), ("ring", 2u), (" Left_Ring ", 3u), ("feet", 4u)]);
+        Assert.Equal([1u, 2u, 4u], items);
+        Assert.Equal(3u, left);
+    }
+
+    [Fact]
+    public void An_outfit_without_a_left_hand_ring_keeps_every_piece()
+    {
+        var (items, left) = GearSlots.SplitLeftRing([("head", 1u), ("ring", 2u)]);
+        Assert.Equal([1u, 2u], items);
+        Assert.Null(left);
     }
 }
