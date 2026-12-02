@@ -13,9 +13,9 @@ using XivMcp.Util;
 namespace XivMcp.Tools;
 
 /// <summary>
-/// Moving without navigation plugins: XIV MCP shows the player the way and waits until they are there. Walking puts the flag on
-/// the map; teleporting names the aetheryte (and aethernet shard) and opens the map at it; houses and inn rooms are named. The
-/// waits end when the player arrives, or when the tool is stopped or times out.
+/// Moving without MappingTheRealm or Lifestream: XIV MCP shows the player the way and waits until they are there. A place anywhere
+/// in the world gets the flag on the map (in its zone); houses and inn rooms are named. The waits end when the player arrives, or
+/// when the tool is stopped or times out.
 /// </summary>
 internal static partial class NavigationTools
 {
@@ -40,42 +40,6 @@ internal static partial class NavigationTools
                                 (Svc.ClientState.TerritoryType == territory && Svc.Objects.LocalPlayer is { } p &&
                                  MapMath.GroundDistance(p.Position.X, p.Position.Z, position.X, position.Z) <= range), ct).ConfigureAwait(false);
             steps.Add($"You reached {label}.");
-        }
-        finally
-        {
-            await Game.Run(() => { ClearFlag(); return true; }).ConfigureAwait(false);
-            PlayerGuide.Done();
-        }
-    }
-
-    /// <summary>Asks the player to teleport (to a shard: to its city's aetheryte, then by aethernet) and waits until they are in the zone.</summary>
-    internal static async Task GuideTeleport(uint aetheryteId, bool shard, uint territory, List<string> steps, CancellationToken ct)
-    {
-        await WarmLayouts(aetheryteId, ct).ConfigureAwait(false);
-        var (message, label) = await Game.Run(() =>
-        {
-            var sheet = Svc.Data.GetExcelSheet<Aetheryte>();
-            var target = sheet.GetRow(aetheryteId);
-            // A shard is reached through its city's main aetheryte.
-            var main = shard && target.AethernetGroup != 0 && sheet.FirstOrDefault(a => a.IsAetheryte && a.AethernetGroup == target.AethernetGroup) is { RowId: not 0 } city
-                ? city : target;
-            shard = shard && main.RowId != target.RowId;
-            var mainName = Excel.Name(main.PlaceName) ?? $"aetheryte {main.RowId}";
-            var shardName = shard ? Excel.Name(target.AethernetName) : null;
-            if (main.Map.ValueNullable is { } map && AetherytePosition(main) is { } pos)
-            {
-                SetFlag(main.Territory.RowId, map.RowId, pos, mainName);
-            }
-            return (PlayerGuidance.TeleportTo(mainName, TerritoryName(territory), shardName), shardName ?? mainName);
-        }).ConfigureAwait(false);
-        PlayerGuide.Ask(message);
-        steps.Add($"Asked you to teleport ({label}).");
-        phase = $"waiting for you to travel to {TerritoryName(territory)}";
-        try
-        {
-            await WaitFor(() => Svc.ClientState.TerritoryType == territory, ct).ConfigureAwait(false);
-            await WaitUntilSettled(ct).ConfigureAwait(false);
-            steps.Add($"You arrived in {await Game.Run(ZoneName).ConfigureAwait(false)}.");
         }
         finally
         {

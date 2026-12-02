@@ -5,8 +5,9 @@ using XivMcp.Mcp;
 namespace XivMcp.Util;
 
 /// <summary>
-/// Movement through vnavmesh (pathfinding inside a zone) and Lifestream (teleports, housing, inns, workshop) — the same public
-/// IPC that AutoDuty, AutoRetainer and GatherBuddy Reborn use. Both are optional; each feature checks what is installed.
+/// What moves the character besides MappingTheRealm's routes (<see cref="MappingTheRealmBridge"/>): Lifestream going into the inn
+/// room, a house, the apartment or the workshop; vnavmesh for the short walks of fishing and farming until WahTools takes those
+/// over, and as the brake <see cref="StopMoving"/> for any plugin's walk. Both are optional; each feature checks what is installed.
 /// </summary>
 internal static class Navigation
 {
@@ -40,26 +41,6 @@ internal static class Navigation
         }
     }
 
-    /// <summary>The character follows a computed path (not still waiting for vnavmesh to compute it).</summary>
-    public static bool PathWalking => Func<bool>("vnavmesh.Path.IsRunning") && !Func<bool>("vnavmesh.SimpleMove.PathfindInProgress");
-
-    /// <summary>
-    /// How far the character still has to go along the path vnavmesh follows, or null when no path is known. A path that goes
-    /// around a wall can lead away from the target for a while; measured along the path, it still gets shorter.
-    /// </summary>
-    public static float? PathLeft(Vector3 from)
-    {
-        try
-        {
-            var waypoints = Svc.PluginInterface.GetIpcSubscriber<System.Collections.Generic.List<Vector3>>("vnavmesh.Path.ListWaypoints").InvokeFunc();
-            return waypoints is { Count: > 0 } ? Maps.Approach.PathLength(from, waypoints) : null;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
-
     /// <summary>Pathfinds and walks (or flies, when mounted where flying is allowed) to within <paramref name="range"/> of a point.</summary>
     public static bool MoveCloseTo(Vector3 target, float range, bool fly = false) =>
         Svc.PluginInterface.GetIpcSubscriber<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo").InvokeFunc(target, fly, range);
@@ -87,17 +68,6 @@ internal static class Navigation
     /// <summary>Goes to an inn room (null = Lifestream's preferred inn).</summary>
     public static void GoToInn() =>
         Svc.PluginInterface.GetIpcSubscriber<int?, object>("Lifestream.EnqueueInnShortcut").InvokeAction(null);
-
-    /// <summary>
-    /// Takes the aethernet from the shard the player stands at (within about 4.6 yalms) to the shard of that name (PlaceName row). True
-    /// means Lifestream took the request, not that the trip happened: the destination may be missing from the shard's menu.
-    /// </summary>
-    public static bool AethernetTo(uint placeName) =>
-        Svc.PluginInterface.GetIpcSubscriber<uint, bool>("Lifestream.AethernetTeleportByPlaceNameId").InvokeFunc(placeName);
-
-    /// <summary>Uses the Foundation's aetheryte, within reach, to travel to the Firmament. True means Lifestream took the request.</summary>
-    public static bool AethernetToFirmament() =>
-        Svc.PluginInterface.GetIpcSubscriber<bool>("Lifestream.AethernetTeleportToFirmament").InvokeFunc();
 
     public static bool CanMoveToWorkshop => LifestreamLoaded && Func<bool>("Lifestream.CanMoveToWorkshop");
 

@@ -3,7 +3,7 @@ using System;
 namespace XivMcp.Maps;
 
 /// <summary>
-/// What XIV MCP asks the player to do when no plugin can do it for them: walk to a flag, teleport, go to a place, open a shop. The
+/// What XIV MCP asks the player to do when no plugin can do it for them: go to a flag, go into a place, open a shop. The
 /// tools then wait until the player is there. Shown in chat and as a notification, so keep each one sentence or two, no contractions.
 /// </summary>
 public static class PlayerGuidance
@@ -24,24 +24,9 @@ public static class PlayerGuidance
     public static bool PropertyTripFailed(uint startTerritory, uint startUse, uint nowTerritory) =>
         nowTerritory == startTerritory && startUse != HousingAreaUse && startUse != HousingInteriorUse;
 
+    /// <summary>A place anywhere in the world: in another zone the player gets there first, by teleport or however they like.</summary>
     public static string WalkTo(string label, string zone, double mapX, double mapY) =>
-        $"Walk to {label}: XIV MCP put the flag on your map in {zone} at ({mapX:0.0}, {mapY:0.0}).";
-
-    public static string TeleportTo(string aetheryte, string zone, string? aethernetShard) => aethernetShard is null
-        ? $"Teleport to {aetheryte} (in {zone})."
-        : $"Teleport to {aetheryte}, then take the aethernet to {aethernetShard} (in {zone}).";
-
-    /// <summary>A jump through a zone's own aethernet (the Firmament, Eureka, Bozja, ...), from the shard with the flag.</summary>
-    public static string UseShard(string board, string destination, string zone) =>
-        $"Walk to the aethernet shard at {board} (XIV MCP put the flag on your map in {zone}), then use it to travel to {destination}.";
-
-    /// <summary>The same, once the player stands at the shard (walked there by the walking plugin).</summary>
-    public static string UseShardHere(string board, string destination) =>
-        $"Use the aethernet shard at {board} to travel to {destination}.";
-
-    /// <summary>A district entered from its city's aetheryte, which has no aethernet shard for it (the Firmament from the Foundation).</summary>
-    public static string EnterThrough(string aetheryte, string zone) =>
-        $"Teleport to {aetheryte}, then use the aetheryte there to travel to {zone}.";
+        $"Go to {label}: XIV MCP put the flag on your map in {zone} at ({mapX:0.0}, {mapY:0.0}).";
 
     /// <summary>Where to go, for the places travel plugins reach ("lifestream" means the preferred property, which without one is the inn).</summary>
     public static string GoTo(string destination) => destination switch
