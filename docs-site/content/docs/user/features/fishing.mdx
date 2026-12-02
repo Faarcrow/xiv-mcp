@@ -1,10 +1,10 @@
 ---
 title: Fishing
-description: Where, when and how a fish bites, the weather forecast, and catching it with AutoHook.
+description: Where, when and how a fish bites, the weather forecast, and catching it with WahTools.
 icon: Fish
 ---
 
-Your assistant can tell you everything about catching a fish: where it bites, with which bait, at what time and in which weather, how long after casting it bites, and which abilities help. With **AutoHook** installed, it can also catch the fish for you.
+Your assistant can tell you everything about catching a fish: where it bites, with which bait, at what time and in which weather, how long after casting it bites, and which abilities help. With **WahTools** installed, it can also catch the fish for you.
 
 ## Finding a fish
 
@@ -47,70 +47,27 @@ The counting macro casts and then counts the seconds in chat, so you can see whe
 
 Bait is bought with `buy_item`, like anything else from a vendor. See [Market and purchases](/docs/user/features/market).
 
-## Catching it with AutoHook
+## Catching it with WahTools
 
-These tools work through **AutoHook**, so they are only offered while AutoHook is loaded. They have their own module, **AutoHook**, under **Integrations maintained by XIV MCP**: everything is denied until you allow it. They use the same data as `find_fish`, so they need **Online lookups** too.
+These tools work through **WahTools** (its Feesh module), so they are only offered while WahTools is loaded. They have their own module, **Fishing and hunting**, under **Integrations maintained by XIV MCP**: everything is denied until you allow it.
 
 | Tool | What it does |
 |---|---|
-| `set_autohook_preset` | Sets up AutoHook for the fish: the bait, mooching on the way, hooking only the right tug with the right hookset, and letting other bites go |
-| `fish_until` | Fishes until you have caught the fish, waiting for its time and weather first |
-| `catch_fish` | Catches a fish for you from start to finish, as a background job |
-| `stop_fishing` | Switches AutoHook off and reels the line in |
+| `fish_until` | Has WahTools catch a number of a fish and waits until it is done |
+| `catch_fish` | The same, as a background job |
+| `stop_fishing` | Stops WahTools' fishing |
 
 Things to ask:
 
 > "Catch the Ealad Skaan for me."
 
-> "Catch five Shark Tuna, I am already at the spot."
+> "Catch five Shark Tuna."
 
-### The fishing job
+WahTools does the whole catch: it switches to your Fisher gear set, buys missing bait (when its setting *Buy missing bait* is on), travels to a spot where the fish bites, waits for the fish's time and weather window, and fishes with the right bait, hooks and abilities. XIV MCP asks for the catch, follows it, and says how it ended. With `collectability`, only collectables at or above it count; lower ones stay in your bags as plain fish.
 
-`catch_fish` starts a [background job](/docs/user/features/jobs) with these steps:
+While XIV MCP's catch runs, WahTools keeps the fish it caught from being thrown away by its own clean-up; once the catch ends, XIV MCP lets it go back to its settings. When a catch ends short (the window closed, no bait it may buy), the step fails with WahTools' reason and how many were caught. Ocean fish are caught on voyages: see [Ocean fishing](/docs/user/features/ocean-fishing).
 
-<Steps>
-<Step>
-
-**Look the fish up** with `find_fish`: the spot, the bait, the casts and the windows.
-
-</Step>
-<Step>
-
-**Switch to Fisher**, if you are on another job.
-
-</Step>
-<Step>
-
-**Buy the bait**, if your bags have none: ten per fish you want, at most 99, from a gil vendor. Some baits cost hundreds of gil each.
-
-</Step>
-<Step>
-
-**Travel to the fishing spot**: MappingTheRealm takes you to the ground near the spot, then XIV MCP walks to the water until you can cast, turning to face the spot (at cloud-sea and pier edges the path often ends sideways to the water). Where the mount can't land, it moves to the nearest solid ground and lands there. The walk to the water uses vnavmesh. Without MappingTheRealm, XIV MCP puts the flag on your map and waits for you.
-
-</Step>
-<Step>
-
-**Fish:** wait for the fish's window if it is not open, give AutoHook the preset, switch AutoHook on and cast. AutoHook hooks, mooches and casts again; XIV MCP counts what you caught.
-
-</Step>
-</Steps>
-
-The job stops when you have caught enough, when the window closes, at its timeout, or when you pause or cancel it. Then AutoHook is switched off, the line is reeled in, and the preset is removed again. Each step follows its own setting: **Online lookups**, **Game & navigation**, **Market & purchases** and **AutoHook**.
-
-### The AutoHook preset
-
-XIV MCP gives AutoHook a temporary preset of its own, named "XIV MCP: " and the fish, and leaves your presets alone:
-
-- **Bait:** switches to the right bait.
-- **Mooching:** mooches each fish on the way.
-- **Bites:** hooks only the tug of the fish each cast is for, with its hookset, and lets other bites go.
-- **Timeout:** reels in when the fish has not bitten by the end of its usual bite time.
-- **Lures:** casts the lure the fish needs.
-- **Fisher's Intuition:** when the fish only bites under Fisher's Intuition, and the fish that give it bite on the same bait, AutoHook catches those first, and only hooks your fish while Fisher's Intuition lasts. When they need another bait, you catch them yourself first; `catch_fish` warns you about this before it starts.
-- **Abilities:** Patience II for big fish, Collect for collectables, Snagging when the fish needs it, and Identical Cast for the fish for Fisher's Intuition.
-
-<Callout type="warn">AutoHook reacts to bites and casts again on its own. Stay near the game while it fishes.</Callout>
+<Callout type="warn">While WahTools fishes, it turns off AutoHook, GatherBuddy Reborn and Pandora's Box, and turns them back on 30 seconds after it is done. Stay near the game while it fishes.</Callout>
 
 ## Where the data comes from
 

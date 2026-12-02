@@ -29,12 +29,6 @@ public static class IntegrationCatalog
         public IReadOnlyDictionary<string, ToolRequirement[]> Helpers { get; init; } = new Dictionary<string, ToolRequirement[]>();
 
         /// <summary>
-        /// Other plugins a tool cannot work without, besides its own (ocean fishing's voyages need AutoHook to fish): the tool is only
-        /// offered while all of them are loaded, also when it is <see cref="Standalone"/>.
-        /// </summary>
-        public IReadOnlyDictionary<string, ToolRequirement[]> Requires { get; init; } = new Dictionary<string, ToolRequirement[]>();
-
-        /// <summary>
         /// What the integration does where its plugin falls short (<see cref="Workaround"/>): declared so they are visible in the docs
         /// and in the results of the jobs that use them, and can go once the plugin fixes the gap.
         /// </summary>
@@ -45,18 +39,9 @@ public static class IntegrationCatalog
     [
         new("Artisan", Need.Improves, "Crafts the crafting requests.", "Crafting requests can't be delivered; gathering and fishing ones can."),
         new("GatherChill", Need.Improves, "Gathers the gathering requests for Satisfier.", "Gathering requests can't be delivered; crafting and fishing ones can."),
-        new("AutoHook", Need.Improves, "Fishes the fishing requests.", "Satisfier takes you to the fishing spot and you fish yourself."),
+        new("WahTools", Need.Improves, "Catches the fish for the fishing requests.", "Fishing requests can't be delivered; crafting and gathering ones can."),
         new("vnavmesh", Need.Improves, "Walks Satisfier to vendors, clients and gathering spots.", "Satisfier can't move you, and stops."),
     ];
-
-    private static ToolRequirement OceanData =>
-        new("DistantSeas", Need.Improves, "Its community data names the fish worth going for at each stop.", "Only the route and its stops.");
-
-    private static ToolRequirement OceanOverlay =>
-        new("DistantSeas", Need.Improves, "Shows its overlay during the voyage: missions, intuition and spectral timers.", "The game's own voyage display.");
-
-    private static ToolRequirement OceanFisher =>
-        new("AutoHook", Need.Needed, "Fishes the voyage: moves to the railing, casts, and switches bait for each stop and spectral current.");
 
     private static ToolRequirement[] Travel => [ToolRequirements.Route];
 
@@ -148,49 +133,22 @@ public static class IntegrationCatalog
             },
             Workarounds = SatisfierWorkarounds.All,
         },
-        new("DistantSeas", "Ocean fishing", "Ocean fishing voyages: the schedule and routes, boarding at the ferry docks, and a job that fishes voyages with AutoHook until a target.", new Dictionary<string, string[]>
+        new("WahTools", "Fishing and hunting", "Fishing, ocean fishing voyages and hunting with WahTools: catching the fish you are after, voyages until a target, and monsters until they drop what you need.", new Dictionary<string, string[]>
         {
+            ["fish_until"] = [MoveCharacter, GameUi, SpendGil],
+            ["catch_fish"] = [MoveCharacter, GameUi, SpendGil],
+            ["stop_fishing"] = [GameUi],
             ["get_ocean_fishing_schedule"] = [],
             ["get_ocean_fishing_status"] = [],
             ["board_ocean_fishing"] = [MoveCharacter, GameUi],
-            ["set_ocean_fishing_alarm"] = [EditSettings],
-            ["import_ocean_presets"] = [EditSettings, Network],
-            ["go_ocean_fishing"] = [MoveCharacter, GameUi, SpendGil, EditSettings],
-            ["fish_ocean_voyages"] = [MoveCharacter, GameUi, EditSettings],
+            ["go_ocean_fishing"] = [MoveCharacter, GameUi, SpendGil],
+            ["fish_ocean_voyages"] = [MoveCharacter, GameUi, SpendGil],
+            ["farm_monster_drops"] = [Combat, MoveCharacter, GameUi, Network],
         })
         {
-            Standalone = new HashSet<string> { "get_ocean_fishing_schedule", "get_ocean_fishing_status", "board_ocean_fishing", "go_ocean_fishing", "fish_ocean_voyages", "import_ocean_presets" },
-            Helpers = new Dictionary<string, ToolRequirement[]>
-            {
-                ["get_ocean_fishing_schedule"] = [OceanData],
-                ["board_ocean_fishing"] = Travel,
-                ["go_ocean_fishing"] = [.. Travel, OceanData, OceanOverlay],
-                ["fish_ocean_voyages"] = [.. Travel, OceanOverlay],
-            },
-            Requires = new Dictionary<string, ToolRequirement[]>
-            {
-                ["go_ocean_fishing"] = [OceanFisher],
-                ["fish_ocean_voyages"] = [OceanFisher],
-                ["import_ocean_presets"] = [OceanFisher],
-            },
-        },
-        new("AutoHook", "AutoHook", "Fishing with AutoHook: presets built for the fish you are after, fishing until it is caught, and a job that does it all.", new Dictionary<string, string[]>
-        {
-            ["set_autohook_preset"] = [EditSettings],
-            ["fish_until"] = [GameUi, EditSettings],
-            ["catch_fish"] = [MoveCharacter, GameUi, SpendGil, EditSettings],
-            ["stop_fishing"] = [GameUi],
-        })
-        {
-            Helpers = new Dictionary<string, ToolRequirement[]>
-            {
-                ["catch_fish"] =
-                [
-                    .. Travel,
-                    new("vnavmesh", Need.Improves, "Walks to the water's edge, facing the water, until you can cast.",
-                        "You step to the water and face it yourself."),
-                ],
-            },
+            // The schedule, a voyage's state and boarding need no plugin: they belong here because they are ocean fishing.
+            Standalone = new HashSet<string> { "get_ocean_fishing_schedule", "get_ocean_fishing_status", "board_ocean_fishing" },
+            Helpers = new Dictionary<string, ToolRequirement[]> { ["board_ocean_fishing"] = Travel },
         },
         new("Questionable", "Questionable", "Quests with Questionable: a quest with the quests it needs first, the day's allied society quests, and the main scenario.", new Dictionary<string, string[]>
         {
@@ -223,8 +181,7 @@ public static class IntegrationCatalog
     /// <summary>Whether a tool of an integration is offered: its plugin, or one of the plugins that also make it available, is loaded.</summary>
     public static bool IsAvailable(string toolName, Func<string, bool> isLoaded) =>
         For(toolName) is not { } i
-        || (i.Standalone.Contains(toolName) || isLoaded(i.PluginId) || i.AlsoWith.TryGetValue(toolName, out var others) && others.Any(isLoaded))
-           && (!i.Requires.TryGetValue(toolName, out var required) || required.All(r => isLoaded(r.PluginId)));
+        || i.Standalone.Contains(toolName) || isLoaded(i.PluginId) || i.AlsoWith.TryGetValue(toolName, out var others) && others.Any(isLoaded);
 
     /// <summary>The integration a tool belongs to, if any.</summary>
     public static Integration? For(string toolName) => All.FirstOrDefault(i => i.Tools.ContainsKey(toolName));

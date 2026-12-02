@@ -6,8 +6,8 @@ namespace XivMcp.Util;
 
 /// <summary>
 /// What moves the character besides MappingTheRealm's routes (<see cref="MappingTheRealmBridge"/>): Lifestream going into the inn
-/// room, a house, the apartment or the workshop; vnavmesh for the short walks of fishing and farming until WahTools takes those
-/// over, and as the brake <see cref="StopMoving"/> for any plugin's walk. Both are optional; each feature checks what is installed.
+/// room, a house, the apartment or the workshop; and vnavmesh, read for whether a plugin walks the character and stopped as the brake
+/// for any plugin's walk (<see cref="StopMoving"/>). Both are optional; each feature checks what is installed.
 /// </summary>
 internal static class Navigation
 {
@@ -24,7 +24,6 @@ internal static class Navigation
     // ------------------------------------------------------------------ vnavmesh
 
     public static bool NavReady => Func<bool>("vnavmesh.Nav.IsReady");
-    public static float NavBuildProgress => Svc.PluginInterface.GetIpcSubscriber<float>("vnavmesh.Nav.BuildProgress").InvokeFunc();
     public static bool PathRunning => Func<bool>("vnavmesh.Path.IsRunning") || Func<bool>("vnavmesh.SimpleMove.PathfindInProgress");
 
     /// <summary>
@@ -40,10 +39,6 @@ internal static class Navigation
             catch (ToolException) { return false; }
         }
     }
-
-    /// <summary>Pathfinds and walks (or flies, when mounted where flying is allowed) to within <paramref name="range"/> of a point.</summary>
-    public static bool MoveCloseTo(Vector3 target, float range, bool fly = false) =>
-        Svc.PluginInterface.GetIpcSubscriber<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo").InvokeFunc(target, fly, range);
 
     public static void StopMoving()
     {

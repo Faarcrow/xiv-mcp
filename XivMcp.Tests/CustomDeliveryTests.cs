@@ -826,6 +826,6 @@ public class CustomDeliveryModuleTests
     public void Delivering_names_the_plugins_that_do_each_kind()
     {
         var needs = XivMcp.Integrations.ToolRequirements.For("do_custom_deliveries").Select(r => r.PluginId).ToList();
-        Assert.Equal(["vsatisfy", "Artisan", "GatherChill", "AutoHook", "vnavmesh"], needs);
+        Assert.Equal(["vsatisfy", "Artisan", "GatherChill", "WahTools", "vnavmesh"], needs);
     }
 }

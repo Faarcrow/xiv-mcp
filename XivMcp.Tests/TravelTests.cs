@@ -1,4 +1,3 @@
-using XivMcp.Maps;
 using XivMcp.Shops;
 
 namespace XivMcp.Tests;
@@ -50,41 +49,5 @@ public class VendorRankingTests
     public void The_order_is_stable_otherwise()
     {
         Assert.Equal(["A", "B", "C"], Rank(Spot("A", city: true), Spot("B", city: true), Spot("C", city: true)));
-    }
-}
-
-public class MountChoiceTests
-{
-    [Fact]
-    public void Short_walks_stay_on_foot()
-    {
-        Assert.Equal(MountChoice.Walk, Mounting.Choose(distance: 30, enabled: true, mounted: false, canMount: true, canFly: true));
-    }
-
-    [Fact]
-    public void Longer_walks_mount_up()
-    {
-        Assert.Equal(MountChoice.Mount, Mounting.Choose(distance: 80, enabled: true, mounted: false, canMount: true, canFly: false));
-    }
-
-    [Fact]
-    public void Nothing_happens_when_turned_off_or_mounting_is_not_possible()
-    {
-        Assert.Equal(MountChoice.Walk, Mounting.Choose(distance: 200, enabled: false, mounted: false, canMount: true, canFly: true));
-        Assert.Equal(MountChoice.Walk, Mounting.Choose(distance: 200, enabled: true, mounted: false, canMount: false, canFly: true));
-    }
-
-    [Fact]
-    public void Already_mounted_rides_on_whatever_the_distance()
-    {
-        Assert.Equal(MountChoice.Ride, Mounting.Choose(distance: 10, enabled: true, mounted: true, canMount: false, canFly: false));
-    }
-
-    [Fact]
-    public void Flying_is_used_where_the_zone_allows_it()
-    {
-        Assert.True(Mounting.Fly(mounted: true, canFly: true));
-        Assert.False(Mounting.Fly(mounted: true, canFly: false));
-        Assert.False(Mounting.Fly(mounted: false, canFly: true));
     }
 }

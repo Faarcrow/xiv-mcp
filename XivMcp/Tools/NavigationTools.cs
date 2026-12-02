@@ -43,8 +43,8 @@ internal static partial class NavigationTools
                           "when that happens. Destinations: summoning_bell (nearby one, otherwise the preferred bell location from /xivmcp, falling " +
                           "back to the inn), company_chest (FC house, or its workshop if the chest stands there), workshop (FC workshop, the voyage " +
                           "control panel), inn, home, fc_house, apartment, object (by name, loaded in the current zone), npc (an NPC anywhere in the " +
-                          "world by name, from the game data), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels there and " +
-                          "walks to the water until Cast can be used, as a Fisher). Waits until arrived and returns the steps taken; then use " +
+                          "world by name, from the game data), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels to the " +
+                          "ground near it; fish_until fishes). Waits until arrived and returns the steps taken; then use " +
                           "interact_with_object. Fails with the reason (MappingTheRealm's, when its route fails) and the steps so far when it can't " +
                           "get there or times out (a job then waits). stop_navigation aborts. Teleports cost gil as usual. Requires 'Game & " +
                           "navigation' in /xivmcp.",

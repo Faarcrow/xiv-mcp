@@ -47,7 +47,7 @@ public static class DeliveryPlan
 {
     private static readonly DeliveryKind[] Order = [DeliveryKind.Craft, DeliveryKind.Gather];
 
-    /// <param name="possible">The kinds that can be done (crafting needs Artisan, gathering Gather &amp; Chill, fishing AutoHook).</param>
+    /// <param name="possible">The kinds that can be done (crafting needs Artisan, gathering Gather &amp; Chill, fishing WahTools).</param>
     /// <param name="allowances">Deliveries left this week, for all clients together.</param>
     /// <param name="kind">Use this kind for everyone (the only way to fish); otherwise gathering, else crafting.</param>
     /// <param name="only">Only these clients (names, any case).</param>

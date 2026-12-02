@@ -2,12 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Threading;
-using System.Threading.Tasks;
 using Lumina.Excel.Sheets;
-using XivMcp.Mcp;
 using XivMcp.Util;
-using static XivMcp.Util.Navigation;
 
 namespace XivMcp.Tools;
 
@@ -59,21 +55,4 @@ internal static partial class NavigationTools
 
     internal static string TerritoryName(uint territory) =>
         Excel.Name(Svc.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(territory)?.PlaceName ?? default) ?? $"territory {territory}";
-
-    /// <summary>Waits until vnavmesh has the zone's mesh, for the farm's and the fishing spot's own short walks.</summary>
-    private static async Task WaitForMesh(CancellationToken ct)
-    {
-        var waited = DateTime.UtcNow;
-        while (!await Game.Run(() => NavReady).ConfigureAwait(false))
-        {
-            if (DateTime.UtcNow - waited > TimeSpan.FromSeconds(90)) throw new ToolException("vnavmesh did not finish building the navmesh for this zone.");
-            await Task.Delay(500, ct).ConfigureAwait(false);
-        }
-    }
-
-    private static TResult? Ipc<T1, T2, T3, TResult>(string name, T1 a, T2 b, T3 c)
-    {
-        try { return Svc.PluginInterface.GetIpcSubscriber<T1, T2, T3, TResult>(name).InvokeFunc(a, b, c); }
-        catch (Exception ex) { Svc.Log.Debug($"IPC {name} failed: {ex.Message}"); return default; }
-    }
 }

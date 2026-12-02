@@ -14,7 +14,7 @@ namespace XivMcp.Tools;
 
 /// <summary>
 /// Custom deliveries with Satisfier: this week's requests, delivering one client's request by crafting (Artisan), gathering
-/// (Gather & Chill) or fishing (XIV MCP's own AutoHook fishing, as Satisfier only travels to the spot), and a job for the whole week.
+/// (Gather & Chill) or fishing (WahTools catches the fish first, as Satisfier only travels to the spot), and a job for the whole week.
 /// </summary>
 internal static class CustomDeliveryTools
 {
@@ -38,7 +38,7 @@ internal static class CustomDeliveryTools
                           "margin is known, so levelOk is null for fishing. The level fields are null when Satisfier's settings cannot be " +
                           "read (then nothing is checked). The refusal counts what Satisfier makes: all the request still takes less what " +
                           "is in the bags, whatever the scrip cap. Also which kinds can be " +
-                          "delivered automatically: crafting needs Artisan, gathering Gather & Chill, fishing AutoHook.",
+                          "delivered automatically: crafting needs Artisan, gathering Gather & Chill, fishing WahTools.",
             InputSchema = """{ "type": "object", "properties": {} }""",
             ReadOnly = true,
             Handler = async (_, ct) =>
@@ -88,7 +88,7 @@ internal static class CustomDeliveryTools
                           "asked for; only kinds a plugin can do; not crafting or gathering a request the job Satisfier picks cannot make: " +
                           "'leftOutForLevel' names those the plan would otherwise have delivered), then " +
                           "delivers them one client after another with deliver_custom_delivery. Fishing requests are caught first with " +
-                          "AutoHook (switch to Fisher, bait, the spot, fish_until), only with kind 'fish'. Optional 'kind' for everyone and 'clients' to limit it. " +
+                          "WahTools (fish_until, at the top collectability tier), only with kind 'fish'. Optional 'kind' for everyone and 'clients' to limit it. " +
                           "The plan shows per run 'rankUpDelivery': which of its deliveries ranks the client up, if one does. With " +
                           "'player_ranks_up' each client's rank-up story is left to the player (see deliver_custom_delivery), and the job's " +
                           "deliveries stop at the first one, followed by a do_custom_deliveries step that plans the rest again, as the client " +
@@ -139,13 +139,10 @@ internal static class CustomDeliveryTools
                     if (run.Kind == DeliveryKind.Fish)
                     {
                         if (c.SpearFish) throw new ToolException($"{c.Name} wants a spearfished catch, which XIV MCP can't do yet. Leave out {c.Name}, or choose another kind.");
-                        var have = await Game.Run(() => Items.CountInBags(c.Items[2])).ConfigureAwait(false);
-                        if (have < run.Count)
-                        {
-                            var fishArgs = new ToolArgs(new JsonObject { ["fish"] = c.Items[2].ToString(), ["spot"] = c.FishSpot.ToString() });
-                            var (_, catchSteps, _) = await AutoHookTools.CatchSteps(fishArgs, config, run.Count - have, 99, 240, $"c{i}-", ct).ConfigureAwait(false);
-                            steps.AddRange(catchSteps);
-                        }
+                        // The top tier gives the satisfaction a rank-up counts on; WahTools keeps lower catches as plain fish.
+                        var top = await Game.Run(() => SatisfierBridge.TopCollectability(c.Items[2])).ConfigureAwait(false);
+                        var have = await Game.Run(() => Items.CountInBags(c.Items[2], top)).ConfigureAwait(false);
+                        if (have < run.Count) steps.Add(FeeshTools.CatchStep(c.Items[2], run.Count - have, top, 240, $"c{i}-"));
                     }
                     var deliver = new JobManager.Step
                     {
@@ -211,13 +208,13 @@ internal static class CustomDeliveryTools
         var k => throw new ToolException($"'kind' must be craft, gather or fish, not '{k}'."),
     };
 
-    /// <summary>The kinds a plugin can do now: crafting with Artisan, gathering with Gather &amp; Chill, fishing with AutoHook.</summary>
+    /// <summary>The kinds a plugin can do now: crafting with Artisan, gathering with Gather &amp; Chill, fishing with WahTools.</summary>
     private static HashSet<DeliveryKind> Possible()
     {
         var kinds = new HashSet<DeliveryKind>();
         if (PluginCompat.IsLoaded("Artisan")) kinds.Add(DeliveryKind.Craft);
         if (PluginCompat.IsLoaded(GatherChill)) kinds.Add(DeliveryKind.Gather);
-        if (AutoHookTools.Loaded) kinds.Add(DeliveryKind.Fish);
+        if (WahToolsBridge.Loaded) kinds.Add(DeliveryKind.Fish);
         return kinds;
     }
 

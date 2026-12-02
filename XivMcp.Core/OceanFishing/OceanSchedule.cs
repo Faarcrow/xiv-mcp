@@ -3,6 +3,9 @@ using System.Collections.Generic;
 
 namespace XivMcp.OceanFishing;
 
+/// <summary>Time of day at an ocean fishing stop (IKDTimeDefine rows 1-3).</summary>
+public enum OceanTime { Unknown = 0, Day = 1, Sunset = 2, Night = 3 }
+
 /// <summary>One boarding window: when it opens, when the boat leaves, and the IKDRouteTable row that says where it goes.</summary>
 public sealed record OceanVoyage(DateTimeOffset Boarding, DateTimeOffset Departure, int Row, bool Open);
 

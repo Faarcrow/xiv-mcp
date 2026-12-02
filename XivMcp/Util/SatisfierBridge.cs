@@ -253,6 +253,18 @@ internal static class SatisfierBridge
         return levels;
     }, System.Threading.LazyThreadSafetyMode.PublicationOnly);
 
+    /// <summary>The collectability of a delivery item's top tier, which gives the full satisfaction (1 when the item is no delivery item).</summary>
+    public static int TopCollectability(uint item) => TopTier.Value.GetValueOrDefault(item, (ushort)1);
+
+    private static readonly Lazy<Dictionary<uint, ushort>> TopTier = new(() =>
+    {
+        var tops = new Dictionary<uint, ushort>();
+        foreach (var rows in Svc.Data.GetSubrowExcelSheet<SatisfactionSupply>())
+            foreach (var row in rows)
+                if (row.Item.RowId != 0) tops.TryAdd(row.Item.RowId, row.CollectabilityHigh);
+        return tops;
+    }, System.Threading.LazyThreadSafetyMode.PublicationOnly);
+
     /// <summary>Per delivery item, the collectability of its lowest tier, from the first SatisfactionSupply row that has it, as Satisfier reads it.</summary>
     private static readonly Lazy<Dictionary<uint, ushort>> SupplyCollectability = new(() =>
     {
