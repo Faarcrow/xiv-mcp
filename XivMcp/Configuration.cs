@@ -82,6 +82,9 @@ public sealed class Configuration : IPluginConfiguration
 
     public int FashionReportDiscardMaxValue { get; set; } = 5000;
 
+    /// <summary>The glamour plate (1-20) XIV MCP may write looks to; 0 = an empty one (the last, counting down from 20), or the one it wrote before.</summary>
+    public int GlamourPlateForXivMcp { get; set; }
+
     /// <summary>AutoHook ocean fishing preset strings the player pasted, by goal (Points, Legendary, Achievement, Levelling).</summary>
     public System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<string>> OceanPresets { get; set; } = new();
 

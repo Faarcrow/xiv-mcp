@@ -131,7 +131,7 @@ public sealed class Plugin : IDalamudPlugin
             .Concat(MeldTools.Create())
             .Concat(DesynthTools.Create())
             .Concat(MarketBoardTools.Create(Config))
-            .Concat(FashionTools.Create(Config, retainers, () => jobs!, CallingClient))
+            .Concat(FashionTools.Create(Config, retainers, glamour, () => jobs!, CallingClient))
             .Concat(SaucyTools.Create(Config, () => jobs!, CallingClient))
             .Concat(AutoHookTools.Create(Config, () => jobs!, CallingClient))
             .Concat(QuestionableTools.Create(() => jobs!, CallingClient))

@@ -73,6 +73,7 @@ public static class ToolSummaries
         ["farm_duty_item"] = "Runs a dungeon that drops an item until you have as many as you want.",
         ["equip_items"] = "Puts on pieces of gear from your bags or armoury chest.",
         ["retrieve_glamour_item"] = "Takes an item out of your glamour dresser or armoire into your bags.",
+        ["edit_glamour_plate"] = "Puts looks from your glamour dresser or armoire on a glamour plate, and applies it.",
         ["store_in_armoire"] = "Puts items from your bags into the armoire.",
         ["get_fashion_report"] = "Looks at this week's Fashion Report: theme, hints, and the outfit it would put together for you.",
         ["present_fashion_report"] = "Presents the outfit you wear or name to the Masked Rose. Buys and dyes nothing.",

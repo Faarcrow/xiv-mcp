@@ -65,6 +65,21 @@ internal sealed class GlamourTracker : IDisposable, ICache
         lock (sync) return data.GetValueOrDefault(contentId);
     }
 
+    /// <summary>
+    /// Records the glamour plate edit_glamour_plate just wrote for the logged-in character, with its 12 slots: XIV MCP may write that
+    /// plate again while it still holds exactly them. Framework thread.
+    /// </summary>
+    public void RememberOwnPlate(int plate, IReadOnlyList<PlateItem> looks)
+    {
+        var contentId = Svc.PlayerState.ContentId;
+        lock (sync)
+        {
+            var current = data.GetValueOrDefault(contentId) ?? new GlamourSnapshot { ContentId = contentId, Character = Svc.PlayerState.CharacterName };
+            data[contentId] = current with { OwnPlate = plate, OwnPlateLooks = [.. looks] };
+        }
+        Save();
+    }
+
     /// <summary>True while the live game data is loaded (results are current, not a snapshot).</summary>
     public static unsafe bool ArmoireLive => UIState.Instance()->Cabinet.IsCabinetLoaded();
     public static unsafe bool DresserLive => MirageManager.Instance() != null && MirageManager.Instance()->PrismBoxLoaded;
@@ -138,7 +153,13 @@ public sealed record GlamourSnapshot
     public DateTime? DresserCapturedUtc { get; init; }
     public int DresserCapacity { get; init; }
     public List<DresserItem> DresserItems { get; init; } = [];
+    /// <summary>The glamour plate edit_glamour_plate last wrote (1-20), and what it put in its 12 slots.</summary>
+    public int? OwnPlate { get; init; }
+    public List<PlateItem>? OwnPlateLooks { get; init; }
 }
+
+/// <summary>A glamour plate slot: the item whose look it puts on (0 = none) and its two dyes.</summary>
+public sealed record PlateItem(uint ItemId, byte Stain0, byte Stain1);
 
 /// <summary>A glamour dresser slot. ItemId may carry the HQ offset (+1,000,000).</summary>
 public sealed record DresserItem(int Slot, uint ItemId, byte Stain0, byte Stain1);

@@ -38,7 +38,11 @@ internal sealed partial class ConfigWindow
         {
             "game_navigation" => window.DrawBellPreference,
             "plugin_management" => window.DrawTurnOnNeededPlugins,
-            "items_retainers" => window.DrawMoveDelay,
+            "items_retainers" => () =>
+            {
+                window.DrawMoveDelay();
+                window.DrawGlamourPlateChoice();
+            },
             "saucy" => window.DrawGoldSaucerOptions,
             "market" => () =>
             {
