@@ -63,7 +63,7 @@ Artisan always starts a list from the top. So when a job's `run_crafting_list` s
 
 ## Monster drops
 
-`farm_monster_drops` gets materials that only monsters drop. Teamcraft's drop data names the monster (with `monster` you pick one when several drop the item), and **WahTools**' Hunter travels to where it lives and kills it, fighting with the job and combat plugin set in WahTools (Boss Mod or Wrath Combo). XIV MCP stops the hunt as soon as your bags hold the quantity you asked for. It kills at most `max_kills` monsters (200 by default); when the hunt ends without enough, or at the timeout, it fails with WahTools' reason. It is part of the **Fishing and hunting** module, and needs WahTools and *Online lookups*.
+`farm_monster_drops` gets materials that only monsters drop. Teamcraft's drop data names the monster (with `monster` you pick one when several drop the item), and **WahTools**' Hunter travels to where it lives and kills it, fighting with the job and combat plugin set in WahTools (Boss Mod or Wrath Combo). XIV MCP stops the hunt once your bags hold the quantity you asked for and the fight going on then is over, so you are not left standing in a fight. It kills at most `max_kills` monsters (200 by default); when the hunt ends without enough, or at the timeout, it fails with WahTools' reason. It is part of the **Fishing and hunting** module, and needs WahTools and *Online lookups*.
 ## Good to know
 
 Stopping a crafting list (`crafting_control` with `stop`, or pausing or cancelling a job while it crafts) ends the list like Artisan's **Cancel** button. Artisan's own stop request would only pause it and keep Artisan busy.

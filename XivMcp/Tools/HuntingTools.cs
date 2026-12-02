@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Game.ClientState.Conditions;
 using Lumina.Excel.Sheets;
 using XivMcp.Fishing;
 using XivMcp.Mcp;
@@ -22,7 +23,8 @@ internal static class HuntingTools
         Name = "farm_monster_drops",
         Description = "Kills monsters until the bags hold 'quantity' of an item they drop: Teamcraft's drop data names the monster ('monster' " +
                       "picks one when several drop it), and WahTools' Hunter travels to where it lives and kills it, at most 'max_kills' " +
-                      "times, fighting with the job and combat plugin set in WahTools. Stops the hunt as soon as enough are in the bags. Fails " +
+                      "times, fighting with the job and combat plugin set in WahTools. Stops the hunt once enough are in the bags and the " +
+                      "fight going on then is over. Fails " +
                       "with WahTools' reason when the hunt ends short, and at the timeout. Meant as a job step. Requires 'Online lookups'.",
         InputSchema = """
             {
@@ -89,10 +91,22 @@ internal static class HuntingTools
             }
             finally
             {
-                if (hunting) await Game.Run(() => { WahToolsBridge.StopHunting(); return true; }).ConfigureAwait(false);
+                if (hunting) await StopAfterFight().ConfigureAwait(false);
             }
         },
     };
+
+    /// <summary>
+    /// Stops the hunt once the character is out of combat (WahTools fights on meanwhile), at most two minutes later: stopped mid-fight,
+    /// its combat plugin stops too and leaves the character standing in the fight.
+    /// </summary>
+    private static async Task StopAfterFight()
+    {
+        var until = DateTime.UtcNow + TimeSpan.FromMinutes(2);
+        while (DateTime.UtcNow < until && await Game.Run(() => Svc.Condition[ConditionFlag.InCombat]).ConfigureAwait(false))
+            await Task.Delay(250, CancellationToken.None).ConfigureAwait(false);
+        await Game.Run(() => { WahToolsBridge.StopHunting(); return true; }).ConfigureAwait(false);
+    }
 
     /// <summary>The monster to farm, from Teamcraft's drops: the named one, else the first. Its name and BNpcName id. Framework thread.</summary>
     private static (string Name, uint NameId) PickMonster(JsonArray? sources, string? monster, string itemName)
