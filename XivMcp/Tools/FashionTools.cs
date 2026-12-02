@@ -222,7 +222,7 @@ internal static class FashionTools
                           "armoire in an inn room, a vendor, the market board up to 'max_market_price', or a dungeon with AutoDuty), the dyes, and starts one background job that gets the pieces, dyes them, puts " +
                           "them on and presents the outfit to the Masked Rose. Pieces with no known way to get them stop it before it starts " +
                           "(see get_item_sources). When judging is closed (then the job only prepares the outfit) or the site's set is not this " +
-                          "week's yet (see get_fashion_report), the player is asked in game first, with the reasons; if they decline, the error " +
+                          "week's yet (see get_fashion_report), the player is asked in game once the job is planned, with the reasons and what it buys; if they decline, the error " +
                           "repeats what they were told. Follow it with get_job. Goes online for the site's guide (Online lookups in /xivmcp; it is " +
                           "kept for 5 minutes, shared with get_fashion_report); each step follows its own module.",
             InputSchema = """
@@ -243,14 +243,16 @@ internal static class FashionTools
                 var (report, _) = await FetchReport(ct).ConfigureAwait(false);
                 var set = setName == "easy100" ? report.Easy100 : report.Easy80;
                 if (set.Pieces.Count == 0) throw new ToolException($"fashionreportxiv.com has no {setName} set this week yet.");
-                await ApproveUnready(ReportStatus.Of(report, set, DateTime.UtcNow), set, args.Caller, ct).ConfigureAwait(false);
+                if (!await Game.RunLoggedIn(Unlocked).ConfigureAwait(false))
+                    throw new ToolException($"The Fashion Report is not unlocked yet: complete {await Game.Run(UnlockQuestText).ConfigureAwait(false)}.");
                 var pieces = await Game.RunLoggedIn(() => set.Pieces.Select(p => Inspect(p, retainers)).ToList()).ConfigureAwait(false);
                 // Pieces with no other way: a dungeon that drops them, if AutoDuty can run one.
                 var duties = new Dictionary<uint, (uint TerritoryType, string Name, string Mode)>();
                 foreach (var p in pieces.Where(p => p.Source == ItemSource.None))
                     if (await DutyTools.FindFarmDuty(p.ItemId, ct).ConfigureAwait(false) is { } duty) duties[p.ItemId] = duty;
                 pieces = pieces.Select(p => duties.ContainsKey(p.ItemId) ? p with { Source = ItemSource.Duty } : p).ToList();
-                return Plan(report, setName, set, pieces, jobs(), client(), args.Int("max_market_price", 50_000, 1, int.MaxValue), duties);
+                return await Plan(report, setName, set, pieces, jobs(), client(), args.Int("max_market_price", 50_000, 1, int.MaxValue), duties, args.Caller, ct)
+                    .ConfigureAwait(false);
             },
         };
     }
@@ -300,9 +302,13 @@ internal static class FashionTools
         return new PieceState(piece, item.RowId, name, where, FashionPlan.Choose(where), stain, dyeItem, haveDye, already);
     }
 
-    /// <summary>The job: get the pieces (grouped by place), dye them, and present at the end.</summary>
-    private static object Plan(WeeklyReport report, string setName, FashionSet set, List<PieceState> pieces, JobManager jobs, string? client, int maxMarketPrice,
-                               Dictionary<uint, (uint TerritoryType, string Name, string Mode)> duties)
+    /// <summary>
+    /// The job: get the pieces (grouped by place), dye them, and present at the end. A set that cannot be presented as it is (judging
+    /// closed, an earlier week's set) is asked about in game once the plan is known, with what it buys.
+    /// </summary>
+    private static async Task<object> Plan(WeeklyReport report, string setName, FashionSet set, List<PieceState> pieces, JobManager jobs, string? client,
+                                           int maxMarketPrice, Dictionary<uint, (uint TerritoryType, string Name, string Mode)> duties,
+                                           Permissions.Caller? caller, CancellationToken ct)
     {
         var missing = pieces.Where(p => p.Source == ItemSource.None).ToList();
         if (missing.Count > 0)
@@ -354,7 +360,6 @@ internal static class FashionTools
         foreach (var (slot, dye) in set.OtherDyes)
             Add("dye_item", new JsonObject { ["slot"] = slot, ["dye"] = dye }, $"Dyes the piece worn on the {slot} {dye}");
 
-        foreach (var p in pieces.Where(p => p.Source is ItemSource.Vendor or ItemSource.Market)) BoughtForReport[p.ItemId] = 0;
 
         var judging = FashionSchedule.IsJudgingOpen(DateTime.UtcNow);
         if (judging)
@@ -364,6 +369,10 @@ internal static class FashionTools
 
             }, "Puts on the outfit, presents it to the Masked Rose, and throws away cheap pieces it bought");
         if (steps.Count == 0) throw new ToolException("Nothing to do: judging is closed (Friday to the Tuesday reset) and you have everything already.");
+
+        var spend = FashionApproval.SpendLine(steps.Count(s => s.Tool == "buy_item"), steps.Count(s => s.Tool == "buy_from_market_board"), maxMarketPrice);
+        await ApproveUnready(ReportStatus.Of(report, set, DateTime.UtcNow), set, spend, caller, ct).ConfigureAwait(false);
+        foreach (var p in pieces.Where(p => p.Source is ItemSource.Vendor or ItemSource.Market)) BoughtForReport[p.ItemId] = 0;
 
         var job = jobs.Start($"Fashion Report: {report.Theme}", steps, client);
         return new
@@ -406,9 +415,9 @@ internal static class FashionTools
     /// week's. Nothing is asked when neither is true. Declining (or no answer) stops the call, and the error repeats what the player
     /// was told so the assistant knows why.
     /// </summary>
-    private static async Task ApproveUnready(ReportStatus status, FashionSet set, Permissions.Caller? caller, CancellationToken ct)
+    private static async Task ApproveUnready(ReportStatus status, FashionSet set, string? spend, Permissions.Caller? caller, CancellationToken ct)
     {
-        var reasons = FashionApproval.Reasons(status, FashionApproval.SetLines(set));
+        var reasons = FashionApproval.Reasons(status, FashionApproval.SetLines(set), spend);
         if (reasons.Count == 0) return;
         var request = new Consent.Request(FashionApproval.Title, reasons)
         {

@@ -40,7 +40,7 @@ The Masked Rose judges from Friday 08:00 UTC until the weekly reset on Tuesday. 
 
 fashionreportxiv.com posts each week some time after judging opens on Friday: first the hints, then the dyes once players have found them, then the ready-made sets. From the Tuesday reset until then, it still shows the week before. XIV MCP counts the weeks since the first Fashion Report in January 2018, the way the weekly guides number them, so it knows which week it is; a set counts as this week's when the site shows this week and has posted the set.
 
-Before `complete_fashion_report` starts a job while judging is closed, or for a set that is not this week's, XIV MCP asks you in game. The approval says why: when judging opens, and which week the set is for, with its pieces and dyes. If you decline, nothing is done, and your assistant is told what the approval said.
+Before `complete_fashion_report` starts a job while judging is closed, or for a set that is not this week's, XIV MCP asks you in game, once it knows what the job would do. The approval says why: when judging opens, and which week the set is for, with its pieces and dyes. It also says what the job buys and the most it can spend on the market board. If there is nothing to do, nobody is asked. If you decline, nothing is done, and your assistant is told what the approval said. The Fashion Report must be unlocked first (Passion for Fashion, from Lewena in the Gold Saucer).
 
 The site's guide is kept for 5 minutes, so `get_fashion_report` and `complete_fashion_report` called one after another download it once.
 

@@ -421,6 +421,36 @@ public class FashionApprovalTests
     }
 
     [Fact]
+    public void The_question_says_what_the_job_will_spend_at_most()
+    {
+        var reasons = FashionApproval.Reasons(Status(open: false, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
+                                              FashionApproval.SpendLine(vendorBuys: 1, marketBuys: 2, maxUnitPrice: 50_000));
+        Assert.Equal("It buys 1 item from a vendor and 2 on the market board, at most 50,000 gil each there (up to 100,000 gil).", reasons[^1]);
+    }
+
+    [Fact]
+    public void A_job_that_buys_nothing_says_nothing_about_gil()
+    {
+        Assert.Null(FashionApproval.SpendLine(0, 0, 50_000));
+        var reason = Assert.Single(FashionApproval.Reasons(Status(open: false, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
+                                                           FashionApproval.SpendLine(0, 0, 50_000)));
+        Assert.StartsWith("Judging is closed", reason);
+    }
+
+    [Fact]
+    public void Vendor_purchases_alone_name_no_market_price()
+    {
+        Assert.Equal("It buys 2 items from vendors.", FashionApproval.SpendLine(2, 0, 50_000));
+    }
+
+    [Fact]
+    public void A_set_ready_to_present_is_not_asked_about_even_when_it_buys()
+    {
+        Assert.Empty(FashionApproval.Reasons(Status(open: true, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
+                                             FashionApproval.SpendLine(1, 1, 50_000)));
+    }
+
+    [Fact]
     public void With_this_weeks_hints_but_no_set_yet_it_says_so()
     {
         var reasons = FashionApproval.Reasons(Status(open: true, thisWeeks: false, week: 461, current: 461), FashionApproval.SetLines(Set));

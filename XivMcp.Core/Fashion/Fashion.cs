@@ -204,7 +204,8 @@ public static class FashionApproval
     /// Why to ask: judging is closed, or the set is not this week's (then also <paramref name="outfit"/>, the lines saying what would be
     /// worn, bought and dyed, so the player sees it). Empty when judging is open and the set is this week's: then nobody is asked.
     /// </summary>
-    public static IReadOnlyList<string> Reasons(ReportStatus status, IReadOnlyList<string> outfit)
+    /// <remarks><paramref name="spend"/> (<see cref="SpendLine"/>) closes the question when there is one, so the player sees the cost.</remarks>
+    public static IReadOnlyList<string> Reasons(ReportStatus status, IReadOnlyList<string> outfit, string? spend = null)
     {
         var reasons = new List<string>();
         if (!status.JudgingOpen)
@@ -217,7 +218,24 @@ public static class FashionApproval
                 : $"fashionreportxiv.com has this week's hints but has not posted this week's set yet: this one is from an earlier week.");
             reasons.AddRange(outfit);
         }
+        if (reasons.Count > 0 && spend is not null) reasons.Add(spend);
         return reasons;
+    }
+
+    /// <summary>
+    /// What the job buys and the most it can spend on the market board (each market purchase is capped at <paramref name="maxUnitPrice"/>);
+    /// vendor prices are fixed and small. Null when it buys nothing.
+    /// </summary>
+    public static string? SpendLine(int vendorBuys, int marketBuys, int maxUnitPrice)
+    {
+        if (vendorBuys + marketBuys == 0) return null;
+        static string Items(int n) => n == 1 ? "1 item" : $"{n} items";
+        var vendor = vendorBuys == 0 ? null : $"{Items(vendorBuys)} from {(vendorBuys == 1 ? "a vendor" : "vendors")}";
+        if (marketBuys == 0) return $"It buys {vendor}.";
+        var market = $"{(vendor is null ? Items(marketBuys) : marketBuys.ToString(CultureInfo.InvariantCulture))} on the market board, at most " +
+                     $"{maxUnitPrice.ToString("N0", CultureInfo.InvariantCulture)} gil each there (up to " +
+                     $"{((long)maxUnitPrice * marketBuys).ToString("N0", CultureInfo.InvariantCulture)} gil)";
+        return vendor is null ? $"It buys {market}." : $"It buys {vendor} and {market}.";
     }
 
     /// <summary>A ready-made set as approval lines: its pieces (with their dyes) and the dyes for slots it has no piece for.</summary>
