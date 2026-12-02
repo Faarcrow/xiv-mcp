@@ -263,8 +263,8 @@ internal static class SaucyTools
         yield return new McpTool
         {
             Name = "play_triple_triad",
-            Description = "Plays Triple Triad against an opponent with Saucy: XIV MCP goes to the NPC (teleporting and walking with Lifestream and " +
-                          "vnavmesh, or showing the way) and starts the match; Saucy picks the deck, plays and rematches. Stops after 'matches' " +
+            Description = "Plays Triple Triad against an opponent with Saucy: XIV MCP goes to the NPC (with MappingTheRealm, or " +
+                          "showing the way) and starts the match; Saucy picks the deck, plays and rematches. Stops after 'matches' " +
                           "matches, or 'until' a card drops ('any_card'), the player has a given 'card', or all of the opponent's cards. A card in " +
                           "the bags waiting to be registered counts as had. Long-running: start it as a job step (farm_triad_cards does that). " +
                           "Match fees cost MGP.",

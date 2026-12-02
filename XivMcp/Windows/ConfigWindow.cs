@@ -339,7 +339,7 @@ internal sealed partial class ConfigWindow : Window
             config.Save();
         }
         Tooltip("When a task needs a plugin you have installed but turned off (custom deliveries need Satisfier, retainers AutoRetainer, " +
-                "quests Questionable, walking vnavmesh), XIV MCP turns it on for the task and off again a minute after the task is done. " +
+                "quests Questionable, travel MappingTheRealm), XIV MCP turns it on for the task and off again a minute after the task is done. " +
                 "Your plugin collections are not changed. Chat says which plugin it turned on and off.");
 
         var toggle = config.TogglePluginsWithoutAsking;

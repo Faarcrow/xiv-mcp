@@ -154,7 +154,7 @@ public static class ToolSummaries
         ["deliver_custom_delivery"] = "Delivers one client's request by crafting, gathering or fishing it, with Satisfier.",
         ["do_custom_deliveries"] = "Does this week's custom deliveries for all clients, one after another, as a job.",
         ["stop_custom_delivery"] = "Stops the custom delivery Satisfier is doing.",
-        ["get_ocean_fishing_schedule"] = "Lists the next ocean fishing voyages, their stops and the fish worth going for.",
+        ["get_ocean_fishing_schedule"] = "Lists the next ocean fishing voyages, their route and stops, and when boarding opens.",
         ["get_ocean_fishing_status"] = "Checks the voyage you are on: the stop, time left, spectral current, missions and points.",
         ["board_ocean_fishing"] = "Goes to the ferry docks in Limsa Lominsa and boards the voyage while boarding is open.",
         ["go_ocean_fishing"] = "Fishes ocean voyages until your target: voyages, points or a fish.",

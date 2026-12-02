@@ -42,6 +42,16 @@ public class SetAsideTests
     }
 
     [Fact]
+    public void A_logout_forgets_them_as_questionable_does()
+    {
+        var watch = new SetAsideWatch();
+        watch.Step("1234", 3, SetAsideWatch.DutyStep, "Sastasha");
+        watch.Clear();
+        Assert.False(watch.IsSetAside("1234", 3, null));
+        Assert.Null(watch.Comment("1234"));
+    }
+
+    [Fact]
     public void Other_steps_are_never_set_aside()
     {
         var watch = new SetAsideWatch();

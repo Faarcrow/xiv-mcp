@@ -59,6 +59,7 @@ public class HandOverPlannerTests
         // The game's line has the count as a placeholder, which reads as nothing in the data.
         Assert.Equal("Make a delivery", HandOverPlanner.EntryText("Make a delivery ( remaining)."));
         Assert.Equal(0, HandOverPlanner.MenuEntry(Menu, HandOverPlanner.EntryText("Make a delivery ( remaining).")));
+        Assert.Equal("\u7D0D\u54C1\u3059\u308B", HandOverPlanner.EntryText("\u7D0D\u54C1\u3059\u308B\uFF08\u6B8B\u308A\u56DE\uFF09"));
     }
 
     [Fact]

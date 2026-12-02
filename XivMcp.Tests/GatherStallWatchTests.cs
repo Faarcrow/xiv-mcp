@@ -78,14 +78,6 @@ public class GatherStallWatchTests
         Assert.False(watch.Observe(T0.AddHours(3), Counts(0), Idle()));
     }
 
-    [Theory]
-    [InlineData("Waiting for the node to spawn", true)]
-    [InlineData("waiting until 14:00 ET", true)]
-    [InlineData("Gathering Mogpom", false)]
-    [InlineData(null, false)]
-    public void Waiting_comes_from_the_status_text(string? status, bool expected) =>
-        Assert.Equal(expected, GatherStallWatch.IsWaiting(status));
-
     [Fact]
     public void Message_names_the_missing_items_and_the_status()
     {

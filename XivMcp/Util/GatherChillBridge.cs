@@ -59,6 +59,13 @@ internal static class GatherChillBridge
         return ((JobState)state, gathered, wanted, message);
     }
 
+    /// <summary>The job still runs or has not settled yet (travel, the node's window). Never throws.</summary>
+    public static bool Settling(Guid job)
+    {
+        try { return Loaded && Job(job).State is JobState.Running or JobState.Stopping; }
+        catch (Exception) { return false; }
+    }
+
     /// <summary>Cancels XIV MCP's job if it still runs; never stops other gathering. Never throws.</summary>
     public static void Cancel(Guid job)
     {

@@ -247,6 +247,41 @@ internal static partial class QuestionableTools
 
     private const string ToolName = "do_quests";
 
+    /// <summary>Quests Questionable set aside at a duty AutoDuty won't run, seen at their Duty step before it moved on. Framework thread.</summary>
+    private static readonly SetAsideWatch SetAside = new();
+
+    /// <summary>
+    /// Watches Questionable's steps for <see cref="SetAside"/> for as long as the plugin runs, whoever started Questionable, and forgets
+    /// them when the character logs out: Questionable keeps its own list of set-aside quests that long, so a later run (a resumed job,
+    /// a new list) still knows the quests it skips. Until disposed.
+    /// </summary>
+    public static IDisposable WatchSetAside()
+    {
+        var steps = QuestionableBridge.OnStepChanged((quest, sequence, _) =>
+        {
+            try { var step = QuestionableBridge.CurrentStep(); SetAside.Step(quest, sequence, step?.InteractionType, step?.Comment); }
+            catch (Exception ex) { Svc.Log.Debug($"[MCP] Questionable's step: {ex.Message}"); }
+        });
+        void Forget(int type, int code) => SetAside.Clear();
+        Svc.ClientState.Logout += Forget;
+        return new Lifetime(() =>
+        {
+            steps.Dispose();
+            Svc.ClientState.Logout -= Forget;
+        });
+    }
+
+    private sealed class Lifetime(System.Action end) : IDisposable
+    {
+        private System.Action? end = end;
+
+        public void Dispose()
+        {
+            end?.Invoke();
+            end = null;
+        }
+    }
+
     /// <summary>
     /// Gives Questionable the planned quests and watches it, planning again whenever one of them is done, until nothing is left.
     /// Its priority list is put back and it is stopped (after a fight) at the end, however the run ends. Where Questionable falls
@@ -262,13 +297,8 @@ internal static partial class QuestionableTools
         // The quests the stop flag was set for, so each is logged once, also across rounds.
         var armedQuests = new HashSet<uint>();
         var look = new RunLook(workarounds);
-        // Quests Questionable sets aside at a duty AutoDuty won't run: seen at their Duty step as it changes, before it moves on.
-        var setAside = new SetAsideWatch();
-        using var stepWatch = await Game.Run(() => QuestionableBridge.OnStepChanged((quest, sequence, _) =>
-        {
-            try { var step = QuestionableBridge.CurrentStep(); setAside.Step(quest, sequence, step?.InteractionType, step?.Comment); }
-            catch (Exception ex) { Svc.Log.Debug($"[MCP] Questionable's step: {ex.Message}"); }
-        })).ConfigureAwait(false);
+        // Quests Questionable sets aside at a duty AutoDuty won't run, also in an earlier run of this session (see WatchSetAside).
+        var setAside = SetAside;
         bool Aside(QuestInfo q, string? on) => IsAccepted(q) && setAside.IsSetAside(q.QuestionableId, Sequence(q), on);
         string AsideMessage(IEnumerable<QuestInfo> aside) =>
             SetAsideWatch.Message([.. aside.Select(q => (q.Name, Duties([q])?.FirstOrDefault() ?? setAside.Comment(q.QuestionableId)))]);

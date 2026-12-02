@@ -54,7 +54,7 @@ public static class PluginGuide
         ["Questionable"] = [new("vnavmesh"), new("MappingTheRealm"), new("TextAdvance")],
         ["GatherChill"] = [new("vnavmesh"), new("Lifestream")],
         ["WahTools"] = [new("vnavmesh"), new("Lifestream"), new("BossMod", "hunting", ["WrathCombo"])],
-        ["vsatisfy"] = [new("vnavmesh"), new("Artisan", "crafting requests"), new("GatherChill", "gathering requests"), new("WahTools", "fishing requests")],
+        ["vsatisfy"] = [new("vnavmesh"), new("Artisan", "crafting requests"), new("GatherChill", "gathering requests")],
     };
 
     /// <summary>The oldest version XIV MCP drives: the one whose IPC it calls.</summary>

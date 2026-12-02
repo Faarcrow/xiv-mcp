@@ -52,9 +52,6 @@ public sealed class GatherStallWatch
 
     public TimeSpan IdleFor(DateTime now) => now - lastActivity;
 
-    /// <summary>Gather &amp; Chill waits for a timed node: its job's message says so.</summary>
-    public static bool IsWaiting(string? status) => status?.Contains("waiting", StringComparison.OrdinalIgnoreCase) ?? false;
-
     public static string Message(IEnumerable<string> missing, string? status, TimeSpan idle) =>
         $"Gather & Chill seems stuck: the character has stood idle for {(int)idle.TotalMinutes} minutes and no count changed " +
         $"({(string.IsNullOrWhiteSpace(status) ? "Gather & Chill shows no status" : $"Gather & Chill's status: \"{status}\"")}). " +

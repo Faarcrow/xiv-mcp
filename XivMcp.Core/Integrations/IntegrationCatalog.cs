@@ -37,10 +37,10 @@ public static class IntegrationCatalog
 
     private static ToolRequirement[] DeliveryHelpers =>
     [
-        new("Artisan", Need.Improves, "Crafts the crafting requests.", "Crafting requests can't be delivered; gathering and fishing ones can."),
-        new("GatherChill", Need.Improves, "Gathers the gathering requests for Satisfier.", "Gathering requests can't be delivered; crafting and fishing ones can."),
-        new("WahTools", Need.Improves, "Catches the fish for the fishing requests.", "Fishing requests can't be delivered; crafting and gathering ones can."),
-        new("vnavmesh", Need.Improves, "Walks Satisfier to vendors, clients and gathering spots.", "Satisfier can't move you, and stops."),
+        new("Artisan", Need.Improves, "Crafts the crafting requests.", "Crafting requests cannot be delivered; gathering and fishing ones can."),
+        new("GatherChill", Need.Improves, "Gathers the gathering requests for Satisfier.", "Gathering requests cannot be delivered; crafting and fishing ones can."),
+        new("WahTools", Need.Improves, "Catches the fish for the fishing requests.", "Fishing requests cannot be delivered; crafting and gathering ones can."),
+        new("vnavmesh", Need.Improves, "Walks Satisfier to vendors, clients and gathering spots.", "Satisfier cannot move you, and stops."),
     ];
 
     private static ToolRequirement[] Travel => [ToolRequirements.Route];

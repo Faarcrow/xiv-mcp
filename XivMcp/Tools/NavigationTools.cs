@@ -45,7 +45,7 @@ internal static partial class NavigationTools
                           "control panel), inn, home, fc_house, apartment, object (by name, loaded in the current zone), npc (an NPC anywhere in the " +
                           "world by name, from the game data), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels to the " +
                           "ground near it; fish_until fishes). Waits until arrived and returns the steps taken; then use " +
-                          "interact_with_object. Fails with the reason (MappingTheRealm's, when its route fails) and the steps so far when it can't " +
+                          "interact_with_object. Fails with the reason (MappingTheRealm's, when its route fails) and the steps so far when it cannot " +
                           "get there or times out (a job then waits). stop_navigation aborts. Teleports cost gil as usual. Requires 'Game & " +
                           "navigation' in /xivmcp.",
             InputSchema = $$"""

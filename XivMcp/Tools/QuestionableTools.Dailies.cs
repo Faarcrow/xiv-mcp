@@ -156,7 +156,16 @@ internal static partial class QuestionableTools
                 // A story choice is the player's, made first: Do dailies would take the nearer giver's. Questionable then does the quest
                 // taken (its story watched as asked), so the other is shut out before Do dailies runs. No time limit counts the choice.
                 var choosing = DateTime.UtcNow;
-                foreach (var choice in await Game.Run(() => Choices(Preview(tribes))).ConfigureAwait(false))
+                var choices = await Game.Run(() =>
+                {
+                    var listed = Choices(Preview(tribes));
+                    // The choice Do dailies turned to in the last round, also when its preview does not list both quests of it.
+                    return choiceAhead is { } found && !found.Any(c => IsAccepted(c) || IsComplete(c.Id))
+                           && !listed.Any(c => c.Select(q => q.Id).ToHashSet().SetEquals(found.Select(q => q.Id)))
+                        ? [.. listed, found]
+                        : listed;
+                }).ConfigureAwait(false);
+                foreach (var choice in choices)
                 {
                     var taken = await OfferChoice(choice, workarounds, ct).ConfigureAwait(false);
                     await Run(() => Finished(taken) ? Array.Empty<QuestInfo>() : new[] { taken }, timeout, workarounds, story, ct).ConfigureAwait(false);

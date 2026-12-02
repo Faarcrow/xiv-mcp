@@ -8,7 +8,8 @@ namespace XivMcp.Quests;
 /// the player has done the duty (its "Set aside quests that wait on a duty" setting, on by default). It tells no plugin which quests,
 /// so a run sees it from the outside: Questionable was at a Duty step of the quest (its StepChanged, then GetCurrentStepData), and is
 /// no longer on the quest while the quest is still at that sequence. A duty it does run keeps the quest current until the sequence
-/// moves on. Framework thread (the step comes from Questionable's framework update).
+/// moves on. Questionable keeps its list until the character logs out, so one watch runs for the plugin's lifetime and is cleared
+/// then. Framework thread (the step comes from Questionable's framework update).
 /// </summary>
 public sealed class SetAsideWatch
 {
@@ -30,6 +31,9 @@ public sealed class SetAsideWatch
     /// <param name="questionableOn">The quest Questionable is on now (none when it stopped).</param>
     public bool IsSetAside(string quest, byte sequenceNow, string? questionableOn) =>
         questionableOn != quest && atDuty.TryGetValue(quest, out var duty) && duty.Sequence == sequenceNow;
+
+    /// <summary>Forgets every quest, as Questionable empties its list when the character logs out.</summary>
+    public void Clear() => atDuty.Clear();
 
     /// <summary>The duty step's comment in Questionable's path, when it has one.</summary>
     public string? Comment(string quest) => atDuty.TryGetValue(quest, out var duty) ? duty.Comment : null;

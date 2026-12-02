@@ -31,6 +31,7 @@ public sealed class Plugin : IDalamudPlugin
     internal JobManager? Jobs => jobs;
     private readonly PluginWakeUp wakeUp;
     private readonly PluginCompat compat;
+    private readonly IDisposable setAside;
     private readonly CacheRegistry caches;
     private readonly XivMcp.Api.PluginApi pluginApi;
     internal XivMcp.Api.PluginApi PluginApi => pluginApi;
@@ -79,6 +80,7 @@ public sealed class Plugin : IDalamudPlugin
         sales = new SalesTracker();
         roster = new CharacterRoster();
         compat = new PluginCompat();
+        setAside = XivMcp.Tools.QuestionableTools.WatchSetAside();
         caches = new CacheRegistry();
         caches.Add(workshop);
         caches.Add(retainers);
@@ -250,6 +252,7 @@ public sealed class Plugin : IDalamudPlugin
         sales.Dispose();
         roster.Dispose();
         compat.Dispose();
+        setAside.Dispose();
         Instance = null;
     }
 }

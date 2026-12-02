@@ -40,7 +40,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool AllowUiEditing { get => NotDenied("ui_editing", XivMcp.Permissions.Access.Write); set => legacyUiEditing = value; }
     public bool AllowItemsRetainers { get => NotDenied("items_retainers", XivMcp.Permissions.Access.Write); set => legacyItemsRetainers = value; }
     public bool AllowMarketPurchases { get => NotDenied("market", XivMcp.Permissions.Access.Write); set => legacyMarketPurchases = value; }
-    public bool AllowCraftingGathering { get => NotDenied("artisan", XivMcp.Permissions.Access.Write) || NotDenied("gatherbuddyreborn", XivMcp.Permissions.Access.Write); set => legacyCraftingGathering = value; }
+    public bool AllowCraftingGathering { get => NotDenied("artisan", XivMcp.Permissions.Access.Write) || NotDenied("gatherchill", XivMcp.Permissions.Access.Write); set => legacyCraftingGathering = value; }
     public bool AllowOnlineData { get => NotDenied("online", XivMcp.Permissions.Access.Read); set => legacyOnlineData = value; }
     public bool ShouldSerializeAllowPluginManagement() => false;
     public bool ShouldSerializeAllowGameNavigation() => false;

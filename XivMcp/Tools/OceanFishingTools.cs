@@ -67,7 +67,7 @@ internal static class OceanFishingTools
             Description = "Boards the ocean fishing voyage that is boarding now (every even UTC hour, for 15 minutes): travels to Dryskthota " +
                           "at Limsa Lominsa's ferry docks, registers, picks the route (Ruby only once unlocked), confirms and accepts the " +
                           "duty. Returns once on the boat; the fishing is yours (go_ocean_fishing has WahTools fish). Needs ocean fishing " +
-                          "unlocked. Requires 'Ocean fishing' in /xivmcp.",
+                          "unlocked. Requires 'Fishing and hunting' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -100,7 +100,7 @@ internal static class OceanFishingTools
             Description = "Starts a background job that has WahTools fish ocean voyages until a target: a number of voyages, a points total, " +
                           "or a fish (with 'max_voyages' as a cap); without a target, one voyage. WahTools switches to Fisher, restocks the " +
                           "ocean baits, waits for each boarding window (every 2 hours), boards, fishes every stop and leaves the boat; XIV MCP " +
-                          "counts the voyages, points and fish. Follow it with get_job. Requires 'Ocean fishing' in /xivmcp.",
+                          "counts the voyages, points and fish. Follow it with get_job. Requires 'Fishing and hunting' in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -127,7 +127,7 @@ internal static class OceanFishingTools
             Name = "fish_ocean_voyages",
             Description = "Has WahTools fish ocean voyages one after another until a target (a step of go_ocean_fishing's job; it can take many " +
                           "hours): WahTools waits for each boarding window, boards, fishes and leaves the boat; XIV MCP records each voyage's " +
-                          "points and fish, and has WahTools stop once the target is reached. Requires 'Ocean fishing' in /xivmcp.",
+                          "points and fish, and has WahTools stop once the target is reached. Requires 'Fishing and hunting' in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",

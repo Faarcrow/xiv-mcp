@@ -98,6 +98,8 @@ internal static class GearsetTools
                 }
                 """,
             ReadOnly = false,
+            // save=true overwrites the worn gear set, as update_gearset does.
+            Destructive = true,
             Handler = async (args, ct) =>
             {
                 if (!config.AllowGameNavigation)

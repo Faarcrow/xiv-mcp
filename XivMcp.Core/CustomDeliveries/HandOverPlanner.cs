@@ -100,11 +100,14 @@ public sealed class HandOverPlanner(string client, string deliveryEntry)
         return -1;
     }
 
-    /// <summary>The menu text of the delivery entry from the game's line ("Make a delivery ( remaining)."): up to the count.</summary>
+    /// <summary>
+    /// The menu text of the delivery entry from the game's line ("Make a delivery ( remaining)."): up to the count, which Japanese
+    /// puts in full-width brackets.
+    /// </summary>
     public static string EntryText(string line)
     {
-        var cut = line.IndexOf('(');
-        return (cut > 0 ? line[..cut] : line).Trim().TrimEnd('.');
+        var cut = line.IndexOfAny(['(', '\uFF08']);
+        return (cut > 0 ? line[..cut] : line).Trim().TrimEnd('.', '\u3002');
     }
 
     /// <summary>
