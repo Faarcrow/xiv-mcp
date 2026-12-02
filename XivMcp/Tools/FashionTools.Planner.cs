@@ -52,7 +52,7 @@ internal static partial class FashionTools
         {
             var lines = new List<string>();
             if (!Wearer.Current)
-                lines.Add($"As your {Wearer.Label}: the job changes to it first{(back?.Gearset is not null ? $", and back to your {back.Label} at the end" : "")}.");
+                lines.Add($"As your {Wearer.Label}: the job changes to it first{(back is null ? "" : $", and back to {(back.Gearset is not null ? $"your {back.Label}" : "what you wear now")} at the end")}.");
             lines.AddRange(FashionOutfitText.Lines(Outfit, slot => Wanted.TryGetValue(slot, out var w) ? w.Name : null));
             if (FashionOutfitText.CostLine(Gil) is { } cost) lines.Add(cost);
             return lines;

@@ -72,6 +72,7 @@ public static class ToolSummaries
         ["buy_from_market_board"] = "Buys an item on the market board, the cheapest offers first, up to your price limit.",
         ["farm_duty_item"] = "Runs a dungeon that drops an item until you have as many as you want.",
         ["equip_items"] = "Puts on pieces of gear from your bags or armoury chest.",
+        ["restore_outfit"] = "Puts back the outfit you wore earlier, and pieces worn since into your bags.",
         ["retrieve_glamour_item"] = "Takes an item out of your glamour dresser or armoire into your bags.",
         ["edit_glamour_plate"] = "Puts looks from your glamour dresser or armoire on a glamour plate, and applies it.",
         ["store_in_armoire"] = "Puts items from your bags into the armoire.",

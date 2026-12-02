@@ -57,6 +57,7 @@ internal static partial class FashionTools
     public static IEnumerable<McpTool> Create(Configuration config, RetainerTracker retainers, GlamourTracker glamour, Func<JobManager> jobs, Func<string?> client)
     {
         yield return EditPlateTool(config, glamour);
+        yield return RestoreOutfitTool();
 
         yield return new McpTool
         {
@@ -254,8 +255,9 @@ internal static partial class FashionTools
                           "replaced after they approve in game. Then it starts one background job that gets the pieces, buys the dyes, dyes, " +
                           "puts the outfit on and presents it to the Masked Rose. For another gear set, the job changes to it first, plans " +
                           "again from what is then worn (going on to the next best gear set if that falls short, and asking again only if it " +
-                          "then buys more than the player was told), and at the end changes back " +
-                          "to the gear set worn at the start. When the score cannot be reached it says how far the best " +
+                          "then buys more than the player was told). The job ends with finally steps, which also run when it is cancelled: " +
+                          "they change back to the gear set worn at the start and put back the outfit worn then (restore_outfit), moving the " +
+                          "pieces worn for the report from the armoury chest to the bags. When the score cannot be reached it says how far the best " +
                           "outfit gets and starts nothing. The result's plan says about how much gil it spends ('gil'). When judging is closed (then the job only prepares the outfit) or the site's hints " +
                           "are not this week's yet, the player is asked in game once the job is planned, with the reasons, the planned outfit and what it " +
                           "buys (nothing is asked when there is nothing to do); if they decline, the error repeats what they were told. Until the site has found the week's dyes, the plan leaves them out. Follow it with get_job. Goes online for the site's guide and hint lists (Online lookups in /xivmcp; " +
@@ -299,17 +301,17 @@ internal static partial class FashionTools
                     if (!replacing.Wearer.Current || await ApproveDyeReplacements(replacing, args.Caller, ct).ConfigureAwait(false)) plan = replacing;
                     else declined = true;
                 }
-                var goesBack = backLabel is not null ? $"; the job goes on to change back to your {backLabel}" : "";
+                var goesBack = backLabel is not null ? $"; the job goes on to change back to {backLabel}" : "";
                 if (!plan.Outfit.ReachesTarget)
                 {
                     var why = $"No outfit reaches {plan.Target} points with what you have and can buy " +
                               $"{(declined ? "once the dyes you put on stay as they are (declined in game)" : "without replacing a dye you put on")}: " +
                               $"the best gets {plan.Outfit.Score}.";
-                    // As a step, the job goes on, so its last step still changes back to the gear set worn at the start.
+                    // As a step, the job goes on, so its finally steps still change back to what was worn at the start.
                     if (asStep) return new { reachesTarget = false, plan = plan.Describe(), message = $"{why} Nothing is presented{goesBack}." };
                     throw new ToolException($"{why} Plan: {System.Text.Json.JsonSerializer.Serialize(plan.Describe())}");
                 }
-                // The job changes back to the outfit worn at the start; a step leaves that to the job's last step, and the player
+                // The job changes back to the outfit worn at the start; a step leaves that to the job's finally steps, and the player
                 // answered whether to start when the job began.
                 var back = asStep || plan.Wearer.Current ? null : gathered.Now;
                 var judging = FashionSchedule.IsJudgingOpen(DateTime.UtcNow);
@@ -329,7 +331,7 @@ internal static partial class FashionTools
                     var next = FashionPlanner.NextGearsets(gathered.Options.Select(o => (o.Wearer.Gearset, o.Wearer.Current)), asStep)
                         .Select(n => (JsonNode)n).ToArray();
                     var replan = new JsonObject { ["replan"] = true, ["agreed"] = agreed.DeepClone() };
-                    if ((back?.Label ?? backLabel) is { } returnTo) replan["back"] = returnTo;
+                    if ((back is null ? backLabel : back.Gearset is null ? "what you wore" : $"your {back.Label}") is { } returnTo) replan["back"] = returnTo;
                     steps =
                     [
                         new JobManager.Step { Id = "s1", Tool = "switch_gearset", Args = new JsonObject { ["gearset"] = plan.Wearer.Gearset!.Value.ToString() }, Note = $"Changes to {plan.Wearer.Label}" },
@@ -341,8 +343,6 @@ internal static partial class FashionTools
                             Memory = replan,
                         },
                     ];
-                    if (back?.Gearset is { } original)
-                        steps.Add(new JobManager.Step { Id = "s3", Tool = "switch_gearset", Args = new JsonObject { ["gearset"] = original.ToString() }, Note = $"Changes back to {back.Label}" });
                 }
                 if (asStep)
                 {
@@ -360,10 +360,21 @@ internal static partial class FashionTools
                     return new { plan = plan.Describe(), added = steps.Select(s => s.Note) };
                 }
                 if (steps.Count == 0) throw new ToolException("Nothing to do: judging is closed (Friday to the Tuesday reset) and you are wearing the outfit already.");
+                // The job ends by putting back what the player wears now, also when it stops early: finally steps run when it is
+                // cancelled too. The pieces worn for the report go into the bags rather than the armoury chest.
+                var worn = jobs().CanRun("restore_outfit") ? await Game.RunLoggedIn(OutfitSnapshot).ConfigureAwait(false) : null;
                 // Asked once the job is known, so the player sees what it buys; with nothing to do, nobody is asked.
                 await ApproveUnready(ReportStatus.Of(report, set, DateTime.UtcNow), plan.Lines(back), spend, args.Caller, ct).ConfigureAwait(false);
                 // For another gear set, its own step marks what it buys once it has planned again.
                 if (plan.Wearer.Current) MarkBought(plan);
+                if (back?.Gearset is { } original)
+                    steps.Add(new JobManager.Step { Id = "back", Tool = "switch_gearset", Args = new JsonObject { ["gearset"] = original.ToString() }, Note = $"Changes back to {back.Label}", Finally = true });
+                if (worn is not null)
+                    steps.Add(new JobManager.Step
+                    {
+                        Id = "restore", Tool = "restore_outfit", Args = worn, Finally = true,
+                        Note = "Puts back the outfit worn at the start, and the pieces worn for the report into the bags",
+                    });
                 var job = jobs().Start($"Fashion Report: {report.Theme}", steps, client());
                 return new
                 {
