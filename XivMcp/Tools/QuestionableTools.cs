@@ -305,7 +305,8 @@ internal static partial class QuestionableTools
         var setAside = SetAside;
         bool Aside(QuestInfo q, string? on) => IsAccepted(q) && setAside.IsSetAside(q.QuestionableId, Sequence(q), on);
         string AsideMessage(IEnumerable<QuestInfo> aside) =>
-            SetAsideWatch.Message([.. aside.Select(q => (q.Name, Duties([q])?.FirstOrDefault() ?? setAside.Comment(q.QuestionableId)))]);
+            SetAsideWatch.Message([.. aside.Select(q => (q.Name, SetAsideDuty(q) ?? setAside.Comment(q.QuestionableId)))]) +
+            (completed.Count > 0 ? $" Completed before it stopped: {Join(completed)}." : "");
         // Why Questionable stopped or turned away, when the round's quests it has left are all set aside. Framework thread.
         string? OnlySetAsideLeft(IReadOnlyList<QuestInfo> batch, IReadOnlySet<uint> noPath, string? on)
         {
@@ -573,6 +574,17 @@ internal static partial class QuestionableTools
                           .OfType<string>().Distinct().ToList();
         return names.Count > 0 ? names : null;
     }
+
+    /// <summary>
+    /// The duty a set-aside quest waits on: the quest's duty column, else its script's INSTANCEDUNGEONn / INSTANCE_CONTENTn parameter
+    /// (Unidentified Flying Object names Dun Scaith only there). Not for <see cref="Duties"/> in general: other script parameters name
+    /// a dungeon the quest only unlocks. Game data only: any thread.
+    /// </summary>
+    private static string? SetAsideDuty(QuestInfo q) =>
+        Duties([q])?.FirstOrDefault()
+        ?? Svc.Data.GetExcelSheet<Quest>().GetRow(q.Id).QuestParams
+              .Where(p => System.Text.RegularExpressions.Regex.IsMatch(p.ScriptInstruction.ExtractText(), @"^(INSTANCEDUNGEON|INSTANCE_CONTENT)\d+$"))
+              .Select(p => DutyName(p.ScriptArg)).OfType<string>().FirstOrDefault();
 
     private static Dictionary<uint, string>? dutyNames;
 
