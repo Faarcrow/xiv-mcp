@@ -42,7 +42,7 @@ internal static partial class NavigationTools
                           "aetheryte to teleport to, or asks them to enter the inn room or house. Tell the player when that happens. Destinations: " +
                           "summoning_bell (nearby one, otherwise the preferred bell location from /xivmcp, falling back to the inn), company_chest (FC " +
                           "house, or its workshop if the chest stands there), workshop (FC workshop, walks to the voyage control panel), inn, home, fc_house, apartment, object (by name in the " +
-                          "current zone), npc (an NPC anywhere in the world by name, from the game data: travels to its zone and walks up to it), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels there and walks to the water until Cast can be used, as a Fisher). In zones whose aethernet the game's aetheryte list leaves out (the Firmament, the Cosmic Exploration zones) it takes that aethernet when it is shorter than walking, and it reaches the Firmament from the Foundation aetheryte. Waits until arrived and returns the steps taken; then use interact_with_object. Fails with the reason and the steps so far when it can't get there or times out (a job then waits). " +
+                          "current zone), npc (an NPC anywhere in the world by name, from the game data: travels to its zone and walks up to it; with MappingTheRealm installed, it plans the whole route, and XIV MCP's own travel takes over when its route fails), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels there and walks to the water until Cast can be used, as a Fisher). In zones whose aethernet the game's aetheryte list leaves out (the Firmament, the Cosmic Exploration zones) it takes that aethernet when it is shorter than walking, and it reaches the Firmament from the Foundation aetheryte. Waits until arrived and returns the steps taken; then use interact_with_object. Fails with the reason and the steps so far when it can't get there or times out (a job then waits). " +
                           "stop_navigation aborts. Teleports cost gil as usual. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = $$"""
                 {
@@ -114,6 +114,8 @@ internal static partial class NavigationTools
                 var plugins = new Dictionary<string, object?>();
                 if (VnavmeshLoaded) plugins["vnavmesh"] = new { meshReady = SafeBool(() => NavReady), moving = SafeBool(() => PathRunning) };
                 if (LifestreamLoaded) plugins["Lifestream"] = new { busy = SafeBool(() => LifestreamBusy) };
+                if (MappingTheRealmBridge.Loaded)
+                    plugins["MappingTheRealm"] = new { routesToNpcs = MappingTheRealmBridge.Available, moving = MappingTheRealmBridge.IsPathing };
                 return new
                 {
                     walking = VnavmeshLoaded ? "automatic" : "the player walks to the map flag",
@@ -449,7 +451,7 @@ internal static partial class NavigationTools
 
     internal static void StopAll()
     {
-        Svc.Framework.RunOnFrameworkThread(() => { StopMoving(); LifestreamAbort(); });
+        Svc.Framework.RunOnFrameworkThread(() => { StopMoving(); LifestreamAbort(); MappingTheRealmBridge.Stop(); });
     }
 
     private static Task<object> Where() => Game.Run<object>(() => new { zone = ZoneName() });
