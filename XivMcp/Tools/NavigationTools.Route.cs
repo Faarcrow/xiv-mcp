@@ -135,13 +135,15 @@ internal static partial class NavigationTools
         steps.Add($"MappingTheRealm took you to {label}.");
     }
 
-    /// <summary>Once there: gets off the mount and checks the object is in reach. Null when no matching object is loaded.</summary>
+    /// <summary>
+    /// Once there: gets off the mount for the talk. Null when no matching object is loaded. Reach is MappingTheRealm's judgement (the
+    /// game's own interaction check, which counts both sizes and so allows more than a fixed distance), or the guide's.
+    /// </summary>
     private static async Task<object?> Arrived(Func<IGameObject, bool> match, List<string> steps, CancellationToken ct)
     {
         if (await Game.Run(() => Nearest(match)).ConfigureAwait(false) is null) return null;
         await GetOffMount(steps, ct).ConfigureAwait(false);
         var (name, distance, zone) = await Game.Run(() => Nearest(match) is { } t ? (t.Name, t.Distance, ZoneName()) : ("", float.MaxValue, ZoneName())).ConfigureAwait(false);
-        if (distance > TalkRange) throw new ToolException($"Stopped {distance:0.#} yalms from {name}; the way may be blocked.");
         steps.Add($"At {name} ({distance:0.#} yalms).");
         return new { name, distance = MathF.Round(distance, 1), zone, next = $"interact_with_object \"{name}\"" };
     }

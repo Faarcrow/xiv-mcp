@@ -22,8 +22,6 @@ internal static partial class NavigationTools
 {
     private const float ArriveRange = 2.5f;
 
-    /// <summary>Close enough to talk to an NPC or use an object (the game allows a little more).</summary>
-    private const float TalkRange = 6f;
     private const float LocalSearchRange = 120f;
 
     /// <summary>The one running navigation (so stop_navigation and status can see it).</summary>
