@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.System.String;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using Lumina.Excel.Sheets;
@@ -77,6 +78,75 @@ internal static class GearsetTools
                     equipped = set.Number, name = set.Name, job = set.Job, itemLevel = set.ItemLevel,
                     warning = set.MissingItems > 0 && steps.Count == 0 ? $"{set.MissingItems} item(s) of this set are not in your inventory." : null,
                     steps = steps.Count > 0 ? steps : null,
+                };
+            },
+        };
+
+        yield return new McpTool
+        {
+            Name = "equip_recommended_gear",
+            Description = "Puts on the best gear you have for your current job, as the game's own Recommended Gear does (Character → Gear Set → " +
+                          "Recommended Gear): it picks from your bags and armoury chest by item level and the job's stats. Returns what changed. " +
+                          "With save=true it also saves the result into the gear set you are wearing (off by default: your saved set stays " +
+                          "as it is). Not in combat, while crafting or gathering. Needs 'Game & navigation' in /xivmcp.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "save": { "type": "boolean", "description": "Also save the new gear into the gear set you are wearing (default false)." }
+                  }
+                }
+                """,
+            ReadOnly = false,
+            Handler = async (args, ct) =>
+            {
+                if (!config.AllowGameNavigation)
+                    throw new ToolException("Changing gear is disabled. Enable \"Game & navigation\" in the XIV MCP settings window (/xivmcp) in game.");
+                var save = args.Bool("save", false);
+                var before = await Game.RunLoggedIn(() =>
+                {
+                    Gearsets.EnsureCanChangeGear();
+                    unsafe { RecommendEquipModule.Instance()->SetupForClassJob((byte)Gearsets.CurrentJob()); }
+                    return Worn();
+                }).ConfigureAwait(false);
+                // The game works out the recommendation over a few frames.
+                var until = System.DateTime.UtcNow.AddSeconds(10);
+                while (await Game.Run(() => { unsafe { return RecommendEquipModule.Instance()->IsUpdating; } }).ConfigureAwait(false))
+                {
+                    if (System.DateTime.UtcNow > until) throw new ToolException("The game did not work out the recommended gear within 10 seconds.");
+                    await Task.Delay(100, ct).ConfigureAwait(false);
+                }
+                await Game.Run(() => { unsafe { RecommendEquipModule.Instance()->EquipRecommendedGear(); } return true; }).ConfigureAwait(false);
+                await Task.Delay(500, ct).ConfigureAwait(false);
+                if (!await Gearsets.WaitUntilSettled(null, System.TimeSpan.FromSeconds(15), ct).ConfigureAwait(false))
+                    throw new ToolException("The gear did not settle within 15 seconds after the game put on the recommended gear.");
+                var after = await Game.Run(Worn).ConfigureAwait(false);
+                var changed = before.Keys.Union(after.Keys).Order().Where(slot => before.GetValueOrDefault(slot) != after.GetValueOrDefault(slot))
+                                    .Select(slot => new
+                                    {
+                                        slot = XivMcp.Fashion.GearSlots.Name(slot),
+                                        was = before.TryGetValue(slot, out var w) ? Excel.NameOf<Item>(w % GearsetPieces.HqOffset) : null,
+                                        now = after.TryGetValue(slot, out var n) ? Excel.NameOf<Item>(n % GearsetPieces.HqOffset) : null,
+                                    })
+                                    .ToList();
+                int? saved = null;
+                if (save && changed.Count > 0)
+                    saved = await Game.Run(() =>
+                    {
+                        unsafe
+                        {
+                            var module = RaptureGearsetModule.Instance();
+                            var index = module->CurrentGearsetIndex;
+                            if (index < 0) throw new ToolException("You are not wearing a saved gear set, so there is none to save the gear into.");
+                            if (module->UpdateGearset(index) < 0) throw new ToolException($"The game refused to save gear set {index + 1}.");
+                            return (int?)(index + 1);
+                        }
+                    }).ConfigureAwait(false);
+                return new
+                {
+                    changed,
+                    note = changed.Count == 0 ? "You already wear the recommended gear." : null,
+                    savedIntoGearset = saved,
                 };
             },
         };
@@ -200,6 +270,20 @@ internal static class GearsetTools
         }
         else if (p.Missing) d["missing"] = true;
         return d;
+    }
+
+    /// <summary>The worn items by slot (container slot index), item id with the HQ offset. Framework thread.</summary>
+    private static unsafe Dictionary<int, uint> Worn()
+    {
+        var equipped = FFXIVClientStructs.FFXIV.Client.Game.InventoryManager.Instance()->GetInventoryContainer(FFXIVClientStructs.FFXIV.Client.Game.InventoryType.EquippedItems);
+        var worn = new Dictionary<int, uint>();
+        if (equipped == null) return worn;
+        for (var i = 0; i < equipped->Size; i++)
+        {
+            var slot = equipped->GetInventorySlot(i);
+            if (slot->ItemId != 0) worn[i] = slot->ItemId + (slot->Flags.HasFlag(FFXIVClientStructs.FFXIV.Client.Game.InventoryItem.ItemFlags.HighQuality) ? GearsetPieces.HqOffset : 0);
+        }
+        return worn;
     }
 
     /// <summary>Asks the game's gearset module to save, delete or rename (index 0-based). Framework thread.</summary>

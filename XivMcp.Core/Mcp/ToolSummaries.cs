@@ -90,6 +90,7 @@ public static class ToolSummaries
         ["stop_navigation"] = "Stops your character from walking or travelling.",
         ["switch_character"] = "Logs out and logs in as another of your characters, on any world.",
         ["refresh_character_list"] = "Logs out and back in, so XIV MCP learns your list of characters.",
+        ["equip_recommended_gear"] = "Puts on the best gear you have for your job, as the game's Recommended Gear does.",
         ["switch_gearset"] = "Changes your job by equipping one of your saved gear sets, never during combat.",
         ["leave_duty"] = "Leaves the duty you are in, once the current fight is over.",
         ["place_waymark_preset"] = "Places a saved set of waymarks in your current duty, outside of combat.",
