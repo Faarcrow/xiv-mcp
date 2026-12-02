@@ -11,7 +11,7 @@ These tools act in the game, so they need **Game & navigation** changes to be al
 | Tool | What it does |
 |---|---|
 | `list_windows` / `open_window` / `close_window` | Opens main menu windows (Achievements, Saddlebag, Currency and more); `close_window` closes any open window by name |
-| `interact_with_object` | Targets and interacts with a nearby object or NPC, like clicking it: a summoning bell, the company chest, the voyage panel. When furniture blocks the view, it tries again without the line-of-sight check, then from right next to the object. |
+| `interact_with_object` | Targets and interacts with a nearby object or NPC, like clicking it: a summoning bell, the company chest, the voyage panel. When furniture blocks the view, it tries again without the line-of-sight check, then from right next to the object. `summoning_bell` as the name finds the nearest bell in any client language, and a bell that is already open is left as it is. |
 | `get_menu` / `select_menu_option` | The choice menu or Yes/No question the game shows after an interaction; picks an entry, answers Yes or No, or advances dialogue |
 | `recover_game_state` | Gets your character out of a conversation, menu, turn-in or shop window that was left open, or out of a conversation the game still holds after its window vanished: clicks through dialogue, answers No, leaves menus, closes the windows that are shown (never hidden ones) and, as a last resort, presses Escape a few times. Never acts in combat, cutscenes or while loading. |
 | `load_game_data` | Asks the game to send your achievements or titles without opening their window |
@@ -22,7 +22,7 @@ Windows that act instead of opening something (Log Out, Exit Game, Return, Ready
 
 | Tool | What it does |
 |---|---|
-| `navigate_to` | Gets you to a summoning bell, the company chest (in the FC house, or in its workshop if it stands there), the workshop, an inn, your house or apartment, a named object or NPC (with `zone` to pick between NPCs of the same name), or a fishing spot (as a Fisher, it walks to the water's edge, facing the water, until you can cast). It walks and travels for you when a navigation plugin is installed, and shows you the way otherwise (see below). |
+| `navigate_to` | Gets you to a summoning bell, the company chest (in the FC house, or in its workshop if it stands there), the workshop, an inn room (it stays put when you are in one), your house or apartment, a named object or NPC (with `zone` to pick between NPCs of the same name), or a fishing spot (as a Fisher, it walks to the water's edge, facing the water, until you can cast). It walks and travels for you when a navigation plugin is installed, and shows you the way otherwise (see below). |
 | `get_navigation_status` / `stop_navigation` | What is installed and moving; an immediate stop |
 | `get_automation_status` | What XIV MCP detected about AutoRetainer, YesAlready and TextAdvance, and what it is pausing |
 
