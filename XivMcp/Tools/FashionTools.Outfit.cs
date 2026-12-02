@@ -216,7 +216,7 @@ internal static partial class FashionTools
         {
             if (have is null) return null;
             var free = FreeSlot(ArmouryFor(slot)) ?? Bags.Select(FreeSlot).FirstOrDefault(f => f is not null)
-                ?? throw new ToolException($"The armoury chest and the bags are full: the {GearSlots.Name(slot)} piece can't come off.");
+                ?? throw new ToolException($"The armoury chest and the bags are full: the {GearSlots.Name(slot)} piece cannot come off.");
             return new PieceMove((InventoryType.EquippedItems, slot), free);
         }
         if (OutfitRestore.Same(want, have)) return null;
