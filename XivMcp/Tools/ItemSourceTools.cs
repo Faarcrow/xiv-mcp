@@ -34,7 +34,7 @@ internal static class ItemSourceTools
                     "item": { "type": "string", "description": "Item name or id." },
                     "types": { "type": "array", "items": { "type": "string" }, "description": "Only these source kinds, e.g. [\"vendor\", \"exchange\", \"gathering\", \"drop\", \"venture\", \"crafted\"]." },
                     "include_wiki": { "type": "boolean", "description": "Also fetch the wiki page (default false)." },
-                    "max_per_type": { "type": "integer", "description": "Cap entries per kind (default 10)." }
+                    "max_per_type": { "type": "integer", "description": "Cap entries per kind, and each exchange's trades and NPCs (default 10, max 100). What it cuts is counted in leftOut." }
                   },
                   "required": ["item"]
                 }
@@ -46,12 +46,18 @@ internal static class ItemSourceTools
                 var filter = args.StringList("types").Select(t => t.ToLowerInvariant()).ToHashSet();
                 var max = args.Int("max_per_type", 10, 1, 100);
                 var raw = await Teamcraft.Sources(item.RowId, ct).ConfigureAwait(false);
-                var sources = await Game.Run(() => Describe(raw, filter, max)).ConfigureAwait(false);
+                var leftOut = new Dictionary<string, int>();
+                var sources = await Game.Run(() => Describe(raw, filter, max, leftOut)).ConfigureAwait(false);
                 object? wiki = args.Bool("include_wiki", false) ? await Wiki(item.Name.ExtractText(), ct).ConfigureAwait(false) : null;
                 return new
                 {
                     item = new { id = item.RowId, name = item.Name.ExtractText() },
                     sources,
+                    leftOut = leftOut.Count > 0 ? leftOut : null,
+                    leftOutNote = leftOut.Count > 0
+                        ? $"Some lists were cut at max_per_type ({max}): leftOut counts what is not shown (per kind, and an exchange's trades and NPCs " +
+                          "added up; each exchange also says its own tradesLeftOut/npcsLeftOut). Ask again with a higher max_per_type (up to 100) to see them."
+                        : null,
                     none = sources.Count == 0 ? "Teamcraft lists no source for this item (it may be untradeable event/quest only, or unobtainable)." : null,
                     wiki,
                     data = Teamcraft.Status(),
@@ -79,8 +85,11 @@ internal static class ItemSourceTools
         [SourceType.Mogstation] = "mogstation", [SourceType.IslandPasture] = "island_pasture", [SourceType.IslandCrop] = "island_crop",
     };
 
-    /// <summary>Teamcraft sources as { kind → entries } with names resolved from the game data. Framework thread (sheet access).</summary>
-    public static Dictionary<string, object> Describe(JsonArray? sources, HashSet<string> filter, int max)
+    /// <summary>
+    /// Teamcraft sources as { kind → entries } with names resolved from the game data. Framework thread (sheet access).
+    /// <paramref name="leftOut"/>, when given, counts what <paramref name="max"/> cut, per kind (and an exchange's trades and NPCs).
+    /// </summary>
+    public static Dictionary<string, object> Describe(JsonArray? sources, HashSet<string> filter, int max, Dictionary<string, int>? leftOut = null)
     {
         var result = new Dictionary<string, object>();
         if (sources is null) return result;
@@ -90,12 +99,14 @@ internal static class ItemSourceTools
             if (!Kinds.TryGetValue(type, out var kind)) continue;
             if (filter.Count > 0 && !filter.Contains(kind) && !filter.Contains(kind + "s")) continue;
             var data = source["data"];
+            if (leftOut is not null && type is not SourceType.GatheredBy && Count(type, data) is var total and > 0 && total > max)
+                leftOut[kind] = total - max;
             object? described = type switch
             {
                 SourceType.CraftedBy => Each(data, max, Crafted),
                 SourceType.Vendors => Each(data, max, Vendor),
-                SourceType.TradeSources => Each(data, max, Exchange),
-                SourceType.GatheredBy => Gathered(data, max),
+                SourceType.TradeSources => Each(data, max, t => Exchange(t, max, leftOut)),
+                SourceType.GatheredBy => Gathered(data, max, leftOut),
                 SourceType.Alarms => Each(data, max, TimedNode),
                 SourceType.Drops => Each(data, max, Drop),
                 SourceType.Ventures => Each(data, max, Venture),
@@ -116,9 +127,23 @@ internal static class ItemSourceTools
     private static List<object> Each(JsonNode? data, int max, Func<JsonObject, object?> map) =>
         (data as JsonArray ?? []).OfType<JsonObject>().Select(map).Where(o => o is not null).Take(max).ToList()!;
 
-    private static List<object> Ids(JsonNode? data, int max, Func<uint, object> map) =>
-        (data as JsonArray ?? []).Select(n => n is JsonValue v && v.TryGetValue<uint>(out var id) ? id : UInt(n?["id"]))
-            .Where(id => id != 0).Distinct().Take(max).Select(map).ToList();
+    private static List<object> Ids(JsonNode? data, int max, Func<uint, object> map) => IdList(data).Take(max).Select(map).ToList();
+
+    private static IEnumerable<uint> IdList(JsonNode? data) =>
+        (data as JsonArray ?? []).Select(n => n is JsonValue v && v.TryGetValue<uint>(out var id) ? id : UInt(n?["id"])).Where(id => id != 0).Distinct();
+
+    /// <summary>How many entries a kind's data holds before <c>max</c> cuts it (0 for data that is not a list).</summary>
+    private static int Count(SourceType type, JsonNode? data) => type switch
+    {
+        SourceType.Instances or SourceType.ReducedFrom or SourceType.Desynths or SourceType.Treasures or SourceType.Quests or SourceType.Achievements
+            => IdList(data).Count(),
+        _ => (data as JsonArray)?.Count ?? 0,
+    };
+
+    private static void AddLeftOut(Dictionary<string, int>? leftOut, string key, int total, int max)
+    {
+        if (leftOut is not null && total > max) leftOut[key] = leftOut.GetValueOrDefault(key) + total - max;
+    }
 
     private static object Crafted(JsonObject r) => new
     {
@@ -139,27 +164,36 @@ internal static class ItemSourceTools
         location = Location(v),
     };
 
-    private static object Exchange(JsonObject t) => new
+    private static object Exchange(JsonObject t, int max, Dictionary<string, int>? leftOut)
     {
-        shop = En(t["shopName"]),
-        shopId = UInt(t["id"]),
-        shopType = t["type"]?.ToString(),
-        npcs = (t["npcs"] as JsonArray ?? []).OfType<JsonObject>().Take(5)
-            .Select(n => new { npc = NpcName(UInt(n["id"])), npcId = UInt(n["id"]), location = Location(n) }).ToList(),
-        trades = (t["trades"] as JsonArray ?? []).OfType<JsonObject>().Take(5).Select(tr => new
+        var npcs = (t["npcs"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        var trades = (t["trades"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        AddLeftOut(leftOut, "exchange trades", trades.Count, max);
+        AddLeftOut(leftOut, "exchange npcs", npcs.Count, max);
+        return new
         {
-            cost = (tr["currencies"] as JsonArray ?? []).OfType<JsonObject>()
-                .Select(c => new { id = UInt(c["id"]), name = Items.Name(UInt(c["id"])), amount = JsonNumber.Int(c["amount"]) }).ToList(),
-            receive = (tr["items"] as JsonArray ?? []).OfType<JsonObject>()
-                .Select(c => new { id = UInt(c["id"]), name = Items.Name(UInt(c["id"])), amount = JsonNumber.Int(c["amount"]) }).ToList(),
-        }).ToList(),
-    };
+            shop = En(t["shopName"]),
+            shopId = UInt(t["id"]),
+            shopType = t["type"]?.ToString(),
+            npcs = npcs.Take(max).Select(n => new { npc = NpcName(UInt(n["id"])), npcId = UInt(n["id"]), location = Location(n) }).ToList(),
+            npcsLeftOut = npcs.Count > max ? npcs.Count - max : (int?)null,
+            trades = trades.Take(max).Select(tr => new
+            {
+                cost = (tr["currencies"] as JsonArray ?? []).OfType<JsonObject>()
+                    .Select(c => new { id = UInt(c["id"]), name = Items.Name(UInt(c["id"])), amount = JsonNumber.Int(c["amount"]) }).ToList(),
+                receive = (tr["items"] as JsonArray ?? []).OfType<JsonObject>()
+                    .Select(c => new { id = UInt(c["id"]), name = Items.Name(UInt(c["id"])), amount = JsonNumber.Int(c["amount"]) }).ToList(),
+            }).ToList(),
+            tradesLeftOut = trades.Count > max ? trades.Count - max : (int?)null,
+        };
+    }
 
     private static readonly string[] NodeTypes = ["mining", "quarrying", "logging", "harvesting"];
 
-    private static object? Gathered(JsonNode? data, int max)
+    private static object? Gathered(JsonNode? data, int max, Dictionary<string, int>? leftOut)
     {
         if (data is not JsonObject g) return null;
+        AddLeftOut(leftOut, "gathering nodes", (g["nodes"] as JsonArray)?.Count ?? 0, max);
         return new
         {
             level = JsonNumber.Int(g["level"]),
