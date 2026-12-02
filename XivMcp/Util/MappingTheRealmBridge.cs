@@ -62,6 +62,13 @@ internal static class MappingTheRealmBridge
             : Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, uint, float, object?, Task>("MappingTheRealm.PathToInteractableById")
                 .InvokeFunc(territory, baseId, range, null), ct);
 
+    /// <summary>
+    /// Into reach of an NPC (its ENpc id) wherever MappingTheRealm has it placed, its placement in the current zone first. For an NPC
+    /// whose zone or position comes from elsewhere (a vendor plugin's map position), so a wrong zone there does not send the route astray.
+    /// </summary>
+    public static Task ToEnpc(uint enpcId, CancellationToken ct) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, object?, Task>("MappingTheRealm.PathToEnpc").InvokeFunc(enpcId, null), ct);
+
     /// <summary>To a place in a zone, into the game's interaction range of whichever of these NPCs or objects is there.</summary>
     public static Task ToAnyInteractable(uint territory, Vector3 position, uint[] baseIds, CancellationToken ct) =>
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint[], object?, Task>("MappingTheRealm.PathToAnyInteractable")

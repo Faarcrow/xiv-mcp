@@ -29,11 +29,13 @@ internal static partial class NavigationTools
         if (!await Game.Run(() => Nearest(Is) is { Distance: <= ArriveRange + 0.5f }).ConfigureAwait(false))
         {
             if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
-                await RouteWith(spot.Name, c => ids.Count > 1 && spot.ExactHeight
-                    ? MappingTheRealmBridge.ToAnyInteractable(spot.Territory, spot.Position, [.. ids], c)
-                    // Map coordinates carry no height: then MappingTheRealm finds the NPC's placement in the zone itself.
-                    : MappingTheRealmBridge.ToInteractable(spot.Territory, spot.ExactHeight ? spot.Position : null, spot.NpcId,
-                        MappingTheRealmBridge.InteractionRange, c), steps, ct).ConfigureAwait(false);
+                await RouteWith(spot.Name, c => !spot.ExactHeight
+                    // A map position (a vendor plugin's) carries no height, and its zone can be wrong: MappingTheRealm finds the NPC by id.
+                    ? MappingTheRealmBridge.ToEnpc(spot.NpcId, c)
+                    : ids.Count > 1
+                        ? MappingTheRealmBridge.ToAnyInteractable(spot.Territory, spot.Position, [.. ids], c)
+                        : MappingTheRealmBridge.ToInteractable(spot.Territory, spot.Position, spot.NpcId, MappingTheRealmBridge.InteractionRange, c),
+                    steps, ct).ConfigureAwait(false);
             else
                 await GuideWalk(spot.Territory, spot.Position, spot.Name, ArriveRange + 2,
                     () => Svc.Objects.Any(o => Is(o) && Game.DistanceToPlayer(o.Position) <= ArriveRange + 1), steps, ct).ConfigureAwait(false);
