@@ -168,14 +168,6 @@ internal static class MarketBoardTools
             .Select(p => (System.Numerics.Vector3?)p).FirstOrDefault();
     }
 
-    /// <summary>Towns (with an aetheryte, not housing) whose map shows a market board.</summary>
-    private static readonly Lazy<List<MarketTown>> MarketTowns = new(() =>
-        Svc.Data.GetExcelSheet<TerritoryType>()
-            .Where(t => t.TerritoryIntendedUse.RowId == 0 && t.Aetheryte.RowId != 0 && t.Map.RowId != 0 &&
-                        NavigationTools.MarkerPositions(t.Map.RowId, MarketBoardIcon).Count > 0)
-            .Select(t => new MarketTown(t.RowId, NavigationTools.TerritoryName(t.RowId), t.PlaceNameRegion.RowId, t.ExVersion.RowId))
-            .ToList());
-
     private static readonly Lazy<HashSet<uint>> MarketBoardIds = new(() =>
         Svc.Data.GetExcelSheet<EObjName>(Dalamud.Game.ClientLanguage.English)
            .Where(n => n.Singular.ExtractText().Equals("market board", StringComparison.OrdinalIgnoreCase)).Select(n => n.RowId).ToHashSet());
@@ -212,32 +204,20 @@ internal static class MarketBoardTools
     }
 
     /// <summary>
-    /// In a large city the nearest board may be too far away to be loaded yet: the map shows where the boards are. A zone without one
-    /// (Solution Nine, for example) means a trip to a town that has one.
+    /// No market board is loaded nearby (it is too far away in a large city, or this zone has none): MappingTheRealm goes to the
+    /// nearest one by route cost, in this zone or a town. Without it, the player is shown this zone's nearest board on the map.
     /// </summary>
     private static async Task WalkToFarBoard(HashSet<uint> ids, List<string> steps, CancellationToken ct)
     {
-        var board = await Game.Run(() => NearestBoardOnMap(Svc.ClientState.MapId)).ConfigureAwait(false);
-        if (board is null)
+        if (!await NavigationTools.TravelToNearest(ids.ToArray(), "the nearest market board", steps, ct).ConfigureAwait(false))
         {
-            var towns = await Task.Run(() => MarketTowns.Value, ct).ConfigureAwait(false);
-            var town = await Game.Run(() =>
-            {
-                var here = Svc.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(Svc.ClientState.TerritoryType);
-                return MarketTown.Pick(towns, Svc.ClientState.TerritoryType, here?.PlaceNameRegion.RowId ?? 0);
-            }).ConfigureAwait(false) ?? throw new ToolException("No market board in this zone, and XIV MCP knows no town with one.");
-            var townMap = Svc.Data.GetExcelSheet<TerritoryType>().GetRow(town.Territory).Map.RowId;
-            var spot = NavigationTools.MarkerPositions(townMap, MarketBoardIcon)[0];
-            steps.Add($"No market board in this zone: going to the one in {town.Name}.");
-            await NavigationTools.TravelNear(new NavigationTools.NpcSpot(0, "the market board", town.Territory, townMap, spot, false), steps, ct)
-                .ConfigureAwait(false);
-            board = await Game.Run(() => NearestBoardOnMap(Svc.ClientState.MapId)).ConfigureAwait(false)
-                    ?? throw new ToolException($"Couldn't get to {town.Name} for its market board.");
+            var (territory, board) = await Game.Run(() => (Svc.ClientState.TerritoryType, NearestBoardOnMap(Svc.ClientState.MapId))).ConfigureAwait(false);
+            if (board is not { } at) throw new ToolException("No market board in this zone: go to a town with one first.");
+            await NavigationTools.GuideWalk(territory, at, "the market board", 10f, () => Svc.Objects.Any(o => ids.Contains(o.BaseId) && o.IsTargetable &&
+                Game.DistanceToPlayer(o.Position) <= 6), steps, ct).ConfigureAwait(false);
         }
-        await NavigationTools.WalkTowards(board.Value, "the market board", () => Svc.Objects.Any(o => ids.Contains(o.BaseId) && o.IsTargetable &&
-            Game.DistanceToPlayer(o.Position) <= 40), steps, ct).ConfigureAwait(false);
         if (await NavigationTools.WalkTo("Market Board", o => ids.Contains(o.BaseId), steps, ct).ConfigureAwait(false) is null)
-            throw new ToolException("Walked to where the map shows a market board, but there is none in reach.");
+            throw new ToolException("Arrived where a market board should be, but there is none in reach.");
     }
 
     /// <summary>

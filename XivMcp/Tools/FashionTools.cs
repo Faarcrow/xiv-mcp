@@ -834,7 +834,7 @@ internal static class FashionTools
         if (have is not null) return have;
         // The card is only used while standing still ("Cannot execute at this time" right after a teleport and a walk): stop the walk,
         // get off the mount, wait until the player has stood on one spot for a second, then try until the game lets it be used.
-        await Game.Run(() => { Navigation.StopMoving(); return true; }).ConfigureAwait(false);
+        NavigationTools.StopAll();
         try { await NavigationTools.GetOffMount([], ct).ConfigureAwait(false); }
         catch (ToolException ex) { return $"not used: {ex.Message}"; }
         var still = new StandingStill(samples: 4);
@@ -843,7 +843,7 @@ internal static class FashionTools
             var p = Svc.Objects.LocalPlayer?.Position;
             if (p is not { } at) return false;
             var busy = Svc.Condition[ConditionFlag.Mounted] || Svc.Condition[ConditionFlag.Casting] || Svc.Condition[ConditionFlag.Jumping]
-                       || Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51] || Navigation.PathRunning;
+                       || Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51] || Navigation.Moving;
             return still.Add(at.X, at.Y, at.Z, busy);
         }, TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
         if (!stood) return "not used: the character didn't stand still";

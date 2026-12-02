@@ -97,9 +97,6 @@ public sealed class Configuration : IPluginConfiguration
     /// </summary>
     public bool TogglePluginsWithoutAsking { get; set; }
 
-    /// <summary>Longer walks ride a mount (Mount Roulette) and fly where the zone allows it.</summary>
-    public bool UseMountForWalks { get; set; } = true;
-
     /// <summary>
     /// Developer tools (press_xivmcp_control, capture_ui_events): only in dev builds, and only when turned on here. Off by default, as
     /// capture_ui_events records what is clicked in game windows.

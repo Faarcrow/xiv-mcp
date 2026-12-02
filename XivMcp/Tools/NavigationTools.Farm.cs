@@ -23,6 +23,9 @@ internal static partial class NavigationTools
 {
     private const string RotationSolver = "RotationSolver";
 
+    /// <summary>How close to where the monster lives (a map position) the trip there ends, in yalms.</summary>
+    private const float FarmArea = 30f;
+
     public static McpTool FarmMonsterDropsTool(Configuration config) => new()
     {
         Name = "farm_monster_drops",
@@ -85,8 +88,7 @@ internal static partial class NavigationTools
             }
             steps.Add($"Gearset {set!.Number} {set.Name} ({set.Job}, item level {set.ItemLevel}).");
 
-            await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
-            await TravelNear(target.Spot, steps, ct).ConfigureAwait(false);
+            await TravelToArea(target.Spot.Territory, target.Spot.Position, FarmArea, target.Name, steps, ct).ConfigureAwait(false);
             await WaitForMesh(ct).ConfigureAwait(false);
             // Map positions have no height: walk to the nearest reachable ground there.
             var spawn = await Game.Run(() => GroundNear(target.Spot.Position)).ConfigureAwait(false)

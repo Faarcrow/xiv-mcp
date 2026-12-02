@@ -10,7 +10,7 @@ namespace XivMcp.Integrations;
 /// The integrations XIV MCP maintains: tools whose whole purpose is driving one other plugin. They register through the same
 /// provider + capability contract as third-party plugins, under a <see cref="ProviderTrust.Maintained"/> provider named after the
 /// plugin they drive, and are only offered while that plugin is loaded. Core tools that merely use a plugin as an optional backend
-/// (navigate_to and visit_world with vnavmesh / Lifestream, buy_item with Item Vendor Location, …) stay core: they also work without.
+/// (navigate_to with MappingTheRealm, visit_world with Lifestream, buy_item with Item Vendor Location, …) stay core: they also work without.
 /// </summary>
 public static class IntegrationCatalog
 {
@@ -58,12 +58,7 @@ public static class IntegrationCatalog
     private static ToolRequirement OceanFisher =>
         new("AutoHook", Need.Needed, "Fishes the voyage: moves to the railing, casts, and switches bait for each stop and spectral current.");
 
-    private static ToolRequirement[] Travel =>
-    [
-        new("vnavmesh", Need.Improves, "Walks there for you.", "XIV MCP puts a flag on your map and waits while you walk there."),
-        new("Lifestream", Need.Improves, "Teleports you to the right zone.", "XIV MCP tells you which aetheryte to teleport to, and waits until you are there."),
-        new("MappingTheRealm", Need.Improves, "Plans and travels the whole route to an NPC (aetherytes, the aethernet, zone doors).", "XIV MCP plans the route to an NPC itself."),
-    ];
+    private static ToolRequirement[] Travel => [ToolRequirements.Route];
 
     public static IReadOnlyList<Integration> All { get; } =
     [
@@ -189,7 +184,12 @@ public static class IntegrationCatalog
         {
             Helpers = new Dictionary<string, ToolRequirement[]>
             {
-                ["catch_fish"] = Travel,
+                ["catch_fish"] =
+                [
+                    .. Travel,
+                    new("vnavmesh", Need.Improves, "Walks to the water's edge, facing the water, until you can cast.",
+                        "You step to the water and face it yourself."),
+                ],
             },
         },
         new("Questionable", "Questionable", "Quests with Questionable: a quest with the quests it needs first, the day's allied society quests, and the main scenario.", new Dictionary<string, string[]>

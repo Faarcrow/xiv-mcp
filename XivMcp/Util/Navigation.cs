@@ -26,6 +26,20 @@ internal static class Navigation
     public static float NavBuildProgress => Svc.PluginInterface.GetIpcSubscriber<float>("vnavmesh.Nav.BuildProgress").InvokeFunc();
     public static bool PathRunning => Func<bool>("vnavmesh.Path.IsRunning") || Func<bool>("vnavmesh.SimpleMove.PathfindInProgress");
 
+    /// <summary>
+    /// Something moves the character: a MappingTheRealm route (any plugin's), or a vnavmesh path (the plugins that walk with vnavmesh
+    /// directly, such as Gather &amp; Chill and WahTools). Never throws. Framework thread.
+    /// </summary>
+    public static bool Moving
+    {
+        get
+        {
+            if (MappingTheRealmBridge.IsPathing) return true;
+            try { return VnavmeshLoaded && PathRunning; }
+            catch (ToolException) { return false; }
+        }
+    }
+
     /// <summary>The character follows a computed path (not still waiting for vnavmesh to compute it).</summary>
     public static bool PathWalking => Func<bool>("vnavmesh.Path.IsRunning") && !Func<bool>("vnavmesh.SimpleMove.PathfindInProgress");
 

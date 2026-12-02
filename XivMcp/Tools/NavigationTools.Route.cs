@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
+using XivMcp.Mcp;
+using XivMcp.Util;
+
+namespace XivMcp.Tools;
+
+/// <summary>
+/// The one way XIV MCP moves the character: a MappingTheRealm route, across zones and inside one alike (it takes the aetherytes, the
+/// aethernet, zone doors and lifts, and mounts and flies by its own settings). Without MappingTheRealm, XIV MCP puts the flag on the
+/// map, asks the player to go there and waits (NavigationTools.Guided). A route that fails is the step's error, with MappingTheRealm's
+/// reason: XIV MCP has no travel of its own to fall back on.
+/// </summary>
+internal static partial class NavigationTools
+{
+    /// <summary>Travels to an NPC anywhere in the world and gets into reach of it. Returns where it ended up.</summary>
+    internal static async Task<object> GoToNpc(NpcSpot spot, List<string> steps, CancellationToken ct)
+    {
+        await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
+        await WaitOutCasts(ct).ConfigureAwait(false);
+        bool Is(IGameObject o) => o.BaseId == spot.NpcId;
+        if (!await Game.Run(() => Nearest(Is) is { Distance: <= ArriveRange + 0.5f }).ConfigureAwait(false))
+        {
+            if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
+                // Map coordinates carry no height: then MappingTheRealm finds the NPC's placement in the zone itself.
+                await RouteWith(spot.Name, c => MappingTheRealmBridge.ToInteractable(spot.Territory, spot.ExactHeight ? spot.Position : null, spot.NpcId,
+                    MappingTheRealmBridge.InteractionRange, c), steps, ct).ConfigureAwait(false);
+            else
+                await GuideWalk(spot.Territory, spot.Position, spot.Name, ArriveRange + 2,
+                    () => Svc.Objects.Any(o => Is(o) && Game.DistanceToPlayer(o.Position) <= ArriveRange + 1), steps, ct).ConfigureAwait(false);
+        }
+        return await Arrived(Is, steps, ct).ConfigureAwait(false)
+               ?? throw new ToolException($"You are where {spot.Name} should be, but the NPC is not there (it may only appear during a quest or event).");
+    }
+
+    /// <summary>Gets into reach of the nearest matching object loaded in this zone. Null when there is none.</summary>
+    internal static async Task<object?> WalkTo(string label, Func<IGameObject, bool> match, List<string> steps, CancellationToken ct)
+    {
+        var target = await Game.RunLoggedIn(() => Nearest(match)).ConfigureAwait(false);
+        if (target is not { } t) return null;
+        if (t.Distance > ArriveRange + 0.5f)
+        {
+            var territory = await Game.Run(() => (uint)Svc.ClientState.TerritoryType).ConfigureAwait(false);
+            if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
+                await RouteWith(t.Name, c => t.Interactable
+                    ? MappingTheRealmBridge.ToInteractable(territory, t.Position, t.BaseId, MappingTheRealmBridge.InteractionRange, c)
+                    : MappingTheRealmBridge.ToArea(territory, t.Position, ArriveRange, true, c), steps, ct).ConfigureAwait(false);
+            else
+                await GuideWalk(territory, t.Position, t.Name, ArriveRange + 1,
+                    () => Svc.Objects.Any(o => match(o) && Game.DistanceToPlayer(o.Position) <= ArriveRange + 1), steps, ct).ConfigureAwait(false);
+        }
+        return await Arrived(match, steps, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Travels to ground within <paramref name="radius"/> of a map position (no height) in a zone. Shown the way, the player is there
+    /// within that radius or once <paramref name="arrived"/> holds.
+    /// </summary>
+    internal static async Task TravelToArea(uint territory, Vector3 centre, float radius, string label, List<string> steps, CancellationToken ct,
+                                            Func<bool>? arrived = null)
+    {
+        await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
+        if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
+            await RouteWith(label, c => MappingTheRealmBridge.ToArea(territory, centre, radius, false, c), steps, ct).ConfigureAwait(false);
+        else
+            await GuideWalk(territory, centre, label, radius, arrived, steps, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>To the nearest of these event objects in any zone, by route cost (MappingTheRealm only). False without MappingTheRealm.</summary>
+    internal static async Task<bool> TravelToNearest(uint[] eventObjects, string label, List<string> steps, CancellationToken ct)
+    {
+        await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
+        if (!await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false)) return false;
+        await RouteWith(label, c => MappingTheRealmBridge.ToNearest(eventObjects, c), steps, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Steps right up to an object or player in this zone (when talking from where the character stands was ignored). False when
+    /// MappingTheRealm is not there to do it.
+    /// </summary>
+    internal static async Task<bool> StepUpTo(nint address, float range, CancellationToken ct)
+    {
+        var found = await Game.Run(() => Svc.Objects.FirstOrDefault(o => o.Address == address) is { } o && MappingTheRealmBridge.Available &&
+                                          !MappingTheRealmBridge.IsPathing
+            ? ((uint)Svc.ClientState.TerritoryType, o.Position, o.BaseId, IsInteractable(o), o.Name.TextValue)
+            : default((uint, Vector3, uint, bool, string)?)).ConfigureAwait(false);
+        if (found is not var (territory, position, baseId, interactable, name)) return false;
+        try
+        {
+            await (interactable
+                ? MappingTheRealmBridge.ToInteractable(territory, position, baseId, range, ct)
+                : MappingTheRealmBridge.ToArea(territory, position, range, true, ct)).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            Svc.Log.Information($"[MCP] MappingTheRealm could not step up to {name}: {MappingTheRealmBridge.Reason(ex)}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Runs one MappingTheRealm route for XIV MCP: refused while it moves the character for another plugin; a window that holds the
+    /// character (a shop, the retainer list) is closed first, since no route starts with it open. A failed route is the step's error.
+    /// </summary>
+    private static async Task RouteWith(string label, Func<CancellationToken, Task> route, List<string> steps, CancellationToken ct)
+    {
+        if (await Game.Run(() => MappingTheRealmBridge.IsPathing).ConfigureAwait(false)) throw MappingTheRealmBridge.Busy();
+        if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false) && await Recovery.Run(ct).ConfigureAwait(false) is { } freed)
+            steps.AddRange(freed.Actions);
+        phase = $"MappingTheRealm: travelling to {label}";
+        try
+        {
+            await route(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw new ToolException($"MappingTheRealm's route to {label} was stopped.");
+        }
+        catch (Exception ex) when (ex is not ToolException)
+        {
+            throw new ToolException($"MappingTheRealm could not take you to {label}: {MappingTheRealmBridge.Reason(ex)}");
+        }
+        steps.Add($"MappingTheRealm took you to {label}.");
+    }
+
+    /// <summary>Once there: gets off the mount and checks the object is in reach. Null when no matching object is loaded.</summary>
+    private static async Task<object?> Arrived(Func<IGameObject, bool> match, List<string> steps, CancellationToken ct)
+    {
+        if (await Game.Run(() => Nearest(match)).ConfigureAwait(false) is null) return null;
+        await GetOffMount(steps, ct).ConfigureAwait(false);
+        var (name, distance, zone) = await Game.Run(() => Nearest(match) is { } t ? (t.Name, t.Distance, ZoneName()) : ("", float.MaxValue, ZoneName())).ConfigureAwait(false);
+        if (distance > TalkRange) throw new ToolException($"Stopped {distance:0.#} yalms from {name}; the way may be blocked.");
+        steps.Add($"At {name} ({distance:0.#} yalms).");
+        return new { name, distance = MathF.Round(distance, 1), zone, next = $"interact_with_object \"{name}\"" };
+    }
+
+    private readonly record struct Target(string Name, Vector3 Position, float Distance, uint BaseId, bool Interactable);
+
+    /// <summary>The nearest matching, targetable object within <see cref="LocalSearchRange"/>. Framework thread.</summary>
+    private static Target? Nearest(Func<IGameObject, bool> match)
+    {
+        if (Svc.Objects.LocalPlayer is not { } self) return null;
+        return Svc.Objects.Where(o => o.IsTargetable && o.Address != self.Address && match(o))
+            .Select(o => new Target(o.Name.TextValue, o.Position, Vector3.Distance(o.Position, self.Position), o.BaseId, IsInteractable(o)))
+            .Where(x => x.Distance <= LocalSearchRange)
+            .OrderBy(x => x.Distance)
+            .Select(x => (Target?)x)
+            .FirstOrDefault();
+    }
+
+    /// <summary>MappingTheRealm routes into reach of NPCs, event objects and aetherytes by base id; anything else (a player) by area.</summary>
+    private static bool IsInteractable(IGameObject o) => o.ObjectKind is ObjectKind.EventNpc or ObjectKind.EventObj or ObjectKind.Aetheryte;
+}

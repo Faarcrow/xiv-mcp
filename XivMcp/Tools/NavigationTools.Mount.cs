@@ -13,7 +13,10 @@ using XivMcp.Util;
 
 namespace XivMcp.Tools;
 
-/// <summary>Riding instead of walking: Mount Roulette for longer walks (setting in /xivmcp), flying where the zone allows it.</summary>
+/// <summary>
+/// Getting off the mount before talking or using something, and the farm's own walks (Mount Roulette for longer ones, flying where the
+/// zone allows it) until WahTools' hunting replaces them. Every other move is a MappingTheRealm route, which mounts by its own settings.
+/// </summary>
 internal static partial class NavigationTools
 {
     private const uint MountRoulette = 9, Dismount = 23; // GeneralAction rows
@@ -24,11 +27,10 @@ internal static partial class NavigationTools
     /// </summary>
     internal static async Task<bool> StartPath(Vector3 target, float range, List<string> steps, CancellationToken ct, bool forceMount = false)
     {
-        var enabled = Plugin.Instance?.Config.UseMountForWalks ?? true;
         // forceMount: walking didn't get there, so mount up to fly over the obstacle however short the way (only where flying is allowed).
         var choice = await Game.Run(() => forceMount && !Mounted && CanMount() && CanFly()
             ? MountChoice.Mount
-            : Mounting.Choose(Game.DistanceToPlayer(target) ?? 0, enabled, Mounted, CanMount(), CanFly())).ConfigureAwait(false);
+            : Mounting.Choose(Game.DistanceToPlayer(target) ?? 0, true, Mounted, CanMount(), CanFly())).ConfigureAwait(false);
         if (choice == MountChoice.Mount)
         {
             await Game.Run(() => { unsafe { return ActionManager.Instance()->UseAction(ActionType.GeneralAction, MountRoulette); } }).ConfigureAwait(false);

@@ -214,11 +214,9 @@ internal static class InteractionTools
                     await Game.Run(() => { if (target.IsBell) compat.AcquireBell(); return Interact(target.Address, lineOfSight: false); }).ConfigureAwait(false);
                     reacted = await WaitFor(Reacted, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
                 }
-                if (!reacted && await Game.Run(() => Navigation.VnavmeshLoaded).ConfigureAwait(false))
+                if (!reacted && await NavigationTools.StepUpTo(target.Address, 1.2f, ct).ConfigureAwait(false))
                 {
-                    await Game.Run(() => Navigation.MoveCloseTo(target.Position, 1.2f)).ConfigureAwait(false);
-                    await WaitFor(() => !Navigation.PathRunning, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
-                    await Game.Run(() => { Navigation.StopMoving(); if (target.IsBell) compat.AcquireBell(); return Interact(target.Address, lineOfSight: false); }).ConfigureAwait(false);
+                    await Game.Run(() => { if (target.IsBell) compat.AcquireBell(); return Interact(target.Address, lineOfSight: false); }).ConfigureAwait(false);
                     reacted = await WaitFor(Reacted, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
                 }
                 await Task.Delay(300, ct).ConfigureAwait(false);

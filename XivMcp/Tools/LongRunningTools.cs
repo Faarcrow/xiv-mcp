@@ -385,7 +385,7 @@ internal static class LongRunningTools
         var busy = c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction] || c[ConditionFlag.Fishing]
                    || c[ConditionFlag.Mounted] || c[ConditionFlag.InFlight] || c[ConditionFlag.Diving] || c[ConditionFlag.Jumping]
                    || c[ConditionFlag.Casting] || c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51]
-                   || c[ConditionFlag.OccupiedInCutSceneEvent] || Navigation.PathRunning;
+                   || c[ConditionFlag.OccupiedInCutSceneEvent] || Navigation.Moving;
         var pos = Svc.Objects.LocalPlayer?.Position ?? default;
         return new GatherActivity(busy, waiting, pos.X, pos.Y, pos.Z);
     }

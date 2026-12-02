@@ -304,17 +304,16 @@ internal static class TradeTools
 
     private static bool InRange(Partner partner) => PositionOf(partner) is { } p && Game.DistanceToPlayer(p) <= TradeRange;
 
-    /// <summary>Walks up to the other player with vnavmesh, or asks the player to.</summary>
+    /// <summary>Walks up to the other player (a MappingTheRealm route), or asks the player to.</summary>
     private static async Task Approach(Partner partner, CancellationToken ct)
     {
         if (await Game.Run(() => InRange(partner)).ConfigureAwait(false)) return;
-        if (!await Game.Run(() => Navigation.VnavmeshLoaded).ConfigureAwait(false))
+        var address = await Game.Run(() => Svc.Objects.FirstOrDefault(o => o.EntityId == partner.EntityId)?.Address).ConfigureAwait(false)
+                      ?? throw new ToolException($"{partner.Name} is no longer nearby.");
+        if (!await NavigationTools.StepUpTo(address, TradeRange - 1.5f, ct).ConfigureAwait(false))
             throw new ToolException($"{partner.Name} is too far away to trade. Walk up to them first.");
-        await Game.Run(() => PositionOf(partner) is { } p ? Navigation.MoveCloseTo(p, TradeRange - 1.5f)
-                                                          : throw new ToolException($"{partner.Name} is no longer nearby.")).ConfigureAwait(false);
-        if (!await GameWindows.WaitFor(() => InRange(partner), TimeSpan.FromSeconds(30), ct).ConfigureAwait(false))
+        if (!await Game.Run(() => InRange(partner)).ConfigureAwait(false))
             throw new ToolException($"Could not get close enough to {partner.Name} to trade.");
-        await Game.Run(() => { Navigation.StopMoving(); return true; }).ConfigureAwait(false);
     }
 
     private static unsafe bool Request(uint entityId)

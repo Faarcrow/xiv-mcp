@@ -9,11 +9,12 @@ namespace XivMcp.Util;
 
 /// <summary>
 /// MappingTheRealm (Knightmore's travel plugin, which Questionable 16 moves with), through its IPC by name (its docs/IPC.md; the
-/// plugin has no license, so none of its code is copied): it plans a route across zones (aetherytes, the aethernet, zone doors,
-/// walking with vnavmesh) and moves the character into range of an NPC or object. Route calls return a task that ends when the
-/// travel is done or fails with MappingTheRealm's reason; one route runs at a time, and Stop only ends a route XIV MCP started.
-/// The calls use the shapes of API 6 (MappingTheRealm 1.0.0.13): every route ends with movement options, which have to be passed
-/// even when null, and the interactable routes take a range before them.
+/// plugin has no license, so none of its code is copied). Every move XIV MCP makes is one of its routes: it plans the way across and
+/// inside zones (aetherytes, the aethernet, zone doors, lifts, mount and flight by its own settings, walking with vnavmesh) and
+/// travels it. Route calls return a task that ends when the travel is done or fails with MappingTheRealm's reason; one route runs at
+/// a time, and Stop only ends a route XIV MCP started. The calls use the shapes of API 6 (MappingTheRealm 1.0.0.13): every route
+/// ends with movement options, which have to be passed even when null (null = its own settings), and the interactable routes take a
+/// range before them.
 /// </summary>
 internal static class MappingTheRealmBridge
 {
@@ -23,7 +24,7 @@ internal static class MappingTheRealmBridge
     private const int Api = 6;
 
     /// <summary>The range to stop in for an interactable: 0 is the game's own interaction range.</summary>
-    private const float InteractionRange = 0f;
+    public const float InteractionRange = 0f;
 
     public static bool Loaded => PluginCompat.IsLoaded(InternalName);
 
@@ -50,15 +51,28 @@ internal static class MappingTheRealmBridge
         }
     }
 
-    /// <summary>Into interaction range of an NPC or object (its base id) placed at <paramref name="position"/> in a zone.</summary>
-    public static Task ToInteractable(uint territory, Vector3 position, uint baseId, CancellationToken ct) =>
-        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint, float, Options?, Task>("MappingTheRealm.PathToInteractable")
-            .InvokeFunc(territory, position, baseId, InteractionRange, Options.FromSettings()), ct);
+    /// <summary>
+    /// Into <paramref name="range"/> of an NPC or object (its base id) in a zone (0: the game's interaction range; above 0: yalms to the
+    /// loaded object). With a position, the placement there; without one, MappingTheRealm looks the id up in the zone itself.
+    /// </summary>
+    public static Task ToInteractable(uint territory, Vector3? position, uint baseId, float range, CancellationToken ct) =>
+        position is { } at
+            ? Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint, float, object?, Task>("MappingTheRealm.PathToInteractable")
+                .InvokeFunc(territory, at, baseId, range, null), ct)
+            : Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, uint, float, object?, Task>("MappingTheRealm.PathToInteractableById")
+                .InvokeFunc(territory, baseId, range, null), ct);
 
-    /// <summary>Into interaction range of an NPC or object by its base id, wherever MappingTheRealm has it placed in the zone.</summary>
-    public static Task ToInteractable(uint territory, uint baseId, CancellationToken ct) =>
-        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, uint, float, Options?, Task>("MappingTheRealm.PathToInteractableById")
-            .InvokeFunc(territory, baseId, InteractionRange, Options.FromSettings()), ct);
+    /// <summary>
+    /// To reachable ground within <paramref name="radius"/> of a point in a zone; <paramref name="withHeight"/> false measures on the
+    /// ground only (map positions have no height).
+    /// </summary>
+    public static Task ToArea(uint territory, Vector3 centre, float radius, bool withHeight, CancellationToken ct) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, float, bool, object?, Task>("MappingTheRealm.PathToArea")
+            .InvokeFunc(territory, centre, radius, withHeight, null), ct);
+
+    /// <summary>To the nearest of these event objects, by route cost across every zone MappingTheRealm knows them in.</summary>
+    public static Task ToNearest(uint[] eventObjects, CancellationToken ct) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint[], object?, Task>("MappingTheRealm.PathToNearestEobj").InvokeFunc(eventObjects, null), ct);
 
     /// <summary>Ends the route XIV MCP started, if one runs. Framework thread.</summary>
     public static void Stop()
@@ -96,17 +110,4 @@ internal static class MappingTheRealmBridge
 
     public static ToolException Busy() =>
         new("MappingTheRealm is moving the character for another plugin (Questionable, say). Stop that first, then try again.");
-
-    /// <summary>
-    /// The per-route movement options of MappingTheRealm's IPC, with only the one XIV MCP sets; Dalamud hands it over by property name
-    /// (as JSON). A choice left null, or no options at all, follows MappingTheRealm's own settings.
-    /// </summary>
-    private sealed class Options
-    {
-        public bool? UseMount { get; init; }
-
-        /// <summary>No mount (and so no flight) when the player turned off "Ride a mount for longer walks" in /xivmcp.</summary>
-        public static Options? FromSettings() =>
-            Plugin.Instance?.Config.UseMountForWalks == false ? new Options { UseMount = false } : null;
-    }
 }

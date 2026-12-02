@@ -51,35 +51,9 @@ internal static partial class NavigationTools
 
         if (!await Game.Run(Here).ConfigureAwait(false))
         {
-            await TravelNear(new NpcSpot(0, place.Name, place.Territory, place.Map, place.Centre, false), steps, ct).ConfigureAwait(false);
-            if (!VnavmeshLoaded)
-                await GuideWalk(place.Territory, place.Centre, place.Name, place.Radius, Here, steps, ct).ConfigureAwait(false);
-            else
-            {
-                await WaitForMesh(ct).ConfigureAwait(false);
-                // The centre is often out on the water: walk to the nearest ground, and stop as soon as the line can be cast.
-                // Cloud-sea spots (the Churning Mists, the Sea of Clouds) have their centre over the void, far from the island edge
-                // and at another height: widen the search before falling back to the centre, where nobody can land.
-                var target = await Game.Run(() =>
-                {
-                    foreach (var (radius, height) in new[] { (place.Radius, 60f), (place.Radius * 2, 300f), (place.Radius * 4, 600f) })
-                        if (Ipc<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPointReachable", place.Centre with { Y = PlayerHeight() }, radius, height) is { } ground)
-                            return ground;
-                    return place.Centre;
-                }).ConfigureAwait(false);
-                if (!await StartPath(target, 2f, steps, ct).ConfigureAwait(false))
-                    throw new ToolException($"vnavmesh could not find a path to {place.Name}.");
-                steps.Add($"vnavmesh: walking to {place.Name}.");
-                phase = $"walking to {place.Name}";
-                await Task.Delay(500, ct).ConfigureAwait(false);
-                while (await Game.Run(() => PathRunning).ConfigureAwait(false))
-                {
-                    if (await Game.Run(() => AtSpot(place)).ConfigureAwait(false)) break;
-                    await Task.Delay(250, ct).ConfigureAwait(false);
-                }
-                await Game.Run(() => { StopMoving(); return true; }).ConfigureAwait(false);
-                await LandNear(target, steps, ct).ConfigureAwait(false);
-            }
+            await TravelToArea(place.Territory, place.Centre, place.Radius, place.Name, steps, ct, Here).ConfigureAwait(false);
+            if (VnavmeshLoaded)
+                await LandNear(await Game.Run(() => Svc.Objects.LocalPlayer?.Position ?? place.Centre).ConfigureAwait(false), steps, ct).ConfigureAwait(false);
         }
 
         // Near the spot but not at the water: find the shore and walk to it, facing the water.

@@ -24,17 +24,18 @@ public sealed record ToolRequirement(string PluginId, Need Need, string Purpose,
 
 /// <summary>
 /// Which of XIV MCP's tools use other plugins. Integration tools (<see cref="IntegrationCatalog"/>) need their plugin. Core tools work
-/// without any plugin: <see cref="Core"/> lists the plugins that do a part for them (walking, travel, finding vendors), and what
+/// without any plugin: <see cref="Core"/> lists the plugins that do a part for them (travel, finding vendors), and what
 /// XIV MCP does instead when one is missing, usually asking the player and waiting. Generated into the docs, so keep the format.
 /// </summary>
 public static class ToolRequirements
 {
     private const Need I = Need.Improves;
 
-    private const string Walk = "Walks there for you.";
-    private const string WalkWithout = "XIV MCP puts a flag on your map and waits while you walk there.";
-    private const string Teleport = "Teleports you to the right zone.";
-    private const string TeleportWithout = "XIV MCP tells you which aetheryte to teleport to, and waits until you are there.";
+    /// <summary>Every trip XIV MCP makes, for the tools that take the player somewhere (MappingTheRealm walks on vnavmesh).</summary>
+    public static ToolRequirement Route { get; } = new("MappingTheRealm", I,
+        "Takes you there: plans the whole way across and inside zones (aetherytes, the aethernet, zone doors) and travels it.",
+        "XIV MCP puts a flag on your map and waits while you go there.");
+
     private const string Undercut = "Undercuts with its settings (amount, rounding, minimum).";
     private const string UndercutWithout = "XIV MCP undercuts by 1 gil.";
 
@@ -42,23 +43,21 @@ public static class ToolRequirements
     {
         ["navigate_to"] =
         [
-            new("vnavmesh", I, Walk, WalkWithout),
-            new("Lifestream", I, "Teleports you, takes the aethernet, and enters your house, apartment, inn room or workshop.",
-                "XIV MCP tells you where to teleport, which aethernet shard to take or which place to enter, and waits until you are there."),
+            Route,
+            new("Lifestream", I, "Takes you into your house, apartment, inn room or workshop.",
+                "XIV MCP asks you to go in, and waits until you are there."),
         ],
         ["buy_item"] =
         [
             new("ItemVendorLocation", I, "Finds the vendors that sell the item, their prices and where they stand.",
                 "XIV MCP asks you to open a vendor's shop yourself, then buys from it."),
-            new("vnavmesh", I, Walk, WalkWithout),
-            new("Lifestream", I, Teleport, TeleportWithout),
+            Route,
         ],
         ["turn_in_collectables"] =
         [
             new("ItemVendorLocation", I, "Finds where a Collectable Appraiser stands.",
                 "XIV MCP asks you to go to an appraiser, and waits until you are next to one."),
-            new("vnavmesh", I, Walk, WalkWithout),
-            new("Lifestream", I, Teleport, TeleportWithout),
+            Route,
         ],
         ["visit_world"] =
         [

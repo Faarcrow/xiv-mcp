@@ -45,66 +45,6 @@ internal static partial class NavigationTools
         return (Coord(p.X, map.OffsetX), Coord(p.Z, map.OffsetY));
     }
 
-    /// <summary>Travels to an NPC and walks up to it. Returns where it ended up.</summary>
-    internal static async Task<object> GoToNpc(NpcSpot spot, List<string> steps, CancellationToken ct)
-    {
-        await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
-        await WaitOutCasts(ct).ConfigureAwait(false);
-        if (await RouteWithMappingTheRealm(spot, steps, ct).ConfigureAwait(false) is { } routed) return routed;
-        // Map positions have no height: the nearest shard (or the spot the player stands at) can be on a level the NPC can't be
-        // walked to from. Then travel once more, by another aetheryte or shard.
-        var tried = new HashSet<uint>();
-        var unreachable = new HashSet<uint>();
-        try
-        {
-            return await GoToNpcOnce(spot, steps, retry: false, tried, unreachable, ct).ConfigureAwait(false);
-        }
-        catch (ToolException ex) when (ex.Message.Contains("runs into an obstacle", StringComparison.Ordinal) ||
-                                       ex.Message.StartsWith("vnavmesh could not find a path", StringComparison.Ordinal))
-        {
-            steps.Add($"{ex.Message} Travelling there by another aetheryte or shard.");
-            return await GoToNpcOnce(spot, steps, retry: true, tried, unreachable, ct).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>
-    /// Has MappingTheRealm take the character into range of the NPC when it is installed: it plans the whole route (aetherytes, the
-    /// aethernet, zone doors, walking). Null when it is not installed or its route failed: XIV MCP's own travel takes over then. The
-    /// last step up to the NPC is XIV MCP's, as with its own travel.
-    /// </summary>
-    private static async Task<object?> RouteWithMappingTheRealm(NpcSpot spot, List<string> steps, CancellationToken ct)
-    {
-        var (available, busy) = await Game.Run(() => (MappingTheRealmBridge.Available, MappingTheRealmBridge.IsPathing)).ConfigureAwait(false);
-        if (!available) return null;
-        if (busy) throw MappingTheRealmBridge.Busy();
-        // A window that holds the character (a shop, the retainer list) keeps any route from starting.
-        if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false) && await Recovery.Run(ct).ConfigureAwait(false) is { } freed)
-            steps.AddRange(freed.Actions);
-        phase = $"MappingTheRealm: travelling to {spot.Name}";
-        try
-        {
-            // Map coordinates carry no height: then MappingTheRealm finds the NPC's placement in the zone itself.
-            if (spot.ExactHeight) await MappingTheRealmBridge.ToInteractable(spot.Territory, spot.Position, spot.NpcId, ct).ConfigureAwait(false);
-            else await MappingTheRealmBridge.ToInteractable(spot.Territory, spot.NpcId, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw new ToolException($"MappingTheRealm's route to {spot.Name} was stopped.");
-        }
-        catch (Exception ex)
-        {
-            steps.Add($"MappingTheRealm could not take you to {spot.Name} ({MappingTheRealmBridge.Reason(ex)}); XIV MCP travels there itself.");
-            return null;
-        }
-        steps.Add($"MappingTheRealm took you to {spot.Name}.");
-        return await WalkTo(spot.Name, o => o.BaseId == spot.NpcId, steps, ct).ConfigureAwait(false)
-               ?? throw new ToolException($"You are where {spot.Name} should be, but the NPC is not there (it may only appear during a quest or event).");
-    }
-
     private static async Task<object> GoToNpcOnce(NpcSpot spot, List<string> steps, bool retry, HashSet<uint> tried, HashSet<uint> unreachable,
                                                   CancellationToken ct)
     {

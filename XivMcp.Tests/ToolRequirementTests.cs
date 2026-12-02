@@ -53,11 +53,10 @@ public class ToolRequirementTests
     }
 
     [Fact]
-    public void Navigation_needs_walking_and_travel()
+    public void Navigation_travels_with_mappingtherealm_and_enters_homes_with_lifestream()
     {
         var needs = ToolRequirements.For("navigate_to").Select(r => r.PluginId).ToList();
-        Assert.Contains("vnavmesh", needs);
-        Assert.Contains("Lifestream", needs);
+        Assert.Equal(["MappingTheRealm", "Lifestream"], needs);
     }
 
     [Fact]

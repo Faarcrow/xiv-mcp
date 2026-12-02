@@ -545,13 +545,9 @@ internal static class ShopTools
                         await Game.Run(() => InteractionTools.Interact(npc.Address, lineOfSight: false)).ConfigureAwait(false);
                         steps.Add($"No answer; talking to {offer.Npc} again without the line-of-sight check.");
                     }
-                    else if (await Game.Run(() => Navigation.VnavmeshLoaded).ConfigureAwait(false))
+                    else if (await NavigationTools.StepUpTo(npc.Address, 1.2f, ct).ConfigureAwait(false))
                     {
-                        await Game.Run(() => Navigation.MoveCloseTo(npc.Position, 1.2f)).ConfigureAwait(false);
-                        var walkUntil = DateTime.UtcNow.AddSeconds(8);
-                        while (DateTime.UtcNow < walkUntil && await Game.Run(() => Navigation.PathRunning).ConfigureAwait(false))
-                            await Task.Delay(150, ct).ConfigureAwait(false);
-                        await Game.Run(() => { Navigation.StopMoving(); return InteractionTools.Interact(npc.Address, lineOfSight: false); }).ConfigureAwait(false);
+                        await Game.Run(() => InteractionTools.Interact(npc.Address, lineOfSight: false)).ConfigureAwait(false);
                         steps.Add($"Stepped up to {offer.Npc} and talked again.");
                     }
                     else attempts = 3;

@@ -14,8 +14,9 @@ using static XivMcp.Util.Navigation;
 namespace XivMcp.Tools;
 
 /// <summary>
-/// Navigating the character to a summoning bell, the FC chest, the workshop, the inn or a property. Walking uses vnavmesh and
-/// travel uses Lifestream when they are installed; without them the player is shown the way and XIV MCP waits (NavigationTools.Guided).
+/// navigate_to and its destinations: summoning bell, FC chest, workshop, inn, properties, objects, NPCs and fishing spots. Moving is a
+/// MappingTheRealm route (NavigationTools.Route); going into the inn room or a house is Lifestream's. Without them the player is shown
+/// the way and XIV MCP waits (NavigationTools.Guided).
 /// </summary>
 internal static partial class NavigationTools
 {
@@ -37,13 +38,18 @@ internal static partial class NavigationTools
         yield return new McpTool
         {
             Name = "navigate_to",
-            Description = "Gets the character to a destination. Walking and travel are automatic when the player has navigation plugins; " +
-                          "otherwise XIV MCP shows the player the way and waits: it puts the flag on the map and asks them to walk, names the " +
-                          "aetheryte to teleport to, or asks them to enter the inn room or house. Tell the player when that happens. Destinations: " +
-                          "summoning_bell (nearby one, otherwise the preferred bell location from /xivmcp, falling back to the inn), company_chest (FC " +
-                          "house, or its workshop if the chest stands there), workshop (FC workshop, walks to the voyage control panel), inn, home, fc_house, apartment, object (by name in the " +
-                          "current zone), npc (an NPC anywhere in the world by name, from the game data: travels to its zone and walks up to it; with MappingTheRealm installed, it plans the whole route, and XIV MCP's own travel takes over when its route fails), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels there and walks to the water until Cast can be used, as a Fisher). In zones whose aethernet the game's aetheryte list leaves out (the Firmament, the Cosmic Exploration zones) it takes that aethernet when it is shorter than walking, and it reaches the Firmament from the Foundation aetheryte. Waits until arrived and returns the steps taken; then use interact_with_object. Fails with the reason and the steps so far when it can't get there or times out (a job then waits). " +
-                          "stop_navigation aborts. Teleports cost gil as usual. Requires 'Game & navigation' in /xivmcp.",
+            Description = "Gets the character to a destination. Every trip is a MappingTheRealm route when it is installed: it plans the way " +
+                          "across and inside zones (aetherytes, the aethernet, zone doors, lifts) and mounts and flies by its own settings. Going " +
+                          "into the inn room, a house, the apartment or the workshop uses Lifestream. Without them, XIV MCP shows the player the way " +
+                          "and waits: it puts the flag on the map and asks them to go there, or to enter the inn room or house. Tell the player " +
+                          "when that happens. Destinations: summoning_bell (nearby one, otherwise the preferred bell location from /xivmcp, falling " +
+                          "back to the inn), company_chest (FC house, or its workshop if the chest stands there), workshop (FC workshop, the voyage " +
+                          "control panel), inn, home, fc_house, apartment, object (by name, loaded in the current zone), npc (an NPC anywhere in the " +
+                          "world by name, from the game data), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels there and " +
+                          "walks to the water until Cast can be used, as a Fisher). Waits until arrived and returns the steps taken; then use " +
+                          "interact_with_object. Fails with the reason (MappingTheRealm's, when its route fails) and the steps so far when it can't " +
+                          "get there or times out (a job then waits). stop_navigation aborts. Teleports cost gil as usual. Requires 'Game & " +
+                          "navigation' in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -105,21 +111,21 @@ internal static partial class NavigationTools
         yield return new McpTool
         {
             Name = "get_navigation_status",
-            Description = "Whether walking (pathfinding) and travel (teleports, housing) are automatic or done by the player following XIV MCP's " +
-                          "directions, whether something is moving the character right now, and the phase of a running navigate_to (for example " +
-                          "\"waiting for you to walk to Summoning Bell\"). Only the navigation plugins the player has installed are listed.",
+            Description = "Whether travel (MappingTheRealm) and entering homes (Lifestream) are automatic or done by the player following XIV " +
+                          "MCP's directions, whether something is moving the character right now, and the phase of a running navigate_to (for " +
+                          "example \"waiting for you to walk to Summoning Bell\"). Only the navigation plugins the player has installed are listed.",
             Handler = (_, _) => Game.Run<object?>(() =>
             {
                 // Plugins that aren't installed are left out, so the assistant doesn't learn about (and suggest) them.
                 var plugins = new Dictionary<string, object?>();
+                if (MappingTheRealmBridge.Loaded)
+                    plugins["MappingTheRealm"] = new { ready = MappingTheRealmBridge.Available, moving = MappingTheRealmBridge.IsPathing };
                 if (VnavmeshLoaded) plugins["vnavmesh"] = new { meshReady = SafeBool(() => NavReady), moving = SafeBool(() => PathRunning) };
                 if (LifestreamLoaded) plugins["Lifestream"] = new { busy = SafeBool(() => LifestreamBusy) };
-                if (MappingTheRealmBridge.Loaded)
-                    plugins["MappingTheRealm"] = new { routesToNpcs = MappingTheRealmBridge.Available, moving = MappingTheRealmBridge.IsPathing };
                 return new
                 {
-                    walking = VnavmeshLoaded ? "automatic" : "the player walks to the map flag",
-                    travel = LifestreamLoaded ? "automatic" : "the player teleports or enters the place",
+                    travel = MappingTheRealmBridge.Available ? "automatic (MappingTheRealm)" : "the player goes to the map flag",
+                    enteringHomes = LifestreamLoaded ? "automatic (Lifestream)" : "the player enters the inn room or house",
                     plugins,
                     navigation = running is null ? "idle" : phase,
                     preferredBellLocation = config.PreferredBellLocation,
@@ -303,96 +309,6 @@ internal static partial class NavigationTools
             if (DateTime.UtcNow > deadline) return null;
             await Task.Delay(500, ct).ConfigureAwait(false);
         }
-    }
-
-    /// <summary>Finds the nearest matching object in the zone and walks to it with vnavmesh. Null if there is none.</summary>
-    internal static async Task<object?> WalkTo(string label, Func<IGameObject, bool> match, List<string> steps, CancellationToken ct)
-    {
-        var target = await Game.RunLoggedIn(() =>
-        {
-            var self = Svc.Objects.LocalPlayer!;
-            return Svc.Objects.Where(o => o.IsTargetable && o.Address != self.Address && match(o))
-                .Select(o => (o.Name.TextValue, o.Position, Distance: Vector3.Distance(o.Position, self.Position)))
-                .Where(x => x.Distance <= LocalSearchRange)
-                .OrderBy(x => x.Distance)
-                .Select(x => ((string Name, Vector3 Position, float Distance)?)x)
-                .FirstOrDefault();
-        }).ConfigureAwait(false);
-        if (target is not { } t) return null;
-
-        if (t.Distance > ArriveRange + 0.5f && !VnavmeshLoaded)
-        {
-            // No pathfinding: flag it and wait until the player is next to it.
-            var territory = await Game.Run(() => Svc.ClientState.TerritoryType).ConfigureAwait(false);
-            await GuideWalk(territory, t.Position, t.Name, ArriveRange + 1,
-                () => Svc.Objects.Any(o => match(o) && Game.DistanceToPlayer(o.Position) <= ArriveRange + 1), steps, ct).ConfigureAwait(false);
-        }
-        else if (t.Distance > ArriveRange + 0.5f)
-        {
-            phase = $"waiting for the navmesh ({label})";
-            var waited = DateTime.UtcNow;
-            while (!await Game.Run(() => NavReady).ConfigureAwait(false))
-            {
-                if (DateTime.UtcNow - waited > TimeSpan.FromSeconds(90)) throw new ToolException("vnavmesh did not finish building the navmesh for this zone.");
-                await Task.Delay(500, ct).ConfigureAwait(false);
-            }
-            // NPCs often stand behind a counter: walk to the nearest reachable point next to them, not into the counter.
-            var goal = await Game.Run(() =>
-                Ipc<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPointReachable", t.Position, TalkRange - 1, 5f) ?? t.Position).ConfigureAwait(false);
-            // Right after a teleport vnavmesh can still hold the old zone's mesh (or start loading the new one a moment later):
-            // the path then never starts. Wait until it runs, else wait for the mesh again and ask once more.
-            var started = false;
-            for (var attempt = 0; attempt < 3 && !started; attempt++)
-            {
-                if (attempt > 0)
-                {
-                    steps.Add("vnavmesh did not start the path; waiting for the navmesh and trying again.");
-                    var again = DateTime.UtcNow;
-                    await Task.Delay(1500, ct).ConfigureAwait(false);
-                    while (!await Game.Run(() => NavReady).ConfigureAwait(false))
-                    {
-                        if (DateTime.UtcNow - again > TimeSpan.FromSeconds(90)) throw new ToolException("vnavmesh did not finish building the navmesh for this zone.");
-                        await Task.Delay(500, ct).ConfigureAwait(false);
-                    }
-                    goal = await Game.Run(() =>
-                        Ipc<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPointReachable", t.Position, TalkRange - 1, 5f) ?? t.Position).ConfigureAwait(false);
-                }
-                if (!await StartPath(goal, ArriveRange, steps, ct).ConfigureAwait(false)) continue;
-                var until = DateTime.UtcNow.AddSeconds(5);
-                while (!(started = await Game.Run(() => PathRunning).ConfigureAwait(false)) && DateTime.UtcNow < until)
-                    await Task.Delay(200, ct).ConfigureAwait(false);
-            }
-            if (!started) throw new ToolException($"vnavmesh could not start a path to {t.Name}.");
-            steps.Add($"vnavmesh: walking to {t.Name} ({t.Distance:0.#} yalms).");
-            phase = $"walking to {t.Name}";
-            var approach = new Maps.Approach(TimeSpan.FromSeconds(3));
-            while (await Game.Run(() => PathRunning).ConfigureAwait(false))
-            {
-                // Running into a wall keeps the path "running" without getting any closer: stop then. Only judge while walking
-                // (computing the path takes a moment before the character moves).
-                if (!await Game.Run(() => PathWalking).ConfigureAwait(false))
-                {
-                    approach = new Maps.Approach(TimeSpan.FromSeconds(3));
-                    await Task.Delay(250, ct).ConfigureAwait(false);
-                    continue;
-                }
-                var (distance, left) = await Game.Run(() => (Game.DistanceToPlayer(t.Position) ?? float.MaxValue,
-                    Svc.Objects.LocalPlayer is { } p ? PathLeft(p.Position) : null)).ConfigureAwait(false);
-                if (approach.Stalled(left ?? distance, DateTime.UtcNow))
-                {
-                    await Game.Run(() => { StopMoving(); return true; }).ConfigureAwait(false);
-                    steps.Add($"vnavmesh: stopped, no longer getting closer ({distance:0.#} yalms away).");
-                    break;
-                }
-                await Task.Delay(250, ct).ConfigureAwait(false);
-            }
-        }
-
-        await GetOffMount(steps, ct).ConfigureAwait(false);
-        var final = await Game.Run(() => Svc.Objects.LocalPlayer is { } p ? Vector3.Distance(p.Position, t.Position) : float.MaxValue).ConfigureAwait(false);
-        if (final > TalkRange) throw new ToolException($"Stopped {final:0.#} yalms from {t.Name}; the path may be blocked.");
-        steps.Add($"At {t.Name} ({final:0.#} yalms).");
-        return new { name = t.Name, distance = MathF.Round(final, 1), zone = await Game.Run(ZoneName).ConfigureAwait(false), next = $"interact_with_object \"{t.Name}\"" };
     }
 
     // ------------------------------------------------------------------ helpers

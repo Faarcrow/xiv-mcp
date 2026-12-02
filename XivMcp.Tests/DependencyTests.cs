@@ -148,7 +148,7 @@ public class DependencyTests
     [Fact]
     public void A_core_tool_without_its_helper_plugins_still_works_and_says_what_changes()
     {
-        var status = new World().With("vnavmesh", "1.0").Check(BuiltInDep("navigate_to"));
+        var status = new World().With("MappingTheRealm", "1.0").Check(BuiltInDep("navigate_to"));
         Assert.Equal(DependencyState.Ok, status.State);
         Assert.False(status.IsError);
         var lifestream = Assert.Single(status.Install);
@@ -159,7 +159,7 @@ public class DependencyTests
 
     [Fact]
     public void A_core_tool_with_its_helper_plugins_has_nothing_to_install() =>
-        Assert.Empty(new World().With("vnavmesh", "1.0").With("Lifestream", "2.0").Check(BuiltInDep("navigate_to")).Install);
+        Assert.Empty(new World().With("MappingTheRealm", "1.0").With("Lifestream", "2.0").Check(BuiltInDep("navigate_to")).Install);
 
     [Fact]
     public void Plugins_that_only_improve_a_tool_are_hints_not_errors()
