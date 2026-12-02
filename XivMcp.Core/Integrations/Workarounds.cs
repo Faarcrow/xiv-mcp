@@ -56,7 +56,7 @@ public static class QuestionableWorkarounds
     // travel), also two that shut each other out for good (QuestLock both ways: the Qitari's Third Stela, A Famine for Fishmen or
     // A Feast for Fishmen). PreviewDailies lists both among its RankUps.
     public static readonly Workaround LeaveStoryChoice = new("leave_story_choice",
-        "Before Do dailies runs a society whose open story quests include a choice between quests that shut each other out, such as the Qitari stelae, takes you to each giver in turn until you take one, and has Questionable do that quest first.",
+        "Before Do dailies runs a society whose open story quests include a choice between quests that shut each other out, such as the Qitari stelae, or as it turns to one during the run, takes you to each giver in turn until you take one, and has Questionable do that quest first.",
         "Do dailies takes the quest of whichever giver is nearer, a permanent story choice.",
         "16.0.0.8");
 

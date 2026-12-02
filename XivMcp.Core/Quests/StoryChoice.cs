@@ -12,6 +12,14 @@ public static class StoryChoice
 {
     public static bool Exclusive(QuestInfo a, QuestInfo b) => a.Id != b.Id && (a.Locks.Contains(b.Id) || b.Locks.Contains(a.Id));
 
+    /// <summary>
+    /// The choice a story quest is part of: the quest and those its QuestLock names, when they shut each other out (empty when it is
+    /// part of none). Repeatable quests (dailies) never are a choice.
+    /// </summary>
+    public static IReadOnlyList<QuestInfo> ChoiceOf(QuestInfo quest, System.Func<uint, QuestInfo?> find) =>
+        quest.Repeatable ? []
+            : Groups([quest, .. quest.Locks.Select(find).OfType<QuestInfo>()]).FirstOrDefault(g => g.Any(q => q.Id == quest.Id)) ?? [];
+
     /// <summary>The groups of quests among <paramref name="quests"/> that shut each other out, each in the order given (two or more).</summary>
     public static IReadOnlyList<IReadOnlyList<QuestInfo>> Groups(IEnumerable<QuestInfo> quests)
     {

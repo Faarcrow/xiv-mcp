@@ -108,18 +108,13 @@ internal static partial class QuestionableTools
     /// <summary>
     /// do_quests with 'tribes': starts Do dailies and watches it until it finishes. Its result covers only its last start, so the
     /// results of the job's runs (a stop by the player pauses the job, and resuming starts Do dailies again) are added up in the job
-    /// step's memory (<see cref="DailiesTally"/>), with each society's reputation from the first run.
+    /// step's memory (<see cref="DailiesTally"/>), with each society's reputation from the first run. A story choice that opens during
+    /// the run (a rank-up on the way makes one ready) is not left to Do dailies either: Questionable is stopped as it turns to one of
+    /// its quests, before it travels or talks, and Do dailies starts again after the player has chosen.
     /// </summary>
     private static async Task<object> RunDailies(IReadOnlyList<Tribe> tribes, TimeSpan timeout, WorkaroundLog workarounds, StoryWatch? story,
                                                  CancellationToken ct)
     {
-        // A story choice is the player's, made first: Do dailies would take the nearer giver's. Questionable then does the quest taken
-        // (its story watched as asked), so the other is shut out before Do dailies runs. No time limit counts the player's choice.
-        foreach (var choice in await Game.Run(() => Choices(Preview(tribes))).ConfigureAwait(false))
-        {
-            var taken = await OfferChoice(choice, workarounds, ct).ConfigureAwait(false);
-            await Run(() => Finished(taken) ? Array.Empty<QuestInfo>() : new[] { taken }, timeout, workarounds, story, ct).ConfigureAwait(false);
-        }
         var until = DateTime.UtcNow + timeout;
         var memory = JobManager.Instance?.StepMemory(ToolName, lend: false);
         var tally = DailiesTally.FromJson(memory?["dailies"] as JsonObject);
@@ -127,7 +122,23 @@ internal static partial class QuestionableTools
         void Save() => JobManager.Instance?.SetStepMemory(ToolName, new JsonObject { ["dailies"] = tally.ToJson(), ["reputation"] = before.DeepClone() });
         Save();
         var look = new RunLook(workarounds);
-        var counted = false;
+        var counted = true;
+        // Set from Questionable's step changes (framework thread): the choice Do dailies turned to.
+        IReadOnlyList<QuestInfo>? choiceAhead = null;
+        var running = false;
+        using var stepWatch = await Game.Run(() => QuestionableBridge.OnStepChanged((quest, _, _) =>
+        {
+            try
+            {
+                if (!running || choiceAhead is not null || !ushort.TryParse(quest, out var number) || QuestByNumber(number) is not { } q) return;
+                var choice = StoryChoice.ChoiceOf(q, Find);
+                if (choice.Count < 2 || choice.Any(c => IsAccepted(c) || IsComplete(c.Id))) return;
+                choiceAhead = choice;
+                Svc.Log.Information($"[MCP] Do dailies turned to {q.Name}, one of a story choice ({Join(choice.Select(c => c.Name), "or")}): stopping it.");
+                Svc.Framework.RunOnTick(() => QuestionableBridge.Stop());
+            }
+            catch (Exception ex) { Svc.Log.Debug($"[MCP] Questionable's step: {ex.Message}"); }
+        })).ConfigureAwait(false);
 
         async Task<DailiesOutcome?> Count()
         {
@@ -138,35 +149,62 @@ internal static partial class QuestionableTools
             return outcome;
         }
 
-        if (story is not null) until += await story.WaitOutAsync(ct).ConfigureAwait(false);
-        await HandOver(ct).ConfigureAwait(false);
-        await Game.Run(() =>
-        {
-            if (IsRunning()) throw new ToolException("Questionable is already running. stop_questing stops it.");
-            if (!QuestionableBridge.StartDailies(tribes.Select(t => t.Id)))
-                throw new ToolException("Questionable did not start Do dailies. Its chat says why (another run, or a society it does not know).");
-            return true;
-        }).ConfigureAwait(false);
         try
         {
             while (true)
             {
-                ct.ThrowIfCancellationRequested();
-                if (DateTime.UtcNow > until) throw new ToolException($"Do dailies was not done after {timeout.TotalMinutes:0} minutes.{Summary(tally)}");
-                await Task.Delay(LookEvery, ct).ConfigureAwait(false);
-                if (story?.PlayerInStory == true) until += LookEvery;
-                var now = await Game.Run(ReadLook).ConfigureAwait(false);
-                var on = await Game.Run(() => QuestName(now.Current) ?? "Do dailies").ConfigureAwait(false);
-                var verdict = await look.Judge(now, on).ConfigureAwait(false);
-                if (verdict == QuestionableStopAction.Wait) continue;
-                if (await Count().ConfigureAwait(false) is { Finished: true })
-                    return await Game.Run(() => DailiesResult(tribes, tally, before, workarounds)).ConfigureAwait(false);
-                if (verdict == QuestionableStopAction.Pause) throw PlayerStopped(on, ct);
-                throw new ToolException(await Game.Run(() => StoppedOnItsOwn(on, now.StopKind)).ConfigureAwait(false) + Summary(tally));
+                // A story choice is the player's, made first: Do dailies would take the nearer giver's. Questionable then does the quest
+                // taken (its story watched as asked), so the other is shut out before Do dailies runs. No time limit counts the choice.
+                var choosing = DateTime.UtcNow;
+                foreach (var choice in await Game.Run(() => Choices(Preview(tribes))).ConfigureAwait(false))
+                {
+                    var taken = await OfferChoice(choice, workarounds, ct).ConfigureAwait(false);
+                    await Run(() => Finished(taken) ? Array.Empty<QuestInfo>() : new[] { taken }, timeout, workarounds, story, ct).ConfigureAwait(false);
+                }
+                until += DateTime.UtcNow - choosing;
+
+                if (story is not null) until += await story.WaitOutAsync(ct).ConfigureAwait(false);
+                await HandOver(ct).ConfigureAwait(false);
+                await Game.Run(() =>
+                {
+                    if (IsRunning()) throw new ToolException("Questionable is already running. stop_questing stops it.");
+                    choiceAhead = null;
+                    if (!QuestionableBridge.StartDailies(tribes.Select(t => t.Id)))
+                        throw new ToolException("Questionable did not start Do dailies. Its chat says why (another run, or a society it does not know).");
+                    running = true;
+                    counted = false;
+                    return true;
+                }).ConfigureAwait(false);
+                look.NewRound();
+                while (true)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (DateTime.UtcNow > until) throw new ToolException($"Do dailies was not done after {timeout.TotalMinutes:0} minutes.{Summary(tally)}");
+                    await Task.Delay(LookEvery, ct).ConfigureAwait(false);
+                    if (story?.PlayerInStory == true) until += LookEvery;
+                    var now = await Game.Run(ReadLook).ConfigureAwait(false);
+                    // Stopped for a story choice: once it has stopped, its result counts, and the next start offers the choice.
+                    if (await Game.Run(() => choiceAhead).ConfigureAwait(false) is not null)
+                    {
+                        if (now.Running) continue;
+                        running = false;
+                        await Count().ConfigureAwait(false);
+                        break;
+                    }
+                    var on = await Game.Run(() => QuestName(now.Current) ?? "Do dailies").ConfigureAwait(false);
+                    var verdict = await look.Judge(now, on).ConfigureAwait(false);
+                    if (verdict == QuestionableStopAction.Wait) continue;
+                    running = false;
+                    if (await Count().ConfigureAwait(false) is { Finished: true })
+                        return await Game.Run(() => DailiesResult(tribes, tally, before, workarounds)).ConfigureAwait(false);
+                    if (verdict == QuestionableStopAction.Pause) throw PlayerStopped(on, ct);
+                    throw new ToolException(await Game.Run(() => StoppedOnItsOwn(on, now.StopKind)).ConfigureAwait(false) + Summary(tally));
+                }
             }
         }
         finally
         {
+            running = false;
             await StopAfterFight(CancellationToken.None).ConfigureAwait(false);
             // Stopped by stop_questing, cancel_job or a timeout: Questionable's result for this run is there once it stopped.
             if (!counted) await Count().ConfigureAwait(false);

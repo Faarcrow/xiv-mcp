@@ -96,4 +96,21 @@ public class StoryChoiceTests
         Assert.Empty(StoryChoice.Groups([Q(1), Q(2), Q(5, 9)]));
         Assert.False(StoryChoice.Exclusive(Q(2, 2), Q(2, 2)));
     }
+
+    [Fact]
+    public void The_quest_do_dailies_turns_to_brings_its_choice_with_it()
+    {
+        // Mid-run, after a rank-up: Do dailies turns to one of the two, and the other comes from its QuestLock.
+        var quests = new[] { Q(2, 3), Q(3, 2) }.ToDictionary(q => q.Id);
+        var choice = StoryChoice.ChoiceOf(Q(2, 3), id => quests.GetValueOrDefault(id));
+        Assert.Equal([65538u, 65539u], choice.Select(q => q.Id));
+    }
+
+    [Fact]
+    public void A_daily_or_a_quest_without_a_lock_is_no_choice()
+    {
+        Assert.Empty(StoryChoice.ChoiceOf(Q(1), _ => null));
+        Assert.Empty(StoryChoice.ChoiceOf(Q(2, 3) with { Repeatable = true }, _ => Q(3, 2)));
+        Assert.Empty(StoryChoice.ChoiceOf(Q(2, 3), _ => null));
+    }
 }
