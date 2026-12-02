@@ -164,7 +164,7 @@ internal static class FashionTools
                   "type": "object",
                   "properties": {
                     "items": { "type": "array", "items": { "type": ["string", "integer"] }, "description": "Gear to put on first (names or ids)." },
-                    "left_ring": { "type": ["string", "integer"], "description": "A ring to put on the left hand in particular (a week's ring hint is for one hand). Rings in 'items' go on the right hand first." },
+                    "left_ring": { "type": ["string", "integer"], "description": "A ring to put on the left hand in particular (a week's ring hint is for one hand). With it, rings in 'items' go on the right hand." },
                     "use_vip_card": { "type": "boolean", "description": "Use a Gold Saucer VIP Card right before presenting (default: the setting in /xivmcp, on unless turned off)." }
                   }
                 }
@@ -325,9 +325,9 @@ internal static class FashionTools
         if (judging)
         {
             // A week's ring hint is for one hand: the site's piece for the left ring goes on the left hand.
-            bool Left(PieceState p) => p.Piece.Slot.Trim().Equals("left_ring", StringComparison.OrdinalIgnoreCase);
-            var present = new JsonObject { ["items"] = new JsonArray(pieces.Where(p => !Left(p)).Select(p => (JsonNode)p.ItemId).ToArray()) };
-            if (pieces.FirstOrDefault(Left) is { } left) present["left_ring"] = left.ItemId;
+            var (items, left) = GearSlots.SplitLeftRing(pieces.Select(p => (p.Piece.Slot, p.ItemId)));
+            var present = new JsonObject { ["items"] = new JsonArray(items.Select(id => (JsonNode)id).ToArray()) };
+            if (left is { } leftRing) present["left_ring"] = leftRing;
             Add("present_fashion_report", present, "Puts on the outfit, presents it to the Masked Rose, and throws away cheap pieces it bought");
         }
         if (steps.Count == 0) throw new ToolException("Nothing to do: judging is closed (Friday to the Tuesday reset) and you have everything already.");
@@ -447,7 +447,7 @@ internal static class FashionTools
     /// Puts on an item; <paramref name="copies"/> is how many of it should be worn afterwards (2 for a ring named twice). Waits for
     /// the server to confirm the earlier inventory change first: a move sent while one is pending is dropped by the game.
     /// </summary>
-    private static async Task<object> Equip(string query, CancellationToken ct, int copies = 1, int? into = null)
+    private static async Task<object> Equip(string query, CancellationToken ct, int copies = 1, int? into = null, bool outfitHasLeftRing = false)
     {
         // Right after a job change the game drops gear moves (e.g. the first piece after switch_gearset): try again after a moment.
         int? slot = null;
@@ -455,10 +455,10 @@ internal static class FashionTools
         {
             if (!await InventoryActionTools.WaitForNoPendingOperation(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
                 throw new ToolException("The game is still busy with an earlier inventory change.");
-            var (itemId, name, target, wanted) = await Game.RunLoggedIn(() => PrepareEquip(query, copies, into)).ConfigureAwait(false);
+            var (itemId, name, target, wanted, hand) = await Game.RunLoggedIn(() => PrepareEquip(query, copies, into, outfitHasLeftRing)).ConfigureAwait(false);
             if (target is null) return slot is null ? new { item = name, already = true } : (object)new { item = name, slot, attempts = attempt - 1 };
             slot = target;
-            var worn = await WaitFor(() => into is { } s ? WornIn(s) == itemId : WornCount(itemId) >= wanted, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+            var worn = await WaitFor(() => hand is { } s ? WornIn(s) == itemId : WornCount(itemId) >= wanted, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
             switch (EquipRetry.Next(attempt, worn))
             {
                 case EquipStep.Done:
@@ -489,7 +489,7 @@ internal static class FashionTools
             {
                 // Naming a ring twice puts on two copies, one per hand.
                 asked[item.Trim()] = asked.GetValueOrDefault(item.Trim()) + 1;
-                done.Add(await Equip(item, ct, asked[item.Trim()]).ConfigureAwait(false));
+                done.Add(await Equip(item, ct, asked[item.Trim()], outfitHasLeftRing: leftRing is not null).ConfigureAwait(false));
                 onEach?.Invoke(item);
             }
             if (leftRing is not null)
@@ -504,9 +504,9 @@ internal static class FashionTools
 
     /// <summary>
     /// Checks the item and moves it into its slot; returns the slot (null if enough copies are worn already) and how many copies
-    /// should be worn. Framework thread.
+    /// should be worn, and the hand a ring was put on in particular (see <see cref="GearSlots.Hand"/>). Framework thread.
     /// </summary>
-    private static unsafe (uint ItemId, string Name, int? Slot, int Wanted) PrepareEquip(string query, int copies, int? into = null)
+    private static unsafe (uint ItemId, string Name, int? Slot, int Wanted, int? Hand) PrepareEquip(string query, int copies, int? into = null, bool outfitHasLeftRing = false)
     {
         var item = ResolveItem(query);
         var name = item.Name.ExtractText();
@@ -514,16 +514,18 @@ internal static class FashionTools
         var flags = new[] { category.MainHand, category.OffHand, category.Head, category.Body, category.Gloves, category.Waist, category.Legs,
                             category.Feet, category.Ears, category.Neck, category.Wrists, category.FingerL, category.FingerR, category.SoulCrystal };
         var wanted = Math.Clamp(copies, 1, GearSlots.CopiesWearable(flags));
-        if (into is { } forced ? WornIn(forced) == item.RowId : WornCount(item.RowId) >= wanted) return (item.RowId, name, null, wanted);
+        // A ring named twice goes on both hands; otherwise a ring of an outfit with a left-hand ring goes on the right hand.
+        var hand = into ?? (outfitHasLeftRing && wanted == 1 && GearSlots.CopiesWearable(flags) == 2 ? GearSlots.RingRight : null);
+        if (hand is { } forced ? WornIn(forced) == item.RowId : WornCount(item.RowId) >= wanted) return (item.RowId, name, null, wanted, hand);
         if (Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat]) throw new ToolException("Can't change gear during combat.");
         var equipped = InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems);
         var slot = GearSlots.Target(flags, s => equipped->GetInventorySlot(s)->ItemId != 0, s => equipped->GetInventorySlot(s)->ItemId == item.RowId)
             ?? throw new ToolException($"{name} is not gear.");
         // A ring for one hand in particular (the Fashion Report judges each hand on its own).
-        if (into is { } hand)
+        if (hand is not null)
         {
-            if (slot is not (GearSlots.RingRight or GearSlots.RingLeft)) throw new ToolException($"{name} is not a ring.");
-            slot = hand;
+            try { slot = GearSlots.Hand(slot, hand, outfitHasLeftRing); }
+            catch (ArgumentException) { throw new ToolException($"{name} is not a ring."); }
         }
 
         var player = Svc.Objects.LocalPlayer ?? throw new ToolException("Not logged in.");
@@ -534,7 +536,7 @@ internal static class FashionTools
 
         var from = Find(item.RowId) ?? throw new ToolException($"You don't carry {name} (bags or armoury chest).");
         InventoryManager.Instance()->MoveItemSlot(from.Container, (ushort)from.Slot, InventoryType.EquippedItems, (ushort)slot, true);
-        return (item.RowId, name, slot, wanted);
+        return (item.RowId, name, slot, wanted, hand);
     }
 
     private static unsafe uint WornIn(int slot) => InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems)->GetInventorySlot(slot)->ItemId;
