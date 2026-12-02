@@ -3,7 +3,7 @@
     "Author": "IndividualGather",
     "Name": "XIV MCP",
     "InternalName": "XivMcp",
-    "AssemblyVersion": "0.3.0.150",
+    "AssemblyVersion": "0.3.0.151",
     "Description": "XIV MCP runs a local MCP server (only reachable from your own PC, protected by an access token) so any AI assistant that supports the Model Context Protocol (Claude, ChatGPT, Codex, LM Studio and others) can see your game and help with it.\n\nRead your character live: stats and jobs, gear, inventory, currencies, quests, achievements and unlocks, party, targets, nearby objects, FATEs and the game's data sheets. Retainers and submersibles are remembered between visits.\n\nOptional modules, each behind its own switch in /xivmcp: game interaction and navigation, inventory and retainers, market and purchases (every non-gil purchase asks you in game), crafting and gathering, quests, custom deliveries, fishing, submersibles, plugin management, and background jobs that run for hours on their own.\n\nDocumentation: https://individualgather.github.io/xiv-mcp/",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/IndividualGather/xiv-mcp",
@@ -28,12 +28,12 @@
     "IconUrl": "https://raw.githubusercontent.com/IndividualGather/xiv-mcp/master/XivMcp/images/icon.png",
     "Punchline": "Uplink AI assistants to Final Fantasy XIV through the Model Context Protocol.",
     "AcceptsFeedback": true,
-    "DownloadLinkInstall": "https://github.com/IndividualGather/xiv-mcp/releases/download/v0.3.0.150/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/IndividualGather/xiv-mcp/releases/download/v0.3.0.150/latest.zip",
-    "DownloadLinkTesting": "https://github.com/IndividualGather/xiv-mcp/releases/download/v0.3.0.150/latest.zip",
-    "LastUpdate": 1795879396,
+    "DownloadLinkInstall": "https://github.com/IndividualGather/xiv-mcp/releases/download/v0.3.0.151/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/IndividualGather/xiv-mcp/releases/download/v0.3.0.151/latest.zip",
+    "DownloadLinkTesting": "https://github.com/IndividualGather/xiv-mcp/releases/download/v0.3.0.151/latest.zip",
+    "LastUpdate": 1796241611,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "Changelog": "## What's Changed\n* Quests: skip a craft or purchase step only when its items were owned before the step by @Faarcrow in https://github.com/IndividualGather/xiv-mcp/pull/49\n\n\n**Full Changelog**: https://github.com/IndividualGather/xiv-mcp/compare/v0.3.0.149...v0.3.0.150"
+    "Changelog": "## What's Changed\n* Fashion Report: buy a dye for every dye step the bags do not cover by @Faarcrow in https://github.com/IndividualGather/xiv-mcp/pull/38\n* Fashion Report: open the retainer list before taking pieces from a retainer, and close it after by @Faarcrow in https://github.com/IndividualGather/xiv-mcp/pull/40\n* Other client languages: dye colors by their English name too, and jobs by their English abbreviation by @Faarcrow in https://github.com/IndividualGather/xiv-mcp/pull/67\n* navigate_to inn stays put in an inn room by @Faarcrow in https://github.com/IndividualGather/xiv-mcp/pull/69\n\n\n**Full Changelog**: https://github.com/IndividualGather/xiv-mcp/compare/v0.3.0.150...v0.3.0.151"
   }
 ]
