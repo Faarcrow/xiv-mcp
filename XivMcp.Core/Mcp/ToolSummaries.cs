@@ -34,6 +34,7 @@ public static class ToolSummaries
         ["list_game_sheets"] = "Lists the game data tables, such as items, quests and actions.",
         ["search_game_data"] = "Finds entries in the game data, such as an item or a quest by name.",
         ["get_game_data_row"] = "Looks at one entry of the game data in full.",
+        ["get_item_uses"] = "Finds what an item is good for: exchanges, recipes, turn-ins and quests that take it.",
         ["inspect_window"] = "Looks at what an open game window shows.",
         ["get_collections"] = "Checks how many mounts, minions, orchestrion rolls and other collectibles you own.",
         ["get_armoire"] = "Looks at what is stored in your armoire.",

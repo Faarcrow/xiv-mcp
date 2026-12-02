@@ -7,6 +7,7 @@ icon: Coins
 | Tool | What it does | Module |
 |---|---|---|
 | `get_item_sources` | Where an item comes from: crafting, vendors, currency exchanges, gathering nodes, drops, duties, FATEs, ventures, voyages, desynthesis and more, from FFXIV Teamcraft's data, with the wiki page if you like | Online lookups |
+| `get_item_uses` | What an item is good for, from the game's own data: exchanges that take it (tomestones, scrips, seals, old irregular tomestones, item trades), recipes, Free Company workshop projects, collectable turn-ins, leves, custom and Skybuilders' deliveries, Grand Company missions, aquariums and quest hand-ins, with its vendor price and whether it can be traded, sold or discarded. With **Online lookups**, also what it desynthesizes or reduces into. It also says what it did not check, so an empty answer does not mean the item is useless | Game data |
 | `find_vendors` | NPCs that sell an item, with zone and map position, from the **Item Vendor Location** plugin | Item Vendor Location |
 | `buy_item` | Gets you to a vendor, opens its shop (gil shops, exchanges, the scrip exchanges with several pages and your Grand Company's seal exchange) and buys in batches of up to 99. Without **Item Vendor Location**, it asks you to open a shop that sells the item, then buys from it. | Market & purchases |
 | `buy_ceruleum_tanks` | Buys Ceruleum Tanks, the submersibles' fuel, with company credits from the mammet in your FC workshop. Asks you in the game first. See [Submersibles](/docs/user/features/inventory-and-retainers). | Market & purchases |

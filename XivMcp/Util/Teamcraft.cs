@@ -68,6 +68,46 @@ internal static class Teamcraft
         return node?["sources"] as JsonArray;
     }
 
+    private static byte[]? resultsOfData;
+    private static Dictionary<uint, List<(SourceType Type, uint Result)>>? resultsOf;
+
+    /// <summary>
+    /// What items desynthesize or reduce into. Teamcraft lists, per item, the items it comes from; this turns that round (item →
+    /// results), once per data version, on a background thread.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<uint, List<(SourceType Type, uint Result)>>> ResultsOf(CancellationToken ct)
+    {
+        await Ensure(ct).ConfigureAwait(false);
+        var (bytes, ranges) = (data!, index!);
+        if (resultsOf is { } known && ReferenceEquals(resultsOfData, bytes)) return known;
+        var map = await Task.Run(() => Invert(bytes, ranges), ct).ConfigureAwait(false);
+        (resultsOfData, resultsOf) = (bytes, map);
+        return map;
+    }
+
+    private static Dictionary<uint, List<(SourceType Type, uint Result)>> Invert(byte[] bytes, Dictionary<uint, (int Start, int Length)> ranges)
+    {
+        var result = new Dictionary<uint, List<(SourceType, uint)>>();
+        foreach (var (item, (start, length)) in ranges)
+        {
+            using var doc = JsonDocument.Parse(bytes.AsMemory(start, length));
+            if (!doc.RootElement.TryGetProperty("sources", out var sources) || sources.ValueKind != JsonValueKind.Array) continue;
+            foreach (var source in sources.EnumerateArray())
+            {
+                if (!source.TryGetProperty("type", out var t) || !t.TryGetInt32(out var type)) continue;
+                if ((SourceType)type is not (SourceType.Desynths or SourceType.ReducedFrom)) continue;
+                if (!source.TryGetProperty("data", out var from) || from.ValueKind != JsonValueKind.Array) continue;
+                foreach (var f in from.EnumerateArray())
+                {
+                    if (f.ValueKind != JsonValueKind.Number || !f.TryGetUInt32(out var id) || id == 0) continue;
+                    if (!result.TryGetValue(id, out var list)) result[id] = list = [];
+                    list.Add(((SourceType)type, item));
+                }
+            }
+        }
+        return result;
+    }
+
     /// <summary>Loads the extract (downloading or updating it if needed).</summary>
     private static async Task Ensure(CancellationToken ct)
     {

@@ -395,6 +395,7 @@ public sealed partial class McpServer : IDisposable
                 "Start with get_game_status to see whether a character is logged in. Use the typed tools (character, jobs, inventory, " +
                 "gear, currencies, quests, unlocks, party, objects, fates, retainers, submersibles) for live state, and search_game_data / get_game_data_row " +
                 "to look up static game data (items, quests, achievements, ...) from the client's Excel sheets. " +
+                "Before suggesting to discard, sell or desynthesize an item, check get_item_uses: old event currencies and materials often still trade. " +
                 "Some data is only available after the matching in-game window was opened once this session " +
                 "(achievements, titles, saddlebag); tools report this when it applies. " +
                 "Submersibles and retainers (list + every retainer's inventory) come from snapshot caches that refresh only at the FC workshop / " +
