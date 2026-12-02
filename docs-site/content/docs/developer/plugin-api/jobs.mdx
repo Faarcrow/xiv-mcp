@@ -20,6 +20,19 @@ var job = mcp.StartJob("Farm, then head to a bell",
 - Paths go into objects and arrays: `{{plan.list.id}}`, `{{search.items.0.id}}`.
 - Paths ignore case, so a result `new { Kills = 12 }` (sent as `{"kills": 12}`) is read by `{{farm.kills}}`.
 
+## Finally steps
+
+A step with `Finally: true` runs after the others, and also when the job is cancelled: use it to put back what the job changed.
+
+```csharp
+mcp.StartJob("Level a job in a dungeon",
+    new McpJobStep("switch_gearset", new { gearset = "SGE" }),
+    new McpJobStep("myplugin_level", new { until = 90 }),
+    new McpJobStep("switch_gearset", new { gearset = "DNC" }, Finally: true));
+```
+
+Cancelling skips the steps that have not run (a running one is stopped) and runs the finally steps; cancelling again stops those too. A failed step still leaves the job *pending*.
+
 ## Other plugins' tools
 
 Steps can call XIV MCP's tools and other plugins' tools too. Declare the ones you use with `UsesTools`, so the player sees what is missing before a job is refused. See [Using other tools in your jobs](/docs/developer/plugin-api/interop) and the [example](/docs/developer/plugin-api/interop-example).

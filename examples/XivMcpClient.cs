@@ -184,9 +184,10 @@ public sealed class McpCall
 
 /// <summary>
 /// A step of a job: a tool (built-in or any plugin's) and its arguments. Arguments may use "{{stepId.path}}" placeholders. Declare
-/// the tools your jobs use with <see cref="XivMcpClient.UsesTools"/>, so the player sees what they need.
+/// the tools your jobs use with <see cref="XivMcpClient.UsesTools"/>, so the player sees what they need. A <paramref name="Finally"/> step
+/// runs after the others, and also when the job is cancelled, to put back what the job changed.
 /// </summary>
-public sealed record McpJobStep(string Tool, object? Args = null, string? Id = null, string? Note = null);
+public sealed record McpJobStep(string Tool, object? Args = null, string? Id = null, string? Note = null, bool Finally = false);
 
 public sealed class XivMcpClient : IDisposable
 {
@@ -342,7 +343,7 @@ public sealed class XivMcpClient : IDisposable
             ["name"] = name,
             ["steps"] = new JsonArray(Array.ConvertAll(steps, s => (JsonNode)new JsonObject
             {
-                ["id"] = s.Id, ["tool"] = s.Tool, ["note"] = s.Note,
+                ["id"] = s.Id, ["tool"] = s.Tool, ["note"] = s.Note, ["finally"] = s.Finally ? true : null,
                 ["args"] = s.Args is null ? new JsonObject() : JsonSerializer.SerializeToNode(s.Args, Json),
             })),
         };

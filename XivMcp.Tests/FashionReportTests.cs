@@ -170,8 +170,9 @@ public class GoldSaucerStandaloneTests
         Assert.Equal("items_retainers", PermissionCatalog.CoreTools["equip_items"]);
         Assert.Equal("items_retainers", PermissionCatalog.CoreTools["retrieve_glamour_item"]);
         Assert.Equal("items_retainers", PermissionCatalog.CoreTools["edit_glamour_plate"]);
+        Assert.Equal("items_retainers", PermissionCatalog.CoreTools["restore_outfit"]);
         Assert.Equal("online", PermissionCatalog.CoreTools["get_fashion_report"]);
-        foreach (var t in new[] { "equip_items", "retrieve_glamour_item", "edit_glamour_plate", "get_fashion_report", "present_fashion_report", "complete_fashion_report" })
+        foreach (var t in new[] { "equip_items", "restore_outfit", "retrieve_glamour_item", "edit_glamour_plate", "get_fashion_report", "present_fashion_report", "complete_fashion_report" })
             Assert.NotNull(ToolSummaries.For(t));
     }
 
@@ -387,9 +388,105 @@ public class FashionApprovalTests
     }
 
     [Fact]
+    public void The_question_says_what_the_job_will_spend_at_most()
+    {
+        var reasons = FashionApproval.Reasons(Status(open: false, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
+                                              spend: FashionApproval.SpendLine(vendorBuys: 1, marketBuys: 2, maxUnitPrice: 50_000));
+        Assert.Equal("It buys 1 item from a vendor and 2 on the market board, at most 50,000 gil each there (up to 100,000 gil).", reasons[^1]);
+    }
+
+    [Fact]
+    public void A_job_that_buys_nothing_says_nothing_about_gil()
+    {
+        Assert.Null(FashionApproval.SpendLine(0, 0, 50_000));
+        var reason = Assert.Single(FashionApproval.Reasons(Status(open: false, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
+                                                           spend: FashionApproval.SpendLine(0, 0, 50_000)));
+        Assert.StartsWith("Judging is closed", reason);
+    }
+
+    [Fact]
+    public void Vendor_purchases_alone_name_no_market_price()
+    {
+        Assert.Equal("It buys 2 items from vendors.", FashionApproval.SpendLine(2, 0, 50_000));
+    }
+
+    [Theory]
+    [InlineData(1, 2, false)] // the same as agreed
+    [InlineData(0, 1, false)] // less
+    [InlineData(2, 0, true)]  // one more from a vendor, although less on the market board
+    [InlineData(1, 3, true)]  // one more on the market board
+    public void A_plan_made_again_asks_again_only_when_it_buys_more(int vendorBuys, int marketBuys, bool asks)
+    {
+        Assert.Equal(asks, FashionApproval.BuysMore(vendorBuys, marketBuys, agreedVendorBuys: 1, agreedMarketBuys: 2));
+    }
+
+    [Fact]
+    public void A_set_ready_to_present_is_not_asked_about_even_when_it_buys()
+    {
+        Assert.Empty(FashionApproval.Reasons(Status(open: true, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
+                                             spend: FashionApproval.SpendLine(1, 1, 50_000)));
+    }
+
+    [Fact]
     public void With_this_weeks_hints_but_no_set_yet_it_says_so()
     {
         var reasons = FashionApproval.Reasons(Status(open: true, thisWeeks: false, week: 461, current: 461), FashionApproval.SetLines(Set));
         Assert.Equal("fashionreportxiv.com has this week's hints but has not posted this week's set yet: this one is from an earlier week.", reasons[0]);
+    }
+}
+
+/// <summary>A week's ring hint is for one hand: the left-hand ring goes on the left, and the outfit's other rings then on the right.</summary>
+public class RingHandTests
+{
+    [Fact]
+    public void Right_ring_names_the_right_hand()
+    {
+        Assert.Equal(GearSlots.RingRight, GearSlots.FromName("right_ring"));
+    }
+
+    [Fact]
+    public void A_left_hand_ring_goes_on_the_left_whatever_the_free_slot()
+    {
+        Assert.Equal(GearSlots.RingLeft, GearSlots.Hand(GearSlots.RingRight, into: GearSlots.RingLeft, outfitHasLeftRing: true));
+    }
+
+    [Fact]
+    public void Another_ring_of_an_outfit_with_a_left_hand_ring_goes_on_the_right_even_when_the_left_is_free()
+    {
+        Assert.Equal(GearSlots.RingRight, GearSlots.Hand(GearSlots.RingLeft, into: null, outfitHasLeftRing: true));
+    }
+
+    [Fact]
+    public void Without_a_left_hand_ring_a_ring_takes_the_free_slot_as_before()
+    {
+        Assert.Equal(GearSlots.RingLeft, GearSlots.Hand(GearSlots.RingLeft, into: null, outfitHasLeftRing: false));
+    }
+
+    [Fact]
+    public void Pieces_that_are_not_rings_keep_their_slot()
+    {
+        Assert.Equal(GearSlots.Head, GearSlots.Hand(GearSlots.Head, into: null, outfitHasLeftRing: true));
+    }
+
+    [Fact]
+    public void Only_a_ring_can_be_put_on_a_hand()
+    {
+        Assert.Throws<ArgumentException>(() => GearSlots.Hand(GearSlots.Head, into: GearSlots.RingLeft, outfitHasLeftRing: true));
+    }
+
+    [Fact]
+    public void An_outfit_splits_into_its_pieces_and_the_left_hand_ring()
+    {
+        var (items, left) = GearSlots.SplitLeftRing([("head", 1u), ("ring", 2u), (" Left_Ring ", 3u), ("feet", 4u)]);
+        Assert.Equal([1u, 2u, 4u], items);
+        Assert.Equal(3u, left);
+    }
+
+    [Fact]
+    public void An_outfit_without_a_left_hand_ring_keeps_every_piece()
+    {
+        var (items, left) = GearSlots.SplitLeftRing([("head", 1u), ("ring", 2u)]);
+        Assert.Equal([1u, 2u], items);
+        Assert.Null(left);
     }
 }

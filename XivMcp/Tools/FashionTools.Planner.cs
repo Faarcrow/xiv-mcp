@@ -52,7 +52,7 @@ internal static partial class FashionTools
         {
             var lines = new List<string>();
             if (!Wearer.Current)
-                lines.Add($"As your {Wearer.Label}: the job changes to it first{(back?.Gearset is not null ? $", and back to your {back.Label} at the end" : "")}.");
+                lines.Add($"As your {Wearer.Label}: the job changes to it first{(back is null ? "" : $", and back to {(back.Gearset is not null ? $"your {back.Label}" : "what you wear now")} at the end")}.");
             lines.AddRange(FashionOutfitText.Lines(Outfit, slot => Wanted.TryGetValue(slot, out var w) ? w.Name : null));
             if (FashionOutfitText.CostLine(Gil) is { } cost) lines.Add(cost);
             return lines;
@@ -131,6 +131,7 @@ internal static partial class FashionTools
 
         // Pieces only on the market board: their lowest listing on the home world, so the plans compare real prices.
         var prices = new Dictionary<uint, long>();
+        var pricesRead = false;
         if (market.Count > 0)
         {
             try
@@ -138,12 +139,15 @@ internal static partial class FashionTools
                 var world = await Game.RunLoggedIn(() => Universalis.HomeScopes().World).ConfigureAwait(false);
                 foreach (var (id, m) in await Universalis.Get([.. market], world, 5, 0, ct).ConfigureAwait(false))
                     if (m.Listings.Count > 0) prices[id] = m.Listings.Min(l => l.PricePerUnit);
+                pricesRead = true;
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { Svc.Log.Warning($"[MCP] Fashion Report market prices: {ex.Message}"); }
         }
+        // A piece with no listing cannot be bought: leave it out. Only when the prices could not be read at all is it kept, at the cap.
         options = options.Select(o => (o.Wearer, o.Slots.Select(s => s with
         {
             Candidates = s.Candidates
+                .Where(c => c.Source != PieceSource.Market || !pricesRead || prices.ContainsKey(c.ItemId))
                 .Select(c => c.Source == PieceSource.Market ? c with { Price = prices.TryGetValue(c.ItemId, out var p) ? p : maxMarketPrice } : c)
                 .Where(c => c.Source != PieceSource.Market || c.Price <= maxMarketPrice).ToList(),
         }).ToList())).ToList();
@@ -587,6 +591,18 @@ internal static partial class FashionTools
     private const uint HouseInterior = 14;
 
     /// <summary>The job's steps for a planned outfit: get the pieces (by place), buy the dyes, dye, and present when judging is open.</summary>
+    /// <summary>
+    /// Remembers the pieces the job buys, so present_fashion_report may throw them away afterwards. Only once the player agreed to the
+    /// job: a declined plan marks nothing.
+    /// </summary>
+    private static void MarkBought(Planned plan)
+    {
+        foreach (var c in plan.Changes.Where(c => c.Piece!.Source is PieceSource.Vendor or PieceSource.Market)) BoughtForReport[c.Piece!.ItemId] = 0;
+        // A piece bought to wear a look from a glamour plate.
+        foreach (var c in plan.Changes.Where(c => c.Piece!.Source == PieceSource.Plate && c.Piece.Base!.Source == PieceSource.Vendor))
+            BoughtForReport[c.Piece!.Base!.ItemId] = 0;
+    }
+
     private static List<JobManager.Step> Steps(Planned plan, int maxMarketPrice, bool judging, IReadOnlyDictionary<uint, int> dyesOwned)
     {
         var steps = new List<JobManager.Step>();
@@ -674,9 +690,6 @@ internal static partial class FashionTools
                 $"Puts {string.Join(", ", looks.Select(c => c.Piece!.Name + (c.Dye is DyeChange.Dye or DyeChange.AlreadyRight ? $" ({plan.Wanted[c.Slot].Name})" : "")))} on a glamour plate and applies it");
         }
 
-        foreach (var c in pieces.Where(c => From(c, PieceSource.Vendor) || From(c, PieceSource.Market))) BoughtForReport[c.Piece!.ItemId] = 0;
-        foreach (var c in looks.Where(c => c.Piece!.Base!.Source == PieceSource.Vendor)) BoughtForReport[c.Piece!.Base!.ItemId] = 0;
-
         if (judging)
         {
             var put = pieces.Where(c => !From(c, PieceSource.Worn) && !From(c, PieceSource.Plate)).ToList();
@@ -684,15 +697,7 @@ internal static partial class FashionTools
             JsonNode Piece(FashionChoice c) => c.Piece!.Look is { } look ? new JsonObject { ["item"] = c.Piece.ItemId, ["look"] = look } : c.Piece.ItemId;
             var args = new JsonObject { ["items"] = new JsonArray(put.Where(c => c.Slot != GearSlots.RingLeft).Select(Piece).ToArray()) };
             if (put.FirstOrDefault(c => c.Slot == GearSlots.RingLeft) is { } left) args["left_ring"] = Piece(left);
-            // The job put pieces on for the report: present_fashion_report puts the gear set back on after the judging. Kept in the step's
-            // memory, which only this job sets, so a present the player asks for later leaves their outfit alone.
-            var putOn = pieces.Any(c => !From(c, PieceSource.Worn) && c.Piece!.Base?.Source != PieceSource.Worn);
-            steps.Add(new JobManager.Step
-            {
-                Id = $"s{steps.Count + 1}", Tool = "present_fashion_report", Args = args,
-                Note = "Puts on the outfit, presents it to the Masked Rose, and throws away cheap pieces it bought",
-                Memory = putOn ? new JsonObject { ["restoreGearset"] = true } : null,
-            });
+            Add("present_fashion_report", args, "Puts on the outfit, presents it to the Masked Rose, and throws away cheap pieces it bought");
         }
         return steps;
     }

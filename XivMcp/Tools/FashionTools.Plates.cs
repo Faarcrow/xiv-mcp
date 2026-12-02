@@ -147,17 +147,21 @@ internal static partial class FashionTools
     private static async Task<object> EditPlate(List<PlateRequest> requested, int? plateArg, bool apply, Configuration config, GlamourTracker glamour,
                                                 Permissions.Caller? caller, CancellationToken ct)
     {
+        // A plate editor the player left open with unsaved changes: those are theirs, so it stops before anything is touched (the
+        // cleanup below would close the editor and throw them away).
+        if (await Game.Run(() => { unsafe { var d = AgentMiragePrismMiragePlate.Instance()->Data; return RetainerUi.Ready(PlateEditor) && d != null && d->HasChanges; } })
+                .ConfigureAwait(false))
+            throw new ToolException("The glamour plate editor is open with changes that are not saved: save or close it first.");
         var saved = false;
         var unchanged = false;
         try
         {
-            // A plate editor the player left open: unsaved changes are theirs, so it stops; otherwise it is closed and opened from the dresser.
+            // A plate editor the player left open without changes: closed, and opened again from the dresser once that is back.
             if (await Game.Run(() => RetainerUi.Ready(PlateEditor)).ConfigureAwait(false))
             {
-                if (await Game.Run(() => { unsafe { var d = AgentMiragePrismMiragePlate.Instance()->Data; return d != null && d->HasChanges; } }).ConfigureAwait(false))
-                    throw new ToolException("The glamour plate editor is open with changes that are not saved: save or close it first.");
                 await Game.Run(() => { FireIn(PlateEditor, 18, 0u); return true; }).ConfigureAwait(false);
                 await WaitFor(() => !RetainerUi.Ready(PlateEditor), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                await WaitFor(() => RetainerUi.Ready(DresserWindow), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
             }
             await OpenStorage("Glamour Dresser", GlamourDressers, DresserWindow, ct).ConfigureAwait(false);
             if (!await WaitFor(() => { unsafe { return MirageManager.Instance()->PrismBoxLoaded; } }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
@@ -170,10 +174,11 @@ internal static partial class FashionTools
                 throw new ToolException("The glamour plate editor did not open.");
 
             var (plate, ask, holds, before) = await Game.Run(() => ChoosePlate(plateArg, config.GlamourPlateForXivMcp, glamour)).ConfigureAwait(false);
-            if (ask != PlateAsk.No) await ApproveOverwrite(plate, ask, holds, caller, ct).ConfigureAwait(false);
-            // What the plate holds already stays; the dyes are checked against it before anything changes.
+            // What the plate holds already stays; the dyes are checked against it before anything changes, and before the player is
+            // asked to overwrite a plate (so a yes is not followed by "missing dyes").
             var looks = stored.Select(l => OnPlate(l, before[l.Slot])).ToList();
             var dyes = await Game.RunLoggedIn(() => AllocateDyes(looks)).ConfigureAwait(false);
+            if (ask != PlateAsk.No) await ApproveOverwrite(plate, ask, holds, caller, ct).ConfigureAwait(false);
 
             if (!await Game.Run(() => PlateHolds(plate, looks)).ConfigureAwait(false))
             {
