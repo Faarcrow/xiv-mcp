@@ -182,7 +182,7 @@ internal static partial class QuestionableTools
                         var targets = await Game.Run(() => questNames.Select(n => ResolveQuest(n).Target.Id).Distinct().ToList()).ConfigureAwait(false);
                         return await Run(() =>
                         {
-                            var plan = QuestChain.Plan(targets, Find, IsComplete, KnownToQuestionable);
+                            var plan = QuestChain.Plan(targets, Find, Done, KnownToQuestionable);
                             Refuse(plan.Problems);
                             return plan.Quests;
                         }, timeout, workarounds, story, ct).ConfigureAwait(false);
@@ -661,6 +661,12 @@ internal static partial class QuestionableTools
 
     /// <summary>An accepted quest's sequence in the journal.</summary>
     private static byte Sequence(QuestInfo q) => QuestManager.GetQuestSequence((ushort)(q.Id & 0xFFFF));
+
+    /// <summary>
+    /// A quest a plan leaves out: <see cref="Finished"/>. The game's completed flag alone is not enough: a daily keeps it from the first
+    /// time it was ever done, also while it is accepted again and half done.
+    /// </summary>
+    private static bool Done(uint id) => Find(id) is { } q ? Finished(q) : IsComplete(id);
 
     /// <summary>A planned quest that is done: turned in (out of the journal) and completed, or for a daily, completed today.</summary>
     private static unsafe bool Finished(QuestInfo q) =>

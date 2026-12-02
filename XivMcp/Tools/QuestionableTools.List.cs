@@ -46,7 +46,7 @@ internal static partial class QuestionableTools
             RequireLoaded();
             var resolved = names.Select(ResolveQuest).ToList();
             var targets = resolved.Select(r => r.Target).DistinctBy(q => q.Id).ToList();
-            var plan = QuestChain.Plan(targets.Select(q => q.Id), Find, IsComplete, KnownToQuestionable);
+            var plan = QuestChain.Plan(targets.Select(q => q.Id), Find, Done, KnownToQuestionable);
             var watch = ParseWatch(args);
             return (targets, plan, resolved.SelectMany(r => r.Alternatives).ToList(), watch, PlanView(plan, watch));
         }).ConfigureAwait(false);
