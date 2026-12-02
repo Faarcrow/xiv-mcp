@@ -262,6 +262,22 @@ internal static partial class QuestionableTools
         // The quests the stop flag was set for, so each is logged once, also across rounds.
         var armedQuests = new HashSet<uint>();
         var look = new RunLook(workarounds);
+        // Quests Questionable sets aside at a duty AutoDuty won't run: seen at their Duty step as it changes, before it moves on.
+        var setAside = new SetAsideWatch();
+        using var stepWatch = await Game.Run(() => QuestionableBridge.OnStepChanged((quest, sequence, _) =>
+        {
+            try { var step = QuestionableBridge.CurrentStep(); setAside.Step(quest, sequence, step?.InteractionType, step?.Comment); }
+            catch (Exception ex) { Svc.Log.Debug($"[MCP] Questionable's step: {ex.Message}"); }
+        })).ConfigureAwait(false);
+        bool Aside(QuestInfo q, string? on) => IsAccepted(q) && setAside.IsSetAside(q.QuestionableId, Sequence(q), on);
+        string AsideMessage(IEnumerable<QuestInfo> aside) =>
+            SetAsideWatch.Message([.. aside.Select(q => (q.Name, Duties([q])?.FirstOrDefault() ?? setAside.Comment(q.QuestionableId)))]);
+        // Why Questionable stopped or turned away, when the round's quests it has left are all set aside. Framework thread.
+        string? OnlySetAsideLeft(IReadOnlyList<QuestInfo> batch, IReadOnlySet<uint> noPath, string? on)
+        {
+            var left = RoundEnd.Left(batch, Finished, noPath);
+            return left.Count > 0 && left.All(q => Aside(q, on)) ? AsideMessage(left) : null;
+        }
         try
         {
             while (true)
@@ -269,17 +285,20 @@ internal static partial class QuestionableTools
                 var quests = await Game.Run(plan).ConfigureAwait(false);
                 if (quests.Count == 0) return new RunResult(true, completed, workarounds.Report());
 
-                var (first, noPath) = await Game.Run(() =>
+                var (first, noPath, aside) = await Game.Run(() =>
                 {
                     var noPath = Unsupported(quests).Select(q => q.Id).ToHashSet();
-                    var next = quests.FirstOrDefault(q => !noPath.Contains(q.Id))
-                               ?? throw new ToolException($"Questionable has no path for {Join(quests.Select(q => q.Name))}.");
+                    var on = QuestionableBridge.CurrentQuestId();
+                    var aside = quests.Where(q => !noPath.Contains(q.Id) && Aside(q, on)).Select(q => q.Id).ToHashSet();
+                    var next = quests.FirstOrDefault(q => !noPath.Contains(q.Id) && !aside.Contains(q.Id))
+                               ?? throw new ToolException(aside.Count > 0 ? AsideMessage(quests.Where(q => aside.Contains(q.Id)))
+                                                                         : $"Questionable has no path for {Join(quests.Select(q => q.Name))}.");
                     if (!IsAccepted(next) && !CanAccept(next))
                     {
                         var reason = QuestionableBridge.LockedReason(next.QuestionableId);
                         throw new ToolException($"{next.Name} cannot be accepted yet" + (reason.Length > 0 ? $" ({reason})." : ".") + LevelWarning([next]));
                     }
-                    return (next, noPath);
+                    return (next, noPath, aside);
                 }).ConfigureAwait(false);
 
                 // The closing talk of a watched quest can still be open as it counts as done: the player finishes it first, as no time
@@ -289,7 +308,7 @@ internal static partial class QuestionableTools
                 // Questionable picks the job for each quest itself, so it gets every quest at once.
                 var (batch, accepting) = await Game.Run(() =>
                 {
-                    var all = quests.Where(q => !noPath.Contains(q.Id)).ToList();
+                    var all = quests.Where(q => !noPath.Contains(q.Id) && !aside.Contains(q.Id)).ToList();
                     QuestionableBridge.ClearPriority();
                     foreach (var q in all) QuestionableBridge.AddPriority(q.QuestionableId);
                     // Several quests from one giver ready at once: Questionable accepts the ones flagged accept-only first, as its journal's
@@ -321,7 +340,8 @@ internal static partial class QuestionableTools
                     var (s, finished, armedNow) = await Game.Run(() =>
                     {
                         var now = ReadLook();
-                        return (now, batch.FirstOrDefault(Finished), now.Running ? ArmStopAfterRound(batch, noPath, now.Current) : null);
+                        return (now, batch.FirstOrDefault(Finished),
+                                now.Running ? ArmStopAfterRound(batch, noPath, now.Current, q => Finished(q) || Aside(q, now.Current)) : null);
                     }).ConfigureAwait(false);
                     if (armedNow is { } armed)
                     {
@@ -342,11 +362,12 @@ internal static partial class QuestionableTools
                         case QuestionableStopAction.Pause:
                             throw PlayerStopped(on, ct);
                         case QuestionableStopAction.Fail:
-                            throw new ToolException(await Game.Run(() => StoppedOnItsOwn(on, s.StopKind)).ConfigureAwait(false));
+                            throw new ToolException(await Game.Run(() => OnlySetAsideLeft(batch, noPath, null) ?? StoppedOnItsOwn(on, s.StopKind)).ConfigureAwait(false));
                     }
                     elsewhereSince = s.Current is { Length: > 0 } c && !ids.Contains(c) ? elsewhereSince ?? DateTime.UtcNow : null;
                     if (DateTime.UtcNow - elsewhereSince > TimeSpan.FromSeconds(30))
-                        throw new ToolException($"Questionable turned to another quest ({s.Current}) instead of {first.Name}, so it was stopped.");
+                        throw new ToolException(await Game.Run(() => OnlySetAsideLeft(batch, noPath, s.Current)).ConfigureAwait(false)
+                                                ?? $"Questionable turned to another quest ({s.Current}) instead of {first.Name}, so it was stopped.");
                 }
             }
         }
@@ -418,12 +439,12 @@ internal static partial class QuestionableTools
     // ------------------------------------------------------------------ Planning (framework thread)
 
     /// <summary>
-    /// Sets Questionable's "stop after the current quest" flag for the round's last quest (<see cref="RoundEnd.Arm"/>). The quest it
-    /// is set for, or null. Framework thread.
+    /// Sets Questionable's "stop after the current quest" flag for the round's last quest (<see cref="RoundEnd.Arm"/>): the last of
+    /// those not <paramref name="done"/> (finished, or set aside). The quest it is set for, or null. Framework thread.
     /// </summary>
-    private static QuestInfo? ArmStopAfterRound(IReadOnlyList<QuestInfo> batch, IReadOnlySet<uint> noPath, string? current)
+    private static QuestInfo? ArmStopAfterRound(IReadOnlyList<QuestInfo> batch, IReadOnlySet<uint> noPath, string? current, Func<QuestInfo, bool> done)
     {
-        var left = RoundEnd.Left(batch, Finished, noPath);
+        var left = RoundEnd.Left(batch, done, noPath);
         if (!RoundEnd.Arm(left, current, left.Count == 1 && IsAccepted(left[0]))) return null;
         QuestionableBridge.StopAfterCurrentQuest(true);
         return left[0];
@@ -603,6 +624,9 @@ internal static partial class QuestionableTools
     private static bool IsComplete(uint id) => QuestManager.IsQuestComplete((ushort)(id & 0xFFFF));
 
     private static unsafe bool IsAccepted(QuestInfo q) => QuestManager.Instance()->IsQuestAccepted((ushort)(q.Id & 0xFFFF));
+
+    /// <summary>An accepted quest's sequence in the journal.</summary>
+    private static byte Sequence(QuestInfo q) => QuestManager.GetQuestSequence((ushort)(q.Id & 0xFFFF));
 
     /// <summary>A planned quest that is done: turned in (out of the journal) and completed, or for a daily, completed today.</summary>
     private static unsafe bool Finished(QuestInfo q) =>
