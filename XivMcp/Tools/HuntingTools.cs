@@ -67,13 +67,16 @@ internal static class HuntingTools
 
             var watch = new WahToolsWatch(started, timeout, $"the hunt for {monster}");
             var hunting = true;
+            string? logged = null;
             try
             {
                 while (true)
                 {
                     await Task.Delay(3000, ct).ConfigureAwait(false);
                     var (line, count) = await Game.Run(() => (WahToolsBridge.HuntStatus(), Items.CountInBags(item.RowId))).ConfigureAwait(false);
-                    JobManager.Instance?.StepProgress("farm_monster_drops", $"{count}/{wanted} {itemName}. {line}");
+                    // Into the job's log only when the count or WahTools' status changes.
+                    var progress = $"{count}/{wanted} {itemName}. {line}";
+                    if (progress != logged) JobManager.Instance?.StepProgress("farm_monster_drops", logged = progress);
                     if (count >= wanted)
                         return new { item = itemName, inBags = count, wanted, monster, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1) };
                     var (end, why) = watch.Next(line, doneEvent, DateTime.UtcNow, isCatch: false);
