@@ -236,6 +236,8 @@ public class QuestionableVersionTests
     public void Questionable_16_and_newer_is_driven()
     {
         Assert.True(QuestionableVersion.Supported("16.0.0.8"));
+        Assert.True(QuestionableVersion.Supported("16.0.0.5"));
+        Assert.False(QuestionableVersion.Supported("16.0.0.4"));
         Assert.True(QuestionableVersion.Supported("17.0.0.0"));
         Assert.False(QuestionableVersion.Supported("15.756.3.64"));
         Assert.False(QuestionableVersion.Supported(null));

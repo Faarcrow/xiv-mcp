@@ -60,8 +60,7 @@ public static class PluginGuide
     /// <summary>The oldest version XIV MCP drives: the one whose IPC it calls.</summary>
     public static IReadOnlyDictionary<string, Version> MinVersions { get; } = new Dictionary<string, Version>(StringComparer.OrdinalIgnoreCase)
     {
-        // The settings profiles, accept-only and Do dailies IPC came in 16.0.0.5.
-        ["Questionable"] = new(16, 0, 0, 5),
+        ["Questionable"] = Quests.QuestionableVersion.Required,
         // API 6: every route call ends with movement options.
         ["MappingTheRealm"] = new(1, 0, 0, 13),
         // vsatisfy.Start / IsBusy / Stop.
