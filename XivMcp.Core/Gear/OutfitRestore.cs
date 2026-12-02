@@ -16,7 +16,7 @@ public static class OutfitRestore
 
     /// <summary>
     /// The order the slots are put back in: the main hand first (its weapon decides the class), then the soul crystal (the job), then
-    /// the others, as the game drops gear the class can't wear.
+    /// the others, as the game drops gear the class cannot wear.
     /// </summary>
     public static List<T> Order<T>(IEnumerable<T> slots, Func<T, int> slot) =>
         [.. slots.OrderBy(s => slot(s) switch { GearSlots.MainHand => 0, GearSlots.SoulCrystal => 1, _ => 2 }).ThenBy(slot)];
