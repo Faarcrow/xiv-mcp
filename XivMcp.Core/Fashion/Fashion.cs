@@ -40,6 +40,27 @@ public static class GearSlots
         return null;
     }
 
+    /// <summary>
+    /// The slot a piece goes in when the outfit names a hand (the Fashion Report judges each hand on its own): a ring for a hand in
+    /// particular (<paramref name="into"/>) goes there; when the outfit has a left-hand ring, its other rings go on the right hand,
+    /// even when the left one is free, so the left-hand ring does not replace them. Other pieces keep <paramref name="target"/>.
+    /// </summary>
+    public static int Hand(int target, int? into, bool outfitHasLeftRing)
+    {
+        var ring = target is RingRight or RingLeft;
+        if (into is { } hand) return ring ? hand : throw new ArgumentException("Only a ring can be put on a hand in particular.");
+        return ring && outfitHasLeftRing ? RingRight : target;
+    }
+
+    /// <summary>An outfit's pieces by the slot the guide names: the left-hand ring apart, all the others in their order.</summary>
+    public static (IReadOnlyList<uint> Items, uint? LeftRing) SplitLeftRing(IEnumerable<(string Slot, uint ItemId)> pieces)
+    {
+        var all = pieces.ToList();
+        var left = all.Where(p => p.Slot.Trim().Equals("left_ring", StringComparison.OrdinalIgnoreCase)).Select(p => (uint?)p.ItemId).FirstOrDefault();
+        var items = all.Where(p => !p.Slot.Trim().Equals("left_ring", StringComparison.OrdinalIgnoreCase)).Select(p => p.ItemId).ToList();
+        return (items, left);
+    }
+
     /// <summary>How many copies of an item can be worn at once: two of a ring (one per hand), one of anything else.</summary>
     public static int CopiesWearable(IReadOnlyList<sbyte> category) => IsRing(category) ? 2 : 1;
 
@@ -256,7 +277,8 @@ public static class FashionApproval
     /// worn, bought and dyed, so the player sees it). Empty when judging is open and the set is this week's: then nobody is asked.
     /// Without <paramref name="setNeeded"/> (an outfit planned from the hints), only the hints have to be this week's.
     /// </summary>
-    public static IReadOnlyList<string> Reasons(ReportStatus status, IReadOnlyList<string> outfit, bool setNeeded = true)
+    /// <remarks><paramref name="spend"/> (<see cref="SpendLine"/>) closes the question when there is one, so the player sees the cost.</remarks>
+    public static IReadOnlyList<string> Reasons(ReportStatus status, IReadOnlyList<string> outfit, bool setNeeded = true, string? spend = null)
     {
         var reasons = new List<string>();
         if (!status.JudgingOpen)
@@ -269,8 +291,32 @@ public static class FashionApproval
                 : $"fashionreportxiv.com has this week's hints but has not posted this week's set yet: this one is from an earlier week.");
             reasons.AddRange(outfit);
         }
+        if (reasons.Count > 0 && spend is not null) reasons.Add(spend);
         return reasons;
     }
+
+    /// <summary>
+    /// What the job buys and the most it can spend on the market board (each market purchase is capped at <paramref name="maxUnitPrice"/>);
+    /// vendor prices are fixed and small. Null when it buys nothing.
+    /// </summary>
+    public static string? SpendLine(int vendorBuys, int marketBuys, int maxUnitPrice)
+    {
+        if (vendorBuys + marketBuys == 0) return null;
+        static string Items(int n) => n == 1 ? "1 item" : $"{n} items";
+        var vendor = vendorBuys == 0 ? null : $"{Items(vendorBuys)} from {(vendorBuys == 1 ? "a vendor" : "vendors")}";
+        if (marketBuys == 0) return $"It buys {vendor}.";
+        var market = $"{(vendor is null ? Items(marketBuys) : marketBuys.ToString(CultureInfo.InvariantCulture))} on the market board, at most " +
+                     $"{maxUnitPrice.ToString("N0", CultureInfo.InvariantCulture)} gil each there (up to " +
+                     $"{((long)maxUnitPrice * marketBuys).ToString("N0", CultureInfo.InvariantCulture)} gil)";
+        return vendor is null ? $"It buys {market}." : $"It buys {vendor} and {market}.";
+    }
+
+    /// <summary>
+    /// Whether a plan made again (once the job has changed to another gear set) buys more than the plan the player was asked about when
+    /// the job started: more items from vendors or more on the market board. Only then is the player asked again.
+    /// </summary>
+    public static bool BuysMore(int vendorBuys, int marketBuys, int agreedVendorBuys, int agreedMarketBuys) =>
+        vendorBuys > agreedVendorBuys || marketBuys > agreedMarketBuys;
 
     /// <summary>A ready-made set as approval lines: its pieces (with their dyes) and the dyes for slots it has no piece for.</summary>
     public static IReadOnlyList<string> SetLines(FashionSet set)

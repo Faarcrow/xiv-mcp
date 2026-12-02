@@ -129,6 +129,7 @@ internal static partial class FashionTools
 
         // Pieces only on the market board: their lowest listing on the home world, so the plans compare real prices.
         var prices = new Dictionary<uint, long>();
+        var pricesRead = false;
         if (market.Count > 0)
         {
             try
@@ -136,12 +137,15 @@ internal static partial class FashionTools
                 var world = await Game.RunLoggedIn(() => Universalis.HomeScopes().World).ConfigureAwait(false);
                 foreach (var (id, m) in await Universalis.Get([.. market], world, 5, 0, ct).ConfigureAwait(false))
                     if (m.Listings.Count > 0) prices[id] = m.Listings.Min(l => l.PricePerUnit);
+                pricesRead = true;
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { Svc.Log.Warning($"[MCP] Fashion Report market prices: {ex.Message}"); }
         }
+        // A piece with no listing cannot be bought: leave it out. Only when the prices could not be read at all is it kept, at the cap.
         options = options.Select(o => (o.Wearer, o.Slots.Select(s => s with
         {
             Candidates = s.Candidates
+                .Where(c => c.Source != PieceSource.Market || !pricesRead || prices.ContainsKey(c.ItemId))
                 .Select(c => c.Source == PieceSource.Market ? c with { Price = prices.TryGetValue(c.ItemId, out var p) ? p : maxMarketPrice } : c)
                 .Where(c => c.Source != PieceSource.Market || c.Price <= maxMarketPrice).ToList(),
         }).ToList())).ToList();
@@ -508,6 +512,15 @@ internal static partial class FashionTools
     private const uint HouseInterior = 14;
 
     /// <summary>The job's steps for a planned outfit: get the pieces (by place), buy the dyes, dye, and present when judging is open.</summary>
+    /// <summary>
+    /// Remembers the pieces the job buys, so present_fashion_report may throw them away afterwards. Only once the player agreed to the
+    /// job: a declined plan marks nothing.
+    /// </summary>
+    private static void MarkBought(Planned plan)
+    {
+        foreach (var c in plan.Changes.Where(c => c.Piece!.Source is PieceSource.Vendor or PieceSource.Market)) BoughtForReport[c.Piece!.ItemId] = 0;
+    }
+
     private static List<JobManager.Step> Steps(Planned plan, int maxMarketPrice, bool judging, IReadOnlyDictionary<uint, int> dyesOwned)
     {
         var steps = new List<JobManager.Step>();
@@ -569,8 +582,6 @@ internal static partial class FashionTools
             if (c.Channel != 1) args["channel"] = c.Channel;
             Add("dye_item", args, $"Dyes {c.Piece!.Name}{(From(c, PieceSource.Worn) ? " (worn)" : "")} {color}{(c.Channel != 1 ? $" (dye channel {c.Channel})" : "")}");
         }
-
-        foreach (var c in pieces.Where(c => From(c, PieceSource.Vendor) || From(c, PieceSource.Market))) BoughtForReport[c.Piece!.ItemId] = 0;
 
         if (judging)
         {

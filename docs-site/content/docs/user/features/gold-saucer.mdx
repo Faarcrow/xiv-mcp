@@ -16,9 +16,9 @@ These tools have their own module, **Gold Saucer**, under **Integrations maintai
 
 | Tool | What it does |
 |---|---|
-| `get_fashion_report` | This week's theme and hints, and the outfit XIV MCP would put together for you, as the outfit you wear or one of your gear sets, with the expected score and where each piece comes from. Changes nothing. Also when judging opens and closes, and whether you unlocked the Fashion Report. Until the site posts this week's set, it only says which week the site shows and which week it is now. Goes online (*Online lookups*). |
+| `get_fashion_report` | This week's theme and hints, and the outfit XIV MCP would put together for you, as the outfit you wear or one of your gear sets, with the expected score and where each piece comes from. Changes nothing. Also when judging opens and closes, and whether you unlocked the Fashion Report. The plan only needs the week's hints; until the site shows them, it says which week the site shows and which week it is now. Goes online (*Online lookups*). |
 | `complete_fashion_report` | Puts that outfit together in one background job, aiming for 80 points (or 100): gets the pieces, dyes them, puts them on and presents the outfit. |
-| `present_fashion_report` | Puts on the given pieces, walks to the Masked Rose and presents your outfit for judging. |
+| `present_fashion_report` | Puts on the given pieces (with `left_ring`, a ring for the left hand in particular; the other rings then go on the right hand), walks to the Masked Rose and presents your outfit for judging. |
 
 > "Do this week's Fashion Report for 80 points."
 
@@ -50,7 +50,7 @@ The Masked Rose judges from Friday 08:00 UTC until the weekly reset on Tuesday. 
 
 fashionreportxiv.com posts each week some time after judging opens on Friday: first the hints, then the dyes once players have found them, then the ready-made sets. From the Tuesday reset until then, it still shows the week before. XIV MCP counts the weeks since the first Fashion Report in January 2018, the way the weekly guides number them, so it knows which week it is; a set counts as this week's when the site shows this week and has posted the set.
 
-Before `complete_fashion_report` starts a job while judging is closed, or while the site's hints are not this week's, XIV MCP asks you in game. The approval says why: when judging opens, and which week the hints are for, with the planned outfit (each piece, where it comes from, and what is dyed). If you decline, nothing is done, and your assistant is told what the approval said. The plan only needs the hints, so it can start before the site posts its ready-made sets.
+Before `complete_fashion_report` starts a job while judging is closed, or while the site's hints are not this week's, XIV MCP asks you in game, once it knows what the job would do. The approval says why: when judging opens, and which week the hints are for, with the planned outfit (each piece, where it comes from, and what is dyed). It also says what the job buys and the most it can spend on the market board. If there is nothing to do, nobody is asked. If you decline, nothing is done, and your assistant is told what the approval said. The plan only needs the hints, so it can start before the site posts its ready-made sets. The Fashion Report must be unlocked first (Passion for Fashion, from Lewena in the Gold Saucer).
 
 The site's guide is kept for 5 minutes, so `get_fashion_report` and `complete_fashion_report` called one after another download it once.
 
