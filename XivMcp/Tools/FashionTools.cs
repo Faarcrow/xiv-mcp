@@ -283,6 +283,7 @@ internal static partial class FashionTools
                 int Bought(string tool) => steps.Where(s => s.Tool == tool).Sum(s => s.Args["quantity"]?.GetValue<int>() ?? 1);
                 var spend = FashionApproval.SpendLine(Bought("buy_item"), Bought("buy_from_market_board"), maxMarketPrice);
                 await ApproveUnready(ReportStatus.Of(report, set, DateTime.UtcNow), plan.Lines(), spend, args.Caller, ct).ConfigureAwait(false);
+                MarkBought(plan);
                 var job = jobs().Start($"Fashion Report: {report.Theme}", steps, client());
                 return new
                 {
