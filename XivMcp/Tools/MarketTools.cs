@@ -35,8 +35,6 @@ internal static class MarketTools
         [InventoryType.RetainerPage1, InventoryType.RetainerPage2, InventoryType.RetainerPage3, InventoryType.RetainerPage4,
          InventoryType.RetainerPage5, InventoryType.RetainerPage6, InventoryType.RetainerPage7];
 
-    private static DateTime lastCompare = DateTime.MinValue;
-
     public static IEnumerable<McpTool> Create(Configuration config, RetainerTracker tracker, SalesTracker sales, PluginCompat compat)
     {
         void RequireMarket()
@@ -628,9 +626,8 @@ internal static class MarketTools
     /// <summary>Clicks "Compare prices" in the open sell window and waits for the market board listings the server sends.</summary>
     private static async Task<List<IMarketBoardItemListing>> ComparePrices(uint itemId, CancellationToken ct)
     {
-        // The server refuses market searches that come too fast ("Please wait and try your search again").
-        var wait = TimeSpan.FromSeconds(3) - (DateTime.UtcNow - lastCompare);
-        if (wait > TimeSpan.Zero) await Task.Delay(wait, ct).ConfigureAwait(false);
+        // The server refuses market searches that come too fast ("Please wait and try your search again"), the board's own included.
+        await MarketBoardSession.Pace(TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
 
         var received = new TaskCompletionSource<List<IMarketBoardItemListing>>(TaskCreationOptions.RunContinuationsAsynchronously);
         void Handler(IMarketBoardCurrentOfferings offers)
@@ -658,7 +655,6 @@ internal static class MarketTools
                 await Task.Delay(250, ct).ConfigureAwait(false);
             }
             if (!clicked) throw new ToolException("Could not click \"Compare prices\".");
-            lastCompare = DateTime.UtcNow;
             // Nobody selling: the server sends no offerings, the search window just shows no results. Tell that from a throttled search
             // (the game says "Please wait and try your search again").
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
@@ -865,7 +861,7 @@ internal static class MarketTools
         return list;
     }
 
-    private static unsafe HashSet<ulong> OwnRetainerIds()
+    internal static unsafe HashSet<ulong> OwnRetainerIds()
     {
         var rm = RetainerManager.Instance();
         var ids = new HashSet<ulong>();

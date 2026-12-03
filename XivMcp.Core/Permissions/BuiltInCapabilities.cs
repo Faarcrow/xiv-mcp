@@ -58,6 +58,7 @@ public static class BuiltInCapabilities
         ["buy_ceruleum_tanks"] = [GameUi, MoveCharacter, SpendCurrency],
         ["buy_with_company_credits"] = [GameUi, MoveCharacter, SpendCurrency],
         ["buy_from_market_board"] = [GameUi, MoveCharacter, SpendGil],
+        ["refresh_market_prices"] = [GameUi, MoveCharacter],
         ["sell_item"] = [GameUi, TradeItems],
         ["retrieve_listing"] = [GameUi, TradeItems],
         ["sell_to_vendor"] = [GameUi, TradeItems],

@@ -36,6 +36,14 @@ public static class ToolRequirements
         "Takes you there: plans the whole way across and inside zones (aetherytes, the aethernet, zone doors) and travels it.",
         "XIV MCP puts a flag on your map and waits while you go there.");
 
+    /// <summary>Travel to another world (visit_world).</summary>
+    public static ToolRequirement WorldTravel { get; } = new("Lifestream", I, "Travels to the world or data center for you.",
+        "XIV MCP asks you to travel there (World Visit within your region, Data Center Travel to another region), and waits until you arrive.");
+
+    /// <summary>The market board tools' visits to other worlds of the region.</summary>
+    public static ToolRequirement MarketWorldTravel { get; } = new("Lifestream", I, "Travels to the other worlds of your region by World Visit, and back.",
+        "XIV MCP asks you to travel to each world by World Visit, and waits until you arrive.");
+
     private const string Undercut = "Undercuts with its settings (amount, rounding, minimum).";
     private const string UndercutWithout = "XIV MCP undercuts by 1 gil.";
 
@@ -49,11 +57,9 @@ public static class ToolRequirements
         ],
         ["buy_item"] = [Route],
         ["turn_in_collectables"] = [Route],
-        ["visit_world"] =
-        [
-            new("Lifestream", I, "Travels to the world or data center for you.",
-                "XIV MCP asks you to travel there (World Visit within your region, Data Center Travel to another region), and waits until you arrive."),
-        ],
+        ["visit_world"] = [WorldTravel],
+        ["refresh_market_prices"] = [Route, MarketWorldTravel],
+        ["buy_from_market_board"] = [Route, MarketWorldTravel],
         ["place_waymark_preset"] = [new("WaymarkPresetPlugin", I, "Also places presets from its library.", "Only the game's own preset slots.")],
         ["list_waymark_presets"] = [new("WaymarkPresetPlugin", I, "Also lists the presets in its library.", "Only the game's own preset slots.")],
         ["get_waymark_preset"] = [new("WaymarkPresetPlugin", I, "Can also read presets from its library.", "Only the game's own preset slots and the waymarks placed now.")],

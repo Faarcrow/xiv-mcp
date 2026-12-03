@@ -18,16 +18,52 @@ using XivMcp.Util;
 namespace XivMcp.Tools;
 
 /// <summary>
-/// Buying on the market board: XIV MCP walks to a market board in the current zone and opens it, asks for the item's listings
-/// (InfoProxyItemSearch.RequestData, as the result window does), and buys the cheapest fitting listings with the game's purchase
-/// request (SetLastPurchasedItem + SendPurchaseRequestPacket); Dalamud reports each finished purchase. No window clicks needed.
+/// The live market board (<see cref="MarketBoardSession"/>): reading items' listings and sales on one or more worlds of the region, and
+/// buying the cheapest fitting listings with the game's purchase request (SetLastPurchasedItem + SendPurchaseRequestPacket); Dalamud
+/// reports each finished purchase. No window clicks needed. One market board tool at a time.
 /// </summary>
 internal static class MarketBoardTools
 {
     private static readonly TimeSpan ConsentTimeout = TimeSpan.FromMinutes(2);
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
+    private static async Task<object?> OneAtATime(Func<Task<object?>> run, CancellationToken ct)
+    {
+        if (!await Gate.WaitAsync(0, ct).ConfigureAwait(false)) throw new ToolException("Another market board tool is running.");
+        try { return await run().ConfigureAwait(false); }
+        finally { Gate.Release(); }
+    }
 
     public static IEnumerable<McpTool> Create(Configuration config)
     {
+        yield return new McpTool
+        {
+            Name = "refresh_market_prices",
+            Description = "Reads items on the live market board, as opening each item there does, on your home world (default) or other worlds " +
+                          "of your region, and returns per world and item: the number of listings and units, the lowest NQ and HQ price, the " +
+                          "cheapest listings and the last sales. Use it to get current prices; Dalamud also uploads each read to Universalis (its " +
+                          "\"Anonymously upload market board data\" setting, on by default), so get_market_prices shows them afterwards. It walks " +
+                          "to a market board, and for other worlds travels there by World Visit (with Lifestream, else it asks the player) and " +
+                          "back to the world it started on. Slow by nature: a few seconds per item (the server refuses faster searches) and a " +
+                          "minute or two per world visit, so the whole region takes long. A direct call only reads up to 10 items on the world " +
+                          "you are on; more, or other worlds, run as a job step (start_job). Buys nothing. Requires 'Market & purchases' in /xivmcp.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "items": { "type": "array", "items": { "type": ["string", "integer"] }, "minItems": 1, "description": "Item names or ids." },
+                    "worlds": {
+                      "type": ["string", "array"], "items": { "type": "string" },
+                      "description": "\"home\" (default), \"current\", \"data_center\" (your home world's), \"region\" (every world World Visit reaches), or world names; a string or a list."
+                    }
+                  },
+                  "required": ["items"]
+                }
+                """,
+            ReadOnly = false,
+            Handler = (args, ct) => OneAtATime(() => Refresh(args, ct), ct),
+        };
+
         yield return new McpTool
         {
             Name = "buy_from_market_board",
@@ -53,11 +89,9 @@ internal static class MarketBoardTools
                 }
                 """,
             ReadOnly = false,
-            Handler = (args, ct) => Buy(config, args, ct),
+            Handler = (args, ct) => OneAtATime(() => Buy(config, args, ct), ct),
         };
     }
-
-    private sealed record Listing(ulong ListingId, uint UnitPrice, uint Quantity, uint Tax, bool Hq);
 
     private static async Task<object?> Buy(Configuration config, ToolArgs args, CancellationToken ct)
     {
@@ -67,15 +101,15 @@ internal static class MarketBoardTools
         if (maxPrice == 0) throw new ToolException("'max_unit_price' is required: the most gil to pay per item.");
         bool? hq = args.Node("hq") is { } h ? h.GetValue<bool>() : null;
 
-        var item = await Game.Run(() => ResolveTradable(query)).ConfigureAwait(false);
+        var item = await Game.Run(() => MarketBoardSession.ResolveTradable(query)).ConfigureAwait(false);
         var name = item.Name.ExtractText();
         var steps = new List<string>();
 
         // 1. A market board here, opened.
-        await OpenMarketBoard(steps, ct).ConfigureAwait(false);
+        await MarketBoardSession.Open(steps, ct).ConfigureAwait(false);
 
         // 2. The listings for the item.
-        var listings = await RequestListings(item.RowId, ct).ConfigureAwait(false);
+        var listings = (await MarketBoardSession.Read(item.RowId, ct).ConfigureAwait(false)).Listings;
         // Listings are bought whole: pick the set that reaches the quantity for the least gil in total, not cheapest-first
         // (for 2 wanted, a pair at 2,000 beats a stack of 96 at 1,897).
         var fitting = listings.Where(l => l.UnitPrice <= maxPrice && (hq is null || l.Hq == hq)).ToList();
@@ -84,7 +118,7 @@ internal static class MarketBoardTools
             .Select(o => byId[o.Id]).OrderBy(l => l.UnitPrice).ToList();
         if (plan.Count == 0)
         {
-            await Game.Run(CloseMarketBoard).ConfigureAwait(false);
+            await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
             var cheapest = listings.Where(l => hq is null || l.Hq == hq).OrderBy(l => l.UnitPrice).FirstOrDefault();
             throw new ToolException(cheapest is null
                 ? $"Nobody sells {name}{(hq is null ? "" : hq == true ? " HQ" : " NQ")} on this world right now."
@@ -96,12 +130,12 @@ internal static class MarketBoardTools
         var (slotsNeeded, slotsFree) = await Game.Run(() => (Items.SlotsNeeded(item.RowId, (int)Math.Min(planned, 9999)), Items.FreeBagSlots())).ConfigureAwait(false);
         if (slotsNeeded > slotsFree)
         {
-            await Game.Run(CloseMarketBoard).ConfigureAwait(false);
+            await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
             throw new ToolException($"{planned} {name} need {slotsNeeded} free bag slot(s); only {slotsFree} are free. Make room first (sell or store items), then buy.");
         }
         if (MarketPurchase.TooDear(total, quantity, maxPrice))
         {
-            await Game.Run(CloseMarketBoard).ConfigureAwait(false);
+            await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
             throw new ToolException($"Under {maxPrice:N0} gil each only bigger stacks are listed: {planned} {name} for {total:N0} gil to get the {quantity} wanted, " +
                                     $"more than {quantity} at {maxPrice:N0} would cost. Stopped instead of buying the surplus; buy on another world, " +
                                     "get them another way, or raise max_unit_price to accept it.");
@@ -112,11 +146,11 @@ internal static class MarketBoardTools
         if (args.String("approval") is { } approvalId)
         {
             try { approval = Approvals.Get(approvalId, item.RowId, args.Caller?.ApprovalOwner ?? "assistant"); }
-            catch (ToolException) { await Game.Run(CloseMarketBoard).ConfigureAwait(false); throw; }
+            catch (ToolException) { await Game.Run(MarketBoardSession.Close).ConfigureAwait(false); throw; }
             // An approval caps what may be spent: never start a purchase that would go past what is left of it.
             if (total > approval.Remaining)
             {
-                await Game.Run(CloseMarketBoard).ConfigureAwait(false);
+                await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
                 throw new ToolException($"Buying {plan.Sum(p => p.Quantity)} {name} costs {total:N0} gil, more than the {approval.Remaining:N0} gil left " +
                                         $"on approval {approval.Id}. Ask for a new approval or buy fewer.");
             }
@@ -133,7 +167,7 @@ internal static class MarketBoardTools
         foreach (var listing in plan)
         {
             ct.ThrowIfCancellationRequested();
-            var done = await Purchase(item.RowId, listing, ct).ConfigureAwait(false);
+            var done = await MarketBoardSession.Buy(item.RowId, listing.ListingId, ct).ConfigureAwait(false);
             if (!done)
             {
                 steps.Add($"A listing of {listing.Quantity} at {listing.UnitPrice:N0} was gone or refused.");
@@ -146,7 +180,7 @@ internal static class MarketBoardTools
             if (approval is not null) Approvals.Spend(approval.Id, cost);
             await Task.Delay(1500, ct).ConfigureAwait(false);
         }
-        await Game.Run(CloseMarketBoard).ConfigureAwait(false);
+        await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
         if (bought.Count == 0) throw new ToolException($"No {name} could be bought: the listings changed. Try again.");
         // Fewer than wanted (the rest above the limit, or gone): fail, so a job doesn't go on as if all were bought.
         var nextPrice = listings.Where(l => l.UnitPrice > maxPrice && (hq is null || l.Hq == hq)).Select(l => (uint?)l.UnitPrice).Min();
@@ -154,173 +188,109 @@ internal static class MarketBoardTools
         return new { item = name, bought, total = bought.Count, gilSpent = spent, steps };
     }
 
-    // ---------------------------------------------------------------- market board
+    // ---------------------------------------------------------------- refresh
 
-    /// <summary>The map icon of a market board (MapSymbol "Market Board").</summary>
-    private const uint MarketBoardIcon = 60570;
+    /// <summary>A direct call answers within about a minute: more items, or other worlds, run as a job step.</summary>
+    private const int RefreshDirectItems = 10;
 
-    /// <summary>The nearest market board this map shows, if any. Framework thread.</summary>
-    private static System.Numerics.Vector3? NearestBoardOnMap(uint mapId)
+    private static readonly TimeSpan TravelTimeout = TimeSpan.FromMinutes(10);
+
+    private static async Task<object?> Refresh(ToolArgs args, CancellationToken ct)
     {
-        var self = Svc.Objects.LocalPlayer!.Position;
-        return NavigationTools.MarkerPositions(mapId, MarketBoardIcon)
-            .OrderBy(p => System.Numerics.Vector2.Distance(new(p.X, p.Z), new(self.X, self.Z)))
-            .Select(p => (System.Numerics.Vector3?)p).FirstOrDefault();
-    }
-
-    private static readonly Lazy<HashSet<uint>> MarketBoardIds = new(() =>
-        Svc.Data.GetExcelSheet<EObjName>(Dalamud.Game.ClientLanguage.English)
-           .Where(n => n.Singular.ExtractText().Equals("market board", StringComparison.OrdinalIgnoreCase)).Select(n => n.RowId).ToHashSet());
-
-    private static async Task OpenMarketBoard(List<string> steps, CancellationToken ct)
-    {
-        if (await Game.Run(() => RetainerUi.Ready("ItemSearch")).ConfigureAwait(false)) return;
-        var ids = await Task.Run(() => MarketBoardIds.Value, ct).ConfigureAwait(false);
-        if (await NavigationTools.WalkTo("Market Board", o => ids.Contains(o.BaseId), steps, ct).ConfigureAwait(false) is null)
-            await WalkToFarBoard(ids, steps, ct).ConfigureAwait(false);
-        var board = await Game.Run(() =>
+        var queries = args.StringList("items");
+        if (queries.Count == 0) throw new ToolException("'items' is required: item names or ids.");
+        var (items, skipped, worlds, start) = await Game.RunLoggedIn(() =>
         {
-            var obj = Svc.Objects.Where(o => ids.Contains(o.BaseId)).OrderBy(o => Game.DistanceToPlayer(o.Position) ?? float.MaxValue).First();
-            InteractionTools.Interact(obj.Address, lineOfSight: true);
-            return obj.Address;
+            var found = new List<(uint Id, string Name)>();
+            var left = new List<object>();
+            foreach (var q in queries)
+            {
+                try
+                {
+                    var item = MarketBoardSession.ResolveTradable(q);
+                    if (found.All(i => i.Id != item.RowId)) found.Add((item.RowId, item.Name.ExtractText()));
+                }
+                catch (ToolException e) { left.Add(new { item = q, reason = e.Message }); }
+            }
+            return (found, left, MarketWorlds.Parse(args.Node("worlds")), MarketWorlds.Current());
         }).ConfigureAwait(false);
-        // Arches and stalls can fail the line-of-sight check although the board is in reach: then without it, as a click does.
-        bool Answered() => Svc.Condition[ConditionFlag.OccupiedInEvent] || RetainerUi.Ready("ItemSearch");
-        var answered = false;
-        for (var i = 0; i < 12 && !answered; i++)
-        {
-            await Task.Delay(250, ct).ConfigureAwait(false);
-            answered = await Game.Run(Answered).ConfigureAwait(false);
-        }
-        if (!answered) await Game.Run(() => InteractionTools.Interact(board, lineOfSight: false)).ConfigureAwait(false);
-        // A busy server takes more than 10 seconds to open it.
-        var deadline = DateTime.UtcNow.AddSeconds(25);
-        while (DateTime.UtcNow < deadline)
-        {
-            if (await Game.Run(() => RetainerUi.Ready("ItemSearch")).ConfigureAwait(false)) { steps.Add("Opened the market board."); return; }
-            await Task.Delay(250, ct).ConfigureAwait(false);
-        }
-        throw new ToolException("The market board did not open.");
-    }
+        if (items.Count == 0) throw new ToolException("None of these can be sold on the market board, so there is nothing to read.");
 
-    /// <summary>
-    /// No market board is loaded nearby (it is too far away in a large city, or this zone has none): MappingTheRealm goes to the
-    /// nearest one by route cost, in this zone or a town. Without it, the player is shown this zone's nearest board on the map.
-    /// </summary>
-    private static async Task WalkToFarBoard(HashSet<uint> ids, List<string> steps, CancellationToken ct)
-    {
-        if (!await NavigationTools.TravelToNearest(ids.ToArray(), "the nearest market board", steps, ct).ConfigureAwait(false))
+        // The world it is on first (no travel), then the others, home data center first.
+        var order = worlds.OrderBy(w => w.Id != start.Id).ToList();
+        var travels = order.Any(w => w.Id != start.Id);
+        if (!args.InJob && (travels || items.Count > RefreshDirectItems))
         {
-            var (territory, board) = await Game.Run(() => (Svc.ClientState.TerritoryType, NearestBoardOnMap(Svc.ClientState.MapId))).ConfigureAwait(false);
-            if (board is not { } at) throw new ToolException("No market board in this zone: go to a town with one first.");
-            await NavigationTools.GuideWalk(territory, at, "the market board", 10f, () => Svc.Objects.Any(o => ids.Contains(o.BaseId) && o.IsTargetable &&
-                Game.DistanceToPlayer(o.Position) <= 6), steps, ct).ConfigureAwait(false);
+            var minutes = Math.Max(1, (int)Math.Ceiling((order.Count * (30 + items.Count * 4) + (travels ? order.Count(w => w.Id != start.Id) * 90 + 90 : 0)) / 60.0));
+            throw new ToolException($"Reading {items.Count} items on {order.Count} world(s) takes about {minutes} minutes, longer than a direct call may: run it " +
+                                    "as a job step (start_job with one refresh_market_prices step and the same arguments). Nothing was read.");
         }
-        if (await NavigationTools.WalkTo("Market Board", o => ids.Contains(o.BaseId), steps, ct).ConfigureAwait(false) is null)
-            throw new ToolException("Arrived where a market board should be, but there is none in reach.");
-    }
 
-    /// <summary>
-    /// Asks the server for the item's listings (as the result window does) and collects them from Dalamud's market board event as
-    /// they come in (in batches); done once no batch has come for a moment.
-    /// </summary>
-    private static async Task<List<Listing>> RequestListings(uint itemId, CancellationToken ct)
-    {
-        var listings = new Dictionary<ulong, Listing>();
-        var batches = 0;
-        var lastBatch = DateTime.MinValue;
-        var sync = new object();
-        void OnOfferings(IMarketBoardCurrentOfferings offerings)
+        var steps = new List<string>();
+        var results = new List<object>();
+        var here = start.Id;
+        foreach (var world in order)
         {
-            lock (sync)
+            if (here != world.Id)
             {
-                var mine = offerings.ItemListings.Where(l => l.ItemId == itemId).ToList();
-                if (mine.Count == 0 && offerings.ItemListings.Count > 0) return; // another item's listings
-                foreach (var l in mine) listings[l.ListingId] = new Listing(l.ListingId, l.PricePerUnit, l.ItemQuantity, l.TotalTax, l.IsHq);
-                batches++;
-                lastBatch = DateTime.UtcNow;
-            }
-        }
-        Svc.MarketBoard.OfferingsReceived += OnOfferings;
-        try
-        {
-            await Game.Run(() =>
-            {
-                unsafe
+                await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
+                try
                 {
-                    var proxy = InfoProxyItemSearch.Instance();
-                    if (proxy == null) throw new ToolException("The market board's listings are not available.");
-                    proxy->SearchItemId = itemId;
-                    proxy->VirtualTable->RequestData(proxy);
+                    await LoginTools.TravelToWorld(world.Name, TravelTimeout, ct).ConfigureAwait(false);
+                    here = world.Id;
+                    steps.Add($"Travelled to {world.Name}.");
                 }
-                return true;
-            }).ConfigureAwait(false);
-            // The server can take a while when it is busy.
-            var deadline = DateTime.UtcNow.AddSeconds(30);
-            while (DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(300, ct).ConfigureAwait(false);
-                lock (sync)
-                    if (batches > 0 && DateTime.UtcNow - lastBatch > TimeSpan.FromSeconds(1.5))
-                        return listings.Values.ToList();
-            }
-        }
-        finally { Svc.MarketBoard.OfferingsReceived -= OnOfferings; }
-        throw new ToolException("The market board did not send the listings (it may be busy; try again in a moment).");
-    }
-
-    /// <summary>Buys one listing: it must still be the same listing; done when Dalamud reports the purchase.</summary>
-    private static async Task<bool> Purchase(uint itemId, Listing listing, CancellationToken ct)
-    {
-        var purchased = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void OnPurchased(IMarketBoardPurchase p)
-        {
-            if (p.CatalogId == itemId) purchased.TrySetResult(true);
-        }
-        Svc.MarketBoard.ItemPurchased += OnPurchased;
-        try
-        {
-            var sent = await Game.Run(() =>
-            {
-                unsafe
+                catch (ToolException e)
                 {
-                    var proxy = InfoProxyItemSearch.Instance();
-                    // The listing must still be on the board (the list can change under us).
-                    for (var i = 0; i < proxy->ListingCount && i < proxy->Listings.Length; i++)
-                    {
-                        var entry = (MarketBoardListing*)System.Runtime.CompilerServices.Unsafe.AsPointer(ref proxy->Listings[i]);
-                        if (entry->ListingId == listing.ListingId) return proxy->SetLastPurchasedItem(entry) && proxy->SendPurchaseRequestPacket();
-                    }
-                    return false;
+                    results.Add(new { world = world.Name, dataCenter = world.DataCenter, error = $"Could not get there: {e.Message}" });
+                    steps.Add($"Could not get to {world.Name}: {e.Message}");
+                    continue;
                 }
-            }).ConfigureAwait(false);
-            if (!sent) return false;
-            var done = await Task.WhenAny(purchased.Task, Task.Delay(TimeSpan.FromSeconds(10), ct)).ConfigureAwait(false);
-            return done == purchased.Task;
+            }
+            try { await MarketBoardSession.Open(steps, ct).ConfigureAwait(false); }
+            catch (ToolException e)
+            {
+                results.Add(new { world = world.Name, dataCenter = world.DataCenter, error = $"No market board: {e.Message}" });
+                continue;
+            }
+            var read = new List<object>();
+            foreach (var item in items)
+            {
+                try { read.Add(Describe(item.Name, await MarketBoardSession.Read(item.Id, ct).ConfigureAwait(false))); }
+                catch (ToolException e) { read.Add(new { item = item.Name, error = e.Message }); }
+            }
+            results.Add(new { world = world.Name, dataCenter = world.DataCenter, items = read });
         }
-        finally { Svc.MarketBoard.ItemPurchased -= OnPurchased; }
-    }
-
-    private static unsafe bool CloseMarketBoard()
-    {
-        foreach (var window in new[] { "ItemSearchResult", "ItemSearch" })
+        await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
+        if (here != start.Id)
         {
-            var ptr = RetainerUi.Ptr(window);
-            if (!ptr.IsNull && ptr.IsVisible) RetainerUi.Fire((AtkUnitBase*)ptr.Address, true, -1);
+            try
+            {
+                await LoginTools.TravelToWorld(start.Name, TravelTimeout, ct).ConfigureAwait(false);
+                steps.Add($"Back on {start.Name}.");
+            }
+            catch (ToolException e) { steps.Add($"Could not get back to {start.Name}: {e.Message}"); }
         }
-        return true;
+        return new
+        {
+            worlds = results,
+            skipped = skipped.Count > 0 ? skipped : null,
+            universalis = "Dalamud uploads each item read with its sale history to Universalis when \"Anonymously upload market board data\" is on in " +
+                          "its settings (on by default); get_market_prices shows it there after a minute or so.",
+            steps,
+        };
     }
 
-    private static Item ResolveTradable(string query)
+    private static object Describe(string name, BoardRead r) => new
     {
-        var q = query.Trim();
-        var sheet = Svc.Data.GetExcelSheet<Item>();
-        var item = uint.TryParse(q, out var id) ? sheet.GetRowOrDefault(id)
-                 : sheet.FirstOrDefault(i => i.Name.ExtractText().Equals(q, StringComparison.OrdinalIgnoreCase)) is { RowId: > 0 } byName ? byName
-                 : Svc.Data.GetExcelSheet<Item>(Dalamud.Game.ClientLanguage.English).FirstOrDefault(i => i.Name.ExtractText().Equals(q, StringComparison.OrdinalIgnoreCase)) is { RowId: > 0 } english
-                    ? sheet.GetRow(english.RowId) : (Item?)null;
-        if (item is not { } found) throw new ToolException($"There is no item called '{query}'.");
-        if (found.IsUntradable || found.ItemSearchCategory.RowId == 0) throw new ToolException($"{found.Name.ExtractText()} can't be sold on the market board.");
-        return found;
-    }
+        item = name,
+        listings = r.Listings.Count,
+        units = r.Listings.Sum(l => (long)l.Quantity),
+        lowestNq = r.Listings.Where(l => !l.Hq).Select(l => (uint?)l.UnitPrice).Min(),
+        lowestHq = r.Listings.Where(l => l.Hq).Select(l => (uint?)l.UnitPrice).Min(),
+        cheapest = r.Listings.OrderBy(l => l.UnitPrice).Take(5)
+                    .Select(l => new { price = l.UnitPrice, quantity = l.Quantity, hq = l.Hq ? true : (bool?)null, retainer = l.Retainer }).ToList(),
+        recentSales = r.Sales.Take(5).Select(s => new { price = s.UnitPrice, quantity = s.Quantity, hq = s.Hq ? true : (bool?)null, when = s.When }).ToList(),
+        saleHistory = r.HistoryReceived ? null : "Not received, so Universalis did not get this item from this read.",
+    };
 }

@@ -15,6 +15,7 @@ icon: Coins
 | `request_spending_approval` | Asks you once in the game to approve spending up to an amount of one currency, for example for a farming job | Market & purchases |
 | `list_approvals` / `revoke_approval` | Your standing approvals with what is spent and left; revokes one | Market & purchases |
 | `get_market_prices` | Current listings, recent sales, averages and sales per day from universalis.app, for your world, data center or region | Online lookups |
+| `refresh_market_prices` | Reads items on the live market board, on your home world or other worlds of your region (World Visit, with **Lifestream**), and returns their listings, lowest prices and last sales. Dalamud uploads what it reads to Universalis (its *Anonymously upload market board data* setting, on by default), so `get_market_prices` shows fresh prices afterwards. A few seconds per item and a minute or two per world; more than 10 items, or other worlds, run as a job step | Market & purchases |
 | `get_market_listings` | Your retainers' listings from the cache, flagged when someone is cheaper | Market & purchases |
 | `get_sales` | Sale notices the game showed while XIV MCP was running (item, quantity, gil, time) | Market & purchases |
 | `get_sale_history` | A retainer's last 20 sales (item, quantity, price, buyer, date), at the bell | Market & purchases |
