@@ -29,6 +29,15 @@ public class ExchangeRowsTests
     }
 
     [Fact]
+    public void Rows_whose_costs_could_not_be_read_are_taken_as_the_chosen_way()
+    {
+        // A window that keeps its costs elsewhere: the payment was approved from the game data.
+        Assert.Equal(4, ExchangeRows.Pick([new ExchangeRow(4, [])], [28u])!.Index);
+        // But a row read with another currency is not.
+        Assert.Null(ExchangeRows.Pick([new ExchangeRow(4, [new(48, 375, 0)])], [28u]));
+    }
+
+    [Fact]
     public void Every_cost_of_a_row_must_be_held()
     {
         var rows = new[]

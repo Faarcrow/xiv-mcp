@@ -21,12 +21,18 @@ public static class ExchangeRows
 {
     /// <summary>
     /// The row to buy from when an exchange lists the item more than once, once per currency (the Itinerant Moogle's exchanges: one row
-    /// per irregular tomestone): with <paramref name="payWith"/> (the way the player chose to pay), only a row paid with exactly that;
-    /// otherwise the first one the player can pay for, else the first (the game then says what is missing).
+    /// per irregular tomestone): with <paramref name="payWith"/> (the way the player chose to pay), only a row paid with exactly that,
+    /// or, when no row's costs could be read, the first row (the way to pay was approved from the game data); otherwise the first one
+    /// the player can pay for, else the first (the game then says what is missing).
     /// </summary>
     public static ExchangeRow? Pick(IReadOnlyList<ExchangeRow> rows, IReadOnlyCollection<uint>? payWith = null)
     {
-        if (payWith is not null) rows = rows.Where(r => r.PaidWith(payWith)).ToList();
+        if (payWith is not null)
+        {
+            var paid = rows.Where(r => r.PaidWith(payWith)).ToList();
+            if (paid.Count == 0 && rows.Count > 0 && rows.All(r => r.Costs.Count == 0)) return rows[0];
+            rows = paid;
+        }
         return rows.FirstOrDefault(r => r.Affordable) ?? rows.FirstOrDefault();
     }
 }

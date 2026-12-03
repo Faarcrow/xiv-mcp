@@ -910,6 +910,11 @@ internal static class ShopTools
         var rows = ExchangeRowsFor(itemId);
         if (rows.Count == 0) return $"The exchange that opened does not list {Items.Name(itemId)}";
         string Costs(IEnumerable<(uint Id, uint Amount)> costs) => string.Join(" and ", costs.Select(c => $"{c.Amount:N0} {Items.Name(c.Id)}"));
+        if (rows.All(r => r.Costs.Count == 0))
+        {
+            Svc.Log.Information($"[MCP] buy_item {Items.Name(itemId)}: the shop's costs could not be read; buying as the game data says.");
+            return null;
+        }
         if (ExchangeRows.Pick(rows, paying.CostIds) is not { } row)
             return $"The exchange that opened does not take {Costs(paying.Costs.Select(c => (c.ItemId, c.Amount)))} for it (it asks " +
                    string.Join(", or ", rows.Select(r => Costs(r.Costs.Select(c => (c.ItemId, c.Amount)))).Where(t => t.Length > 0)) + ")";
@@ -984,15 +989,34 @@ internal static class ShopTools
         var rows = agent->ItemReceiveSpan;
         var costs = agent->ItemCostSpan;
         var known = costs.Length >= rows.Length * 3;
+        var currency = Addon("ShopExchangeCurrency") is var cw && cw != null && cw->IsVisible ? cw : null;
         for (var i = 0; i < rows.Length; i++)
         {
             if (rows[i].ItemId != itemId) continue;
             var list = new List<ExchangeCost>();
             for (var c = i * 3; known && c < i * 3 + 3; c++)
                 if (costs[c].ItemId != 0) list.Add(new ExchangeCost(costs[c].ItemId, costs[c].ItemCount, costs[c].OwnedItemCount));
+            if (list.Count == 0 && currency != null && CurrencyWindowCost(currency, i, itemId) is { } cost) list.Add(cost);
             result.Add(new ExchangeRow(i, list));
         }
         return result;
+    }
+
+    /// <summary>
+    /// A tomestone exchange window (ShopExchangeCurrency) is paid in one currency for every row and does not fill the shop agent's
+    /// costs: the window has the currency (value 21), how much the player holds (86), each row's name (90 + row) and price (456 + row),
+    /// as read 2026-12-03 at Hismena's Poetics exchange. Null unless the row's name is the item's, so another layout is not misread.
+    /// </summary>
+    private static unsafe ExchangeCost? CurrencyWindowCost(AtkUnitBase* window, int row, uint itemId)
+    {
+        const int CurrencyIndex = 21, HeldIndex = 86, NameIndex = 90, PriceIndex = 456;
+        if (PriceIndex + row >= window->AtkValuesCount) return null;
+        var name = window->AtkValues[NameIndex + row] is var v &&
+                   v.Type is AtkValueType.String or AtkValueType.ManagedString or AtkValueType.String8 && v.String.Value != null
+            ? MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue : null;
+        var currency = Value(window, CurrencyIndex);
+        if (currency == 0 || name is null || !name.Equals(Items.Name(itemId), StringComparison.OrdinalIgnoreCase)) return null;
+        return new ExchangeCost(currency, Value(window, PriceIndex + row), Value(window, HeldIndex));
     }
 
     /// <summary>What one trade of the row <see cref="BuyBatch"/> will take costs, for the approval; null when not known. Framework thread.</summary>
