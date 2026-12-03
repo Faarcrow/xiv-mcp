@@ -245,7 +245,7 @@ internal static partial class ShopTools
         line.Name = item.Name.ExtractText();
         if (ShopUnlocks.AlreadyLearned(Svc.Unlocks.IsItemUnlockable(item), Svc.Unlocks.IsItemUnlocked(item), item.IsUnique))
         {
-            line.Left = "It is already learned, so shops won't sell it again (and it isn't needed).";
+            line.Left = "It is already learned, so shops will not sell it again (and it is not needed).";
             return line;
         }
         var held = Items.CountReceived(item.RowId);

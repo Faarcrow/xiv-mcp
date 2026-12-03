@@ -51,7 +51,7 @@ public static class ShoppingPlan
     private static string Short(PlannedLine line, long trades, Func<PaymentCost, long> free, Func<uint, long> reserve, Func<uint, string> name)
     {
         var c = line.Way.Costs.FirstOrDefault(c => free(c) < c.Amount * trades);
-        if (c.ItemId == 0) return "It can't be paid for.";
+        if (c.ItemId == 0) return "It cannot be paid for.";
         var keep = reserve(c.ItemId) > 0 ? $", you keep {reserve(c.ItemId):N0}" : "";
         var before = c.Held - reserve(c.ItemId) - free(c) > 0 ? " and the items before it take the rest" : "";
         return $"It needs {c.Amount * trades:N0} {name(c.ItemId)}: you have {c.Held:N0}{keep}{before}.";

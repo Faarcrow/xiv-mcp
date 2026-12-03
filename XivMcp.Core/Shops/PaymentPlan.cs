@@ -93,7 +93,7 @@ public static class PaymentPlan
                 : approvalCurrency is { } c && open.All(o => !o.CostIds.Contains(c))
                     ? $"No shop sells it for {name(c)}, the approval's currency."
                     : open.Count == 0 && reachable.Count > 0
-                        ? "The shops that sell it can't be used yet."
+                        ? "The shops that sell it cannot be used yet."
                         : "No shop that an NPC opens sells it.";
             return new PaymentDecision(PaymentDecisionKind.Refuse, [], Explain(why, reachable, quantity, name));
         }

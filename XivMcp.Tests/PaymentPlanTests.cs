@@ -77,7 +77,7 @@ public class PaymentPlanTests
         var locked = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48, locked: "needs the quest Endwalker");
         var decision = Decide([noNpc, locked]);
         Assert.Equal(PaymentDecisionKind.Refuse, decision.Kind);
-        Assert.Contains("can't be used yet", decision.Problem);
+        Assert.Contains("cannot be used yet", decision.Problem);
         Assert.Contains("(needs the quest Endwalker)", decision.Problem);
     }
 
