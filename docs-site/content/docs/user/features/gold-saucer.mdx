@@ -18,7 +18,7 @@ These tools have their own module, **Gold Saucer**, under **Integrations maintai
 |---|---|
 | `get_fashion_report` | This week's theme and hints, and the outfit XIV MCP would put together for you, as the outfit you wear or one of your gear sets, with the expected score and where each piece comes from. Changes nothing. Also when judging opens and closes, and whether you unlocked the Fashion Report. The plan only needs the week's hints; until the site shows them, it says which week the site shows and which week it is now. Goes online (*Online lookups*). |
 | `complete_fashion_report` | Puts that outfit together in one background job, aiming for 80 points (or 100): gets the pieces, dyes them, puts them on and presents the outfit. |
-| `present_fashion_report` | Puts on the given pieces (with `left_ring`, a ring for the left hand in particular; the other rings then go on the right hand), walks to the Masked Rose and presents your outfit for judging. |
+| `present_fashion_report` | Puts on the given pieces (a copy with a given look, as `equip_items` does; with `left_ring`, a ring for the left hand in particular, and the other rings then go on the right hand), walks to the Masked Rose and presents your outfit for judging. |
 
 > "Do this week's Fashion Report for 80 points."
 
@@ -26,13 +26,25 @@ These tools have their own module, **Gold Saucer**, under **Integrations maintai
 
 `complete_fashion_report` plans the cheapest outfit that reaches the score, then starts one job for it:
 
-1. **Choosing the pieces.** For each hint, any item the site lists for it counts, not only the site's own pick. For the other slots, anything you wear or carry does. XIV MCP prefers what you already wear, then what you carry, then what a retainer or your armoire holds, then buying from a vendor (only one that sells it to you: seasonal event shops only sell an event's items to players who did its quests), then the market board (at most `max_market_price` gil, 50,000 by default). The glamour dresser is only used for the site's own piece of a slot. With **AutoDuty**, a dungeon that drops one of the site's pieces is a last way. Only pieces the outfit's job and level can wear are chosen, and a piece that also covers another slot (a robe without legs) is never used. A slot with nothing in it gets a piece, since it scores nothing.
+1. **Choosing the pieces.** For each hint, any item the site lists for it counts, not only the site's own pick. For the other slots, anything you wear or carry does. XIV MCP prefers what you already wear, then what you carry, then what a retainer or your armoire holds, then a look from your glamour dresser or armoire on a glamour plate (see below), then buying from a vendor (only one that sells it to you: seasonal event shops only sell an event's items to players who did its quests), then the market board (at most `max_market_price` gil, 50,000 by default). A piece you carry that already shows a matching look (a glamour) counts as that look. With **AutoDuty**, a dungeon that drops one of the site's pieces is a last way. Only pieces the outfit's job and level can wear are chosen, and a piece that also covers another slot (a robe without legs) is never used. A slot with nothing in it gets a piece, since it scores nothing.
 2. **The dyes**, with `dye_item`. Only the week's exact color counts, on the weapon and the five armour slots, and only where the score needs it. Until the site has found the week's dyes, the plan leaves them out. A piece that already has the color in either of its two dye channels is used as it is, also one a retainer holds. A piece without dye, or one the job bought, is dyed; so is the empty second channel of a piece that has two. **A dye you put on a piece is only replaced after you approve in game**: the approval lists each piece with its old and new color. XIV MCP only asks when no outfit reaches the score without it; if you decline, nothing is done. Most colors come from **Standard Spectrum Dye** now. Each color uses one dye, so the job buys one for every color your bags do not cover.
 3. **Presenting** as the last step: it puts on the pieces (a ring for the left hand on the left hand), walks to the Masked Rose and presents. The best of your 4 weekly attempts counts.
 
 The outfit does not have to be for the job you are on: XIV MCP plans one for the outfit you wear and one for each of your saved gear sets, and takes the cheapest. A tie stays on the job you are on. A gear set is planned with its pieces as they are now, with the glamours and dyes on them (a glamour belongs to the piece, not to the gear set), and with what its job can wear at its level. A gear set whose weapon or soul crystal is not in your bags or armoury chest is left out, and so are all of them while `switch_gearset` is turned off. `gearsets` limits the choice to some of them. For another gear set, the job changes to it first and plans again from what you then wear, so a glamour plate linked to the gear set counts when the game puts it on there (plates only go on in some places). If that outfit falls short, the job goes on to the next best gear set; if none reaches the score, nothing is presented. If the plan made there would buy more than you were told when the job started, you are asked again.
 
 When no outfit reaches the score, nothing starts, and your assistant is told how far the best one gets. The plan also says about how much gil it spends, so you can settle for 80 when 100 would cost a lot. If you already have the Fashion Leader title, your assistant is told that 100 adds nothing over 80.
+
+### Looks from your glamour dresser
+
+A matching item in your glamour dresser or armoire does not have to come out: XIV MCP puts its look on a glamour plate (with `edit_glamour_plate`, on the plate you chose in `/xivmcp`, or else on the plate XIV MCP wrote before or an empty one), dyed with the week's color when the score needs it, and applies the plate in your inn room. Since patch 7.4 any piece of the slot can take any look of it, so the item's job and level do not matter, only that it is made for your race and gender. Weapons are left out.
+
+The look stays on the piece it was applied to, so XIV MCP picks that piece with care:
+
+1. **A spare piece** you carry: one the outfit's job can wear, with no glamour and no dye, that is in none of your gear sets, and not a weapon. The one worth least at a vendor first.
+2. Otherwise **the cheapest piece a vendor sells** for that slot, bought for it and thrown away after judging like other pieces bought for the report.
+3. Your gear set's own piece only when nothing else reaches the score, and only after you approve in game: the approval shows its look now and the look it would keep.
+
+Next week, a spare piece that still shows a look this week's hint wants counts as that look, so nothing is written twice.
 
 Vendors that only stand inside houses (such as a Journeyman Salvager hired into a home) are never used: XIV MCP does not know which houses you can enter. Neither are seasonal event shops whose items you have not unlocked by their event quests.
 

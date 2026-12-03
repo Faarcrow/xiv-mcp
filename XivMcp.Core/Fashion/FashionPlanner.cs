@@ -29,8 +29,18 @@ public static class FashionScore
     public static int Piece(int slot, bool hinted, bool filled, bool matches) => !filled ? 0 : hinted && !matches ? Participation : Max(slot);
 }
 
-/// <summary>Where a candidate piece is, in the order the planner prefers when two score the same (a dungeon that drops it last).</summary>
-public enum PieceSource { Empty, Worn, Carried, Retainer, Armoire, Dresser, Vendor, Market, Duty }
+/// <summary>
+/// Where a candidate piece is, in the order the planner prefers when two score the same (a dungeon that drops it last). Plate: the look
+/// of an item in the glamour dresser or armoire, put on another piece (its <see cref="FashionCandidate.Base"/>) with a glamour plate.
+/// </summary>
+public enum PieceSource { Empty, Worn, Carried, Retainer, Armoire, Dresser, Plate, Vendor, Market, Duty }
+
+/// <summary>
+/// The piece a glamour plate's look goes on: a spare one the player carries (no glamour, no dye, in no gear set), one bought from a
+/// vendor for it, or the gear set's own piece worn there (<see cref="PieceSource.Worn"/>), whose look the player chose, so it is only
+/// used once they approve.
+/// </summary>
+public sealed record PlateBase(uint ItemId, string Name, PieceSource Source, long? Price = null);
 
 /// <summary>What happens to a piece's dye: nothing, it already has the week's color, it gets dyed (it has no dye yet or was bought
 /// for the report), or an existing dye of another color is replaced (only once the player approves).</summary>
@@ -40,10 +50,16 @@ public enum DyeChange { None, AlreadyRight, Dye, Replace }
 /// A piece the planner may put in a slot. <see cref="Stain"/> and <see cref="Stain2"/> are its dyes in the two channels (0 = none,
 /// null = not known, e.g. an older retainer snapshot); <see cref="Channels"/> how many it has (0 = takes no dye); <see cref="Price"/>
 /// what buying it costs (vendor price, or the lowest market listing when known); <see cref="Copies"/> how many the player has
-/// (rings can be worn twice). The judging counts the better of the two channels.
+/// (rings can be worn twice); <see cref="Base"/> the piece a glamour plate's look goes on; <see cref="Look"/> the look (glamour) the
+/// carried copy to put on shows, when it is not the item's own. The judging counts the better of the two channels.
 /// </summary>
 public sealed record FashionCandidate(uint ItemId, string Name, PieceSource Source, bool Matches, byte? Stain, int Channels,
-                                      long? Price = null, string? Retainer = null, int Copies = 1, byte? Stain2 = 0);
+                                      long? Price = null, string? Retainer = null, int Copies = 1, byte? Stain2 = 0, PlateBase? Base = null,
+                                      uint? Look = null)
+{
+    /// <summary>A plate's look on the gear set's own piece: it replaces a look the player chose.</summary>
+    public bool ReplacesLook => Source == PieceSource.Plate && Base?.Source == PieceSource.Worn;
+}
 
 /// <summary>One slot to plan: whether it has a hint, the week's exact dye for it (null when it has none or it doesn't count), and the
 /// pieces it may take (the worn one included, when it can stay).</summary>
@@ -85,13 +101,23 @@ public static class FashionPlanner
         {
             var options = slots.Select(s => Options(s, dyeCost, allowReplace).Where(o => o.Piece is null || !banned.Contains((s.Slot, o.Piece.ItemId))).ToList()).ToList();
             var outfit = Solve(options, target);
-            // A ring the player has once can't be worn on both hands: keep it on one and plan the other again.
-            var clash = outfit.Choices.Where(c => c.Piece is { Source: PieceSource.Carried or PieceSource.Retainer or PieceSource.Armoire or PieceSource.Dresser } p && p.Copies < 2)
-                .GroupBy(c => c.Piece!.ItemId).FirstOrDefault(g => g.Count() > 1);
+            // A ring the player has once can't be worn on both hands, also when it is one hand's base for a glamour plate's look and the
+            // other hand's ring: keep it on one and plan the other again.
+            var clash = outfit.Choices.Select(c => (Choice: c, Piece: OwnPiece(c.Piece))).Where(x => x.Piece is not null)
+                .GroupBy(x => x.Piece!.Value).FirstOrDefault(g => g.Count() > 1);
             if (clash is null || round >= 5) return outfit;
-            banned.Add((clash.Last().Slot, clash.Key));
+            var last = clash.Last().Choice;
+            banned.Add((last.Slot, last.Piece!.ItemId));
         }
     }
+
+    /// <summary>The player's own piece a choice puts on, when they have only one of it: the piece itself, or the spare a plate's look goes on.</summary>
+    private static uint? OwnPiece(FashionCandidate? piece) => piece switch
+    {
+        { Source: PieceSource.Plate, Base: { Source: PieceSource.Carried } b } => b.ItemId,
+        { Source: PieceSource.Carried or PieceSource.Retainer or PieceSource.Armoire or PieceSource.Dresser, Copies: < 2 } p => p.ItemId,
+        _ => null,
+    };
 
     /// <summary>The ways to fill a slot: each candidate with and without dyeing, and leaving it empty.</summary>
     public static IEnumerable<FashionChoice> Options(FashionSlot slot, Func<uint, long> dyeCost, bool allowReplace)
@@ -100,6 +126,7 @@ public static class FashionPlanner
         if (!worn) yield return new FashionChoice(slot.Slot, null, DyeChange.None, 0, 0);
         foreach (var piece in slot.Candidates)
         {
+            if (piece.ReplacesLook && !allowReplace) continue;
             var points = FashionScore.Piece(slot.Slot, slot.Hinted, true, piece.Matches);
             var cost = SourceCost(piece);
             var dyeCounts = FashionScore.DyeCounts(slot.Slot) && slot.WantedStain is not null;
@@ -110,9 +137,10 @@ public static class FashionPlanner
             }
             yield return new FashionChoice(slot.Slot, piece, DyeChange.None, points, cost);
             if (!dyeCounts || piece.Channels == 0 || piece.Stain is not { } stain) continue;
-            // An empty channel takes the color without touching a dye the player put on; a bought piece has none.
+            // An empty channel takes the color without touching a dye the player put on; a bought piece has none, and a plate's
+            // look gets the plate's own dye.
             var (change, channel) =
-                stain == 0 || piece.Source is PieceSource.Vendor or PieceSource.Market or PieceSource.Duty ? (DyeChange.Dye, 1)
+                stain == 0 || piece.Source is PieceSource.Vendor or PieceSource.Market or PieceSource.Duty or PieceSource.Plate ? (DyeChange.Dye, 1)
                 : piece.Channels > 1 && piece.Stain2 == 0 ? (DyeChange.Dye, 2)
                 : (DyeChange.Replace, 1);
             if (change == DyeChange.Replace && !allowReplace) continue;
@@ -146,6 +174,12 @@ public static class FashionPlanner
         PieceSource.Carried => Carry,
         PieceSource.Retainer or PieceSource.Armoire or PieceSource.Dresser => Trip,
         PieceSource.Duty => Buy * 1_000,
+        PieceSource.Plate => Trip + piece.Base?.Source switch
+        {
+            PieceSource.Vendor => Buy + (piece.Base.Price ?? 0),
+            PieceSource.Worn => ReplaceDye,
+            _ => Carry,
+        },
         _ => Buy + (piece.Price ?? 0),
     };
 
@@ -214,7 +248,8 @@ public static class FashionOutfitText
 {
     /// <summary>The gil buying the outfit's pieces costs: vendor prices, and the market listings the plan was made with.</summary>
     public static long PiecesGil(FashionOutfit outfit) =>
-        outfit.Choices.Where(c => c.Piece is { Source: PieceSource.Vendor or PieceSource.Market }).Sum(c => c.Piece!.Price ?? 0);
+        outfit.Choices.Where(c => c.Piece is { Source: PieceSource.Vendor or PieceSource.Market }).Sum(c => c.Piece!.Price ?? 0)
+        + outfit.Choices.Where(c => c.Piece?.Base is { Source: PieceSource.Vendor }).Sum(c => c.Piece!.Base!.Price ?? 0);
 
     /// <summary>The line about what the outfit costs; null when it costs nothing.</summary>
     public static string? CostLine(long gil) => gil <= 0 ? null : $"About {gil:N0} gil in all.";
@@ -239,6 +274,13 @@ public static class FashionOutfitText
                 PieceSource.Vendor => p.Price is { } v ? $"bought from a vendor, {v:N0} gil" : "bought from a vendor",
                 PieceSource.Market => p.Price is { } m ? $"bought on the market board, about {m:N0} gil" : "bought on the market board",
                 PieceSource.Duty => "from a dungeon",
+                PieceSource.Plate => p.Base switch
+                {
+                    { Source: PieceSource.Vendor } b => $"its look from your glamour dresser or armoire on a glamour plate, applied to a {b.Name} bought for it{(b.Price is { } bp ? $", {bp:N0} gil" : "")}",
+                    { Source: PieceSource.Worn } b => $"its look from your glamour dresser or armoire on a glamour plate, applied to your {b.Name}, which keeps it",
+                    { } b => $"its look from your glamour dresser or armoire on a glamour plate, applied to your spare {b.Name}, which keeps it",
+                    _ => "its look on a glamour plate",
+                },
                 _ => "",
             };
             var dye = c.Dye switch

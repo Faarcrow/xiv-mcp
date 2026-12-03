@@ -103,3 +103,17 @@ public static class GlamourPlates
         return (taken, missing);
     }
 }
+
+/// <summary>Which copy of an item to put on, when the player carries several: any, one with no glamour, or one showing a given look.</summary>
+public static class EquipLook
+{
+    /// <summary>A copy with no glamour (the base for a glamour plate's look).</summary>
+    public const uint None = 0;
+
+    /// <summary>Whether a copy with <paramref name="glamourId"/> (0 = none) shows <paramref name="look"/> (null = any copy will do).</summary>
+    public static bool Matches(uint glamourId, uint? look) =>
+        look is not { } wanted || (wanted == None ? glamourId == 0 : glamourId % 1_000_000 % 500_000 == wanted);
+
+    /// <summary>Among the copies that match, the one to take first: for <see cref="None"/>, an undyed copy, as a plate's dye goes on it.</summary>
+    public static int Rank(uint? look, byte stain0, byte stain1) => look == None && (stain0 != 0 || stain1 != 0) ? 1 : 0;
+}

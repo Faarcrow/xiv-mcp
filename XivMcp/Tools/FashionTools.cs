@@ -63,22 +63,23 @@ internal static partial class FashionTools
         {
             Name = "equip_items",
             Description = "Puts on pieces of gear from the bags or the armoury chest, each into its slot (rings into a free ring slot; name a ring " +
-                          "twice to wear it on both hands; 'left_ring' puts a ring on the left hand in particular), as if the player equipped them, one after another as the server confirms each. Waits for a gear change still in progress (e.g. right after switch_gearset) to finish first and tries a piece the game drops up to 3 times; concurrent calls wait for each other. Checks that the current job and level can wear each one. Out of combat only. Requires 'Items & " +
+                          "twice to wear it on both hands; 'left_ring' puts a ring on the left hand in particular), as if the player equipped them, one after another as the server confirms each. " +
+                          "When several copies are carried, {\"item\": ..., \"look\": ...} picks one: \"none\" for a copy without a glamour, or the item whose look (glamour) it shows. Waits for a gear change still in progress (e.g. right after switch_gearset) to finish first and tries a piece the game drops up to 3 times; concurrent calls wait for each other. Checks that the current job and level can wear each one. Out of combat only. Requires 'Items & " +
                           "retainers' in /xivmcp.",
-            InputSchema = """
+            InputSchema = $$"""
                 {
                   "type": "object",
                   "properties": {
-                    "items": { "type": "array", "items": { "type": ["string", "integer"] }, "description": "Item names or ids." },
-                    "left_ring": { "type": ["string", "integer"], "description": "A ring to put on the left hand in particular (name or id), after 'items'." }
+                    "items": { "type": "array", "items": {{EquipItemSchema("Item name or id, or {item, look} for a copy with that look.")}}, "description": "The gear to put on." },
+                    "left_ring": {{EquipItemSchema("A ring to put on the left hand in particular, after 'items'.")}}
                   }
                 }
                 """,
             ReadOnly = false,
             Handler = async (args, ct) =>
             {
-                var items = args.Array("items")?.Select(n => n?.ToString() ?? "").ToList() ?? [];
-                var left = args.Node("left_ring")?.ToString();
+                var items = EquipRequests(args.Array("items"));
+                var left = args.Node("left_ring") is { } l ? EquipRequestOf(l) : null;
                 if (items.Count == 0 && left is null) throw new ToolException("Give 'items' or 'left_ring'.");
                 return new { equipped = await EquipAll(items, ct, leftRing: left).ConfigureAwait(false) };
             },
@@ -139,7 +140,8 @@ internal static partial class FashionTools
             Description = "This week's Fashion Report: the theme and the hint per slot from fashionreportxiv.com, and 'plan': the outfit " +
                           "complete_fashion_report would put together to reach 'target' points (80, the default: the full MGP; or 100, which " +
                           "also gives the Fashion Leader title once), from the items the site lists for each hint, the week's dyes and what " +
-                          "the player has (worn, bags, armoury chest, retainers, armoire; the dresser only for the site's own piece), with the " +
+                          "the player has (worn, bags, armoury chest, retainers, armoire, and looks from the glamour dresser or armoire put on a " +
+                          "spare piece with a glamour plate), with the " +
                           "expected score, where each piece comes from and about how much gil buying it all costs ('gil'). The outfit can be " +
                           "for any saved gear set, not only the one worn now: each gear set's pieces as they are now (with their glamours and " +
                           "dyes), its job and that job's level decide what else fits, and the cheapest outfit wins ('plan.gearset'; a tie stays " +
@@ -183,7 +185,7 @@ internal static partial class FashionTools
                 if (!status.HintsAreThisWeeks) return facts;
                 // The plan complete_fashion_report would make: replacing a dye the player put on only when nothing else reaches the score.
                 var maxMarketPrice = args.Int("max_market_price", 50_000, 1, int.MaxValue);
-                var gathered = await Gather(report, set, retainers, maxMarketPrice, await GearsetsArg(args).ConfigureAwait(false), jobs().CanRun("switch_gearset"), ct).ConfigureAwait(false);
+                var gathered = await Gather(report, set, retainers, glamour, maxMarketPrice, await GearsetsArg(args).ConfigureAwait(false), jobs().CanRun("switch_gearset"), jobs().CanRun("edit_glamour_plate"), ct).ConfigureAwait(false);
                 var plans = await Solve(gathered, target, false).ConfigureAwait(false);
                 if (!plans[0].Outfit.ReachesTarget) plans = await Solve(gathered, target, true).ConfigureAwait(false);
                 var plan = plans[0];
@@ -218,12 +220,12 @@ internal static partial class FashionTools
                           "its bonus is already active, if the setting in /xivmcp says so (on by default) or 'use_vip_card' is true. " +
                           "Pieces complete_fashion_report bought for the report are thrown away after judging when cheap enough, if the setting says so and the player approves in game. The look counts as worn, including glamours and dyes. Each week has 4 " +
                           "attempts; the best one counts.",
-            InputSchema = """
+            InputSchema = $$"""
                 {
                   "type": "object",
                   "properties": {
-                    "items": { "type": "array", "items": { "type": ["string", "integer"] }, "description": "Gear to put on first (names or ids)." },
-                    "left_ring": { "type": ["string", "integer"], "description": "A ring to put on the left hand in particular (a week's ring hint is for one hand). With it, rings in 'items' go on the right hand." },
+                    "items": { "type": "array", "items": {{EquipItemSchema("Item name or id, or {item, look} for a copy with that look, as equip_items.")}}, "description": "Gear to put on first." },
+                    "left_ring": {{EquipItemSchema("A ring to put on the left hand in particular (a week's ring hint is for one hand). With it, rings in 'items' go on the right hand.")}},
                     "use_vip_card": { "type": "boolean", "description": "Use a Gold Saucer VIP Card right before presenting (default: the setting in /xivmcp, on unless turned off)." }
                   }
                 }
@@ -234,7 +236,8 @@ internal static partial class FashionTools
                 var vipCard = args.Node("use_vip_card") is { } v ? v.GetValue<bool>() : config.FashionReportVipCard;
                 if (!FashionSchedule.IsJudgingOpen(DateTime.UtcNow)) throw new ToolException("The Masked Rose only judges from Friday 08:00 UTC until the weekly reset on Tuesday.");
                 var steps = new List<string>();
-                await EquipAll(args.Array("items")?.Select(n => n?.ToString() ?? "") ?? [], ct, item => steps.Add($"Put on {item}."), args.Node("left_ring")?.ToString()).ConfigureAwait(false);
+                await EquipAll(EquipRequests(args.Array("items")), ct, item => steps.Add($"Put on {item}."), args.Node("left_ring") is { } l ? EquipRequestOf(l) : null)
+                    .ConfigureAwait(false);
                 // Only what complete_fashion_report bought for the report, never items a caller names.
                 var discard = config.FashionReportDiscard ? BoughtForReport.Keys.ToList() : [];
                 return await Present(steps, vipCard, discard, config.FashionReportDiscardMaxValue, config.AllowOnlineData, ct).ConfigureAwait(false);
@@ -249,7 +252,9 @@ internal static partial class FashionTools
                           "the cheapest outfit that reaches it, for the outfit worn now or any saved gear set (see get_fashion_report's 'plan'; " +
                           "'gearsets' limits the choice): for each hint, any item fashionreportxiv.com " +
                           "lists for it, and the week's exact dyes, preferring what the player wears, then carries, then has with a retainer or " +
-                          "in the armoire (the glamour dresser only for the site's own piece), then a vendor, then the market board up to " +
+                          "in the armoire, then its look from the glamour dresser or armoire on a glamour plate (edit_glamour_plate), applied to a " +
+                          "spare piece (no glamour, no dye, in no gear set) or one bought for it, or to the gear set's own piece only after the " +
+                          "player approves in game, then a vendor, then the market board up to " +
                           "'max_market_price', then a dungeon with AutoDuty for the site's own pieces. Empty slots get a piece, since they " +
                           "score nothing. Pieces with no dye, or bought for the report, are dyed freely; a dye the player put on is only " +
                           "replaced after they approve in game. Then it starts one background job that gets the pieces, buys the dyes, dyes, " +
@@ -290,7 +295,7 @@ internal static partial class FashionTools
                 var backLabel = memory?["back"]?.GetValue<string>();
                 // The gear set's pieces still move in a moment after its job changed.
                 if (asStep) await Gearsets.WaitUntilSettled(null, GearSettle.SettleTimeout, ct).ConfigureAwait(false);
-                var gathered = await Gather(report, set, retainers, maxMarketPrice, await GearsetsArg(args).ConfigureAwait(false), jobs().CanRun("switch_gearset"), ct).ConfigureAwait(false);
+                var gathered = await Gather(report, set, retainers, glamour, maxMarketPrice, await GearsetsArg(args).ConfigureAwait(false), jobs().CanRun("switch_gearset"), jobs().CanRun("edit_glamour_plate"), ct).ConfigureAwait(false);
                 // Dyes the player put on are only replaced when nothing else reaches the score, and only once they approve; the outfit
                 // they are then shown for starting is the one the job puts together. For another gear set, the job's own step asks once
                 // the set is on, from what is worn then.
@@ -305,7 +310,7 @@ internal static partial class FashionTools
                 if (!plan.Outfit.ReachesTarget)
                 {
                     var why = $"No outfit reaches {plan.Target} points with what you have and can buy " +
-                              $"{(declined ? "once the dyes you put on stay as they are (declined in game)" : "without replacing a dye you put on")}: " +
+                              $"{(declined ? "once the dyes and looks you chose stay as they are (declined in game)" : "without replacing a dye or a look you chose")}: " +
                               $"the best gets {plan.Outfit.Score}.";
                     // As a step, the job goes on, so its finally steps still change back to what was worn at the start.
                     if (asStep) return new { reachesTarget = false, plan = plan.Describe(), message = $"{why} Nothing is presented{goesBack}." };
@@ -481,17 +486,26 @@ internal static partial class FashionTools
         throw new ToolException($"There is no item called '{query}'.");
     }
 
-    private static unsafe (InventoryType Container, int Slot)? Find(uint itemId)
+    /// <summary>A carried copy of the item, the first that shows <paramref name="look"/> (any copy when null; see <see cref="EquipLook"/>).</summary>
+    private static unsafe (InventoryType Container, int Slot)? Find(uint itemId, uint? look = null)
     {
         var im = InventoryManager.Instance();
+        (InventoryType, int)? found = null;
+        var rank = int.MaxValue;
         foreach (var type in Carried)
         {
             var container = im->GetInventoryContainer(type);
             if (container == null) continue;
             for (var i = 0; i < container->Size; i++)
-                if (container->GetInventorySlot(i) is var slot && slot != null && slot->ItemId == itemId) return (type, i);
+            {
+                var slot = container->GetInventorySlot(i);
+                if (slot == null || slot->ItemId != itemId || !EquipLook.Matches(slot->GlamourId, look)) continue;
+                var r = EquipLook.Rank(look, slot->GetStain(0), slot->GetStain(1));
+                if (r < rank) (found, rank) = ((type, i), r);
+                if (rank == 0) return found;
+            }
         }
-        return null;
+        return found;
     }
 
     /// <summary>In the glamour dresser, from the game's item finder (kept per character, no need to open the dresser).</summary>
@@ -531,10 +545,39 @@ internal static partial class FashionTools
     // ---------------------------------------------------------------- equipping
 
     /// <summary>
+    /// An item to put on, and which copy (<see cref="EquipLook"/>; null look = any): "none" or the name or id of the look it shows.
+    /// </summary>
+    private sealed record EquipRequest(string Query, string? Look)
+    {
+        public override string ToString() => Look is null ? Query : $"{Query} (look: {Look})";
+    }
+
+    /// <summary>The schema of an item to put on: a name or id, or {item, look} (look "none" for a copy without a glamour).</summary>
+    private static string EquipItemSchema(string description) =>
+        $$"""
+        { "type": ["string", "integer", "object"], "description": {{System.Text.Json.JsonSerializer.Serialize(description)}},
+          "properties": { "item": { "type": ["string", "integer"] }, "look": { "type": ["string", "integer"], "description": "\"none\" for a copy without a glamour, or the item whose look the copy shows." } } }
+        """;
+
+    private static List<EquipRequest> EquipRequests(System.Text.Json.Nodes.JsonArray? items) => items?.Where(n => n is not null).Select(n => EquipRequestOf(n!)).ToList() ?? [];
+
+    private static EquipRequest EquipRequestOf(System.Text.Json.Nodes.JsonNode node) => node is System.Text.Json.Nodes.JsonObject o
+        ? new EquipRequest(o["item"]?.ToString() ?? throw new ToolException("An item to put on needs 'item'."), o["look"]?.ToString())
+        : new EquipRequest(node.ToString(), null);
+
+    /// <summary>The look a request asks for: null for any copy, <see cref="EquipLook.None"/>, or the look's item id. Framework thread.</summary>
+    private static uint? LookOf(EquipRequest r) => r.Look switch
+    {
+        null => null,
+        var l when l.Trim().Equals("none", StringComparison.OrdinalIgnoreCase) => EquipLook.None,
+        var l => ResolveItem(l).RowId,
+    };
+
+    /// <summary>
     /// Puts on an item; <paramref name="copies"/> is how many of it should be worn afterwards (2 for a ring named twice). Waits for
     /// the server to confirm the earlier inventory change first: a move sent while one is pending is dropped by the game.
     /// </summary>
-    private static async Task<object> Equip(string query, CancellationToken ct, int copies = 1, int? into = null, bool outfitHasLeftRing = false)
+    private static async Task<object> Equip(EquipRequest request, CancellationToken ct, int copies = 1, int? into = null, bool outfitHasLeftRing = false)
     {
         // Right after a job change the game drops gear moves (e.g. the first piece after switch_gearset): try again after a moment.
         int? slot = null;
@@ -542,10 +585,10 @@ internal static partial class FashionTools
         {
             if (!await InventoryActionTools.WaitForNoPendingOperation(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
                 throw new ToolException("The game is still busy with an earlier inventory change.");
-            var (itemId, name, target, wanted, hand) = await Game.RunLoggedIn(() => PrepareEquip(query, copies, into, outfitHasLeftRing)).ConfigureAwait(false);
+            var (itemId, look, name, target, wanted, hand) = await Game.RunLoggedIn(() => PrepareEquip(request, copies, into, outfitHasLeftRing)).ConfigureAwait(false);
             if (target is null) return slot is null ? new { item = name, already = true } : (object)new { item = name, slot, attempts = attempt - 1 };
             slot = target;
-            var worn = await WaitFor(() => hand is { } s ? WornIn(s) == itemId : WornCount(itemId) >= wanted, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+            var worn = await WaitFor(() => hand is { } s ? WornIn(s, look) == itemId : WornCount(itemId, look) >= wanted, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
             switch (EquipRetry.Next(attempt, worn))
             {
                 case EquipStep.Done:
@@ -564,7 +607,7 @@ internal static partial class FashionTools
     /// Puts on several items, one after another, once a gear change still in progress (e.g. switch_gearset) has finished. One
     /// inventory action at a time: concurrent calls wait for each other.
     /// </summary>
-    private static async Task<List<object>> EquipAll(IEnumerable<string> items, CancellationToken ct, Action<string>? onEach = null, string? leftRing = null)
+    private static async Task<List<object>> EquipAll(IEnumerable<EquipRequest> items, CancellationToken ct, Action<string>? onEach = null, EquipRequest? leftRing = null)
     {
         await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -575,14 +618,15 @@ internal static partial class FashionTools
             foreach (var item in items)
             {
                 // Naming a ring twice puts on two copies, one per hand.
-                asked[item.Trim()] = asked.GetValueOrDefault(item.Trim()) + 1;
-                done.Add(await Equip(item, ct, asked[item.Trim()], outfitHasLeftRing: leftRing is not null).ConfigureAwait(false));
-                onEach?.Invoke(item);
+                var key = item.ToString().Trim();
+                asked[key] = asked.GetValueOrDefault(key) + 1;
+                done.Add(await Equip(item, ct, asked[key], outfitHasLeftRing: leftRing is not null).ConfigureAwait(false));
+                onEach?.Invoke(item.ToString());
             }
             if (leftRing is not null)
             {
                 done.Add(await Equip(leftRing, ct, into: GearSlots.RingLeft).ConfigureAwait(false));
-                onEach?.Invoke(leftRing);
+                onEach?.Invoke(leftRing.ToString());
             }
             return done;
         }
@@ -593,9 +637,10 @@ internal static partial class FashionTools
     /// Checks the item and moves it into its slot; returns the slot (null if enough copies are worn already) and how many copies
     /// should be worn, and the hand a ring was put on in particular (see <see cref="GearSlots.Hand"/>). Framework thread.
     /// </summary>
-    private static unsafe (uint ItemId, string Name, int? Slot, int Wanted, int? Hand) PrepareEquip(string query, int copies, int? into = null, bool outfitHasLeftRing = false)
+    private static unsafe (uint ItemId, uint? Look, string Name, int? Slot, int Wanted, int? Hand) PrepareEquip(EquipRequest request, int copies, int? into = null, bool outfitHasLeftRing = false)
     {
-        var item = ResolveItem(query);
+        var item = ResolveItem(request.Query);
+        var look = LookOf(request);
         var name = item.Name.ExtractText();
         var category = item.EquipSlotCategory.ValueNullable ?? throw new ToolException($"{name} is not gear.");
         var flags = new[] { category.MainHand, category.OffHand, category.Head, category.Body, category.Gloves, category.Waist, category.Legs,
@@ -603,7 +648,7 @@ internal static partial class FashionTools
         var wanted = Math.Clamp(copies, 1, GearSlots.CopiesWearable(flags));
         // A ring named twice goes on both hands; otherwise a ring of an outfit with a left-hand ring goes on the right hand.
         var hand = into ?? (outfitHasLeftRing && wanted == 1 && GearSlots.CopiesWearable(flags) == 2 ? GearSlots.RingRight : null);
-        if (hand is { } forced ? WornIn(forced) == item.RowId : WornCount(item.RowId) >= wanted) return (item.RowId, name, null, wanted, hand);
+        if (hand is { } forced ? WornIn(forced, look) == item.RowId : WornCount(item.RowId, look) >= wanted) return (item.RowId, look, name, null, wanted, hand);
         if (Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat]) throw new ToolException("Can't change gear during combat.");
         var equipped = InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems);
         var slot = GearSlots.Target(flags, s => equipped->GetInventorySlot(s)->ItemId != 0, s => equipped->GetInventorySlot(s)->ItemId == item.RowId)
@@ -620,19 +665,23 @@ internal static partial class FashionTools
         if (item.ClassJobCategory.ValueNullable is { } jobs && player.ClassJob.ValueNullable is { } job && JobCategories.Includes(jobs, job.RowId) is false)
             throw new ToolException($"{name} can't be worn as {job.Name.ExtractText()}: switch to a job that can (switch_gearset).");
 
-        var from = Find(item.RowId) ?? throw new ToolException($"You don't carry {name} (bags or armoury chest).");
+        var from = Find(item.RowId, look) ?? throw new ToolException(look is null
+            ? $"You do not carry {name} (bags or armoury chest)."
+            : $"You do not carry a {name} {(look == EquipLook.None ? "without a glamour" : $"that looks like {Items.Name(look.Value)}")} (bags or armoury chest).");
         InventoryManager.Instance()->MoveItemSlot(from.Container, (ushort)from.Slot, InventoryType.EquippedItems, (ushort)slot, true);
-        return (item.RowId, name, slot, wanted, hand);
+        return (item.RowId, look, name, slot, wanted, hand);
     }
 
-    private static unsafe uint WornIn(int slot) => InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems)->GetInventorySlot(slot)->ItemId;
+    /// <summary>The item worn in a slot, or 0 when it is not a copy showing <paramref name="look"/>.</summary>
+    private static unsafe uint WornIn(int slot, uint? look = null) =>
+        InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems)->GetInventorySlot(slot) is var s && EquipLook.Matches(s->GlamourId, look) ? s->ItemId : 0;
 
-    private static unsafe int WornCount(uint itemId)
+    private static unsafe int WornCount(uint itemId, uint? look = null)
     {
         var equipped = InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems);
         var count = 0;
         for (var i = 0; equipped != null && i < equipped->Size; i++)
-            if (equipped->GetInventorySlot(i)->ItemId == itemId) count++;
+            if (equipped->GetInventorySlot(i) is var s && s->ItemId == itemId && EquipLook.Matches(s->GlamourId, look)) count++;
         return count;
     }
 
