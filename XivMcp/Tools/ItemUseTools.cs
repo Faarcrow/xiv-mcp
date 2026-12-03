@@ -20,7 +20,8 @@ internal static class ItemUseTools
         yield return new McpTool
         {
             Name = "get_item_uses",
-            Description = "What an item can be used for, from the game's own data (works offline): exchanges that take it as payment (tomestone, " +
+            Description = "What an item can be used for, from the game's own data (works without a character logged in, except that " +
+                          "which scrip an exchange takes is only known once a character has logged in this session): exchanges that take it as payment (tomestone, " +
                           "scrip, seal and irregular tomestone shops, item-for-item trades), the Grand Company seal exchange, recipes it is an " +
                           "ingredient of, Free Company workshop projects, collectable turn-ins, crafting leves, custom deliveries, Skybuilders' " +
                           "deliveries, Grand Company supply and provisioning missions, aquariums and quest hand-ins (read from the quests' scripts: " +
@@ -50,10 +51,11 @@ internal static class ItemUseTools
                 var offset = args.Int("offset", 0, 0);
                 var online = config.AllowOnlineData;
 
-                var (item, specialIds) = await Game.Run(() =>
+                var (item, specialIds, scripsKnown) = await Game.Run(() =>
                 {
                     var row = Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."));
-                    return (row, SpecialIds(row.RowId));
+                    var specials = ItemUseData.SpecialCurrencies();
+                    return (row, specials?.Where(kv => kv.Value == row.RowId).Select(kv => kv.Key).ToList() ?? [], specials is not null);
                 }).ConfigureAwait(false);
                 var data = await ItemUseData.Get(ct).ConfigureAwait(false);
                 var uses = data.Index.For(item.RowId, specialIds).ToList();
@@ -91,24 +93,12 @@ internal static class ItemUseTools
                         : null,
                     morePages = groups.Any(g => g.More > 0) ? $"Some kinds have more entries: ask again with offset {offset + limit} (or a higher limit) to see them." : null,
                     @checked = ItemUsePages.Checked(online && onlineProblem is null),
-                    notChecked = ItemUsePages.NotChecked(online && onlineProblem is null),
+                    notChecked = ItemUsePages.NotChecked(online && onlineProblem is null, scripsKnown),
                     onlineProblem,
                 }).ConfigureAwait(false);
             },
         };
     }
-
-    /// <summary>The special currency ids (scrips) the running game maps to the item; empty for any other item. Framework thread.</summary>
-    private static unsafe List<uint> SpecialIds(uint itemId)
-    {
-        var ids = new List<uint>();
-        var cm = CurrencyManager.Instance();
-        if (cm == null) return ids;
-        for (byte id = 1; id < 64; id++)
-            if (cm->GetItemIdBySpecialId(id) == itemId) ids.Add(id);
-        return ids;
-    }
-
 
     private static object Facts(Item item)
     {

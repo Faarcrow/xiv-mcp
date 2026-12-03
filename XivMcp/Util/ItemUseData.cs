@@ -42,11 +42,26 @@ internal static class ItemUseData
         (_, var i) => i,
     };
 
-    /// <summary>The item the running game maps a special currency id (scrips) to; 0 when none. Framework thread.</summary>
-    public static unsafe uint ItemOfSpecialId(uint specialId)
+    /// <summary>The item the game maps a special currency id (scrips) to; 0 when not known. Framework thread.</summary>
+    public static uint ItemOfSpecialId(uint specialId) => SpecialCurrencies()?.GetValueOrDefault(specialId) ?? 0;
+
+    private static Dictionary<uint, uint>? lastSpecialCurrencies;
+
+    /// <summary>
+    /// Special currency id → item (which scrip is which). Only the game of a logged-in character knows it, so the last one read is
+    /// remembered for when nobody is logged in (it changes only with a patch); null when it was never read. Framework thread.
+    /// </summary>
+    public static unsafe IReadOnlyDictionary<uint, uint>? SpecialCurrencies()
     {
         var cm = FFXIVClientStructs.FFXIV.Client.Game.CurrencyManager.Instance();
-        return cm == null || specialId is 0 or > 255 ? 0 : cm->GetItemIdBySpecialId((byte)specialId);
+        if (cm != null && Svc.ClientState.IsLoggedIn)
+        {
+            var map = new Dictionary<uint, uint>();
+            for (byte id = 1; id < 64; id++)
+                if (cm->GetItemIdBySpecialId(id) is var item and not 0) map[id] = item;
+            if (map.Count > 0) lastSpecialCurrencies = map;
+        }
+        return lastSpecialCurrencies;
     }
 
     /// <summary>SpecialShop row ids (the exchanges): the range ENpcData and talk scripts point into.</summary>

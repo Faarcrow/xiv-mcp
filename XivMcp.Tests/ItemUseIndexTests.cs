@@ -117,4 +117,11 @@ public class ItemUseIndexTests
         Assert.Contains(ItemUsePages.NotChecked(online: false), n => n.Contains("Online lookups"));
         Assert.DoesNotContain(ItemUsePages.NotChecked(online: true), n => n.Contains("Online lookups"));
     }
+
+    [Fact]
+    public void Scrip_costs_unknown_before_a_login_are_named_as_not_checked()
+    {
+        Assert.Contains(ItemUsePages.NotChecked(online: true, scripsKnown: false), n => n.Contains("scrips"));
+        Assert.DoesNotContain(ItemUsePages.NotChecked(online: true), n => n.Contains("scrips"));
+    }
 }

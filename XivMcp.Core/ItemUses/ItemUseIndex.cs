@@ -208,9 +208,10 @@ public static class ItemUsePages
     /// <summary>
     /// What an answer did not look at, so that "no uses" is never read as "useless".
     /// </summary>
-    public static IReadOnlyList<string> NotChecked(bool online) =>
+    public static IReadOnlyList<string> NotChecked(bool online, bool scripsKnown = true) =>
     [
         .. online ? Array.Empty<string>() : ["what it desynthesizes or reduces into (needs Online lookups)"],
+        .. scripsKnown ? Array.Empty<string>() : ["exchanges paid in scrips (which scrip is which is only known once a character has logged in)"],
         "hand-ins that only an NPC's menu knows about (such as most relic weapon steps)",
         "quest hand-ins the quest's script does not name",
         "using it directly (see facts.usable) and selling it (see facts)",
