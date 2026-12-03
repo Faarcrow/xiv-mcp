@@ -92,6 +92,12 @@ internal static class Excel
     public static string? NameOf<T>(uint rowId) where T : struct, IExcelRow<T> =>
         Svc.Data.GetExcelSheet<T>().GetRowOrDefault(rowId) is { } row ? DisplayName(row) : null;
 
+    /// <summary>A quest's name without the journal icon (a private-use glyph) some names start with.</summary>
+    public static string? QuestName(uint quest) =>
+        NameOf<Lumina.Excel.Sheets.Quest>(quest) is { } name
+            ? new string(name.SkipWhile(c => char.IsWhiteSpace(c) || c is >= '\uE000' and <= '\uF8FF').ToArray()).TrimEnd()
+            : null;
+
     public static object Ref<T>(uint rowId) where T : struct, IExcelRow<T> =>
         new { id = rowId, name = Svc.Data.GetExcelSheet<T>().GetRowOrDefault(rowId) is { } row ? DisplayName(row) : null };
 

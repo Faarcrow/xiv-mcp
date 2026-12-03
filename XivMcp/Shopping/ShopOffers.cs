@@ -56,7 +56,7 @@ internal static class ShopOffers
                 if (costs.Count == 0) continue;
                 var locked = QuestLock([entry.Quest.RowId, shop.Quest.RowId]) ?? AchievementLock(entry.AchievementUnlock.RowId)
                              ?? FestivalLock((ushort)shop.RequiredFestival.RowId, shop.RequiredFestivalPhase);
-                options.Add(new PaymentOption(shop.Name.ExtractText().Trim() is { Length: > 0 } n ? n : $"exchange {shopId}", [shopId], units, costs,
+                options.Add(new PaymentOption(shop.Name.ExtractText().Trim() is { Length: > 0 } n ? n : $"{Items.Name(costs[0].ItemId)} exchange", [shopId], units, costs,
                                               Usable(catalog.NpcsOf(shopId)), locked));
             }
         }
@@ -89,7 +89,7 @@ internal static class ShopOffers
     {
         foreach (var quest in quests)
             if (quest != 0 && !QuestManager.IsQuestComplete(quest))
-                return $"needs the quest \"{Svc.Data.GetExcelSheet<Quest>().GetRowOrDefault(quest)?.Name.ExtractText().Trim() ?? $"#{quest}"}\"";
+                return $"needs the quest \"{Excel.QuestName(quest) ?? $"#{quest}"}\"";
         return null;
     }
 

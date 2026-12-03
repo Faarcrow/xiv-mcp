@@ -292,11 +292,7 @@ internal static class ItemUseTools
 
     private static bool? Repeatable(uint quest) => Svc.Data.GetExcelSheet<Quest>().GetRowOrDefault(quest)?.IsRepeatable == true ? true : null;
 
-    /// <summary>A quest's name without the journal icon (a private-use glyph) some names start with.</summary>
-    private static string? QuestName(uint quest) =>
-        Excel.NameOf<Quest>(quest) is { } name
-            ? new string(name.SkipWhile(c => char.IsWhiteSpace(c) || c is >= '\uE000' and <= '\uF8FF').ToArray()).TrimEnd()
-            : null;
+    private static string? QuestName(uint quest) => Excel.QuestName(quest);
 
     private static bool? QuestDone(uint quest) => Svc.ClientState.IsLoggedIn ? QuestManager.IsQuestComplete(quest) : null;
 
