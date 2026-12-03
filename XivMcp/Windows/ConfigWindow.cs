@@ -376,7 +376,8 @@ internal sealed partial class ConfigWindow : Window
         ImGui.SameLine();
         ImGui.TextUnformatted("Always keep");
         Tooltip("Purchases by your assistant never spend these below the amount. A shopping list that would leaves those items out. " +
-                "A gil amount also holds for teleports when your assistant travels: it goes another way, or not at all.");
+                "A gil amount also holds for teleports when your assistant travels: it takes a way without them instead (the aethernet, " +
+                "free warps, riding), which can be a long way around.");
         // One table for the kept currencies and the row that adds one, so currency, amount and button line up in every row.
         var avail = ImGui.GetContentRegionAvail().X;
         var buttons = Math.Max(ImGui.CalcTextSize("Remove").X, ImGui.CalcTextSize("Keep it").X) + 2 * ImGui.GetStyle().FramePadding.X;
