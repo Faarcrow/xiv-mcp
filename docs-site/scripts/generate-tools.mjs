@@ -218,7 +218,6 @@ const textArg = (raw) => {
 };
 const arg = String.raw`("(?:[^"\\]|\\.)*"|\w+)`;
 const entrySource = String.raw`new\("(\w+)", ([NI]),\s*` + arg + String.raw`,\s*` + arg + String.raw`\)`;
-const entry = new RegExp(entrySource, 'g');
 const use = (n) => ({ plugin: plugin(n[1]), purpose: textArg(n[3]), without: textArg(n[4]) });
 // Entries several tools share are properties: public static ToolRequirement Route { get; } = new("MappingTheRealm", I, "…", "…");
 const named = new Map(
@@ -229,7 +228,11 @@ const requirements = [...coreBlock.matchAll(/\["(\w+)"\] =\s*\[([\s\S]*?)\]\s*,/
   tool: m[1],
   // In order: new(...) entries and the names of shared ones.
   uses: [...m[2].matchAll(new RegExp(entrySource + String.raw`|\b(\w+)\b(?=\s*(?:,|$))`, 'g'))]
-    .map((n) => (n[1] ? use(n) : named.get(n[5])))
+    .map((n) => {
+      if (n[1]) return use(n);
+      if (!named.has(n[5])) warnings.push(`ToolRequirements: '${m[1]}' lists '${n[5]}', which is not a shared requirement it can read.`);
+      return named.get(n[5]);
+    })
     .filter(Boolean),
 }));
 if (known.size === 0 || requirements.length === 0 || requirements.some((r) => r.uses.length === 0))

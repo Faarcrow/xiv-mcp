@@ -38,7 +38,7 @@ internal static partial class NavigationTools
                 await RouteWith(ward is { } inWard ? $"{spot.Name} in ward {inWard}" : spot.Name, c => ward is { } wardNo
                     ? MappingTheRealmBridge.ToHousingInteractable(spot.Territory, spot.Position, spot.NpcId, wardNo, c)
                     : !spot.ExactHeight
-                    // A map position (a vendor plugin's) carries no height, and its zone can be wrong: MappingTheRealm finds the NPC by id.
+                    // No exact place (an NPC the game data does not place): MappingTheRealm finds the NPC by id.
                     ? MappingTheRealmBridge.ToEnpc(spot.NpcId, c)
                     : ids.Count > 1
                         ? MappingTheRealmBridge.ToAnyInteractable(spot.Territory, spot.Position, [.. ids], c)

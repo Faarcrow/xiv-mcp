@@ -147,7 +147,7 @@ internal static partial class ShopTools
             Name = "rehearse_buy_item",
             Description = "Development builds only: buy_item with the same arguments, up to the moment it would buy. It plans the list, always asks " +
                           "in game (the window says it is a rehearsal), travels, opens each shop through the NPC's menus, shows the item's page or " +
-                          "tab and checks the live row and price, then closes the shop: nothing is bought or spent. For testing buy_item on real " +
+                          "tab and checks the live row and price, then closes the shop: nothing is bought (teleports cost gil as usual). For testing buy_item on real " +
                           "shops without spending. Same limits: more than 6 items or more than one stop runs as a job step.",
             InputSchema = BuySchema,
             ReadOnly = false,

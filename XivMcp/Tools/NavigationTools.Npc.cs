@@ -20,13 +20,6 @@ internal static partial class NavigationTools
         public IReadOnlyList<uint> Ids => SameSpot is { Count: > 0 } copies ? [NpcId, .. copies] : [NpcId];
     }
 
-    /// <summary>An NPC spot from a zone and map coordinates (on the zone's default map). Framework thread.</summary>
-    internal static NpcSpot? FindNpc(uint npcId, uint territory, float mapX, float mapY)
-    {
-        if (territory == 0 || Svc.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(territory)?.Map.ValueNullable is not { } map) return null;
-        return new NpcSpot(npcId, ItemSourceTools.NpcName(npcId), territory, map.RowId, MapToWorld(map, mapX, mapY), false);
-    }
-
     /// <summary>Map coordinates (as shown on the in-game map) → world X/Z. Y is unknown (0).</summary>
     internal static Vector3 MapToWorld(Map map, double x, double y)
     {
