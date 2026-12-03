@@ -1,0 +1,41 @@
+using XivMcp.Shops;
+
+namespace XivMcp.Tests;
+
+public class ExchangeRowsTests
+{
+    private const uint Philosophy = 24909, Mythology = 26536, Mendacity = 39365;
+
+    [Fact]
+    public void The_row_paid_with_a_tomestone_the_player_has_is_picked()
+    {
+        // The Past Irregular Tomestone Exchange: Magicked Prisms (Job Mastery) for each old irregular tomestone.
+        var rows = new[]
+        {
+            new ExchangeRow(0, [new(Philosophy, 1, 0)]),
+            new ExchangeRow(1, [new(Mythology, 1, 0)]),
+            new ExchangeRow(9, [new(Mendacity, 1, 49)]),
+        };
+        Assert.Equal(9, ExchangeRows.Pick(rows)!.Index);
+    }
+
+    [Fact]
+    public void Every_cost_of_a_row_must_be_held()
+    {
+        var rows = new[]
+        {
+            new ExchangeRow(0, [new(7228, 1, 1), new(28, 100, 50)]), // the old piece, but not enough Poetics
+            new ExchangeRow(1, [new(7228, 1, 1), new(28, 100, 720)]),
+        };
+        Assert.Equal(1, ExchangeRows.Pick(rows)!.Index);
+    }
+
+    [Fact]
+    public void Without_an_affordable_row_the_first_is_taken_and_none_without_rows()
+    {
+        var rows = new[] { new ExchangeRow(3, [new(Philosophy, 1, 0)]), new ExchangeRow(4, []) };
+        Assert.Equal(3, ExchangeRows.Pick(rows)!.Index);
+        Assert.False(rows[1].Affordable); // costs not read: not known to be affordable
+        Assert.Null(ExchangeRows.Pick([]));
+    }
+}

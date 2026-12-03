@@ -170,6 +170,7 @@ internal static class ShopTools
                                     isGil ? $"About {(long)(offer.GilPrice ?? 0) * quantity:N0} gil (you have {check.Gil:N0})"
                                           : "This shop is not paid with gil: the price is shown in the shop window that is open now.",
                                 };
+                                if (!isGil && await Game.Run(() => ExchangeCostLine(item.RowId)).ConfigureAwait(false) is { } costLine) details.Add(costLine);
                                 steps.Add("Waiting for approval in game.");
                                 await Consent.Require(isGil ? $"Buy {name} for gil?" : $"Buy {name} with a non-gil currency?", details, ConsentTimeout, ct).ConfigureAwait(false);
                                 steps.Add("Approved in game.");
@@ -716,19 +717,43 @@ internal static class ShopTools
         {
             var addon = Addon(name);
             if (addon == null || !addon->IsVisible) continue;
-            var agent = (AgentShop*)AgentModule.Instance()->GetAgentByInternalId(AgentId.Shop);
-            var index = -1;
-            if (agent != null && agent->ItemReceive != null)
-            {
-                var rows = agent->ItemReceiveSpan;
-                for (var i = 0; i < rows.Length; i++)
-                    if (rows[i].ItemId == itemId) { index = i; break; }
-            }
-            if (index < 0) return $"The item is not in this exchange ({name}).";
-            Fire(addon, true, 0, index, quantity, 0);
+            if (ExchangeRows.Pick(ExchangeRowsFor(itemId)) is not { } row) return $"The item is not in this exchange ({name}).";
+            Fire(addon, true, 0, row.Index, quantity, 0);
             return null;
         }
         return "No shop window is open.";
+    }
+
+    /// <summary>
+    /// The rows of the open exchange window (ShopExchangeItem, ShopExchangeCurrency) that give the item, with what one trade costs and
+    /// what the player holds of it (the shop agent keeps three costs per row). Empty for other windows. Framework thread.
+    /// </summary>
+    private static unsafe List<ExchangeRow> ExchangeRowsFor(uint itemId)
+    {
+        var result = new List<ExchangeRow>();
+        if (!new[] { "ShopExchangeItem", "ShopExchangeCurrency" }.Any(n => Addon(n) is var a && a != null && a->IsVisible)) return result;
+        var agent = (AgentShop*)AgentModule.Instance()->GetAgentByInternalId(AgentId.Shop);
+        if (agent == null || agent->ItemReceive == null) return result;
+        var rows = agent->ItemReceiveSpan;
+        var costs = agent->ItemCostSpan;
+        var known = costs.Length >= rows.Length * 3;
+        for (var i = 0; i < rows.Length; i++)
+        {
+            if (rows[i].ItemId != itemId) continue;
+            var list = new List<ExchangeCost>();
+            for (var c = i * 3; known && c < i * 3 + 3; c++)
+                if (costs[c].ItemId != 0) list.Add(new ExchangeCost(costs[c].ItemId, costs[c].ItemCount, costs[c].OwnedItemCount));
+            result.Add(new ExchangeRow(i, list));
+        }
+        return result;
+    }
+
+    /// <summary>What one trade of the row <see cref="BuyBatch"/> will take costs, for the approval; null when not known. Framework thread.</summary>
+    private static string? ExchangeCostLine(uint itemId)
+    {
+        if (ExchangeRows.Pick(ExchangeRowsFor(itemId)) is not { Costs.Count: > 0 } row) return null;
+        var costs = string.Join(" and ", row.Costs.Select(c => $"{c.Amount:N0} {Items.Name(c.ItemId)} (you have {c.Owned:N0})"));
+        return row.Affordable ? $"One trade costs {costs}." : $"One trade costs {costs}: not enough.";
     }
 
     /// <summary>
