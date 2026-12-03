@@ -295,10 +295,13 @@ internal static class ShopVisit
     /// <summary>
     /// Buys in batches until the bags hold <paramref name="quantity"/> more than <paramref name="before"/>. Under a standing approval it
     /// first buys one, learns the real unit cost from the approved currency's drop, and then never buys more than the remaining approved
-    /// amount covers. Returns how many arrived.
+    /// amount covers. With <paramref name="costs"/> (what one trade costs) each batch is first cut to what the player holds above
+    /// <paramref name="keep"/> (the reserves), and a batch that was paid for but never counted stops the purchase instead of being
+    /// bought again. Returns how many arrived.
     /// </summary>
     public static async Task<int> Buy(IShopWindow window, uint itemId, int quantity, int unitsPerTrade, int before, List<string> steps, CancellationToken ct,
-                                      Approvals.Approval? approval = null, bool upTo = false, IReadOnlyCollection<uint>? payWith = null)
+                                      Approvals.Approval? approval = null, bool upTo = false, IReadOnlyCollection<uint>? payWith = null,
+                                      IReadOnlyList<PaymentCost>? costs = null, Func<uint, long>? keep = null)
     {
         var target = before + quantity;
         var failures = 0;
@@ -337,6 +340,20 @@ internal static class ShopVisit
                 }
             }
             var currencyBefore = approval is null ? 0 : await Game.Run(() => ShopOffers.Held(approval.CurrencyId, false, 0)).ConfigureAwait(false);
+            var paymentBefore = costs is null ? [] : await Game.Run(() => costs.Select(c => ShopOffers.Held(c.ItemId, false, 0)).ToArray()).ConfigureAwait(false);
+            if (costs is not null)
+            {
+                // What the player holds above the reserves pays for this many trades now (the plan was made before travelling).
+                var affordable = ShoppingPlan.TradesAbove(costs, paymentBefore, id => keep?.Invoke(id) ?? 0);
+                if (affordable <= 0)
+                {
+                    var limits = string.Join(" and ", costs.Select((c, i) => $"{paymentBefore[i]:N0} {Items.Name(c.ItemId)} held, {keep?.Invoke(c.ItemId) ?? 0:N0} kept, {c.Amount:N0} per trade"));
+                    var note = $"bought {have - before} of {quantity} ({limits}).";
+                    if (upTo) { steps.Add($"Not enough for another one; {note}"); return have - before; }
+                    throw new ToolException($"Not enough left above what you keep: {note}");
+                }
+                batch = (int)Math.Min(batch, affordable);
+            }
 
             var fired = await Game.Run(() => window.Buy(itemId, batch, payWith)).ConfigureAwait(false);
             if (fired is not null) throw new ToolException(fired);
@@ -376,6 +393,14 @@ internal static class ShopVisit
                 }
             }
             if (!arrived) await Game.Run(PurchaseDialogs.CancelRequest).ConfigureAwait(false);
+            if (!arrived && costs is not null)
+            {
+                await Task.Delay(500, ct).ConfigureAwait(false); // the currency update can trail the purchase
+                var after = await Game.Run(() => costs.Select(c => ShopOffers.Held(c.ItemId, false, 0)).ToArray()).ConfigureAwait(false);
+                if (costs.Select((c, i) => paymentBefore[i] - after[i]).Any(spent => spent > 0))
+                    throw new ToolException($"{Items.Name(itemId)} was paid for ({string.Join(" and ", costs.Select((c, i) => $"{paymentBefore[i] - after[i]:N0} {Items.Name(c.ItemId)}"))}) " +
+                                            $"but did not show up in the bags, the armoury chest or the currency container, so it was not bought again (bought {have - before} of {quantity}).");
+            }
             if (!arrived && ++failures >= 2)
                 throw new ToolException($"The purchase of {Items.Name(itemId)} didn't go through (bought {have - before} of {quantity}). The shop may have refused (stock, rank or currency).");
             await Task.Delay(Random.Shared.Next(400, 700), ct).ConfigureAwait(false);

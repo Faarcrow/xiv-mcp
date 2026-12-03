@@ -184,7 +184,7 @@ internal static partial class ShopTools
                                                     "so nothing was bought. get_menu after talking to the vendor shows the entries.");
                         foreach (var line in group)
                         {
-                            try { line.Bought = await BuyLine(window, line, approval, upTo, npcName, rehearse, steps, ct).ConfigureAwait(false); }
+                            try { line.Bought = await BuyLine(window, line, approval, upTo, npcName, rehearse, id => config.ShopReserves.GetValueOrDefault(id), steps, ct).ConfigureAwait(false); }
                             catch (ToolException e) when (!single || rehearse)
                             {
                                 line.Left = e.Message;
@@ -283,7 +283,7 @@ internal static partial class ShopTools
 
     /// <summary>Buys one line in the open window: shows its page, checks the live price, then buys (a rehearsal stops before buying).</summary>
     private static async Task<int> BuyLine(IShopWindow window, Line line, Approvals.Approval? approval, bool upTo, string npcName, bool rehearse,
-                                           List<string> steps, CancellationToken ct)
+                                           Func<uint, long> keep, List<string> steps, CancellationToken ct)
     {
         var way = line.Way!;
         if (window.PaysGil != way.PaysGil)
@@ -301,7 +301,7 @@ internal static partial class ShopTools
             return 0;
         }
         var bought = await ShopVisit.Buy(window, line.ItemId, line.Need, (int)way.Units, before, steps, ct, line.UsesApproval ? approval : null, upTo,
-                                         way.Kind == ShopKind.Exchange ? way.CostIds : null).ConfigureAwait(false);
+                                         way.Kind == ShopKind.Exchange ? way.CostIds : null, way.Costs, keep).ConfigureAwait(false);
         line.From = npcName;
         return bought;
     }

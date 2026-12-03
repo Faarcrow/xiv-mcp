@@ -118,4 +118,11 @@ public static class ShoppingPlan
     /// (0 when the player already has them).
     /// </summary>
     public static int Need(int quantity, int? own, int held) => own is { } total ? Math.Max(0, total - held) : quantity;
+
+    /// <summary>
+    /// How many trades what the player holds now (<paramref name="held"/>, one amount per cost) pays for without going below the
+    /// reserves: checked again before each batch, since the plan was made before travelling. 0 or less when not even one.
+    /// </summary>
+    public static long TradesAbove(IReadOnlyList<PaymentCost> costs, IReadOnlyList<long> held, Func<uint, long> keep) =>
+        costs.Count == 0 ? long.MaxValue : costs.Select((c, i) => (held[i] - keep(c.ItemId)) / Math.Max(1, c.Amount)).Min();
 }

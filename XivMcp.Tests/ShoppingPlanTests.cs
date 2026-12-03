@@ -79,4 +79,20 @@ public class ShoppingPlanTests
     [InlineData(1, 5, 7, 0)]
     public void Need_is_more_or_up_to_an_owned_total(int quantity, int? own, int held, int need) =>
         Assert.Equal(need, ShoppingPlan.Need(quantity, own, held));
+
+    [Theory]
+    [InlineData(58, 54, 1)]  // the Venture: exactly what is above the reserve
+    [InlineData(54, 54, 0)]  // after it: not one more
+    [InlineData(50, 54, -1)] // already below the reserve
+    [InlineData(58, 0, 14)]
+    public void Trades_stop_at_the_reserve(long held, long keep, long trades) =>
+        Assert.Equal(trades, ShoppingPlan.TradesAbove([new PaymentCost(27, 4, held)], [held], _ => keep));
+
+    [Fact]
+    public void Trades_with_two_costs_are_limited_by_the_scarcer_one()
+    {
+        PaymentCost[] costs = [new(28, 100, 345), new(7228, 1, 1)];
+        Assert.Equal(1, ShoppingPlan.TradesAbove(costs, [345, 1], _ => 0));
+        Assert.Equal(0, ShoppingPlan.TradesAbove(costs, [345, 1], id => id == 28 ? 300 : 0));
+    }
 }
