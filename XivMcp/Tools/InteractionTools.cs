@@ -563,6 +563,9 @@ internal static class InteractionTools
         return bell is null ? [2000401] : names.Where(e => e.Singular.ExtractText().Equals(bell, StringComparison.OrdinalIgnoreCase)).Select(e => e.RowId).ToHashSet();
     });
 
+    /// <summary>The town and inn summoning bells' event object ids (furniture bells in houses are not among them).</summary>
+    public static uint[] BellObjectIds => [.. BellIds.Value];
+
     /// <summary>Targets an object and interacts with it like a click. Returns the game's result (0: refused). Framework thread.</summary>
     internal static unsafe ulong Interact(nint address, bool lineOfSight)
     {

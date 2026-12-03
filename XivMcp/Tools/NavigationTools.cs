@@ -40,8 +40,8 @@ internal static partial class NavigationTools
                           "across and inside zones (aetherytes, the aethernet, zone doors, lifts) and mounts and flies by its own settings. Going " +
                           "into the inn room, a house, the apartment or the workshop uses Lifestream. Without them, XIV MCP shows the player the way " +
                           "and waits: it puts the flag on the map and asks them to go there, or to enter the inn room or house. Tell the player " +
-                          "when that happens. Destinations: summoning_bell (nearby one, otherwise the preferred bell location from /xivmcp, falling " +
-                          "back to the inn), company_chest (FC house, or its workshop if the chest stands there), workshop (FC workshop, the voyage " +
+                          "when that happens. Destinations: summoning_bell (the nearest town or inn bell by travel cost, a loaded one first; with " +
+                          "bell=preferred, or without MappingTheRealm, the bell location the player set in /xivmcp, falling back to the inn), company_chest (FC house, or its workshop if the chest stands there), workshop (FC workshop, the voyage " +
                           "control panel), inn, home, fc_house, apartment, object (by name, loaded in the current zone), npc (an NPC anywhere in the " +
                           "world by name, from the game data), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels to the " +
                           "ground near it; fish_until fishes). Waits until arrived and returns the steps taken; then use " +
@@ -54,6 +54,7 @@ internal static partial class NavigationTools
                   "properties": {
                     "destination": { "type": "string", "enum": [{{string.Join(", ", Destinations.Select(d => $"\"{d}\""))}}] },
                     "name": { "type": "string", "description": "For destination=object: the object's name (e.g. \"Material Supplier\"). For destination=npc: the NPC's name (e.g. \"Masked Rose\"). For destination=fishing_spot: the spot's name or id." },
+                    "bell": { "type": "string", "enum": ["nearest", "preferred"], "description": "For destination=summoning_bell: nearest (default) for a quick errand; preferred for the place the player set in /xivmcp (their inn room, house, FC house or apartment), e.g. for a longer stay at the bell." },
                     "zone": { "type": "string", "description": "For destination=npc: part of the zone's or area's name (e.g. \"Pillars\" or \"Ishgard\"), when NPCs of the same name stand in several places. Without it the one that stands there for good and is nearest is picked." },
                     "timeout_seconds": { "type": "integer", "description": "Give up after this long (default 600, max 1800). The player may need a while when they walk or teleport themselves." }
                   },
@@ -69,6 +70,8 @@ internal static partial class NavigationTools
                 if (!Destinations.Contains(destination)) throw new ToolException($"Unknown destination '{destination}'.");
                 var name = args.String("name");
                 if (destination is "object" or "npc" or "fishing_spot" && name is null) throw new ToolException($"destination={destination} needs 'name'.");
+                var bell = args.String("bell")?.ToLowerInvariant() ?? "nearest";
+                if (bell is not ("nearest" or "preferred")) throw new ToolException($"Unknown bell '{bell}': nearest or preferred.");
 
                 if (!await Gate.WaitAsync(0, ct).ConfigureAwait(false)) throw new ToolException("A navigation is already running; use stop_navigation first.");
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -78,7 +81,7 @@ internal static partial class NavigationTools
                 try
                 {
                     await WaitUntilFreeToTravel(cts.Token).ConfigureAwait(false);
-                    var result = await Navigate(destination, name, args.String("zone"), config, steps, cts.Token).ConfigureAwait(false);
+                    var result = await Navigate(destination, name, args.String("zone"), bell == "preferred", config, steps, cts.Token).ConfigureAwait(false);
                     return new { arrived = true, destination, at = result, steps };
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -147,7 +150,8 @@ internal static partial class NavigationTools
 
     // ------------------------------------------------------------------ flow
 
-    private static async Task<object> Navigate(string destination, string? name, string? zone, Configuration config, List<string> steps, CancellationToken ct)
+    private static async Task<object> Navigate(string destination, string? name, string? zone, bool preferredBell, Configuration config, List<string> steps,
+                                               CancellationToken ct)
     {
         switch (destination)
         {
@@ -177,6 +181,12 @@ internal static partial class NavigationTools
             case "summoning_bell":
             {
                 if (await WalkTo("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct) is { } here) return here;
+                // The nearest bell by travel cost (in this zone when it has one, as in Rhalgr's Reach, whose bell isn't loaded from
+                // the gear exchange), as the market board goes; without MappingTheRealm, the player's place.
+                if (!preferredBell &&
+                    await TravelToNearest(InteractionTools.BellObjectIds, "the nearest summoning bell", steps, ct).ConfigureAwait(false) &&
+                    await WalkToWhenLoaded("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct) is { } nearest)
+                    return nearest;
                 var preference = config.PreferredBellLocation;
                 try
                 {

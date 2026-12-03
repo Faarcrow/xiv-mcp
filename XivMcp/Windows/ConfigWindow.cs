@@ -293,7 +293,7 @@ internal sealed partial class ConfigWindow : Window
         ("lifestream", "Lifestream's preferred property"), ("inn", "Inn room"), ("fc", "Free company house"), ("home", "Private house"), ("apartment", "Apartment"),
     ];
 
-    /// <summary>Where navigate_to goes for a summoning bell when none is nearby.</summary>
+    /// <summary>Where navigate_to goes for a summoning bell when your own place is asked for (otherwise the nearest bell).</summary>
     private void DrawBellPreference()
     {
         var config = plugin.Config;
@@ -301,6 +301,8 @@ internal sealed partial class ConfigWindow : Window
         IconText(FontAwesomeIcon.Bell, Muted);
         ImGui.SameLine();
         ImGui.TextUnformatted("Summoning bell location");
+        Tooltip("Your assistant goes to the nearest bell for quick errands. When it asks for your own place (or MappingTheRealm is not " +
+                "installed and no bell is nearby), it goes here.");
         ImGui.SameLine();
         ImGui.SetNextItemWidth(Math.Min(230 * Ui.Scale, ImGui.GetContentRegionAvail().X));
         var current = BellLocations.FirstOrDefault(b => b.Id == config.PreferredBellLocation).Label ?? BellLocations[0].Label;

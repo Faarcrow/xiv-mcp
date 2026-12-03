@@ -149,7 +149,10 @@ public sealed class Configuration : IPluginConfiguration
         return true;
     }
 
-    /// <summary>Where navigate_to looks for a summoning bell when none is nearby: lifestream (its property priority), inn, fc, home, apartment.</summary>
+    /// <summary>
+    /// Where navigate_to goes for a summoning bell when asked for the player's place (bell=preferred), or without MappingTheRealm when
+    /// none is nearby: lifestream (its property priority), inn, fc, home, apartment.
+    /// </summary>
     public string PreferredBellLocation { get; set; } = "lifestream";
 
     /// <summary>Pause between two item moves, so the server can confirm each one.</summary>
