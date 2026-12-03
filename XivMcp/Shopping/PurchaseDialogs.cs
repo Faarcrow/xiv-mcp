@@ -32,6 +32,12 @@ internal static class PurchaseDialogs
     private static readonly uint[] PurchasePrompts = [1963, 1964, 3290, 3406, 3473, 4928, 6959, 8894, 8956, 10376, 11194, 11195, 11513];
 
     /// <summary>
+    /// The warnings about what is paid (Addon rows), checked before <see cref="PurchasePrompts"/> so that one never passes for a purchase
+    /// question (the short ones, "Exchange X for Y?", match a lot): materia (17860, 102433), a gear set (17862), high quality (102434).
+    /// </summary>
+    private static readonly uint[] PaymentWarnings = [17860, 17862, 102433, 102434];
+
+    /// <summary>
     /// Confirms the shop's dialogs. A Yes/No question is answered Yes only when it is one of <see cref="PurchasePrompts"/>. A prompt that
     /// keeps OK greyed out until its "Proceed" box is ticked gets the box ticked, like the player's click, when it is one of
     /// <see cref="EquipWarnings"/> (returning its text, so the caller can say so); OK follows on a later call, once the window enabled
@@ -47,6 +53,12 @@ internal static class PurchaseDialogs
         var yesno = (AddonSelectYesno*)Addon("SelectYesno");
         if (yesno == null || !yesno->AtkUnitBase.IsVisible || yesno->YesButton == null) return null;
         if (GameWindows.YesNoPrompt() is not { } prompt) return null;
+        if (Known(prompt, PaymentWarnings) is not null)
+        {
+            GameWindows.AnswerYesNo(false);
+            throw new ToolException($"The game warned \"{prompt.ReplaceLineEndings(" ")}\", so buy_item answered No and stopped. Buy it by hand if you " +
+                                    "want to pay with that item anyway.");
+        }
         if (yesno->YesButton->IsEnabled)
         {
             // An equip warning's Yes is enabled once XIV MCP ticked its Proceed box.

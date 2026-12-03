@@ -50,9 +50,6 @@ internal sealed class ShopCatalog
     /// <summary>How many exchanges some NPC opens.</summary>
     public int Exchanges => access.Keys.Count(k => KindOf(k) == ExchangeKind);
 
-    /// <summary>Whether a gil shop sells the item at all.</summary>
-    public bool SoldForGil(uint item) => gil.ContainsKey(item);
-
     public static ShopCatalog Build()
     {
         var catalog = new ShopCatalog();

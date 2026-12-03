@@ -147,6 +147,9 @@ internal static partial class ShopTools
         {
             string Describe(PaymentOption o, int need) => PaymentPlan.Describe(o, need, Items.Name);
             var details = lines.Where(l => l.Active).Select(l => $"{l.Need}x {l.Name}: {Describe(l.Way!, l.Need)}" + (l.UsesApproval ? " (standing approval)" : "")).ToList();
+            if (lines.Count(l => l.Active) > 1)
+                details.Add("In all: " + string.Join(", ", ShoppingPlan.Totals(Planned(lines)).Select(t => $"{t.Value:N0} {Items.Name(t.Key)}")) +
+                            (choosing.Count > 0 ? ", and the items you choose how to pay for below." : "."));
             details.AddRange(lines.Where(l => l.Left is not null).Select(l => $"Not bought: {l.Name}. {l.Left}"));
             details.Add(choosing.Count > 0 ? "Pick how to pay for the items below, then approve. Asked before going to the vendors."
                                            : "Asked before going to the vendors.");

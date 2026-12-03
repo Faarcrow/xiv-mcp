@@ -63,6 +63,7 @@ internal sealed class GilShopWindow : IShopWindow
 
     public unsafe string? Buy(uint itemId, int quantity, IReadOnlyCollection<uint>? payWith)
     {
+        if (!Visible(Name)) return "The shop window closed.";
         var shop = Addon(Name);
         var count = (int)Value(shop, 2);
         for (var i = 0; i < count; i++)
@@ -116,20 +117,31 @@ internal sealed class ExchangeWindow(string name) : IShopWindow
     /// (456 + row), as read 2026-12-03 at Hismena's Poetics exchange and the Hunt Billmaster's Allied Seals (the values before 84 are
     /// its job filter). Null unless the row's name is the item's and the currency's name is an item's, so another layout is not misread.
     /// </summary>
+    /// <summary>Where a currency window has the name of its first row (row n at this + n).</summary>
+    private const int CurrencyRowNameIndex = 90;
+
+    /// <summary>Currency names already looked up (a scan of every item name), by name.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, uint> CurrencyIds = new(StringComparer.OrdinalIgnoreCase);
+
     private static unsafe ExchangeCost? CurrencyWindowCost(AtkUnitBase* window, int row, uint itemId)
     {
-        const int HeldIndex = 86, CurrencyNameIndex = 88, NameIndex = 90, PriceIndex = 456;
+        const int HeldIndex = 86, CurrencyNameIndex = 88, NameIndex = CurrencyRowNameIndex, PriceIndex = 456;
         if (PriceIndex + row >= window->AtkValuesCount) return null;
         if (Text(window, NameIndex + row) is not { } rowName || !rowName.Equals(Items.Name(itemId), StringComparison.OrdinalIgnoreCase)) return null;
         if (Text(window, CurrencyNameIndex)?.Trim() is not { Length: > 0 } currencyName) return null;
-        var currency = Svc.Data.GetExcelSheet<Item>().FirstOrDefault(i => i.Name.ExtractText().Equals(currencyName, StringComparison.OrdinalIgnoreCase)).RowId;
-        if (currency == 0) return null;
+        if (CurrencyIds.GetOrAdd(currencyName, n => Svc.Data.GetExcelSheet<Item>().FirstOrDefault(i => i.Name.ExtractText().Equals(n, StringComparison.OrdinalIgnoreCase)).RowId)
+            is var currency && currency == 0) return null;
         return new ExchangeCost(currency, Value(window, PriceIndex + row), Value(window, HeldIndex));
     }
 
     public unsafe string? Buy(uint itemId, int quantity, IReadOnlyCollection<uint>? payWith)
     {
+        if (!Visible(Name)) return "The shop window closed.";
         if (ExchangeRows.Pick(Rows(itemId), payWith) is not { } row) return $"The item is not in this exchange ({Name}), not paid that way.";
+        // The currency window lists its rows itself (a job filter can hide some): buy only where its row shows the item.
+        if (Name == "ShopExchangeCurrency" && Text(Addon(Name), CurrencyRowNameIndex + row.Index) is { } shown &&
+            !shown.Equals(Items.Name(itemId), StringComparison.OrdinalIgnoreCase))
+            return $"The exchange shows {shown} where {Items.Name(itemId)} should be (a filter may be set in the window), so nothing was bought.";
         Fire(Addon(Name), true, 0, row.Index, quantity, 0);
         return null;
     }
@@ -225,6 +237,7 @@ internal sealed class ScripExchangeWindow : IShopWindow
 
     public unsafe string? Buy(uint itemId, int quantity, IReadOnlyCollection<uint>? payWith)
     {
+        if (!Visible(Name)) return "The exchange window closed.";
         var index = Row(itemId);
         if (index < 0) return "The item is not on the exchange page that is shown.";
         FireMixed(Addon(Name), 14, (uint)index, (uint)quantity);
@@ -287,6 +300,7 @@ internal sealed class SealExchangeWindow : IShopWindow
 
     public unsafe string? Buy(uint itemId, int quantity, IReadOnlyCollection<uint>? payWith)
     {
+        if (!Visible(Name)) return "The seal exchange window closed.";
         var gcx = Addon(Name);
         if (GcExchange.Find(i => Value(gcx, i), itemId) is not { } row) return "The item is not on the seal exchange page that is shown.";
         if (row.CurrencyDialog) return "This seal exchange item opens a separate quantity dialog, which buy_item doesn't drive yet.";

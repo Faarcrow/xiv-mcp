@@ -197,8 +197,6 @@ internal static class FishingTools
 
     // ------------------------------------------------------------------ game data
 
-    internal static bool SoldForGil(uint item) => GilShopItems.Value.Contains(item);
-
     /// <summary>Every item some gil vendor sells.</summary>
     private static readonly Lazy<HashSet<uint>> GilShopItems = new(() =>
         Svc.Data.GetSubrowExcelSheet<GilShopItem>().SelectMany(rows => rows).Select(r => r.Item.RowId).Where(id => id != 0).ToHashSet());

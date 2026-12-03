@@ -129,7 +129,10 @@ internal static class ShopVisit
                 if (RetainerUi.Ready("Talk")) { RetainerUi.ClickTalk(); return "talk"; }
                 var entries = MenuEntries(out var addon);
                 if (entries is null) return null;
-                if (!entryPicked && SelectorIndex(access.Entry) is var option and >= 0)
+                var inEnglish = english is null ? null : entries.Select(e => english.GetValueOrDefault(e.Trim())).ToList();
+                // menu_option comes first: a part of it that names an entry of this menu is taken, then the game's handler choice.
+                var byPath = menuPath.Count > 0 && ShopMenu.Pick(entries, menuPath, [], used, inEnglish) is { Matched: { } pathPart } && menuPath.Contains(pathPart);
+                if (!entryPicked && !byPath && SelectorIndex(access.Entry, npc) is var option and >= 0)
                 {
                     entryPicked = true;
                     var label = option < entries.Count ? entries[option] : $"option {option + 1}";
@@ -139,7 +142,7 @@ internal static class ShopVisit
                     Svc.Log.Information($"[MCP] Shop: answered {npcName}'s first menu by handler 0x{access.Entry:X} (option {option + 1}, \"{label}\").");
                     return "selected:" + label;
                 }
-                var inEnglish = english is null ? null : entries.Select(e => english.GetValueOrDefault(e.Trim())).ToList();
+                entryPicked = true;
                 if (ShopMenu.Pick(entries, menuPath, names, used, inEnglish) is not { } choice)
                 {
                     LeaveMenu(addon, entries); // don't leave the menu up for the next try
@@ -195,11 +198,12 @@ internal static class ShopVisit
     }
 
     /// <summary>Which of the NPC's handlers the game offers to choose from now (its selector) is <paramref name="handler"/>; -1 when none.</summary>
-    private static unsafe int SelectorIndex(uint handler)
+    private static unsafe int SelectorIndex(uint handler, nint npc)
     {
         if (handler == 0) return -1;
         var selector = EventHandlerSelector.Instance();
-        if (selector == null || selector->Target == null) return -1;
+        // The selector answers for the NPC just talked to, not one an earlier talk left behind.
+        if (selector == null || selector->Target == null || (nint)selector->Target != npc) return -1;
         var options = selector->Options;
         for (var i = 0; i < selector->OptionsCount && i < options.Length; i++)
             if (options[i].Handler is var h && h != null && h->Info.EventId.Id == handler) return i;
@@ -383,42 +387,52 @@ internal static class ShopVisit
             var deadline = DateTime.UtcNow.AddSeconds(8);
             var arrived = false;
             var handedIn = 0;
-            while (DateTime.UtcNow < deadline)
+            try
             {
-                await Task.Delay(250, ct).ConfigureAwait(false);
-                var (warning, now, slot) = await Game.Run(() => (PurchaseDialogs.Confirm(), Items.CountReceived(itemId), PurchaseDialogs.NextSlot(handedIn))).ConfigureAwait(false);
-                if (slot >= 0)
+                while (DateTime.UtcNow < deadline)
                 {
-                    if (await RankUpHandIn.FillSlot(slot, ct).ConfigureAwait(false) is { } problem)
+                    await Task.Delay(250, ct).ConfigureAwait(false);
+                    var (warning, now, slot) = await Game.Run(() => (PurchaseDialogs.Confirm(), Items.CountReceived(itemId), PurchaseDialogs.NextSlot(handedIn))).ConfigureAwait(false);
+                    if (slot >= 0)
                     {
-                        await Game.Run(PurchaseDialogs.CancelRequest).ConfigureAwait(false);
-                        throw new ToolException($"The item request window {problem}, so the trade was cancelled (bought {have - before} of {quantity}).");
+                        if (await RankUpHandIn.FillSlot(slot, ct).ConfigureAwait(false) is { } problem)
+                        {
+                            await Game.Run(PurchaseDialogs.CancelRequest).ConfigureAwait(false);
+                            throw new ToolException($"The item request window {problem}, so the trade was cancelled (bought {have - before} of {quantity}).");
+                        }
+                        handedIn = slot + 1;
+                        steps.Add($"Put the payment into slot {handedIn} of the item request window.");
                     }
-                    handedIn = slot + 1;
-                    steps.Add($"Put the payment into slot {handedIn} of the item request window.");
-                }
-                if (warning is not null && !warned)
-                {
-                    warned = true;
-                    steps.Add($"The game warned: \"{warning.ReplaceLineEndings(" ")}\" Ticked Proceed and confirmed.");
-                }
-                if (now > have)
-                {
-                    arrived = true;
-                    if (approval is not null)
+                    if (warning is not null && !warned)
                     {
-                        await Task.Delay(500, ct).ConfigureAwait(false); // the currency update can trail the item
-                        var spent = currencyBefore - await Game.Run(() => ShopOffers.Held(approval.CurrencyId, false, 0)).ConfigureAwait(false);
-                        if (spent <= 0)
-                            throw new ToolException($"That purchase was not paid with {Items.Name(approval.CurrencyId)}, so approval {approval.Id} doesn't cover it; stopped.");
-                        Approvals.Spend(approval.Id, spent);
-                        budget -= spent;
-                        var got = await Game.Run(() => Items.CountReceived(itemId)).ConfigureAwait(false) - have;
-                        unitCost = Math.Max(1, spent / Math.Max(1, got));
-                        steps.Add($"Paid {spent:N0} {Items.Name(approval.CurrencyId)} ({budget:N0} approved left).");
+                        warned = true;
+                        steps.Add($"The game warned: \"{warning.ReplaceLineEndings(" ")}\" Ticked Proceed and confirmed.");
                     }
-                    break;
+                    if (now > have)
+                    {
+                        arrived = true;
+                        if (approval is not null)
+                        {
+                            await Task.Delay(500, ct).ConfigureAwait(false); // the currency update can trail the item
+                            var spent = currencyBefore - await Game.Run(() => ShopOffers.Held(approval.CurrencyId, false, 0)).ConfigureAwait(false);
+                            if (spent <= 0)
+                                throw new ToolException($"That purchase was not paid with {Items.Name(approval.CurrencyId)}, so approval {approval.Id} doesn't cover it; stopped.");
+                            Approvals.Spend(approval.Id, spent);
+                            budget -= spent;
+                            var got = await Game.Run(() => Items.CountReceived(itemId)).ConfigureAwait(false) - have;
+                            unitCost = Math.Max(1, spent / Math.Max(1, got));
+                            steps.Add($"Paid {spent:N0} {Items.Name(approval.CurrencyId)} ({budget:N0} approved left).");
+                        }
+                        break;
+                    }
                 }
+            }
+            catch
+            {
+                // A question answered No (a payment with materia, in a gear set, high quality), a slot that can't be filled: don't
+                // leave the item request window open, or the character stays in the trade.
+                await Game.Run(PurchaseDialogs.CancelRequest).ConfigureAwait(false);
+                throw;
             }
             if (!arrived) await Game.Run(PurchaseDialogs.CancelRequest).ConfigureAwait(false);
             if (!arrived && costs is not null)
@@ -462,12 +476,5 @@ internal static class ShopVisit
             if (MenuEntries(out var menu) is { } entries && menu != 0) LeaveMenu(menu, entries);
             return true;
         }).ConfigureAwait(false);
-    }
-
-    /// <summary>Gil held now. Framework thread.</summary>
-    public static unsafe long Gil()
-    {
-        var im = InventoryManager.Instance();
-        return im == null ? 0 : im->GetGil();
     }
 }

@@ -165,7 +165,7 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         var id = want.ItemId % 500_000; // HQ and collectable copies carry an offset
         var need = Math.Max(1, want.RequiredQuantity);
         long held = want.MinCollectibility > 0 || want.WantCollectible ? Items.CountInBags(id, want.MinCollectibility)
-                  : want.WantHQ ? InventoryManager.Instance()->GetInventoryItemCount(id, true)
+                  : want.WantHQ ? InventoryManager.Instance()->GetInventoryItemCount(id, true, checkEquipped: false)
                   : Items.CountReceived(id);
         if (held >= need) return null;
         var kind = want.WantHQ ? "HQ " : "";
@@ -207,10 +207,12 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         for (var i = 0; i < trade->SelectedTurnInSlotItemOptions && i < trade->SelectedTurnInSlotItemOptionValues.Length; i++)
             options.Add(trade->SelectedTurnInSlotItemOptionValues[i].Value is var item && item != null ? item->SpiritbondOrCollectability : 0);
         var best = Math.Max(0, HandOverPlanner.BestOption(options));
+        // Where the copy is, read before the pick: the pick can clear the list of copies.
+        var from = trade->SelectedTurnInSlotItemOptionValues[best].Value is var picked && picked != null ? picked->Container : InventoryType.Invalid;
         values[0].SetInt(0);
         values[1].SetInt(best);
         trade->ReceiveEvent(&result, values, 4, 1);
-        return trade->SelectedTurnInSlotItemOptionValues[best].Value is var picked && picked != null ? picked->Container : InventoryType.Invalid;
+        return from;
     }
 
     /// <summary>Picks a request in the client's delivery window (0 crafting, 1 gathering, 2 fishing), as clicking it does.</summary>
