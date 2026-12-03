@@ -638,7 +638,7 @@ internal static class ShopTools
             if (outcome.StartsWith("menu:"))
                 throw new ToolException($"Couldn't tell which menu entry opens the shop{(selected.Count > 0 ? $" (after {string.Join(" > ", selected)})" : "")}. " +
                                         $"Entries: {outcome[5..]}. Retry with menu_option: one entry, or a path through nested menus like \"First entry > Second entry\".");
-            if (outcome.StartsWith("selected:")) steps.Add($"Menu: {outcome[9..]}.");
+            if (outcome.StartsWith("selected:")) steps.Add($"Menu: {outcome[9..].TrimEnd('.')}.");
             lastAction = DateTime.UtcNow;
         }
         if (feedback.Messages.Count > 0)
