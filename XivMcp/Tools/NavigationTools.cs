@@ -40,7 +40,7 @@ internal static partial class NavigationTools
                           "across and inside zones (aetherytes, the aethernet, zone doors, lifts) and mounts and flies by its own settings. Going " +
                           "into the inn room, a house, the apartment or the workshop uses Lifestream. Without them, XIV MCP shows the player the way " +
                           "and waits: it puts the flag on the map and asks them to go there, or to enter the inn room or house. Tell the player " +
-                          "when that happens. Destinations: summoning_bell (the nearest town or inn bell by travel cost, a loaded one first; with " +
+                          "when that happens. Destinations: summoning_bell (a bell loaded nearby, else one the current zone places, else the nearest town or inn bell by travel cost; with " +
                           "bell=preferred, or without MappingTheRealm, the bell location the player set in /xivmcp, falling back to the inn), company_chest (FC house, or its workshop if the chest stands there), workshop (FC workshop, the voyage " +
                           "control panel), inn, home, fc_house, apartment, object (by name, loaded in the current zone), npc (an NPC anywhere in the " +
                           "world by name, from the game data), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels to the " +
@@ -150,6 +150,22 @@ internal static partial class NavigationTools
 
     // ------------------------------------------------------------------ flow
 
+    /// <summary>
+    /// To a summoning bell the current zone's layout places (the nearest by MappingTheRealm's travel cost when there are several, else by
+    /// distance); null when the zone has none.
+    /// </summary>
+    private static async Task<object?> ZoneBell(List<string> steps, CancellationToken ct)
+    {
+        var (here, map, bells, at) = await Game.Run(() => (Svc.ClientState.TerritoryType, Svc.ClientState.MapId,
+            ZoneLayout.EventObjects(Svc.ClientState.TerritoryType, InteractionTools.BellObjectIdSet), Svc.Objects.LocalPlayer?.Position ?? default)).ConfigureAwait(false);
+        if (bells.Count == 0) return null;
+        var pick = bells.Count == 1 ? 0 : await MappingTheRealmBridge.Closest(bells.Select(b => (here, b.Position)).ToArray(), ct).ConfigureAwait(false);
+        if (pick < 0) pick = bells.Select((b, i) => (Distance: Vector3.Distance(b.Position, at), i)).Min().i;
+        var bell = bells[pick];
+        steps.Add($"This zone has {(bells.Count == 1 ? "a summoning bell" : $"{bells.Count} summoning bells")}; going to the nearest.");
+        return await GoToNpc(new NpcSpot(bell.BaseId, "Summoning Bell", here, map, bell.Position, true), steps, ct).ConfigureAwait(false);
+    }
+
     private static async Task<object> Navigate(string destination, string? name, string? zone, bool preferredBell, Configuration config, List<string> steps,
                                                CancellationToken ct)
     {
@@ -181,8 +197,10 @@ internal static partial class NavigationTools
             case "summoning_bell":
             {
                 if (await WalkTo("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct) is { } here) return here;
-                // The nearest bell by travel cost (in this zone when it has one, as in Rhalgr's Reach, whose bell isn't loaded from
-                // the gear exchange), as the market board goes; without MappingTheRealm, the player's place.
+                // A bell this zone places comes first, though it isn't loaded yet: MappingTheRealm's nearest by travel cost picked a
+                // teleport to the Gold Saucer over Rhalgr's Reach's own bell, 180 yalms from its gear exchange (2026-12-03).
+                if (!preferredBell && await ZoneBell(steps, ct).ConfigureAwait(false) is { } inZone) return inZone;
+                // Then the nearest bell by travel cost, as the market board goes; without MappingTheRealm, the player's place.
                 if (!preferredBell &&
                     await TravelToNearest(InteractionTools.BellObjectIds, "the nearest summoning bell", steps, ct).ConfigureAwait(false) &&
                     await WalkToWhenLoaded("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct) is { } nearest)
