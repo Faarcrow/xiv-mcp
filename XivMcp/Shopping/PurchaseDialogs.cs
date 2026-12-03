@@ -76,8 +76,11 @@ internal static class PurchaseDialogs
             VentureTools.Click(&request->AtkUnitBase, request->HandOverButton);
             return filled;
         }
-        if (trade->SelectedTurnInSlot >= 0 || RetainerUi.Ready("ContextIconMenu")) return filled; // a slot's item list is still up
         if (filled >= UIState.Instance()->NpcTrade.Requests.Count) return filled;
+        // The slot was picked but its list of copies came a frame later: pick the copy now. (Without this the first prism exchange
+        // at the Itinerant Moogle on 2026-12-03 waited on the slot for 8 s, was cancelled, "Exchange failed.", and bought on a retry.)
+        if (trade->SelectedTurnInSlot == filled) return RankUpHandIn.PickItem(trade, filled) ? filled + 1 : filled;
+        if (trade->SelectedTurnInSlot >= 0 || RetainerUi.Ready("ContextIconMenu")) return filled; // a slot's item list is still up
         return RankUpHandIn.Fill(trade, filled) ? filled + 1 : filled;
     }
 

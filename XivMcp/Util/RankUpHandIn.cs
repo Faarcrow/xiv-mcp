@@ -27,6 +27,9 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
     /// <summary>Why the hand-in failed (<see cref="Next.Failed"/>), for the player who is asked to do it instead.</summary>
     public string? Problem { get; private set; }
 
+    /// <summary>When a picked slot started waiting for its list of copies, which can come a frame later.</summary>
+    private DateTime? listWaitSince;
+
     public unsafe Next Step()
     {
         var step = planner.Next(Look(), DateTime.UtcNow);
@@ -36,7 +39,17 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
                 var request = (AddonRequest*)Svc.GameGui.GetAddonByName<AtkUnitBase>("Request", 1);
                 return request != null && VentureTools.Click(&request->AtkUnitBase, request->HandOverButton) ? Next.HandedOver : Next.Wait;
             case HandOverAction.FillRequest:
-                return Fill(AgentNpcTrade.Instance(), step.Index) ? Next.Wait : Fail("the item could not be picked for the hand-over window");
+            {
+                var trade = AgentNpcTrade.Instance();
+                var picked = trade->SelectedTurnInSlot == step.Index ? PickItem(trade, step.Index) : Fill(trade, step.Index);
+                if (picked || trade->SelectedTurnInSlot != step.Index)
+                {
+                    listWaitSince = null;
+                    return picked ? Next.Wait : Fail("the item could not be picked for the hand-over window");
+                }
+                listWaitSince ??= DateTime.UtcNow;
+                return DateTime.UtcNow - listWaitSince < TimeSpan.FromSeconds(3) ? Next.Wait : Fail("the hand-over window offered no item for the slot");
+            }
             case HandOverAction.AdvanceTalk:
                 RetainerUi.ClickTalk();
                 return Next.Wait;
@@ -121,7 +134,20 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         values[2].SetInt(0);
         values[3].SetInt(0);
         trade->ReceiveEvent(&result, values, 4, 0);
+        return PickItem(trade, index);
+    }
+
+    /// <summary>
+    /// Of the copies the game offers for the selected slot, picks the one with the highest collectability. False while the slot is not
+    /// selected or its list of copies is not there yet (it can arrive a frame after the slot is picked).
+    /// </summary>
+    internal static unsafe bool PickItem(AgentNpcTrade* trade, int index)
+    {
         if (trade->SelectedTurnInSlot != index || trade->SelectedTurnInSlotItemOptions <= 0) return false;
+        var result = new AtkValue();
+        var values = stackalloc AtkValue[4];
+        values[2].SetInt(0);
+        values[3].SetInt(0);
         var options = new List<int>();
         for (var i = 0; i < trade->SelectedTurnInSlotItemOptions && i < trade->SelectedTurnInSlotItemOptionValues.Length; i++)
             options.Add(trade->SelectedTurnInSlotItemOptionValues[i].Value is var item && item != null ? item->SpiritbondOrCollectability : 0);
