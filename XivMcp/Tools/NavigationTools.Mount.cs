@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
@@ -36,9 +37,17 @@ internal static partial class NavigationTools
         if (await Game.Run(() => Mounted).ConfigureAwait(false))
             throw new ToolException("Could not get off the mount here (the ground below may be water or too steep). Move a bit and try again.");
         // The landing goes on for a moment after the mount is gone, and the game refuses talking to anyone until it ends.
-        var landed = DateTime.UtcNow.AddSeconds(3);
-        while (DateTime.UtcNow < landed && await Game.Run(() => Landing).ConfigureAwait(false))
+        var started = DateTime.UtcNow;
+        var seen = new HashSet<ConditionFlag>();
+        while (DateTime.UtcNow - started < TimeSpan.FromSeconds(3))
+        {
+            var now = await Game.Run(LandingFlags).ConfigureAwait(false);
+            if (now.Count == 0) break;
+            seen.UnionWith(now);
             await Task.Delay(100, ct).ConfigureAwait(false);
+        }
+        Svc.Log.Information($"[MCP] Dismount: waited {(DateTime.UtcNow - started).TotalMilliseconds:F0} ms after the mount was gone" +
+                            (seen.Count > 0 ? $" for {string.Join(", ", seen)}." : "; nothing was in the way."));
         steps.Add("Got off the mount.");
     }
 
@@ -46,5 +55,15 @@ internal static partial class NavigationTools
 
     private static bool InFlight => Svc.Condition[ConditionFlag.InFlight] || Svc.Condition[ConditionFlag.Diving];
 
-    private static bool Landing => Svc.Condition[ConditionFlag.Jumping] || Svc.Condition[ConditionFlag.MountOrOrnamentTransition];
+    /// <summary>
+    /// The conditions under which the game refuses an action or a talk while getting on or off a mount: "while jumping" (Jumping and
+    /// Jumping61: the second one was missing, and a talk right after dismounting at E'bolaff on 2026-12-03 was refused "Unable to
+    /// execute command while jumping"), "while mounting" (Mounting, Mounting71) and the mount transition.
+    /// </summary>
+    private static readonly ConditionFlag[] LandingConditions =
+        [ConditionFlag.Jumping, ConditionFlag.Jumping61, ConditionFlag.Mounting, ConditionFlag.Mounting71, ConditionFlag.MountOrOrnamentTransition];
+
+    private static bool Landing => LandingConditions.Any(c => Svc.Condition[c]);
+
+    private static List<ConditionFlag> LandingFlags() => LandingConditions.Where(c => Svc.Condition[c]).ToList();
 }
