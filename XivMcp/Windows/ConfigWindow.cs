@@ -374,26 +374,39 @@ internal sealed partial class ConfigWindow : Window
         ImGui.SameLine();
         ImGui.TextUnformatted("Always keep");
         Tooltip("Purchases by your assistant never spend these below the amount. A shopping list that would leaves those items out.");
+        // One table for the kept currencies and the row that adds one, so currency, amount and button line up in every row.
+        var avail = ImGui.GetContentRegionAvail().X;
+        var buttons = Math.Max(ImGui.CalcTextSize("Remove").X, ImGui.CalcTextSize("Keep it").X) + 2 * ImGui.GetStyle().FramePadding.X;
+        using var table = ImRaii.Table("##reserves", 3, ImGuiTableFlags.SizingFixedFit);
+        if (!table) return;
+        ImGui.TableSetupColumn("Currency", ImGuiTableColumnFlags.WidthFixed, Math.Min(220 * Ui.Scale, avail * 0.5f));
+        ImGui.TableSetupColumn("Keep", ImGuiTableColumnFlags.WidthFixed, Math.Min(140 * Ui.Scale, avail * 0.3f));
+        ImGui.TableSetupColumn("Button", ImGuiTableColumnFlags.WidthFixed, buttons);
         foreach (var (id, amount) in config.ShopReserves.OrderBy(r => Items.Name(r.Key)).ToList())
         {
             using var rowId = ImRaii.PushId((int)id);
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(Items.Name(id));
+            ImGui.TableNextColumn();
             var keep = (int)Math.Min(amount, int.MaxValue);
-            ImGui.SetNextItemWidth(Math.Min(140 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+            ImGui.SetNextItemWidth(-1);
             if (ImGui.InputInt("##keep", ref keep, 100, 1000))
             {
                 config.ShopReserves[id] = Math.Max(0, keep);
                 config.Save();
             }
-            ImGui.SameLine();
-            ImGui.TextUnformatted(Items.Name(id));
-            ImGui.SameLine();
-            if (ImGui.SmallButton("Remove"))
+            ImGui.TableNextColumn();
+            if (ImGui.Button("Remove", new Vector2(-1, 0)))
             {
                 config.ShopReserves.Remove(id);
                 config.Save();
             }
         }
-        ImGui.SetNextItemWidth(Math.Min(220 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        ImGui.TableNextRow();
+        ImGui.TableNextColumn();
+        ImGui.SetNextItemWidth(-1);
         using (var combo = ImRaii.Combo("##reserve-currency", reserveCurrency == 0 ? "Pick a currency you hold" : Items.Name(reserveCurrency)))
         {
             if (combo) DrawReserveChoices(config);
@@ -403,13 +416,13 @@ internal sealed partial class ConfigWindow : Window
                 reserveFilter = "";
             }
         }
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(Math.Min(120 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        ImGui.TableNextColumn();
+        ImGui.SetNextItemWidth(-1);
         ImGui.InputInt("##reserve-amount", ref reserveAmount, 100, 1000);
-        ImGui.SameLine();
+        ImGui.TableNextColumn();
         using (ImRaii.Disabled(reserveCurrency == 0))
         {
-            if (ImGui.SmallButton("Keep it"))
+            if (ImGui.Button("Keep it", new Vector2(-1, 0)))
             {
                 config.ShopReserves[reserveCurrency] = Math.Max(0, reserveAmount);
                 config.Save();
