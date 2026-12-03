@@ -116,9 +116,11 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
 
     /// <summary>
     /// How long a picked slot may wait for its list of copies. A player without the item never gets here (<see cref="Missing"/> says so at
-    /// once), so this only ends a wait the game never answers. Not measured yet: each fill logs how long its list took.
+    /// once), so this only ends a wait the game never answers. Measured 2026-12-03: 6 fills (prisms at the Itinerant Moogle, a ring
+    /// from the armoury chest at E'bolaff) all had the list in the same frame; one earlier fill (old code) saw it a frame or more late.
+    /// So 3x the slowest, with a 0.5 s floor.
     /// </summary>
-    private static readonly TimeSpan ListLimit = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan ListLimit = TimeSpan.FromSeconds(0.5);
 
     /// <summary>
     /// Fills a slot of the item request window as clicking the slot and then the item does: picks the slot, then, the frame its list of
