@@ -300,7 +300,7 @@ Every call, decision and approval is listed under your plugin in `/xivmcp` → *
 ### Other types
 
 - **`McpToolException(message)`:** an error the assistant sees as-is.
-- **`McpJobStep(Tool, Args, Id, Note)`:** one job step.
+- **`McpJobStep(Tool, Args, Id, Note, Finally)`:** one job step. A `Finally` step runs after the others, and also when the job is cancelled.
 - **`McpPermission`:** `Allow`, `Ask` or `Deny`.
 - **`McpPluginState`:** `Unavailable`, `Undecided`, `KeptDisabled`, `Enabled`, `AwaitingConsent` or `Suspended`.
 
@@ -373,7 +373,7 @@ For plugins that don't use `XivMcpClient.cs`. XIV MCP's gates are named `XivMcp.
 | `CompleteCall` | `Func<string callId, string resultJson, string>` | Finishes a pending call |
 | `FailCall` | `Func<string callId, string message, string>` | Fails a pending call |
 | `ReportProgress` | `Func<string callId, string text, string>` | Adds a job log line |
-| `StartJob` | `Func<string owner, string jobJson, string>` | Job `{"name","steps":[{"id","tool","args","note"}]}`; returns `{"job":{…}}` |
+| `StartJob` | `Func<string owner, string jobJson, string>` | Job `{"name","steps":[{"id","tool","args","note","finally"}]}`; returns `{"job":{…}}` |
 | `GetJob` / `ListJobs` | `Func<string id \| owner, string>` | `{"job"}` / `{"jobs"}` |
 | `PauseJob` / `ResumeJob` / `CancelJob` | `Func<string id, string>` | Job control |
 | `Ready` / `Disposing` | messages | Register on `Ready`; stop running calls on `Disposing` |

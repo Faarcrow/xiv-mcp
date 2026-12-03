@@ -28,7 +28,7 @@ For plugins that do not use `XivMcpClient.cs`.
 | `CompleteCall` | `Func<string callId, string resultJson, string>{:csharp}` | Finishes a pending call |
 | `FailCall` | `Func<string callId, string message, string>{:csharp}` | Fails a pending call |
 | `ReportProgress` | `Func<string callId, string text, string>{:csharp}` | Adds a job log line |
-| `StartJob` | `Func<string owner, string jobJson, string>{:csharp}` | Job `{"name","steps":[{"id","tool","args","note"}]}`; returns `{"job":{…}}` |
+| `StartJob` | `Func<string owner, string jobJson, string>{:csharp}` | Job `{"name","steps":[{"id","tool","args","note","finally"}]}`; returns `{"job":{…}}` |
 | `GetJob` | `Func<string id, string>{:csharp}` | `{"job"}` |
 | `ListJobs` | `Func<string owner, string>{:csharp}` | `{"jobs"}`: the jobs your plugin started |
 | `PauseJob` / `ResumeJob` / `CancelJob` | `Func<string id, string>{:csharp}` | Job control |

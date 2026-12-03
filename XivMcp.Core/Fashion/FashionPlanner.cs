@@ -56,7 +56,11 @@ public sealed record FashionSlot(int Slot, bool Hinted, uint? WantedStain, IRead
 public sealed record FashionChoice(int Slot, FashionCandidate? Piece, DyeChange Dye, int Points, long Cost, int Channel = 1);
 
 /// <summary>The chosen outfit: one choice per judged slot, the expected score (capped), and whether it reaches the target.</summary>
-public sealed record FashionOutfit(IReadOnlyList<FashionChoice> Choices, int Score, bool ReachesTarget);
+public sealed record FashionOutfit(IReadOnlyList<FashionChoice> Choices, int Score, bool ReachesTarget)
+{
+    /// <summary>What the planner counts the outfit to cost, in its own units (see <see cref="FashionPlanner"/>).</summary>
+    public long Cost => Choices.Sum(c => c.Cost);
+}
 
 /// <summary>
 /// Picks the cheapest outfit that reaches a score: pieces already worn cost nothing, then pieces carried, then a trip to a retainer,
@@ -66,7 +70,7 @@ public sealed record FashionOutfit(IReadOnlyList<FashionChoice> Choices, int Sco
 /// </summary>
 public static class FashionPlanner
 {
-    public const long Carry = 1, Trip = 20, Buy = 1_000, DyeOwned = 2, ReplaceDye = 1_000_000;
+    public const long Carry = 1, Switch = 10, Trip = 20, Buy = 1_000, DyeOwned = 2, ReplaceDye = 1_000_000;
 
     /// <summary>
     /// The outfit for <paramref name="target"/> points. <paramref name="dyeCost"/> is what a dye of a color costs (one in the bags, or
@@ -116,6 +120,25 @@ public static class FashionPlanner
                 cost + dyeCost(slot.WantedStain!.Value) + (change == DyeChange.Replace ? ReplaceDye : 0), channel);
         }
     }
+
+    /// <summary>
+    /// Outfits planned for several gear sets, best first: those that reach the target before those that do not, then the cheapest
+    /// (presenting as another gear set than the current one costs <see cref="Switch"/> more, so a tie stays on the current one),
+    /// then the higher score.
+    /// </summary>
+    public static List<T> Order<T>(IEnumerable<T> options, Func<T, FashionOutfit> outfit, Func<T, bool> current) =>
+        options.OrderByDescending(o => outfit(o).ReachesTarget)
+            .ThenBy(o => outfit(o).ReachesTarget ? outfit(o).Cost + (current(o) ? 0 : Switch) : 0)
+            .ThenByDescending(o => outfit(o).Score)
+            .ThenByDescending(current)
+            .ToList();
+
+    /// <summary>
+    /// The gear sets the step that plans again after a gear set change may still choose from: every gear set planned for, except, when
+    /// that step itself plans again, the one worn now, which it has just tried. Each change leaves one more out, so the changes end.
+    /// </summary>
+    public static int[] NextGearsets(IEnumerable<(int? Gearset, bool Current)> planned, bool replanning) =>
+        planned.Where(p => p.Gearset is not null && !(replanning && p.Current)).Select(p => p.Gearset!.Value).Distinct().ToArray();
 
     public static long SourceCost(FashionCandidate piece) => piece.Source switch
     {

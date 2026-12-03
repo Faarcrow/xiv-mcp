@@ -383,7 +383,11 @@ internal sealed class OverlayWindow : Window
         bool cancel;
         using (ImRaii.PushColor(ImGuiCol.Button, Red with { W = armed ? 0.7f : 0.18f }))
             cancel = ImGuiComponents.IconButton("##cancel", FontAwesomeIcon.Stop) | settingsWindow.Controls.Consume($"overlay:job:{job.Id}:cancel");
-        Tooltip(armed ? "Click again to cancel the job" : "Cancel this job (asks once more)");
+        Tooltip(armed ? "Click again to cancel the job"
+                : job.Cancelling ? "Stop this job now, without the rest of its finally steps (asks once more)"
+                : job.Steps.Any(s => s.Finally && s.State is not (StepState.Done or StepState.Skipped))
+                    ? "Cancel this job (asks once more); its finally steps still run"
+                    : "Cancel this job (asks once more)");
         if (sample || manager is null) return;
         try
         {

@@ -311,6 +311,13 @@ public static class FashionApproval
         return vendor is null ? $"It buys {market}." : $"It buys {vendor} and {market}.";
     }
 
+    /// <summary>
+    /// Whether a plan made again (once the job has changed to another gear set) buys more than the plan the player was asked about when
+    /// the job started: more items from vendors or more on the market board. Only then is the player asked again.
+    /// </summary>
+    public static bool BuysMore(int vendorBuys, int marketBuys, int agreedVendorBuys, int agreedMarketBuys) =>
+        vendorBuys > agreedVendorBuys || marketBuys > agreedMarketBuys;
+
     /// <summary>A ready-made set as approval lines: its pieces (with their dyes) and the dyes for slots it has no piece for.</summary>
     public static IReadOnlyList<string> SetLines(FashionSet set)
     {

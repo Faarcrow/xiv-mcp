@@ -170,8 +170,9 @@ public class GoldSaucerStandaloneTests
         Assert.Equal("items_retainers", PermissionCatalog.CoreTools["equip_items"]);
         Assert.Equal("items_retainers", PermissionCatalog.CoreTools["retrieve_glamour_item"]);
         Assert.Equal("items_retainers", PermissionCatalog.CoreTools["edit_glamour_plate"]);
+        Assert.Equal("items_retainers", PermissionCatalog.CoreTools["restore_outfit"]);
         Assert.Equal("online", PermissionCatalog.CoreTools["get_fashion_report"]);
-        foreach (var t in new[] { "equip_items", "retrieve_glamour_item", "edit_glamour_plate", "get_fashion_report", "present_fashion_report", "complete_fashion_report" })
+        foreach (var t in new[] { "equip_items", "restore_outfit", "retrieve_glamour_item", "edit_glamour_plate", "get_fashion_report", "present_fashion_report", "complete_fashion_report" })
             Assert.NotNull(ToolSummaries.For(t));
     }
 
@@ -407,6 +408,16 @@ public class FashionApprovalTests
     public void Vendor_purchases_alone_name_no_market_price()
     {
         Assert.Equal("It buys 2 items from vendors.", FashionApproval.SpendLine(2, 0, 50_000));
+    }
+
+    [Theory]
+    [InlineData(1, 2, false)] // the same as agreed
+    [InlineData(0, 1, false)] // less
+    [InlineData(2, 0, true)]  // one more from a vendor, although less on the market board
+    [InlineData(1, 3, true)]  // one more on the market board
+    public void A_plan_made_again_asks_again_only_when_it_buys_more(int vendorBuys, int marketBuys, bool asks)
+    {
+        Assert.Equal(asks, FashionApproval.BuysMore(vendorBuys, marketBuys, agreedVendorBuys: 1, agreedMarketBuys: 2));
     }
 
     [Fact]
