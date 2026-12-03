@@ -1,13 +1,11 @@
 using System.Collections.Generic;
 using System.Numerics;
-using System.Threading;
-using System.Threading.Tasks;
 using Lumina.Excel.Sheets;
 using XivMcp.Util;
 
 namespace XivMcp.Tools;
 
-/// <summary>Travelling to a fishing spot: to the ground near it. Getting to the water and fishing are WahTools' (fish_until).</summary>
+/// <summary>Where a fishing spot is, for navigate_to place: the ground near it. Getting to the water and fishing are WahTools' (fish_until).</summary>
 internal static partial class NavigationTools
 {
     /// <summary>How close to a fishing spot's centre (a map position, often out on the water) the trip ends, in yalms.</summary>
@@ -29,12 +27,5 @@ internal static partial class NavigationTools
             ? MapToWorld(map, info.MapX, info.MapY)
             : new Vector3((row.X - 1024) / scale - map.OffsetX, 0, (row.Z - 1024) / scale - map.OffsetY);
         return new FishingPlace(spot, FishingTools.SpotName(spot), row.TerritoryType.RowId, centre);
-    }
-
-    /// <summary>Travels to the ground near a fishing spot.</summary>
-    internal static async Task<object> GoToFishingSpot(FishingPlace place, List<string> steps, CancellationToken ct)
-    {
-        await TravelToArea(place.Territory, place.Centre, SpotReach, place.Name, steps, ct).ConfigureAwait(false);
-        return new { spot = new { id = place.Spot, name = place.Name }, zone = TerritoryName(place.Territory) };
     }
 }

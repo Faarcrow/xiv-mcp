@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
 using Lumina.Excel.Sheets;
+using XivMcp.Maps;
 using XivMcp.Mcp;
 using XivMcp.Util;
 using static XivMcp.Util.Navigation;
@@ -22,6 +23,9 @@ internal static partial class NavigationTools
 {
     private const float ArriveRange = 2.5f;
 
+    /// <summary>How close to a place given by map coordinates (or the map flag) counts as there, unless 'radius' says otherwise, in yalms.</summary>
+    private const float PlaceReach = 10f;
+
     private const float LocalSearchRange = 120f;
 
     /// <summary>The one running navigation (so stop_navigation and status can see it).</summary>
@@ -29,7 +33,7 @@ internal static partial class NavigationTools
     private static string phase = "idle";
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
-    private static readonly string[] Destinations = ["summoning_bell", "company_chest", "workshop", "inn", "home", "fc_house", "apartment", "object", "npc", "fishing_spot"];
+    private static readonly string[] Destinations = ["summoning_bell", "company_chest", "workshop", "inn", "home", "fc_house", "apartment", "object", "npc", "place", "flag", "zone"];
 
     public static IEnumerable<McpTool> Create(Configuration config)
     {
@@ -45,8 +49,10 @@ internal static partial class NavigationTools
                           "control panel), inn, home, fc_house, apartment, object (by name in the current zone: a loaded one, else one the zone's " +
                           "layout places, or its aetheryte or aethernet shards by place name, \"aetheryte\" or \"aethernet shard\"), npc (an NPC " +
                           "anywhere in the world by name or id: placed by the game data, or found by MappingTheRealm; when several NPCs share an " +
-                          "unplaced name it refuses unless one is loaded nearby, and names their ids), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels to the " +
-                          "ground near it; fish_until fishes). Waits until arrived and returns the steps taken; then use " +
+                          "unplaced name it refuses unless one is loaded nearby, and names their ids), place (map coordinates x/y as the in-game " +
+                          "map shows them, in 'zone' or the zone the player is in, to ground within 'radius', default 10 yalms; or a fishing spot " +
+                          "by 'name' or id, as find_fish names it, to the ground near it: fish_until fishes), flag (the map flag), or zone (into " +
+                          "'zone', anywhere in it). Waits until arrived and returns the steps taken; then use " +
                           "interact_with_object. Fails with the reason (MappingTheRealm's, when its route fails) and the steps so far when it cannot " +
                           "get there or times out (a job then waits). stop_navigation aborts. Teleports cost gil as usual, never below the gil the player keeps " +
                           "in /xivmcp. 'workarounds' names what XIV MCP did where MappingTheRealm falls short, when it did. Requires 'Game & " +
@@ -56,9 +62,12 @@ internal static partial class NavigationTools
                   "type": "object",
                   "properties": {
                     "destination": { "type": "string", "enum": [{{string.Join(", ", Destinations.Select(d => $"\"{d}\""))}}] },
-                    "name": { "type": "string", "description": "For destination=object: the object's name (e.g. \"Summoning Bell\", \"aetheryte\"). For destination=npc: the NPC's name or id (e.g. \"Masked Rose\", or an id from find_vendors). For destination=fishing_spot: the spot's name or id." },
+                    "name": { "type": "string", "description": "For destination=object: the object's name (e.g. \"Summoning Bell\", \"aetheryte\"). For destination=npc: the NPC's name or id (e.g. \"Masked Rose\", or an id from find_vendors). For destination=place: a fishing spot's name or id, instead of x/y." },
+                    "x": { "type": "number", "description": "For destination=place: the map X coordinate, as the in-game map shows it (about 1 to 42)." },
+                    "y": { "type": "number", "description": "For destination=place: the map Y coordinate." },
+                    "radius": { "type": "number", "description": "For destination=place or flag: how close counts as there, in yalms (default 10; 30 for a fishing spot)." },
                     "bell": { "type": "string", "enum": ["nearest", "preferred"], "description": "For destination=summoning_bell: nearest (default) for a quick errand; preferred for the place the player set in /xivmcp (their inn room, house, FC house or apartment), e.g. for a longer stay at the bell." },
-                    "zone": { "type": "string", "description": "For destination=npc: part of the zone's or area's name (e.g. \"Pillars\" or \"Ishgard\"), when NPCs of the same name stand in several places. Without it the one that stands there for good and is nearest is picked." },
+                    "zone": { "type": "string", "description": "For destination=npc: part of the zone's or area's name (e.g. \"Pillars\" or \"Ishgard\"), when NPCs of the same name stand in several places; without it the one that stands there for good and is nearest is picked. For destination=place: the zone of x/y (default: the one the player is in). For destination=zone: the zone to go to (name or territory id)." },
                     "timeout_seconds": { "type": "integer", "description": "Give up after this long (default 600, max 1800). The player may need a while when they walk or teleport themselves." }
                   },
                   "required": ["destination"]
@@ -72,7 +81,10 @@ internal static partial class NavigationTools
                 var destination = args.String("destination")?.ToLowerInvariant() ?? throw new ToolException("'destination' is required.");
                 if (!Destinations.Contains(destination)) throw new ToolException($"Unknown destination '{destination}'.");
                 var name = args.String("name");
-                if (destination is "object" or "npc" or "fishing_spot" && name is null) throw new ToolException($"destination={destination} needs 'name'.");
+                if (destination is "object" or "npc" && name is null) throw new ToolException($"destination={destination} needs 'name'.");
+                if (destination == "place" && name is null && (args.Float("x") is null || args.Float("y") is null))
+                    throw new ToolException("destination=place needs 'x' and 'y' (with 'zone', or the zone you are in), or a fishing spot's 'name'.");
+                if (destination == "zone" && args.String("zone") is null) throw new ToolException("destination=zone needs 'zone'.");
                 var bell = args.String("bell")?.ToLowerInvariant() ?? "nearest";
                 if (bell is not ("nearest" or "preferred")) throw new ToolException($"Unknown bell '{bell}': nearest or preferred.");
 
@@ -85,7 +97,7 @@ internal static partial class NavigationTools
                 {
                     await WaitUntilFreeToTravel(cts.Token).ConfigureAwait(false);
                     var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
-                    var result = await Navigate(destination, name, args.String("zone"), bell == "preferred", workarounds, config, steps, cts.Token).ConfigureAwait(false);
+                    var result = await Navigate(destination, name, args.String("zone"), bell == "preferred", workarounds, config, args, steps, cts.Token).ConfigureAwait(false);
                     return new { arrived = true, destination, at = result, steps, workarounds = MappingTheRealmBridge.Used(workarounds) };
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -188,19 +200,91 @@ internal static partial class NavigationTools
     }
 
     private static async Task<object> Navigate(string destination, string? name, string? zone, bool preferredBell, Integrations.WorkaroundLog workarounds,
-                                               Configuration config, List<string> steps,
+                                               Configuration config, ToolArgs args, List<string> steps,
                                                CancellationToken ct)
     {
         switch (destination)
         {
-            case "fishing_spot":
+            case "place":
             {
-                if (config.AllowOnlineData && FishingSources.Cached is null)
-                    try { await FishingSources.Get(ct).ConfigureAwait(false); } catch (ToolException) { /* the sheet's position is used */ }
-                var spotId = await Task.Run(() => FishingTools.ResolveSpotName(name!), ct).ConfigureAwait(false);
-                var place = await Game.Run(() => FindFishingSpot(spotId)).ConfigureAwait(false)
-                            ?? throw new ToolException($"Fishing spot '{name}' has no place in the game data.");
-                return await GoToFishingSpot(place, steps, ct).ConfigureAwait(false);
+                var radius = args.Float("radius") is { } r ? Math.Clamp(r, 1f, 200f) : (float?)null;
+                if (name is not null)
+                {
+                    // A fishing spot by name or id (as find_fish names it): the ground near it; fish_until fishes.
+                    if (config.AllowOnlineData && FishingSources.Cached is null)
+                        try { await FishingSources.Get(ct).ConfigureAwait(false); } catch (ToolException) { /* the sheet's position is used */ }
+                    var spotId = await Task.Run(() => FishingTools.ResolveSpotName(name), ct).ConfigureAwait(false);
+                    var spot = await Game.Run(() => FindFishingSpot(spotId)).ConfigureAwait(false)
+                               ?? throw new ToolException($"Fishing spot '{name}' has no place in the game data.");
+                    await TravelToArea(spot.Territory, spot.Centre, radius ?? SpotReach, spot.Name, steps, ct).ConfigureAwait(false);
+                    return new { spot = new { id = spot.Spot, name = spot.Name }, zone = TerritoryName(spot.Territory) };
+                }
+                var (x, y) = (args.Float("x")!.Value, args.Float("y")!.Value);
+                var (territory, map) = await Game.Run(() => MapTools.ResolveZone(zone)).ConfigureAwait(false);
+                var zoneName = TerritoryName(territory.RowId);
+                await TravelToArea(territory.RowId, MapToWorld(map, x, y), radius ?? PlaceReach, $"({x:0.0}, {y:0.0}) in {zoneName}", steps, ct).ConfigureAwait(false);
+                return new { zone = zoneName, x, y };
+            }
+
+            case "flag":
+            {
+                var flag = await Game.Run(() =>
+                {
+                    unsafe
+                    {
+                        var agent = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentMap.Instance();
+                        if (agent == null || agent->FlagMarkerCount == 0) return ((uint Territory, Vector3 At)?)null;
+                        var f = agent->FlagMapMarkers[0];
+                        return (f.TerritoryId, new Vector3(f.XFloat, 0, f.YFloat));
+                    }
+                }).ConfigureAwait(false) ?? throw new ToolException("There is no flag on the map. Set one (set_map_flag, or in game), then call again.");
+                var radius = args.Float("radius") is { } r ? Math.Clamp(r, 1f, 200f) : PlaceReach;
+                await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
+                if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
+                    await RouteWith("the map flag", c => MappingTheRealmBridge.ToArea(flag.Territory, flag.At, radius, false, c), steps, ct).ConfigureAwait(false);
+                else
+                {
+                    // The player's own flag stays as it is (a guided walk would set and clear one).
+                    PlayerGuide.Ask(PlayerGuidance.GoToFlag);
+                    steps.Add("Asked you to go to the flag on your map.");
+                    phase = "waiting for you to go to the map flag";
+                    try
+                    {
+                        await WaitFor(() => Svc.ClientState.TerritoryType == flag.Territory && Svc.Objects.LocalPlayer is { } p &&
+                                            MapMath.GroundDistance(p.Position.X, p.Position.Z, flag.At.X, flag.At.Z) <= radius, ct).ConfigureAwait(false);
+                        steps.Add("You reached the flag.");
+                    }
+                    finally { PlayerGuide.Done(); }
+                }
+                return new { zone = TerritoryName(flag.Territory) };
+            }
+
+            case "zone":
+            {
+                var (territory, _) = await Game.Run(() => MapTools.ResolveZone(zone)).ConfigureAwait(false);
+                var zoneName = TerritoryName(territory.RowId);
+                if (await Game.Run(() => (uint)Svc.ClientState.TerritoryType).ConfigureAwait(false) == territory.RowId)
+                {
+                    steps.Add($"You are in {zoneName} already.");
+                    return new { zone = zoneName };
+                }
+                await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
+                if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
+                    await RouteWith(zoneName, c => MappingTheRealmBridge.ToTerritory(territory.RowId, c), steps, ct).ConfigureAwait(false);
+                else
+                {
+                    PlayerGuide.Ask(PlayerGuidance.GoToZone(zoneName));
+                    steps.Add($"Asked you to go to {zoneName}.");
+                    phase = $"waiting for you to go to {zoneName}";
+                    try
+                    {
+                        await WaitFor(() => Svc.ClientState.TerritoryType == territory.RowId, ct).ConfigureAwait(false);
+                        await WaitUntilSettled(ct).ConfigureAwait(false);
+                        steps.Add($"You arrived in {zoneName}.");
+                    }
+                    finally { PlayerGuide.Done(); }
+                }
+                return new { zone = zoneName };
             }
 
             case "npc":

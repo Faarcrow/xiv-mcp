@@ -28,6 +28,16 @@ public static class PlayerGuidance
     public static string WalkTo(string label, string zone, double mapX, double mapY) =>
         $"Go to {label}: XIV MCP put the flag on your map in {zone} at ({mapX:0.0}, {mapY:0.0}).";
 
+    /// <summary>A zone to get into, any way the player likes.</summary>
+    public static string GoToZone(string zone) => $"Go to {zone}. XIV MCP waits until you are there.";
+
+    /// <summary>The flag the player has on the map.</summary>
+    public const string GoToFlag = "Go to the flag on your map. XIV MCP waits until you are there.";
+
+    /// <summary>A plot in a housing district.</summary>
+    public static string GoToPlot(string district, int ward, int plot) =>
+        $"Go to {district}, ward {ward}, plot {plot}. XIV MCP waits until you are at its placard.";
+
     /// <summary>Where to go, for the places travel plugins reach ("lifestream" means the preferred property, which without one is the inn).</summary>
     public static string GoTo(string destination) => destination switch
     {

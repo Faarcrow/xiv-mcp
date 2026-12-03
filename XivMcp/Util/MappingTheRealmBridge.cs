@@ -106,6 +106,49 @@ internal static class MappingTheRealmBridge
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, float, bool, object?, Task>("MappingTheRealm.PathToArea")
             .InvokeFunc(territory, centre, radius, withHeight, Options()), ct);
 
+    /// <summary>Into a zone (wherever MappingTheRealm's route into it ends).</summary>
+    public static Task ToTerritory(uint territory, CancellationToken ct) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, object?, Task>("MappingTheRealm.PathToTerritory").InvokeFunc(territory, Options()), ct);
+
+    /// <summary>To a plot's placard in a ward of a housing district (wards 1-30, plots 1-60; 31-60 are the subdivision's).</summary>
+    public static Task ToHousingPlot(uint territory, int ward, int plot, CancellationToken ct) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, int, int, object?, Task>("MappingTheRealm.PathToHousingPlot")
+            .InvokeFunc(territory, ward, plot, Options()), ct);
+
+    /// <summary>Into the game's interaction range of an NPC or object near a position, in a given ward of a housing district.</summary>
+    public static Task ToHousingInteractable(uint territory, Vector3 position, uint baseId, int ward, CancellationToken ct) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint, int, object?, Task>("MappingTheRealm.PathToHousingInteractable")
+            .InvokeFunc(territory, position, baseId, ward, Options()), ct);
+
+    /// <summary>
+    /// Whether MappingTheRealm has a way from the player to a place (its transport graph: unlocked zones, attuned aetherytes, the gil
+    /// reserve; no live navmesh check). Null when it can't be asked. Moves nothing.
+    /// </summary>
+    public static async Task<bool?> CanReach(uint territory, Vector3 position, CancellationToken ct)
+    {
+        var query = await Game.Run(() =>
+        {
+            if (!Available) return null;
+            try
+            {
+                return Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, CancellationToken, object?, Task<bool>>("MappingTheRealm.CanReach")
+                    .InvokeFunc(territory, position, ct, Options());
+            }
+            catch (Exception ex)
+            {
+                Svc.Log.Warning($"[MCP] MappingTheRealm.CanReach: {ex.Message}");
+                return null;
+            }
+        }).ConfigureAwait(false);
+        if (query is null) return null;
+        try { return await query.WaitAsync(ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Svc.Log.Warning($"[MCP] MappingTheRealm.CanReach failed: {Reason(ex)}");
+            return null;
+        }
+    }
+
     /// <summary>
     /// To the nearest of these event objects, by route cost across every zone MappingTheRealm knows them in; with
     /// <paramref name="teleports"/> false, only those reachable without teleporting.

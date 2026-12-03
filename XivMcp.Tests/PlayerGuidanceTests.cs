@@ -48,6 +48,9 @@ public class PlayerGuidanceTests
             PlayerGuidance.FindAppraiser,
             PlayerGuidance.VisitWorld("Exampleworld", "Exampledc", true),
             PlayerGuidance.VisitWorld("Farworld", "Fardc", false),
+            PlayerGuidance.GoToZone("The Fringes"),
+            PlayerGuidance.GoToFlag,
+            PlayerGuidance.GoToPlot("Mist", 12, 34),
         }.Concat(new[] { "inn", "fc", "workshop", "home", "apartment" }.Select(PlayerGuidance.GoTo));
         Assert.All(texts, t => Assert.DoesNotMatch(@"(n't|'re|'ve|'ll|'d|(it|that|there|what)'s|I'm)", t));
     }
