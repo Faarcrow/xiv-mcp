@@ -29,12 +29,10 @@ internal static partial class ShopTools
         {
           "type": "object",
           "properties": {
-            "item": { "type": "string", "description": "Item name or id (one item)." },
-            "quantity": { "type": "integer", "description": "How many more to buy (one item)." },
-            "own": { "type": "integer", "description": "Instead of quantity: buy until you own this many in your bags and armoury chest (one item)." },
             "items": {
               "type": "array",
-              "description": "A shopping list instead of 'item': names or ids, or objects.",
+              "minItems": 1,
+              "description": "The shopping list, one entry for a single item: names or ids, or objects.",
               "items": {
                 "anyOf": [
                   { "type": "string" },
@@ -51,12 +49,13 @@ internal static partial class ShopTools
                 ]
               }
             },
-            "npc": { "type": "string", "description": "One item only: the vendor NPC name or id (from find_vendors) to buy from." },
-            "menu_option": { "type": "string", "description": "One item only: the NPC menu entry that opens the right shop, if it can't be found automatically, in the game's language or in English. For nested menus give the path, separated by '>', e.g. \"Purchase Disciple of the Hand Tools > Purchase Tools (Lv. 1-9)\". A part that matches no entry, or several, stops the purchase." },
+            "npc": { "type": "string", "description": "A list of one item only: the vendor NPC name or id (from find_vendors) to buy from." },
+            "menu_option": { "type": "string", "description": "A list of one item only: the NPC menu entry that opens the right shop, if it can't be found automatically, in the game's language or in English. For nested menus give the path, separated by '>', e.g. \"Purchase Disciple of the Hand Tools > Purchase Tools (Lv. 1-9)\". A part that matches no entry, or several, stops the purchase." },
             "pay_with": { "type": "string", "description": "The item or currency to pay with (name or id), e.g. \"Irregular Tomestone of Mendacity\" or \"gil\", for every item without its own; the player still approves in game." },
             "approval": { "type": "string", "description": "Id of a standing approval (request_spending_approval): items it covers that can be paid with its currency are paid that way without asking; it caps what can be spent." },
             "up_to": { "type": "boolean", "description": "Buy as many as the currency in hand (less what the player keeps) pays for, at most the quantity, and finish without an error when it runs out (default false: an item that can't be afforded is left out). For job steps after farming a currency whose yield varies." }
-          }
+          },
+          "required": ["items"]
         }
         """;
 
@@ -111,7 +110,7 @@ internal static partial class ShopTools
         yield return new McpTool
         {
             Name = "buy_item",
-            Description = "Buys items from NPC vendors: one item ('item' with 'quantity' or 'own'), or a shopping list ('items'). From the game " +
+            Description = "Buys items from NPC vendors, given as a shopping list ('items'; one entry for a single item). From the game " +
                           "data it works out every way to buy each item (gil shops first; exchanges paid with tomestones, scrips, seals or items such " +
                           "as irregular tomestones; your Grand Company's seal exchange) with what you hold, and the fewest stops that sell the whole " +
                           "list. Before travelling it asks the player once in game for the whole list: the cost of each item, and how to pay where " +

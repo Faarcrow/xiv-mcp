@@ -28,7 +28,7 @@ icon: Coins
 
 ## Buying
 
-`buy_item` takes one item, or a shopping list (`items`). From the game data it knows every shop that sells each item, what one trade costs and which NPCs open the shop; your bags tell it what you hold. Vendors need no extra plugin; **MappingTheRealm** takes you there.
+`buy_item` takes a shopping list (`items`), one entry for a single item. From the game data it knows every shop that sells each item, what one trade costs and which NPCs open the shop; your bags tell it what you hold. Vendors need no extra plugin; **MappingTheRealm** takes you there.
 
 - **One question for the whole list**, asked before anything moves: each item with its cost, and, where an item can be bought several ways (Irregular Tomestones of Mendacity or this event's Astronomy II, say), a choice of how to pay. Gil-only lists ask only above the gil limit you can set for **Market & purchases**, or when you set `buy_item` to *Ask*; that one question is then the whole approval.
 - **Gil first**: an item a merchant sells is bought for gil unless the assistant names another way to pay (`pay_with`). You still approve in game.

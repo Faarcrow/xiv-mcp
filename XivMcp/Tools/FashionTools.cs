@@ -289,8 +289,14 @@ internal static class FashionTools
                 Add("retrieve_glamour_item", new JsonObject { ["item"] = p.ItemId, ["from"] = p.Source == ItemSource.Armoire ? "armoire" : "dresser" },
                     $"Takes {p.Name} out of the {(p.Source == ItemSource.Armoire ? "armoire" : "glamour dresser")}");
         }
-        foreach (var p in pieces.Where(p => p.Source == ItemSource.Vendor))
-            Add("buy_item", new JsonObject { ["item"] = p.ItemId, ["quantity"] = 1 }, $"Buys {p.Name}");
+        // Everything vendors sell, pieces and dyes, in one list: one question and the fewest stops.
+        var vendorDyes = pieces.Where(p => p.Piece.Dye is not null && !p.HaveDye && !p.AlreadyDyed && p.DyeItem is not null).Select(p => p.DyeItem!).Distinct()
+                               .Where(d => SoldByVendor(ResolveItem(d).RowId)).ToList();
+        var fromVendors = pieces.Where(p => p.Source == ItemSource.Vendor).Select(p => (Item: (JsonNode)p.ItemId, p.Name))
+                                .Concat(vendorDyes.Select(d => (Item: (JsonNode)d, Name: d))).ToList();
+        if (fromVendors.Count > 0)
+            Add("buy_item", new JsonObject { ["items"] = new JsonArray(fromVendors.Select(v => (JsonNode)new JsonObject { ["item"] = v.Item.ToString(), ["quantity"] = 1 }).ToArray()) },
+                $"Buys {string.Join(", ", fromVendors.Select(v => v.Name))}");
         foreach (var p in pieces.Where(p => p.Source == ItemSource.Duty))
         {
             var duty = duties[p.ItemId];
@@ -303,13 +309,10 @@ internal static class FashionTools
         foreach (var p in pieces.Where(p => p.Source == ItemSource.Market))
             Add("buy_from_market_board", new JsonObject { ["item"] = p.ItemId, ["quantity"] = 1, ["max_unit_price"] = maxMarketPrice },
                 $"Buys {p.Name} on the market board (at most {maxMarketPrice:N0} gil)");
-        foreach (var dyeItem in pieces.Where(p => p.Piece.Dye is not null && !p.HaveDye && !p.AlreadyDyed && p.DyeItem is not null).Select(p => p.DyeItem!).Distinct())
-        {
-            var dyeId = ResolveItem(dyeItem).RowId;
-            if (SoldByVendor(dyeId)) Add("buy_item", new JsonObject { ["item"] = dyeItem, ["quantity"] = 1 }, $"Buys {dyeItem}");
-            else Add("buy_from_market_board", new JsonObject { ["item"] = dyeItem, ["quantity"] = 1, ["max_unit_price"] = maxMarketPrice },
-                     $"Buys {dyeItem} on the market board");
-        }
+        foreach (var dyeItem in pieces.Where(p => p.Piece.Dye is not null && !p.HaveDye && !p.AlreadyDyed && p.DyeItem is not null).Select(p => p.DyeItem!).Distinct()
+                                      .Where(d => !vendorDyes.Contains(d)))
+            Add("buy_from_market_board", new JsonObject { ["item"] = dyeItem, ["quantity"] = 1, ["max_unit_price"] = maxMarketPrice },
+                $"Buys {dyeItem} on the market board");
         foreach (var p in pieces.Where(p => p.Piece.Dye is not null && !p.AlreadyDyed))
             Add("dye_item", new JsonObject { ["item"] = p.ItemId, ["dye"] = p.Piece.Dye }, $"Dyes {p.Name} {p.Piece.Dye}");
         // The set's dyes for slots it has no piece for: whatever is worn there takes the color (its glamour, if it has one).

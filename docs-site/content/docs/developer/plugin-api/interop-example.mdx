@@ -100,8 +100,7 @@ public sealed class Plugin : IDalamudPlugin
                 new McpJobStep("restock_plan", Id: "plan"),
                 new McpJobStep("buy_item", new
                 {
-                    item = "{{plan.item}}",
-                    quantity = "{{plan.quantity}}",
+                    items = new[] { new { item = "{{plan.item}}", quantity = "{{plan.quantity}}" } },
                 }),
                 new McpJobStep("navigate_to",
                     new { destination = "summoning_bell" }),

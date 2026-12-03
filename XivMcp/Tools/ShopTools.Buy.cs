@@ -39,30 +39,20 @@ internal static partial class ShopTools
         public bool Active => Left is null && Way is not null;
     }
 
-    /// <summary>The list from the arguments: 'items', or 'item' with 'quantity'.</summary>
+    /// <summary>The shopping list from 'items'.</summary>
     private static List<Wanted> WantedList(ToolArgs args)
     {
+        var items = args.Array("items") ?? throw new ToolException("'items' is required: the shopping list, one entry for a single item.");
         var list = new List<Wanted>();
-        if (args.Array("items") is { } items)
+        foreach (var node in items)
         {
-            foreach (var node in items)
-            {
-                if (node is JsonValue v && v.TryGetValue<string>(out var text)) { list.Add(new Wanted(text, 1, null, null)); continue; }
-                if (node is not JsonObject o) throw new ToolException("Each entry of 'items' is an item name or id, or { item, quantity | own, pay_with }.");
-                var item = o["item"]?.ToString() ?? throw new ToolException("An entry of 'items' has no 'item'.");
-                var own = o["own"] is { } ownNode ? JsonNumber.Int(ownNode) : null;
-                var quantity = o["quantity"] is { } q ? JsonNumber.Int(q) ?? 0 : own is null ? 1 : 0;
-                if (own is null && quantity <= 0) throw new ToolException($"'quantity' for {item} must be at least 1.");
-                list.Add(new Wanted(item, Math.Min(quantity, 9999), own is { } n ? Math.Clamp(n, 0, 9999) : null, o["pay_with"]?.ToString()));
-            }
-        }
-        else
-        {
-            var item = args.String("item") ?? throw new ToolException("'item' (or 'items') is required.");
-            var own = args.UInt("own") is { } n ? (int)Math.Min(n, 9999) : (int?)null;
-            var quantity = args.Int("quantity", 0, 0, 9999);
-            if (own is null && quantity <= 0) throw new ToolException("'quantity' must be at least 1.");
-            list.Add(new Wanted(item, quantity, own, null));
+            if (node is JsonValue v && v.TryGetValue<string>(out var text)) { list.Add(new Wanted(text, 1, null, null)); continue; }
+            if (node is not JsonObject o) throw new ToolException("Each entry of 'items' is an item name or id, or { item, quantity | own, pay_with }.");
+            var item = o["item"]?.ToString() ?? throw new ToolException("An entry of 'items' has no 'item'.");
+            var own = o["own"] is { } ownNode ? JsonNumber.Int(ownNode) : null;
+            var quantity = o["quantity"] is { } q ? JsonNumber.Int(q) ?? 0 : own is null ? 1 : 0;
+            if (own is null && quantity <= 0) throw new ToolException($"'quantity' for {item} must be at least 1.");
+            list.Add(new Wanted(item, Math.Min(quantity, 9999), own is { } n ? Math.Clamp(n, 0, 9999) : null, o["pay_with"]?.ToString()));
         }
         if (list.Count == 0) throw new ToolException("'items' is empty.");
         return list;
@@ -72,7 +62,8 @@ internal static partial class ShopTools
     private static async Task<object?> Buy(Configuration config, PluginCompat compat, ToolArgs args, bool rehearse, CancellationToken ct)
     {
         var wanted = WantedList(args);
-        var single = args.Array("items") is null;
+        // A list of one item can name the vendor and its menu, and be bought in a shop the player opens.
+        var single = wanted.Count == 1;
         var steps = new List<string>();
         var upTo = args.Bool("up_to", false);
         var data = await ItemUseData.Get(ct).ConfigureAwait(false);
