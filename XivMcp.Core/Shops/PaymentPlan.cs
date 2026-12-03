@@ -33,22 +33,25 @@ public sealed record PaymentDecision(PaymentDecisionKind Kind, IReadOnlyList<Pay
 public static class PaymentPlan
 {
     /// <summary>
-    /// Options with the same shop name and the same costs are one way of paying (the Itinerant Moogle's two "Newest" exchanges).
-    /// The first option's order is kept.
+    /// Options with the same costs are one way of paying, wherever they are sold: the player chooses what to pay with, not the shop
+    /// (the Itinerant Moogle's two "Newest" exchanges; a scrip item on a city exchange page and in a shop elsewhere). Options whose
+    /// exchange still needs a quest stay apart from open ones, so a group never sends the player to a shop that won't sell yet. The
+    /// first option's order is kept; the shop names are joined.
     /// </summary>
     public static List<PaymentOption> Group(IEnumerable<PaymentOption> options)
     {
         var groups = new List<PaymentOption>();
         foreach (var option in options)
         {
-            var same = groups.FindIndex(g => g.Shop == option.Shop && g.Units == option.Units && SameCosts(g.Costs, option.Costs));
+            var same = groups.FindIndex(g => g.Units == option.Units && SameCosts(g.Costs, option.Costs) &&
+                                             (g.MissingQuest == 0) == (option.MissingQuest == 0));
             if (same < 0) { groups.Add(option); continue; }
             var g = groups[same];
             groups[same] = g with
             {
+                Shop = g.Shop.Split(" or ").Contains(option.Shop) ? g.Shop : $"{g.Shop} or {option.Shop}",
                 ShopIds = g.ShopIds.Concat(option.ShopIds).Distinct().ToList(),
                 Npcs = g.Npcs.Concat(option.Npcs).Distinct().ToList(),
-                MissingQuest = g.MissingQuest != 0 && option.MissingQuest != 0 ? g.MissingQuest : 0,
             };
         }
         return groups;

@@ -100,6 +100,21 @@ public class PaymentPlanTests
         Assert.Equal(2, grouped.Count);
         Assert.Equal([1769929u, 1770710u], grouped[0].ShopIds);
         Assert.Equal([Moogle, 1009434u], grouped[0].Npcs);
+        Assert.Equal("Newest Irregular Tomestone Exchange", grouped[0].Shop);
+    }
+
+    [Fact]
+    public void The_same_price_in_differently_named_exchanges_is_one_way_to_pay()
+    {
+        // Craftsman's Cunning Materia IX: 200 Purple Crafters' Scrip on a city scrip exchange page and in another NPC's shop.
+        const uint Purple = 33913;
+        PaymentOption Materia(string shop, uint id, uint npc, uint quest = 0) => new(shop, [id], 1, [new PaymentCost(Purple, 200, 3570)], [npc], quest);
+        var grouped = PaymentPlan.Group([Materia("Purple Scrip Exchange (Materia)", 1770302, 1),
+                                         Materia("Materia", 1770419, 2), Materia("Materia I", 1770867, 3, quest: 70000)]);
+        Assert.Equal(2, grouped.Count);
+        Assert.Equal("Purple Scrip Exchange (Materia) or Materia", grouped[0].Shop);
+        Assert.Equal([1u, 2u], grouped[0].Npcs);
+        Assert.Equal(PaymentDecisionKind.One, Decide(grouped, quantity: 2).Kind); // the quest-locked one is not a second choice
     }
 
     [Fact]
