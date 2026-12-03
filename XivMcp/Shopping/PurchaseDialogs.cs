@@ -62,31 +62,24 @@ internal static class PurchaseDialogs
 
     /// <summary>
     /// An exchange paid with items can ask for them in the game's item request window ("Item Request") instead of a confirmation: each
-    /// requested item is put into its slot, as clicking the slot and then the item does, and then Trade is pressed. Returns how many
-    /// slots are filled.
+    /// requested item is put into its slot (<see cref="RankUpHandIn.FillSlot"/>), and then Trade is pressed. Presses Trade once the
+    /// window enables it; returns the slot to fill next (<paramref name="filled"/> are filled), or -1 when there is none.
     /// </summary>
-    public static unsafe int HandIn(int filled)
+    public static unsafe int NextSlot(int filled)
     {
         var request = (AddonRequest*)Addon("Request");
-        if (request == null || !request->AtkUnitBase.IsVisible || !request->AtkUnitBase.IsReady) return filled;
+        if (request == null || !request->AtkUnitBase.IsVisible || !request->AtkUnitBase.IsReady) return -1;
         var trade = AgentNpcTrade.Instance();
-        if (trade == null || !trade->IsAgentActive()) return filled;
+        if (trade == null || !trade->IsAgentActive()) return -1;
         if (request->HandOverButton != null && request->HandOverButton->IsEnabled)
         {
             VentureTools.Click(&request->AtkUnitBase, request->HandOverButton);
-            return filled;
+            return -1;
         }
-        if (filled >= UIState.Instance()->NpcTrade.Requests.Count) return filled;
-        // The slot was picked but its list of copies came a frame later: pick the copy now. (Without this the first prism exchange
-        // at the Itinerant Moogle on 2026-12-03 waited on the slot for 8 s, was cancelled, "Exchange failed.", and bought on a retry.)
-        if (trade->SelectedTurnInSlot == filled)
-        {
-            if (!RankUpHandIn.PickItem(trade, filled)) return filled;
-            Svc.Log.Information($"[MCP] Item request: slot {filled + 1}'s list of copies came late; picked the copy on a later look.");
-            return filled + 1;
-        }
-        if (trade->SelectedTurnInSlot >= 0 || RetainerUi.Ready("ContextIconMenu")) return filled; // a slot's item list is still up
-        return RankUpHandIn.Fill(trade, filled) ? filled + 1 : filled;
+        if (filled >= UIState.Instance()->NpcTrade.Requests.Count) return -1;
+        if (trade->SelectedTurnInSlot == filled) return filled; // picked, its list of copies not taken yet
+        if (trade->SelectedTurnInSlot >= 0 || RetainerUi.Ready("ContextIconMenu")) return -1; // another slot's list is up
+        return filled;
     }
 
     /// <summary>Cancels an item request window a purchase left open (the payment was not there).</summary>

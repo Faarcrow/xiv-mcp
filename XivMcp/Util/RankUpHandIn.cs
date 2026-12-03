@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
@@ -20,15 +22,15 @@ namespace XivMcp.Util;
 /// </summary>
 internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint itemId, string deliveryEntry)
 {
-    public enum Next { Wait, HandedOver, Failed }
+    public enum Next { Wait, HandedOver, Failed, FillSlot }
 
     private readonly HandOverPlanner planner = new(client.Name, deliveryEntry);
 
     /// <summary>Why the hand-in failed (<see cref="Next.Failed"/>), for the player who is asked to do it instead.</summary>
     public string? Problem { get; private set; }
 
-    /// <summary>When a picked slot started waiting for its list of copies, which can come a frame later.</summary>
-    private DateTime? listWaitSince;
+    /// <summary>The slot to fill (<see cref="Next.FillSlot"/>): the caller awaits <see cref="FillSlot"/> for it.</summary>
+    public int SlotToFill { get; private set; }
 
     public unsafe Next Step()
     {
@@ -39,17 +41,8 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
                 var request = (AddonRequest*)Svc.GameGui.GetAddonByName<AtkUnitBase>("Request", 1);
                 return request != null && VentureTools.Click(&request->AtkUnitBase, request->HandOverButton) ? Next.HandedOver : Next.Wait;
             case HandOverAction.FillRequest:
-            {
-                var trade = AgentNpcTrade.Instance();
-                var picked = trade->SelectedTurnInSlot == step.Index ? PickItem(trade, step.Index) : Fill(trade, step.Index);
-                if (picked || trade->SelectedTurnInSlot != step.Index)
-                {
-                    listWaitSince = null;
-                    return picked ? Next.Wait : Fail("the item could not be picked for the hand-over window");
-                }
-                listWaitSince ??= DateTime.UtcNow;
-                return DateTime.UtcNow - listWaitSince < TimeSpan.FromSeconds(3) ? Next.Wait : Fail("the hand-over window offered no item for the slot");
-            }
+                SlotToFill = step.Index;
+                return Next.FillSlot;
             case HandOverAction.AdvanceTalk:
                 RetainerUi.ClickTalk();
                 return Next.Wait;
@@ -121,27 +114,58 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
     }
 
     /// <summary>
-    /// Picks the request's slot, then of the copies the game offers for it the one with the highest collectability
-    /// (<see cref="HandOverPlanner.BestOption"/>), as clicking the slot and the item does. Also used by buy_item for exchanges
-    /// paid with items, which ask for them in the same window.
+    /// How long a picked slot may wait for its list of copies before the hand-in gives up (the item isn't in the bags). It only costs
+    /// time when the list never comes: a list that comes is picked the frame it arrives. Not measured yet; each fill logs how long its
+    /// list took, so set this from those numbers.
     /// </summary>
-    internal static unsafe bool Fill(AgentNpcTrade* trade, int index)
+    private static readonly TimeSpan ListLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Fills a slot of the item request window as clicking the slot and then the item does: picks the slot, then, the frame its list of
+    /// copies is there, the copy with the highest collectability (<see cref="HandOverPlanner.BestOption"/>). The list can come frames
+    /// after the slot is picked (the first prism exchange at the Itinerant Moogle, 2026-12-03). Used by custom deliveries and by
+    /// buy_item for exchanges paid with items. False when no list came within <see cref="ListLimit"/>.
+    /// </summary>
+    public static async Task<bool> FillSlot(int index, CancellationToken ct)
     {
-        var result = new AtkValue();
-        var values = stackalloc AtkValue[4];
-        values[0].SetInt(2);
-        values[1].SetInt(index);
-        values[2].SetInt(0);
-        values[3].SetInt(0);
-        trade->ReceiveEvent(&result, values, 4, 0);
+        var started = DateTime.UtcNow;
+        var frames = 0;
+        var picked = await Game.Run(() => SelectAndPick(index)).ConfigureAwait(false);
+        while (!picked && DateTime.UtcNow - started < ListLimit)
+        {
+            frames++;
+            picked = await Svc.Framework.RunOnTick(() => TryPick(index), delayTicks: 1, cancellationToken: ct).ConfigureAwait(false);
+        }
+        var ms = (DateTime.UtcNow - started).TotalMilliseconds;
+        if (picked) Svc.Log.Information($"[MCP] Item request: slot {index + 1}'s list of copies came after {frames} frame(s), {ms:F0} ms.");
+        else Svc.Log.Warning($"[MCP] Item request: slot {index + 1} offered no copy within {ms:F0} ms ({frames} frames); giving up.");
+        return picked;
+    }
+
+    private static unsafe bool SelectAndPick(int index)
+    {
+        var trade = AgentNpcTrade.Instance();
+        if (trade == null) return false;
+        if (trade->SelectedTurnInSlot != index)
+        {
+            var result = new AtkValue();
+            var values = stackalloc AtkValue[4];
+            values[0].SetInt(2);
+            values[1].SetInt(index);
+            values[2].SetInt(0);
+            values[3].SetInt(0);
+            trade->ReceiveEvent(&result, values, 4, 0);
+        }
         return PickItem(trade, index);
     }
 
+    private static unsafe bool TryPick(int index) => AgentNpcTrade.Instance() is var trade && trade != null && PickItem(trade, index);
+
     /// <summary>
     /// Of the copies the game offers for the selected slot, picks the one with the highest collectability. False while the slot is not
-    /// selected or its list of copies is not there yet (it can arrive a frame after the slot is picked).
+    /// selected or its list of copies is not there yet.
     /// </summary>
-    internal static unsafe bool PickItem(AgentNpcTrade* trade, int index)
+    private static unsafe bool PickItem(AgentNpcTrade* trade, int index)
     {
         if (trade->SelectedTurnInSlot != index || trade->SelectedTurnInSlotItemOptions <= 0) return false;
         var result = new AtkValue();
