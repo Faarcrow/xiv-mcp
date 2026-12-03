@@ -566,8 +566,6 @@ internal static class InteractionTools
     /// <summary>The town and inn summoning bells' event object ids (furniture bells in houses are not among them).</summary>
     public static uint[] BellObjectIds => [.. BellIds.Value];
 
-    public static IReadOnlySet<uint> BellObjectIdSet => BellIds.Value;
-
     /// <summary>Targets an object and interacts with it like a click. Returns the game's result (0: refused). Framework thread.</summary>
     internal static unsafe ulong Interact(nint address, bool lineOfSight)
     {

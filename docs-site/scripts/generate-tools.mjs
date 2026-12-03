@@ -217,15 +217,20 @@ const textArg = (raw) => {
   return constants.get(raw) ?? raw;
 };
 const arg = String.raw`("(?:[^"\\]|\\.)*"|\w+)`;
-const entry = new RegExp(String.raw`new\("(\w+)", ([NI]),\s*` + arg + String.raw`,\s*` + arg + String.raw`\)`, 'g');
+const entrySource = String.raw`new\("(\w+)", ([NI]),\s*` + arg + String.raw`,\s*` + arg + String.raw`\)`;
+const entry = new RegExp(entrySource, 'g');
+const use = (n) => ({ plugin: plugin(n[1]), purpose: textArg(n[3]), without: textArg(n[4]) });
+// Entries several tools share are properties: public static ToolRequirement Route { get; } = new("MappingTheRealm", I, "…", "…");
+const named = new Map(
+  [...requirementSource.matchAll(new RegExp(String.raw`ToolRequirement (\w+) \{ get; \} =\s*` + entrySource, 'g'))].map((m) => [m[1], use(m.slice(1))]),
+);
 const coreBlock = requirementSource.slice(requirementSource.indexOf('Core {'));
 const requirements = [...coreBlock.matchAll(/\["(\w+)"\] =\s*\[([\s\S]*?)\]\s*,/g)].map((m) => ({
   tool: m[1],
-  uses: [...m[2].matchAll(entry)].map((n) => ({
-    plugin: plugin(n[1]),
-    purpose: textArg(n[3]),
-    without: textArg(n[4]),
-  })),
+  // In order: new(...) entries and the names of shared ones.
+  uses: [...m[2].matchAll(new RegExp(entrySource + String.raw`|\b(\w+)\b(?=\s*(?:,|$))`, 'g'))]
+    .map((n) => (n[1] ? use(n) : named.get(n[5])))
+    .filter(Boolean),
 }));
 if (known.size === 0 || requirements.length === 0 || requirements.some((r) => r.uses.length === 0))
   throw new Error('generate-tools: could not read PluginCatalog or ToolRequirements; did their format change?');
@@ -261,6 +266,20 @@ for (const r of requirements) {
   const withIt = r.uses.map((u) => `**${u.plugin.name}:** ${text(u.purpose)}`).join('<br />');
   const without = r.uses.map((u) => `**No ${u.plugin.name}:** ${text(u.without)}`).join('<br />');
   req.push(`| \`${r.tool}\` | ${summary(r.tool)} | ${withIt} | ${without} |`);
+}
+// Workarounds for a plugin core tools use (a class named <PluginId>Workarounds that no integration names, e.g. MappingTheRealmWorkarounds).
+const integrationWorkarounds = new Set(integrations.map((i) => i.workarounds).filter(Boolean));
+for (const [list, workarounds] of Object.entries(workaroundLists)) {
+  if (integrationWorkarounds.has(list) || !workarounds.length) continue;
+  const name = plugin(list.replace(/Workarounds$/, '')).name;
+  req.push(
+    '',
+    `Where ${name} falls short, XIV MCP steps in. See [Workarounds](/docs/user/compatibility#workarounds).`,
+    '',
+    `| XIV MCP | What ${name} does on its own | Checked against |`,
+    '|---|---|---|',
+    ...workarounds.map((w) => `| ${text(w.does)} | ${text(w.without)} | ${w.checkedAgainst} |`),
+  );
 }
 req.push(
   '',
