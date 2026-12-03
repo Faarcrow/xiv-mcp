@@ -55,6 +55,20 @@ public static class OutfitRestore
         return bags;
     }
 
+    /// <summary>
+    /// Why an outfit and <paramref name="before"/> cannot be a snapshot of what was worn, or null when they can. A snapshot always has
+    /// the weapon (a character always wears one), and counts every worn item: anything else would strip slots left out, or send the
+    /// player's own armoury pieces to the bags.
+    /// </summary>
+    public static string? SnapshotProblem(IReadOnlyCollection<Piece> outfit, IReadOnlyDictionary<uint, int>? before)
+    {
+        if (outfit.All(p => p.Slot != GearSlots.MainHand)) return "'outfit' has no weapon, so it is not the outfit the job began with.";
+        if (before is null) return null;
+        if (before.Count == 0) return "'held_before' is empty, so every armoury piece would go to the bags.";
+        var missing = outfit.Where(p => before.GetValueOrDefault(p.ItemId) < 1).Select(p => p.ItemId).ToList();
+        return missing.Count > 0 ? $"'held_before' does not count the worn item {string.Join(", ", missing)}, so it is not the snapshot the job took." : null;
+    }
+
     /// <summary>A slot by the name tools report it with (<see cref="GearSlots.Names"/>, e.g. "MainHand", "SoulCrystal") or its number.</summary>
     public static int SlotOf(string name)
     {

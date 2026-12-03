@@ -391,6 +391,10 @@ internal static partial class FashionTools
                         : $"Judging is closed until Friday 08:00 UTC: the job only prepares the outfit as your {plan.Wearer.Label}; once judging opens, " +
                           "complete_fashion_report plans again with what it got ready.",
                         TitleNote(target, await Game.RunLoggedIn(HasLeaderTitle).ConfigureAwait(false)),
+                        worn is null
+                            ? "The outfit you wear now is not put back afterwards, and the pieces worn for the report stay in the armoury chest: " +
+                              "that needs 'Items & retainers' in /xivmcp."
+                            : null,
                     }.OfType<string>()) is { Length: > 0 } n ? n : null,
                     poll = $"get_job id={job.Id}",
                 };
