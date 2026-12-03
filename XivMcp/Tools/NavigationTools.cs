@@ -56,8 +56,8 @@ internal static partial class NavigationTools
                           "Shirogane or Empyreum, with 'ward' 1-30 and 'plot' 1-60, 31-60 being the subdivision; on the player's world, so visit_world " +
                           "first for another; needs MappingTheRealm). 'ward' also takes npc and object to that ward of a housing district. Waits until arrived and returns the steps taken; then use " +
                           "interact_with_object. Fails with the reason (MappingTheRealm's, when its route fails) and the steps so far when it cannot " +
-                          "get there or times out (a job then waits). stop_navigation aborts. Teleports cost gil as usual, never below the gil the player keeps " +
-                          "in /xivmcp. 'workarounds' names what XIV MCP did where MappingTheRealm falls short, when it did. Requires 'Game & " +
+                          "get there or times out (a job then waits). stop_navigation aborts. Teleports cost gil as usual; MappingTheRealm's never go below " +
+                          "the gil the player keeps in /xivmcp (Lifestream's trips into the inn room or a house do not check it). 'workarounds' names what XIV MCP did where MappingTheRealm falls short, when it did. Requires 'Game & " +
                           "navigation' in /xivmcp.",
             InputSchema = $$"""
                 {
@@ -174,6 +174,33 @@ internal static partial class NavigationTools
 
     // ------------------------------------------------------------------ flow
 
+    /// <summary>
+    /// To the nearest summoning bell the current zone's layout places (by MappingTheRealm's travel cost when there are several, else by
+    /// distance), without teleporting. Null when the zone has none or MappingTheRealm finds no way there without a teleport.
+    /// </summary>
+    private static async Task<object?> ZoneBell(Integrations.WorkaroundLog workarounds, List<string> steps, CancellationToken ct)
+    {
+        var (here, at) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Svc.Objects.LocalPlayer?.Position ?? default)).ConfigureAwait(false);
+        var ids = InteractionTools.BellObjectIds.ToHashSet();
+        var bells = await Task.Run(() => ZoneLayout.EventObjects(here, ids.Contains), ct).ConfigureAwait(false);
+        if (bells.Count == 0) return null;
+        workarounds.Used(Integrations.MappingTheRealmWorkarounds.BellInZone);
+        var pick = bells.Count == 1 ? 0 : await MappingTheRealmBridge.Closest(bells.Select(b => (here, b.Position)).ToArray(), ct).ConfigureAwait(false);
+        if (pick < 0) pick = bells.Select((b, i) => (Distance: Vector3.Distance(b.Position, at), i)).Min().i;
+        var bell = bells[pick];
+        try
+        {
+            await RouteWith("this zone's summoning bell", c => MappingTheRealmBridge.ToInteractable(here, bell.Position, bell.BaseId,
+                MappingTheRealmBridge.InteractionRange, c, teleports: false), steps, ct).ConfigureAwait(false);
+        }
+        catch (ToolException e) when (!ct.IsCancellationRequested)
+        {
+            steps.Add($"{e.Message} Allowing teleports.");
+            return null;
+        }
+        return await WalkToWhenLoaded("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct).ConfigureAwait(false);
+    }
+
     /// <summary>A housing district (Mist, The Lavender Beds, The Goblet, Shirogane, Empyreum) by name or territory id. Framework thread.</summary>
     private static uint HousingDistrict(string name)
     {
@@ -226,6 +253,8 @@ internal static partial class NavigationTools
         if (objects.FirstOrDefault() is { BaseId: not 0 } o)
             return await GoToNpc(new NpcSpot(o.BaseId, o.Name, here, map, o.Position, true), steps, ct, ward).ConfigureAwait(false);
         if (aetherytes.FirstOrDefault() is not { RowId: not 0 } a) return null;
+        if (ward is { } w && await Game.Run(() => CurrentWard() != w).ConfigureAwait(false))
+            throw new ToolException($"XIV MCP cannot take you to {a.Name} in another ward. Go to that ward first (an NPC there with 'ward', or destination plot).");
         if (!await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
             throw new ToolException($"{a.Name} is not in sight, and finding it needs MappingTheRealm. Go near it, then call again.");
         await RouteWith(a.Name, c => MappingTheRealmBridge.ToInteractable(here, null, a.RowId, MappingTheRealmBridge.InteractionRange, c), steps, ct).ConfigureAwait(false);
@@ -344,20 +373,22 @@ internal static partial class NavigationTools
                 if (found.Spot is { } spot)
                 {
                     if (ward is not null && spot.Territory == 0)
-                        throw new ToolException($"The game data does not say where {spot.Name} stands, so 'ward' can't be used for them.");
+                        throw new ToolException($"The game data does not say where {spot.Name} stands, so 'ward' cannot be used for them.");
                     return await GoToNpc(spot, steps, ct, ward).ConfigureAwait(false);
                 }
                 // Several NPCs of the name, none placed: one loaded around the player is the one; otherwise it would be a guess.
                 var ids = found.Unplaced.ToHashSet();
                 return await WalkTo(found.Name, o => ids.Contains(o.BaseId), steps, ct, float.MaxValue).ConfigureAwait(false)
                        ?? throw new ToolException($"{ids.Count} NPCs are named {found.Name}, and the game data does not say where they stand, so the nearest " +
-                                                  $"can't be told. Go near one first, or name one by its id ({string.Join(", ", found.Unplaced.Take(6))}).");
+                                                  $"cannot be told. Go near one first, or name one by its id ({string.Join(", ", found.Unplaced.Take(6))}).");
             }
 
             case "object":
             {
                 bool Named(IGameObject o) => o.Name.TextValue.Equals(name, StringComparison.OrdinalIgnoreCase) || Game.Matches(o.Name.TextValue, name);
                 var ward = args.UInt("ward") is { } wd ? (int)wd : (int?)null;
+                if (ward is not null && !await Game.Run(() => IsHousingDistrict(Svc.ClientState.TerritoryType)).ConfigureAwait(false))
+                    throw new ToolException("'ward' is for an object in a housing district, and you are not in one. Go there first (destination plot or zone).");
                 // Any loaded one, however far (an aetheryte 146 yalms off was missed with the 120-yalm limit), else one the zone has.
                 // In another ward of a housing district, the loaded ones are this ward's.
                 var loadedAreThere = ward is null || await Game.Run(() => CurrentWard() == ward).ConfigureAwait(false);
@@ -369,24 +400,12 @@ internal static partial class NavigationTools
             case "summoning_bell":
             {
                 if (await WalkTo("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct) is { } here) return here;
-                // A bell in this zone without teleporting, else the nearest by travel cost (bell_in_zone: MappingTheRealm has no
-                // "this zone only" choice, so the zone's layout says whether it has a bell).
+                // This zone's nearest bell without teleporting, else the nearest anywhere by travel cost (bell_in_zone: MappingTheRealm's
+                // nearest bell has no "this zone only" choice and, without teleports, rides across zone borders; the zone's layout knows
+                // its bells).
                 if (!preferredBell && await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
                 {
-                    if (await Game.Run(() => ZoneLayout.Places(Svc.ClientState.TerritoryType, InteractionTools.BellObjectIds)).ConfigureAwait(false))
-                    {
-                        workarounds.Used(Integrations.MappingTheRealmWorkarounds.BellInZone);
-                        try
-                        {
-                            if (await TravelToNearest(InteractionTools.BellObjectIds, "this zone's summoning bell", steps, ct, teleports: false).ConfigureAwait(false) &&
-                                await WalkToWhenLoaded("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct) is { } walked)
-                                return walked;
-                        }
-                        catch (ToolException e) when (!ct.IsCancellationRequested)
-                        {
-                            steps.Add($"{e.Message} Allowing teleports.");
-                        }
-                    }
+                    if (await ZoneBell(workarounds, steps, ct).ConfigureAwait(false) is { } inZone) return inZone;
                     if (await TravelToNearest(InteractionTools.BellObjectIds, "the nearest summoning bell", steps, ct).ConfigureAwait(false) &&
                         await WalkToWhenLoaded("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct) is { } nearest)
                         return nearest;

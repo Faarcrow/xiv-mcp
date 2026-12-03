@@ -23,21 +23,24 @@ internal static class ShopVisit
 
     /// <summary>
     /// The NPCs nearest first: those loaded around the character (by distance), then MappingTheRealm's closest by travel cost of those
-    /// the game data places (the Level sheet), then the rest. Until MappingTheRealm can find the nearest of several NPCs by id itself,
-    /// NPCs the game data does not place (many city vendors) come last. A pick among several is the nearest_vendor workaround.
+    /// the game data places (the Level sheet), the rest of those in the player's zone, then area, then the others; NPCs the game data
+    /// does not place (many city vendors) come last. A pick MappingTheRealm made among several is the nearest_vendor workaround (it
+    /// cannot rank NPCs by id itself).
     /// </summary>
     public static async Task<List<uint>> Rank(IReadOnlyCollection<uint> npcs, CancellationToken ct, Integrations.WorkaroundLog? workarounds = null)
     {
-        if (npcs.Count > 1) workarounds?.Used(Integrations.MappingTheRealmWorkarounds.NearestVendor);
-        var loaded = await Game.Run(() => npcs
+        var (loaded, here, area) = await Game.Run(() => (npcs
             .Select(n => (Npc: n, Distance: Svc.Objects.Where(o => o.BaseId == n && o.IsTargetable).Select(o => Game.DistanceToPlayer(o.Position)).Min()))
-            .Where(x => x.Distance is not null).OrderBy(x => x.Distance).Select(x => x.Npc).ToList()).ConfigureAwait(false);
-        var pool = npcs.Except(loaded).Select(n => (Npc: n, Spot: TriadData.Locate(n, ""))).Where(x => x.Spot is not null).ToList();
+            .Where(x => x.Distance is not null).OrderBy(x => x.Distance).Select(x => x.Npc).ToList(),
+            (uint)Svc.ClientState.TerritoryType, AreaOf(Svc.ClientState.TerritoryType))).ConfigureAwait(false);
+        var pool = await Task.Run(() => npcs.Except(loaded).Select(n => (Npc: n, Spot: TriadData.Locate(n, ""))).Where(x => x.Spot is not null)
+            .OrderBy(x => x.Spot!.Territory == here ? 0 : area != 0 && AreaOf(x.Spot.Territory) == area ? 1 : 2).ThenBy(x => x.Npc).ToList(), ct).ConfigureAwait(false);
         var order = new List<uint>(loaded);
-        for (var i = 0; i < 4 && pool.Count > 0; i++)
+        for (var i = 0; i < 4 && pool.Count > 1; i++)
         {
             var at = await MappingTheRealmBridge.Closest(pool.Select(p => (p.Spot!.Territory, p.Spot.Position)).ToArray(), ct).ConfigureAwait(false);
             if (at < 0) break;
+            if (i == 0) workarounds?.Used(Integrations.MappingTheRealmWorkarounds.NearestVendor);
             order.Add(pool[at].Npc);
             pool.RemoveAt(at);
         }
@@ -53,14 +56,17 @@ internal static class ShopVisit
     /// </summary>
     public static async Task<Func<uint, bool?>> Reach(IEnumerable<uint> npcs, CancellationToken ct)
     {
-        var (here, places) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType,
-            npcs.Distinct().Select(n => (Npc: n, Spot: TriadData.Locate(n, ""))).Where(x => x.Spot is not null)
-                .ToDictionary(x => x.Npc, x => (x.Spot!.Territory, x.Spot.Position)))).ConfigureAwait(false);
+        var here = await Game.Run(() => (uint)Svc.ClientState.TerritoryType).ConfigureAwait(false);
+        var places = await Task.Run(() => npcs.Distinct().Select(n => (Npc: n, Spot: TriadData.Locate(n, ""))).Where(x => x.Spot is not null)
+            .ToDictionary(x => x.Npc, x => (x.Spot!.Territory, x.Spot.Position)), ct).ConfigureAwait(false);
         var zones = new Dictionary<uint, bool?> { [here] = true };
         foreach (var (territory, position) in places.Values.GroupBy(p => p.Territory).Select(g => g.First()).Where(p => p.Territory != here).Take(ReachZones))
             zones[territory] = await MappingTheRealmBridge.CanReach(territory, position, ct).ConfigureAwait(false);
         return npc => places.TryGetValue(npc, out var p) && zones.TryGetValue(p.Territory, out var reach) ? reach : null;
     }
+
+    /// <summary>The area a zone belongs to (PlaceNameZone: La Noscea for Limsa's districts), 0 when unknown.</summary>
+    private static uint AreaOf(uint territory) => Svc.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(territory)?.PlaceNameZone.RowId ?? 0;
 
     /// <summary>At most this many zones are asked about per purchase (Grade 8 Dark Matter alone sells in dozens).</summary>
     private const int ReachZones = 40;

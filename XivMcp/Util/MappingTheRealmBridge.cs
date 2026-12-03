@@ -79,16 +79,17 @@ internal static class MappingTheRealmBridge
     /// Into <paramref name="range"/> of an NPC or object (its base id) in a zone (0: the game's interaction range; above 0: yalms to the
     /// loaded object). With a position, the placement there; without one, MappingTheRealm looks the id up in the zone itself.
     /// </summary>
-    public static Task ToInteractable(uint territory, Vector3? position, uint baseId, float range, CancellationToken ct) =>
+    /// <param name="teleports">False: no teleports for this route (the aethernet, mount and walking only).</param>
+    public static Task ToInteractable(uint territory, Vector3? position, uint baseId, float range, CancellationToken ct, bool teleports = true) =>
         position is { } at
             ? Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint, float, object?, Task>("MappingTheRealm.PathToInteractable")
-                .InvokeFunc(territory, at, baseId, range, Options()), ct)
+                .InvokeFunc(territory, at, baseId, range, Options(teleports)), ct)
             : Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, uint, float, object?, Task>("MappingTheRealm.PathToInteractableById")
-                .InvokeFunc(territory, baseId, range, Options()), ct);
+                .InvokeFunc(territory, baseId, range, Options(teleports)), ct);
 
     /// <summary>
     /// Into reach of an NPC (its ENpc id) wherever MappingTheRealm has it placed, its placement in the current zone first. For an NPC
-    /// whose zone or position comes from elsewhere (a vendor plugin's map position), so a wrong zone there does not send the route astray.
+    /// the game data does not place (many town NPCs only stand in their zone's layout).
     /// </summary>
     public static Task ToEnpc(uint enpcId, CancellationToken ct) =>
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, object?, Task>("MappingTheRealm.PathToEnpc").InvokeFunc(enpcId, Options()), ct);
