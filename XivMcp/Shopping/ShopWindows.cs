@@ -111,16 +111,19 @@ internal sealed class ExchangeWindow(string name) : IShopWindow
     }
 
     /// <summary>
-    /// A tomestone exchange window is paid in one currency for every row and does not fill the shop agent's costs: the window has the
-    /// currency (value 21), how much the player holds (86), each row's name (90 + row) and price (456 + row), as read 2026-12-03 at
-    /// Hismena's Poetics exchange. Null unless the row's name is the item's, so another layout is not misread.
+    /// A currency exchange window (tomestones, Allied Seals) is paid in one currency for every row and does not fill the shop agent's
+    /// costs: the window has how much the player holds (value 86), the currency's name (88), each row's name (90 + row) and price
+    /// (456 + row), as read 2026-12-03 at Hismena's Poetics exchange and the Hunt Billmaster's Allied Seals (the values before 84 are
+    /// its job filter). Null unless the row's name is the item's and the currency's name is an item's, so another layout is not misread.
     /// </summary>
     private static unsafe ExchangeCost? CurrencyWindowCost(AtkUnitBase* window, int row, uint itemId)
     {
-        const int CurrencyIndex = 21, HeldIndex = 86, NameIndex = 90, PriceIndex = 456;
+        const int HeldIndex = 86, CurrencyNameIndex = 88, NameIndex = 90, PriceIndex = 456;
         if (PriceIndex + row >= window->AtkValuesCount) return null;
-        var currency = Value(window, CurrencyIndex);
-        if (currency == 0 || Text(window, NameIndex + row) is not { } rowName || !rowName.Equals(Items.Name(itemId), StringComparison.OrdinalIgnoreCase)) return null;
+        if (Text(window, NameIndex + row) is not { } rowName || !rowName.Equals(Items.Name(itemId), StringComparison.OrdinalIgnoreCase)) return null;
+        if (Text(window, CurrencyNameIndex)?.Trim() is not { Length: > 0 } currencyName) return null;
+        var currency = Svc.Data.GetExcelSheet<Item>().FirstOrDefault(i => i.Name.ExtractText().Equals(currencyName, StringComparison.OrdinalIgnoreCase)).RowId;
+        if (currency == 0) return null;
         return new ExchangeCost(currency, Value(window, PriceIndex + row), Value(window, HeldIndex));
     }
 
