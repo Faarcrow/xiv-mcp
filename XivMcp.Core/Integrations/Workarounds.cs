@@ -91,3 +91,30 @@ public static class SatisfierWorkarounds
 
     public static IReadOnlyList<Workaround> All { get; } = [StopBeforeRankUp, HandInRankUp];
 }
+
+/// <summary>
+/// What XIV MCP's own tools do where MappingTheRealm, the travel plugin every trip goes through, falls short (navigate_to, buy_item,
+/// turn_in_collectables). Asked on its Discord: PathToNearestEnpc, then PlanRoute (2026-12-03); remove these when it answers them.
+/// </summary>
+public static class MappingTheRealmWorkarounds
+{
+    // MappingTheRealm routes to one NPC by id (PathToEnpc), but has no way to pick the nearest of several NPCs (PathToNearestEobj is for
+    // event objects only; FindClosestDestination takes positions and measures from the player only). So ShopVisit.Rank orders the
+    // vendors itself: those loaded nearby by distance, then FindClosestDestination over the positions the Level sheet gives
+    // (TriadData.Locate), the rest last (many city vendors have no Level row), and ShoppingPlan.Visits buys from as few as possible.
+    public static readonly Workaround NearestVendor = new("nearest_vendor",
+        "Picks which of several vendors or appraisers to go to: the ones loaded nearby first, then the nearest of those the game data places, buying a list from as few as it can.",
+        "MappingTheRealm goes to one NPC you name, but cannot pick the nearest of several.",
+        "1.0.0.19");
+
+    // PathToNearestEobj ranks by travel cost alone: from Rhalgr's Reach's gear exchange it teleported to the Gold Saucer's bell although
+    // the town has one (2026-12-03), and with UseAetherytes off it rides across zone borders (78 s from The Fringes to Rhalgr's Reach).
+    // It has no "this zone only" choice, so XIV MCP reads the zone's layout files (ZoneLayout) and turns teleports off only when the
+    // zone has a bell.
+    public static readonly Workaround BellInZone = new("bell_in_zone",
+        "When the zone you are in has a summoning bell, goes to it without teleporting.",
+        "MappingTheRealm picks the nearest bell by travel time alone, and may teleport to another town although your zone has a bell.",
+        "1.0.0.19");
+
+    public static IReadOnlyList<Workaround> All { get; } = [NearestVendor, BellInZone];
+}

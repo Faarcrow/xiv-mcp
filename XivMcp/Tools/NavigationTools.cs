@@ -40,13 +40,14 @@ internal static partial class NavigationTools
                           "across and inside zones (aetherytes, the aethernet, zone doors, lifts) and mounts and flies by its own settings. Going " +
                           "into the inn room, a house, the apartment or the workshop uses Lifestream. Without them, XIV MCP shows the player the way " +
                           "and waits: it puts the flag on the map and asks them to go there, or to enter the inn room or house. Tell the player " +
-                          "when that happens. Destinations: summoning_bell (a bell loaded nearby, else the nearest one reachable without teleporting, else the nearest by travel cost; with " +
+                          "when that happens. Destinations: summoning_bell (a bell loaded nearby, else the current zone's without teleporting, else the nearest by travel cost; with " +
                           "bell=preferred, or without MappingTheRealm, the bell location the player set in /xivmcp, falling back to the inn), company_chest (FC house, or its workshop if the chest stands there), workshop (FC workshop, the voyage " +
                           "control panel), inn, home, fc_house, apartment, object (by name, loaded in the current zone), npc (an NPC anywhere in the " +
                           "world by name, from the game data), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels to the " +
                           "ground near it; fish_until fishes). Waits until arrived and returns the steps taken; then use " +
                           "interact_with_object. Fails with the reason (MappingTheRealm's, when its route fails) and the steps so far when it cannot " +
-                          "get there or times out (a job then waits). stop_navigation aborts. Teleports cost gil as usual. Requires 'Game & " +
+                          "get there or times out (a job then waits). stop_navigation aborts. Teleports cost gil as usual, never below the gil the player keeps " +
+                          "in /xivmcp. 'workarounds' names what XIV MCP did where MappingTheRealm falls short, when it did. Requires 'Game & " +
                           "navigation' in /xivmcp.",
             InputSchema = $$"""
                 {
@@ -81,8 +82,9 @@ internal static partial class NavigationTools
                 try
                 {
                     await WaitUntilFreeToTravel(cts.Token).ConfigureAwait(false);
-                    var result = await Navigate(destination, name, args.String("zone"), bell == "preferred", config, steps, cts.Token).ConfigureAwait(false);
-                    return new { arrived = true, destination, at = result, steps };
+                    var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
+                    var result = await Navigate(destination, name, args.String("zone"), bell == "preferred", workarounds, config, steps, cts.Token).ConfigureAwait(false);
+                    return new { arrived = true, destination, at = result, steps, workarounds = MappingTheRealmBridge.Used(workarounds) };
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
@@ -150,7 +152,8 @@ internal static partial class NavigationTools
 
     // ------------------------------------------------------------------ flow
 
-    private static async Task<object> Navigate(string destination, string? name, string? zone, bool preferredBell, Configuration config, List<string> steps,
+    private static async Task<object> Navigate(string destination, string? name, string? zone, bool preferredBell, Integrations.WorkaroundLog workarounds,
+                                               Configuration config, List<string> steps,
                                                CancellationToken ct)
     {
         switch (destination)
@@ -181,19 +184,23 @@ internal static partial class NavigationTools
             case "summoning_bell":
             {
                 if (await WalkTo("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct) is { } here) return here;
-                // Without teleporting first, then with: MappingTheRealm's nearest by travel cost alone teleported from Rhalgr's Reach to
-                // the Gold Saucer although the town has its own bell, 180 yalms from its gear exchange (2026-12-03).
+                // A bell in this zone without teleporting, else the nearest by travel cost (bell_in_zone: MappingTheRealm has no
+                // "this zone only" choice, so the zone's layout says whether it has a bell).
                 if (!preferredBell && await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
                 {
-                    try
+                    if (await Game.Run(() => ZoneLayout.Places(Svc.ClientState.TerritoryType, InteractionTools.BellObjectIds)).ConfigureAwait(false))
                     {
-                        if (await TravelToNearest(InteractionTools.BellObjectIds, "the nearest summoning bell without teleporting", steps, ct, teleports: false).ConfigureAwait(false) &&
-                            await WalkToWhenLoaded("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct) is { } walked)
-                            return walked;
-                    }
-                    catch (ToolException e) when (!ct.IsCancellationRequested)
-                    {
-                        steps.Add($"{e.Message} Allowing teleports.");
+                        workarounds.Used(Integrations.MappingTheRealmWorkarounds.BellInZone);
+                        try
+                        {
+                            if (await TravelToNearest(InteractionTools.BellObjectIds, "this zone's summoning bell", steps, ct, teleports: false).ConfigureAwait(false) &&
+                                await WalkToWhenLoaded("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct) is { } walked)
+                                return walked;
+                        }
+                        catch (ToolException e) when (!ct.IsCancellationRequested)
+                        {
+                            steps.Add($"{e.Message} Allowing teleports.");
+                        }
                     }
                     if (await TravelToNearest(InteractionTools.BellObjectIds, "the nearest summoning bell", steps, ct).ConfigureAwait(false) &&
                         await WalkToWhenLoaded("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct) is { } nearest)

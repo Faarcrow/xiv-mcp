@@ -174,6 +174,12 @@ internal static class MappingTheRealmBridge
         }
     }
 
+    /// <summary>A log of the MappingTheRealm workarounds one tool call uses, with the installed version. Framework thread.</summary>
+    public static Integrations.WorkaroundLog NewLog() => new(InternalName, PluginCompat.Version(InternalName));
+
+    /// <summary>The log's report for a tool's answer, or null when no workaround was used.</summary>
+    public static Integrations.WorkaroundReport? Used(Integrations.WorkaroundLog log) => log.Report() is { Used.Count: > 0 } report ? report : null;
+
     /// <summary>Why a route failed, from the task's exception, for the steps and errors.</summary>
     public static string Reason(Exception ex) => (ex is AggregateException { InnerException: { } inner } ? inner : ex).Message;
 

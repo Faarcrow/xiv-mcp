@@ -7,7 +7,7 @@ public class WorkaroundTests
     [Fact]
     public void Every_workaround_says_what_it_does_what_the_plugin_does_and_the_version_it_was_checked_against()
     {
-        var all = IntegrationCatalog.All.SelectMany(i => i.Workarounds).ToList();
+        var all = IntegrationCatalog.All.SelectMany(i => i.Workarounds).Concat(MappingTheRealmWorkarounds.All).ToList();
         Assert.NotEmpty(all);
         Assert.All(all, w =>
         {
@@ -21,7 +21,7 @@ public class WorkaroundTests
 
     [Fact]
     public void Workaround_texts_use_no_contractions() =>
-        Assert.All(IntegrationCatalog.All.SelectMany(i => i.Workarounds), w =>
+        Assert.All(IntegrationCatalog.All.SelectMany(i => i.Workarounds).Concat(MappingTheRealmWorkarounds.All), w =>
         {
             Assert.DoesNotMatch(@"(n't|'re|'ve|'ll|'d|(it|that|there|what)'s|I'm)", w.Does);
             Assert.DoesNotMatch(@"(n't|'re|'ve|'ll|'d|(it|that|there|what)'s|I'm)", w.Without);

@@ -123,7 +123,8 @@ internal static partial class ShopTools
                           "in its item request window), and closes the shop. An item the shop refuses is reported and the rest goes on; full bags " +
                           "stop the list. A direct call answers within about a minute, so a list of more than 6 items or more than one stop runs " +
                           "as a job step (start_job with one buy_item step); a direct call refuses it before asking. An item no shop in the game " +
-                          "data sells: the player is asked to open a shop that sells it, and it is bought there. Requires 'Market & purchases' in /xivmcp.",
+                          "data sells: the player is asked to open a shop that sells it, and it is bought there. 'workarounds' names what XIV MCP did where " +
+                          "MappingTheRealm falls short (picking among several vendors), when it did. Requires 'Market & purchases' in /xivmcp.",
             InputSchema = BuySchema,
             ReadOnly = false,
             AsksInCall = true,

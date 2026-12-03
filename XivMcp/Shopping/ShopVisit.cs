@@ -24,10 +24,11 @@ internal static class ShopVisit
     /// <summary>
     /// The NPCs nearest first: those loaded around the character (by distance), then MappingTheRealm's closest by travel cost of those
     /// the game data places (the Level sheet), then the rest. Until MappingTheRealm can find the nearest of several NPCs by id itself,
-    /// NPCs the game data does not place (many city vendors) come last.
+    /// NPCs the game data does not place (many city vendors) come last. A pick among several is the nearest_vendor workaround.
     /// </summary>
-    public static async Task<List<uint>> Rank(IReadOnlyCollection<uint> npcs, CancellationToken ct)
+    public static async Task<List<uint>> Rank(IReadOnlyCollection<uint> npcs, CancellationToken ct, Integrations.WorkaroundLog? workarounds = null)
     {
+        if (npcs.Count > 1) workarounds?.Used(Integrations.MappingTheRealmWorkarounds.NearestVendor);
         var loaded = await Game.Run(() => npcs
             .Select(n => (Npc: n, Distance: Svc.Objects.Where(o => o.BaseId == n && o.IsTargetable).Select(o => Game.DistanceToPlayer(o.Position)).Min()))
             .Where(x => x.Distance is not null).OrderBy(x => x.Distance).Select(x => x.Npc).ToList()).ConfigureAwait(false);

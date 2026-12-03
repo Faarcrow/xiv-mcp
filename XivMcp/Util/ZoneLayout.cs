@@ -19,9 +19,8 @@ internal static class ZoneLayout
     private static readonly string[] Files = ["planevent.lgb", "planlive.lgb", "planmap.lgb"];
     private static readonly ConcurrentDictionary<uint, IReadOnlyList<(uint BaseId, Vector3 Position)>> Placed = new();
 
-    /// <summary>The event objects of these ids the zone places, with where they stand.</summary>
-    public static List<(uint BaseId, Vector3 Position)> EventObjects(uint territory, IReadOnlySet<uint> ids) =>
-        Placed.GetOrAdd(territory, Read).Where(o => ids.Contains(o.BaseId)).ToList();
+    /// <summary>Whether the zone places any of these event objects.</summary>
+    public static bool Places(uint territory, IReadOnlyCollection<uint> ids) => Placed.GetOrAdd(territory, Read).Any(o => ids.Contains(o.BaseId));
 
     private static IReadOnlyList<(uint, Vector3)> Read(uint territory)
     {

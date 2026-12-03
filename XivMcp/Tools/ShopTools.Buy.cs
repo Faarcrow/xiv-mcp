@@ -75,6 +75,7 @@ internal static partial class ShopTools
         var upTo = args.Bool("up_to", false);
         var data = await ItemUseData.Get(ct).ConfigureAwait(false);
         var payWithAll = args.String("pay_with");
+        var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
 
         // 1. Every line: the item, how many are still needed, the ways to buy it and how to pay.
         var (lines, approval) = await Game.RunLoggedIn(() =>
@@ -109,7 +110,7 @@ internal static partial class ShopTools
         var choosing = lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.Choose }).ToList();
         Fit(lines, config, upTo, choosingLeftOut: false);
         if (single && lines[0].Left is { } why) throw new ToolException($"{lines[0].Name} can't be bought: {why}");
-        if (!lines.Any(l => l.Active) && choosing.Count == 0) return Result(lines, 0, null, steps);
+        if (!lines.Any(l => l.Active) && choosing.Count == 0) return Result(lines, 0, null, steps, workarounds);
 
         // 2. Lists with several stops or many items take longer than a direct call may: a job step has no such limit.
         var firstStops = ShoppingPlan.Visits(Planned(lines), await ShopVisit.Rank(lines.Where(l => l.Active).SelectMany(l => l.Way!.Npcs).Distinct().ToList(), ct).ConfigureAwait(false));
@@ -146,7 +147,7 @@ internal static partial class ShopTools
         }
 
         // 4. The fewest stops that sell everything, nearest first; then each stop: go there, open each of its shops once, buy, close.
-        var rank = await ShopVisit.Rank(lines.Where(l => l.Active).SelectMany(l => l.Way!.Npcs).Distinct().ToList(), ct).ConfigureAwait(false);
+        var rank = await ShopVisit.Rank(lines.Where(l => l.Active).SelectMany(l => l.Way!.Npcs).Distinct().ToList(), ct, workarounds).ConfigureAwait(false);
         var visits = ShoppingPlan.Visits(Planned(lines), rank);
         string? shopLeftOpen = null;
         var path = single ? ShopMenu.ParsePath(args.String("menu_option")) : [];
@@ -214,7 +215,7 @@ internal static partial class ShopTools
         {
             compat.ResumeClickers();
         }
-        if (rehearse) return Result(lines, visits.Count, shopLeftOpen, steps, rehearsed: true);
+        if (rehearse) return Result(lines, visits.Count, shopLeftOpen, steps, workarounds, rehearsed: true);
         if (single)
         {
             var line = lines[0];
@@ -224,11 +225,12 @@ internal static partial class ShopTools
             {
                 bought = line.Bought, requested = line.Need, item = line.Name, from = line.From,
                 paidWith = string.Join(" and ", line.Way!.CostIds.Select(Items.Name)), nowInBags = now, shopLeftOpen, steps,
+                workarounds = MappingTheRealmBridge.Used(workarounds),
             };
         }
         if (lines.All(l => l.Bought == 0) && lines.Any(l => l.Left is not null && l.Way is not null))
             throw new ToolException("Nothing was bought. " + string.Join(" ", lines.Where(l => l.Left is not null).Select(l => $"{l.Name}: {l.Left}")));
-        return Result(lines, visits.Count, shopLeftOpen, steps);
+        return Result(lines, visits.Count, shopLeftOpen, steps, workarounds);
     }
 
     /// <summary>
@@ -312,7 +314,8 @@ internal static partial class ShopTools
         catch (Exception e) { Svc.Log.Warning(e, "Closing the shop after a failed purchase failed"); }
     }
 
-    private static object Result(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps, bool rehearsed = false) => new
+    private static object Result(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps, Integrations.WorkaroundLog workarounds,
+                                 bool rehearsed = false) => new
     {
         rehearsal = rehearsed ? "Nothing was bought: each item marked readyAt was listed in its shop." : null,
         items = lines.Select(l => new
@@ -329,6 +332,7 @@ internal static partial class ShopTools
         stops,
         shopLeftOpen,
         steps,
+        workarounds = MappingTheRealmBridge.Used(workarounds),
     };
 
     /// <summary>
