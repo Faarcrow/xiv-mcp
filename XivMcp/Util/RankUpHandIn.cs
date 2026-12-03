@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
@@ -114,9 +115,8 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
     }
 
     /// <summary>
-    /// How long a picked slot may wait for its list of copies before the hand-in gives up (the item isn't in the bags). It only costs
-    /// time when the list never comes: a list that comes is picked the frame it arrives. Not measured yet; each fill logs how long its
-    /// list took, so set this from those numbers.
+    /// How long a picked slot may wait for its list of copies. A player without the item never gets here (<see cref="Missing"/> says so at
+    /// once), so this only ends a wait the game never answers. Not measured yet: each fill logs how long its list took.
     /// </summary>
     private static readonly TimeSpan ListLimit = TimeSpan.FromSeconds(3);
 
@@ -124,28 +124,57 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
     /// Fills a slot of the item request window as clicking the slot and then the item does: picks the slot, then, the frame its list of
     /// copies is there, the copy with the highest collectability (<see cref="HandOverPlanner.BestOption"/>). The list can come frames
     /// after the slot is picked (the first prism exchange at the Itinerant Moogle, 2026-12-03). Used by custom deliveries and by
-    /// buy_item for exchanges paid with items. False when no list came within <see cref="ListLimit"/>.
+    /// buy_item for exchanges paid with items. Returns why it couldn't, or null once the copy is in.
     /// </summary>
-    public static async Task<bool> FillSlot(int index, CancellationToken ct)
+    public static async Task<string?> FillSlot(int index, CancellationToken ct)
     {
+        if (await Game.Run(() => Missing(index)).ConfigureAwait(false) is { } missing)
+        {
+            Svc.Log.Information($"[MCP] Item request: slot {index + 1} {missing}; not waiting for its list.");
+            return missing;
+        }
         var started = DateTime.UtcNow;
         var frames = 0;
-        var picked = await Game.Run(() => SelectAndPick(index)).ConfigureAwait(false);
-        while (!picked && DateTime.UtcNow - started < ListLimit)
+        var from = await Game.Run(() => SelectAndPick(index)).ConfigureAwait(false);
+        while (from is null && DateTime.UtcNow - started < ListLimit)
         {
             frames++;
-            picked = await Svc.Framework.RunOnTick(() => TryPick(index), delayTicks: 1, cancellationToken: ct).ConfigureAwait(false);
+            from = await Svc.Framework.RunOnTick(() => TryPick(index), delayTicks: 1, cancellationToken: ct).ConfigureAwait(false);
         }
         var ms = (DateTime.UtcNow - started).TotalMilliseconds;
-        if (picked) Svc.Log.Information($"[MCP] Item request: slot {index + 1}'s list of copies came after {frames} frame(s), {ms:F0} ms.");
-        else Svc.Log.Warning($"[MCP] Item request: slot {index + 1} offered no copy within {ms:F0} ms ({frames} frames); giving up.");
-        return picked;
+        if (from is { } container)
+        {
+            Svc.Log.Information($"[MCP] Item request: slot {index + 1}'s list of copies came after {frames} frame(s), {ms:F0} ms; picked the copy in {container}.");
+            return null;
+        }
+        Svc.Log.Warning($"[MCP] Item request: slot {index + 1} offered no copy within {ms:F0} ms ({frames} frames); giving up.");
+        return $"offered no copy of the item within {ms / 1000:F1} s";
     }
 
-    private static unsafe bool SelectAndPick(int index)
+    /// <summary>
+    /// What the window asks for in the slot when the player doesn't hold enough of it (bags and armoury chest; HQ or a minimum
+    /// collectability as asked), as "asks for 1 X, you have 0"; null when they do, or the window has no such slot.
+    /// </summary>
+    private static unsafe string? Missing(int index)
+    {
+        var ui = UIState.Instance();
+        if (ui == null || index >= ui->NpcTrade.Requests.Count) return null;
+        var want = ui->NpcTrade.Requests.Items[index];
+        var id = want.ItemId % 500_000; // HQ and collectable copies carry an offset
+        var need = Math.Max(1, want.RequiredQuantity);
+        long held = want.MinCollectibility > 0 || want.WantCollectible ? Items.CountInBags(id, want.MinCollectibility)
+                  : want.WantHQ ? InventoryManager.Instance()->GetInventoryItemCount(id, true)
+                  : Items.CountReceived(id);
+        if (held >= need) return null;
+        var kind = want.WantHQ ? "HQ " : "";
+        var rating = want.MinCollectibility > 0 ? $" (collectability {want.MinCollectibility}+)" : "";
+        return $"asks for {need} {kind}{Items.Name(id)}{rating}, you have {held}";
+    }
+
+    private static unsafe InventoryType? SelectAndPick(int index)
     {
         var trade = AgentNpcTrade.Instance();
-        if (trade == null) return false;
+        if (trade == null) return null;
         if (trade->SelectedTurnInSlot != index)
         {
             var result = new AtkValue();
@@ -159,15 +188,15 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         return PickItem(trade, index);
     }
 
-    private static unsafe bool TryPick(int index) => AgentNpcTrade.Instance() is var trade && trade != null && PickItem(trade, index);
+    private static unsafe InventoryType? TryPick(int index) => AgentNpcTrade.Instance() is var trade && trade != null ? PickItem(trade, index) : null;
 
     /// <summary>
-    /// Of the copies the game offers for the selected slot, picks the one with the highest collectability. False while the slot is not
-    /// selected or its list of copies is not there yet.
+    /// Of the copies the game offers for the selected slot, picks the one with the highest collectability and returns where it was.
+    /// Null while the slot is not selected or its list of copies is not there yet.
     /// </summary>
-    private static unsafe bool PickItem(AgentNpcTrade* trade, int index)
+    private static unsafe InventoryType? PickItem(AgentNpcTrade* trade, int index)
     {
-        if (trade->SelectedTurnInSlot != index || trade->SelectedTurnInSlotItemOptions <= 0) return false;
+        if (trade->SelectedTurnInSlot != index || trade->SelectedTurnInSlotItemOptions <= 0) return null;
         var result = new AtkValue();
         var values = stackalloc AtkValue[4];
         values[2].SetInt(0);
@@ -175,10 +204,11 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         var options = new List<int>();
         for (var i = 0; i < trade->SelectedTurnInSlotItemOptions && i < trade->SelectedTurnInSlotItemOptionValues.Length; i++)
             options.Add(trade->SelectedTurnInSlotItemOptionValues[i].Value is var item && item != null ? item->SpiritbondOrCollectability : 0);
+        var best = Math.Max(0, HandOverPlanner.BestOption(options));
         values[0].SetInt(0);
-        values[1].SetInt(Math.Max(0, HandOverPlanner.BestOption(options)));
+        values[1].SetInt(best);
         trade->ReceiveEvent(&result, values, 4, 1);
-        return true;
+        return trade->SelectedTurnInSlotItemOptionValues[best].Value is var picked && picked != null ? picked->Container : InventoryType.Invalid;
     }
 
     /// <summary>Picks a request in the client's delivery window (0 crafting, 1 gathering, 2 fishing), as clicking it does.</summary>

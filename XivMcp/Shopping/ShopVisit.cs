@@ -369,11 +369,10 @@ internal static class ShopVisit
                 var (warning, now, slot) = await Game.Run(() => (PurchaseDialogs.Confirm(), Items.CountReceived(itemId), PurchaseDialogs.NextSlot(handedIn))).ConfigureAwait(false);
                 if (slot >= 0)
                 {
-                    if (!await RankUpHandIn.FillSlot(slot, ct).ConfigureAwait(false))
+                    if (await RankUpHandIn.FillSlot(slot, ct).ConfigureAwait(false) is { } problem)
                     {
                         await Game.Run(PurchaseDialogs.CancelRequest).ConfigureAwait(false);
-                        throw new ToolException($"The item request window offered nothing for its slot {slot + 1} (is the payment in your bags?), so the trade " +
-                                                $"was cancelled (bought {have - before} of {quantity}).");
+                        throw new ToolException($"The item request window {problem}, so the trade was cancelled (bought {have - before} of {quantity}).");
                     }
                     handedIn = slot + 1;
                     steps.Add($"Put the payment into slot {handedIn} of the item request window.");

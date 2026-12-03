@@ -648,8 +648,8 @@ internal static class CustomDeliveryTools
                 case RankUpHandIn.Next.HandedOver: return null;
                 case RankUpHandIn.Next.Failed: return handIn.Problem;
                 case RankUpHandIn.Next.FillSlot:
-                    if (!await RankUpHandIn.FillSlot(handIn.SlotToFill, ct).ConfigureAwait(false))
-                        return "the hand-over window offered no item for its slot";
+                    if (await RankUpHandIn.FillSlot(handIn.SlotToFill, ct).ConfigureAwait(false) is { } problem)
+                        return $"the hand-over window {problem}";
                     continue;
             }
             // Each window is acted on as soon as it is ready; RankUpHandIn waits for the game's answer before acting on it again.
