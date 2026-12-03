@@ -25,7 +25,7 @@ internal static partial class NavigationTools
             // Touching down plays a landing that counts as jumping, and Dismount is refused then ("Unable to execute command while
             // jumping"): wait for it to end first.
             var settle = DateTime.UtcNow.AddSeconds(3);
-            while (DateTime.UtcNow < settle && await Game.Run(() => Landing).ConfigureAwait(false))
+            while (DateTime.UtcNow < settle && await Game.Run(() => LandingStates().Count > 0).ConfigureAwait(false))
                 await Task.Delay(100, ct).ConfigureAwait(false);
             var flying = await Game.Run(() => InFlight).ConfigureAwait(false);
             await Game.Run(() => { unsafe { return ActionManager.Instance()->UseAction(ActionType.GeneralAction, Dismount); } }).ConfigureAwait(false);
@@ -36,15 +36,15 @@ internal static partial class NavigationTools
         }
         if (await Game.Run(() => Mounted).ConfigureAwait(false))
             throw new ToolException("Could not get off the mount here (the ground below may be water or too steep). Move a bit and try again.");
-        // The landing goes on for a moment after the mount is gone, and the game refuses talking to anyone until it ends.
+        // The character drops from the mount for a moment after it is gone, and the game refuses talking to anyone until it lands
+        // ("Unable to execute command while jumping"). Checked every frame, so the talk goes out the frame it has landed.
         var started = DateTime.UtcNow;
-        var seen = new HashSet<ConditionFlag>();
-        while (DateTime.UtcNow - started < TimeSpan.FromSeconds(3))
+        var seen = new HashSet<string>();
+        var now = await Game.Run(LandingStates).ConfigureAwait(false);
+        while (now.Count > 0 && DateTime.UtcNow - started < TimeSpan.FromSeconds(3))
         {
-            var now = await Game.Run(LandingFlags).ConfigureAwait(false);
-            if (now.Count == 0) break;
             seen.UnionWith(now);
-            await Task.Delay(100, ct).ConfigureAwait(false);
+            now = await Svc.Framework.RunOnTick(LandingStates, delayTicks: 1, cancellationToken: ct).ConfigureAwait(false);
         }
         Svc.Log.Information($"[MCP] Dismount: waited {(DateTime.UtcNow - started).TotalMilliseconds:F0} ms after the mount was gone" +
                             (seen.Count > 0 ? $" for {string.Join(", ", seen)}." : "; nothing was in the way."));
@@ -56,14 +56,22 @@ internal static partial class NavigationTools
     private static bool InFlight => Svc.Condition[ConditionFlag.InFlight] || Svc.Condition[ConditionFlag.Diving];
 
     /// <summary>
-    /// The conditions under which the game refuses an action or a talk while getting on or off a mount: "while jumping" (Jumping and
-    /// Jumping61: the second one was missing, and a talk right after dismounting at E'bolaff on 2026-12-03 was refused "Unable to
-    /// execute command while jumping"), "while mounting" (Mounting, Mounting71) and the mount transition.
+    /// The conditions under which the game refuses an action or a talk while getting on or off a mount: "while jumping" (Jumping,
+    /// Jumping61), "while mounting" (Mounting, Mounting71) and the mount transition.
     /// </summary>
     private static readonly ConditionFlag[] LandingConditions =
         [ConditionFlag.Jumping, ConditionFlag.Jumping61, ConditionFlag.Mounting, ConditionFlag.Mounting71, ConditionFlag.MountOrOrnamentTransition];
 
-    private static bool Landing => LandingConditions.Any(c => Svc.Condition[c]);
-
-    private static List<ConditionFlag> LandingFlags() => LandingConditions.Where(c => Svc.Condition[c]).ToList();
+    /// <summary>
+    /// What still stops the player from acting after getting on or off a mount: those conditions, and the character still dropping to
+    /// the ground (Character.IsJumping). The drop sets none of the conditions: at E'bolaff on 2026-12-03 a talk 350 ms after the
+    /// mount was gone, with every condition off, was refused "Unable to execute command while jumping" (LogMessage 7748).
+    /// </summary>
+    private static unsafe List<string> LandingStates()
+    {
+        var states = LandingConditions.Where(c => Svc.Condition[c]).Select(c => c.ToString()).ToList();
+        if (Svc.Objects.LocalPlayer is { } self && ((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)self.Address)->IsJumping())
+            states.Add("falling");
+        return states;
+    }
 }
