@@ -66,7 +66,7 @@ internal static partial class ShopTools
                         }).ToList(),
                         npcsLeftOut = o.Npcs.Count > 6 ? o.Npcs.Count - 6 : (int?)null,
                     }).ToList(),
-                    none = options.Count == 0 ? "No shop in the game data sells this item." : null,
+                    none = options.Count == 0 ? "No NPC in the game data sells this item." : null,
                 }).ConfigureAwait(false);
             },
         };

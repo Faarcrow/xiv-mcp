@@ -93,7 +93,7 @@ internal static partial class ShopTools
         foreach (var line in lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.Refuse }))
             line.Left = line.Decision!.Problem;
         foreach (var line in lines.Where(l => l.Left is null && l.Decision is null))
-            line.Left = "No shop in the game data sells it.";
+            line.Left = "No NPC in the game data sells it.";
         foreach (var line in lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.One }))
         {
             line.Way = line.Decision!.Options[0];

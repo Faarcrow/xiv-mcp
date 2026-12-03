@@ -12,7 +12,8 @@ namespace XivMcp.Shopping;
 /// <summary>
 /// Every way to buy an item, from the shop catalog: gil shops, exchanges (paid with currencies or items) and the player's own Grand
 /// Company seal exchange, with what one trade costs, what the player holds, the NPCs that open the shop and why a way can't be used
-/// yet (a quest, achievement, event or rank). Framework thread, logged in.
+/// yet (a quest, achievement, event or rank). Shops no NPC opens (retired ones, Island Sanctuary's) are left out. Framework thread,
+/// logged in.
 /// </summary>
 internal static class ShopOffers
 {
@@ -29,17 +30,21 @@ internal static class ShopOffers
             var gil = Held(PaymentOption.Gil, false, 0);
             foreach (var sale in catalog.GilSales(itemId))
             {
+                var npcs = Usable(catalog.NpcsOf(sale.Shop));
+                if (npcs.Count == 0) continue;
                 var shop = shops.GetRowOrDefault(sale.Shop);
                 var locked = QuestLock(sale.Quests) ?? AchievementLock(sale.Achievement)
                              ?? (shop is { } g ? QuestLock([g.Quest.RowId]) ?? FestivalLock(g.FestivalId, g.FestivalPhase) : null);
                 options.Add(new PaymentOption(shop?.Name.ExtractText().Trim() is { Length: > 0 } n ? n : "a merchant", [sale.Shop], 1,
-                                              [new PaymentCost(PaymentOption.Gil, Math.Max(1u, item.PriceMid), gil)], Usable(catalog.NpcsOf(sale.Shop)), locked, ShopKind.Gil));
+                                              [new PaymentCost(PaymentOption.Gil, Math.Max(1u, item.PriceMid), gil)], npcs, locked, ShopKind.Gil));
             }
         }
 
         var specials = Svc.Data.GetExcelSheet<SpecialShop>();
         foreach (var shopId in data.Index.ShopsSelling(itemId))
         {
+            var npcs = Usable(catalog.NpcsOf(shopId));
+            if (npcs.Count == 0) continue;
             var shop = specials.GetRow(shopId);
             foreach (var entry in shop.Item)
             {
@@ -57,7 +62,7 @@ internal static class ShopOffers
                 var locked = QuestLock([entry.Quest.RowId, shop.Quest.RowId]) ?? AchievementLock(entry.AchievementUnlock.RowId)
                              ?? FestivalLock((ushort)shop.RequiredFestival.RowId, shop.RequiredFestivalPhase);
                 options.Add(new PaymentOption(shop.Name.ExtractText().Trim() is { Length: > 0 } n ? n : $"{Items.Name(costs[0].ItemId)} exchange", [shopId], units, costs,
-                                              Usable(catalog.NpcsOf(shopId)), locked));
+                                              npcs, locked));
             }
         }
 
