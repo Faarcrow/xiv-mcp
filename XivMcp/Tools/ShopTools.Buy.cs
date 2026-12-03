@@ -66,7 +66,8 @@ internal static partial class ShopTools
         return list;
     }
 
-    private static async Task<object?> Buy(Configuration config, PluginCompat compat, ToolArgs args, CancellationToken ct)
+    /// <param name="rehearse">Everything up to buying (asking, travelling, opening, showing the item and checking its row), then nothing is bought.</param>
+    private static async Task<object?> Buy(Configuration config, PluginCompat compat, ToolArgs args, bool rehearse, CancellationToken ct)
     {
         var wanted = WantedList(args);
         var single = args.Array("items") is null;
@@ -89,7 +90,8 @@ internal static partial class ShopTools
 
         // A shop the game data doesn't know: the player opens one, and the purchase goes on in it.
         if (single && lines[0].Left is null && lines[0].Options.Count == 0)
-            return await BuyInOpenedShop(config, compat, args, lines[0], data, steps, ct).ConfigureAwait(false);
+            return rehearse ? throw new ToolException($"No NPC in the game data sells {lines[0].Name}; a rehearsal needs one.")
+                            : await BuyInOpenedShop(config, compat, args, lines[0], data, steps, ct).ConfigureAwait(false);
         foreach (var line in lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.Refuse }))
             line.Left = line.Decision!.Problem;
         foreach (var line in lines.Where(l => l.Left is null && l.Decision is null))
@@ -113,11 +115,12 @@ internal static partial class ShopTools
         var firstStops = ShoppingPlan.Visits(Planned(lines), await ShopVisit.Rank(lines.Where(l => l.Active).SelectMany(l => l.Way!.Npcs).Distinct().ToList(), ct).ConfigureAwait(false));
         if (!args.InJob && (lines.Count(l => l.Active) + choosing.Count > DirectCallLines || firstStops.Count > 1))
             throw new ToolException($"This purchase takes {Math.Max(1, firstStops.Count)} stops and {lines.Count(l => l.Active) + choosing.Count} items, longer than a " +
-                                    "direct call may take: run it as a job step (start_job with one buy_item step and the same arguments). Nothing was bought.");
+                                    $"direct call may take: run it as a job step (start_job with one {(rehearse ? "rehearse_buy_item" : "buy_item")} step and the same " +
+                                    "arguments). Nothing was bought.");
 
         // 3. How to pay is the player's decision, asked once for the whole list, before travelling.
         var gilTotal = lines.Where(l => l.Active && l.Way!.PaysGil).Sum(l => (long)l.Way!.Costs[0].Amount * l.Need);
-        var ask = args.MustAsk || choosing.Count > 0 || lines.Any(l => l.Active && !l.Way!.PaysGil && !l.UsesApproval) ||
+        var ask = rehearse || args.MustAsk || choosing.Count > 0 || lines.Any(l => l.Active && !l.Way!.PaysGil && !l.UsesApproval) ||
                   (config.AskAboveGil > 0 && gilTotal > config.AskAboveGil);
         if (ask)
         {
@@ -126,7 +129,8 @@ internal static partial class ShopTools
             details.AddRange(lines.Where(l => l.Left is not null).Select(l => $"Not bought: {l.Name}. {l.Left}"));
             details.Add(choosing.Count > 0 ? "Pick how to pay for the items below, then approve. Asked before going to the vendors."
                                            : "Asked before going to the vendors.");
-            var title = single ? $"Buy {lines[0].Name}?" : $"Buy {lines.Count(l => l.Active) + choosing.Count} items?";
+            if (rehearse) details.Insert(0, "Rehearsal: XIV MCP goes to the vendors and opens the shops, but buys nothing and spends nothing.");
+            var title = (rehearse ? "Rehearse: " : "") + (single ? $"Buy {lines[0].Name}?" : $"Buy {lines.Count(l => l.Active) + choosing.Count} items?");
             steps.Add("Waiting for approval in game.");
             var picks = await Consent.Choose(title, details,
                 choosing.Select(l => new Consent.Choice($"{l.Need}x {l.Name}: how to pay?", l.Decision!.Options.Select(o => Describe(o, l.Need)).ToList())).ToList(),
@@ -180,8 +184,8 @@ internal static partial class ShopTools
                                                     "so nothing was bought. get_menu after talking to the vendor shows the entries.");
                         foreach (var line in group)
                         {
-                            try { line.Bought = await BuyLine(window, line, approval, upTo, npcName, steps, ct).ConfigureAwait(false); }
-                            catch (ToolException e) when (!single)
+                            try { line.Bought = await BuyLine(window, line, approval, upTo, npcName, rehearse, steps, ct).ConfigureAwait(false); }
+                            catch (ToolException e) when (!single || rehearse)
                             {
                                 line.Left = e.Message;
                                 steps.Add($"{line.Name}: {e.Message}");
@@ -210,6 +214,7 @@ internal static partial class ShopTools
         {
             compat.ResumeClickers();
         }
+        if (rehearse) return Result(lines, visits.Count, shopLeftOpen, steps, rehearsed: true);
         if (single)
         {
             var line = lines[0];
@@ -276,9 +281,9 @@ internal static partial class ShopTools
         line.Way!.ShopIds.SelectMany(s => data.Catalog.AccessTo(s)).FirstOrDefault(a => a.Npc == npc)
         ?? new ShopAccess(npc, 0, line.Way.ShopIds[0], [line.Way.ShopIds[0]]);
 
-    /// <summary>Buys one line in the open window: shows its page, checks the live price, then buys.</summary>
-    private static async Task<int> BuyLine(IShopWindow window, Line line, Approvals.Approval? approval, bool upTo, string npcName, List<string> steps,
-                                           CancellationToken ct)
+    /// <summary>Buys one line in the open window: shows its page, checks the live price, then buys (a rehearsal stops before buying).</summary>
+    private static async Task<int> BuyLine(IShopWindow window, Line line, Approvals.Approval? approval, bool upTo, string npcName, bool rehearse,
+                                           List<string> steps, CancellationToken ct)
     {
         var way = line.Way!;
         if (window.PaysGil != way.PaysGil)
@@ -288,6 +293,13 @@ internal static partial class ShopTools
             throw new ToolException($"{problem}; nothing was bought.");
         var (before, slots, free) = await Game.Run(() => (Items.CountReceived(line.ItemId), Items.SlotsNeeded(line.ItemId, line.Need), Items.FreeBagSlots())).ConfigureAwait(false);
         if (slots > free) throw new ToolException($"{line.Need}x {line.Name} needs {slots} free bag slots; only {free} are free.");
+        if (rehearse)
+        {
+            line.From = npcName;
+            var cost = await Game.Run(() => ShopVisit.CostLine(window, line.ItemId)).ConfigureAwait(false);
+            steps.Add($"Rehearsal: {line.Name} is listed in {window.Name}" + (cost is null ? "" : $"; {cost.TrimEnd('.')}") + ". Not bought.");
+            return 0;
+        }
         var bought = await ShopVisit.Buy(window, line.ItemId, line.Need, (int)way.Units, before, steps, ct, line.UsesApproval ? approval : null, upTo,
                                          way.Kind == ShopKind.Exchange ? way.CostIds : null).ConfigureAwait(false);
         line.From = npcName;
@@ -300,13 +312,15 @@ internal static partial class ShopTools
         catch (Exception e) { Svc.Log.Warning(e, "Closing the shop after a failed purchase failed"); }
     }
 
-    private static object Result(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps) => new
+    private static object Result(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps, bool rehearsed = false) => new
     {
+        rehearsal = rehearsed ? "Nothing was bought: each item marked readyAt was listed in its shop." : null,
         items = lines.Select(l => new
         {
             item = l.Name,
             wanted = l.Need > 0 ? l.Need : (int?)null,
             bought = l.Bought,
+            readyAt = rehearsed && l.Left is null ? l.From : null,
             paidWith = l.Way is { } w ? string.Join(" and ", w.CostIds.Select(Items.Name)) : null,
             from = l.From,
             notBought = l.Bought == 0 ? l.Left : null,

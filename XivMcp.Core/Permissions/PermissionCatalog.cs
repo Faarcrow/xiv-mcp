@@ -79,7 +79,7 @@ public static class PermissionCatalog
         ["market"] =
         [
             "get_market_listings", "get_sales", "list_approvals",
-            "buy_item", "buy_ceruleum_tanks", "buy_with_company_credits", "buy_from_market_board", "request_spending_approval", "revoke_approval", "sell_item", "retrieve_listing", "sell_to_vendor", "reprice_listings", "get_sale_history",
+            "buy_item", "rehearse_buy_item", "buy_ceruleum_tanks", "buy_with_company_credits", "buy_from_market_board", "request_spending_approval", "revoke_approval", "sell_item", "retrieve_listing", "sell_to_vendor", "reprice_listings", "get_sale_history",
         ],
         ["ui_editing"] = ["get_macros", "list_waymark_presets", "get_waymark_preset", "set_macro", "clear_macro", "set_waymark_preset", "update_gearset"],
         ["online"] = ["get_item_sources", "get_market_prices", "find_fish", "get_fashion_report"],
@@ -95,7 +95,7 @@ public static class PermissionCatalog
     private static readonly Dictionary<string, PermissionGroup> ById = Groups.ToDictionary(g => g.Id);
 
     /// <summary>Tools only offered while XIV MCP runs as a dev plugin (for testing its own window); left out of the player docs.</summary>
-    public static IReadOnlySet<string> DevTools { get; } = new HashSet<string> { "press_xivmcp_control", "capture_ui_events" };
+    public static IReadOnlySet<string> DevTools { get; } = new HashSet<string> { "press_xivmcp_control", "capture_ui_events", "rehearse_buy_item" };
 
     public static PermissionGroup? Find(string id) => ById.GetValueOrDefault(id);
 

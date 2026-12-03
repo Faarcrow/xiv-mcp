@@ -83,6 +83,7 @@ public static class ToolSummaries
         ["dye_item"] = "Dyes a piece of your gear in a color, using a dye from your bags.",
         ["desynthesize_items"] = "Desynthesizes items from your bags, after you approve the list in the game.",
         ["capture_ui_events"] = "Records what game windows send while you click, for developing new tools.",
+        ["rehearse_buy_item"] = "Goes through a purchase up to the moment of buying, for testing buy_item without spending.",
         ["take_screenshot"] = "Looks at your screen: takes a screenshot of the game or of the XIV MCP window.",
         ["run_autoretainer"] = "Opens a summoning bell and lets AutoRetainer handle your retainers.",
         ["interact_with_object"] = "Talks to an NPC or uses an object near you, such as a summoning bell.",

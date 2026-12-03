@@ -25,6 +25,41 @@ internal static partial class ShopTools
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
+    private const string BuySchema = """
+        {
+          "type": "object",
+          "properties": {
+            "item": { "type": "string", "description": "Item name or id (one item)." },
+            "quantity": { "type": "integer", "description": "How many more to buy (one item)." },
+            "own": { "type": "integer", "description": "Instead of quantity: buy until you own this many in your bags and armoury chest (one item)." },
+            "items": {
+              "type": "array",
+              "description": "A shopping list instead of 'item': names or ids, or objects.",
+              "items": {
+                "anyOf": [
+                  { "type": "string" },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "item": { "type": "string", "description": "Item name or id." },
+                      "quantity": { "type": "integer", "description": "How many more (default 1)." },
+                      "own": { "type": "integer", "description": "Instead of quantity: up to this many owned." },
+                      "pay_with": { "type": "string", "description": "The item or currency to pay this one with." }
+                    },
+                    "required": ["item"]
+                  }
+                ]
+              }
+            },
+            "npc": { "type": "string", "description": "One item only: the vendor NPC name or id (from find_vendors) to buy from." },
+            "menu_option": { "type": "string", "description": "One item only: the NPC menu entry that opens the right shop, if it can't be found automatically, in the game's language or in English. For nested menus give the path, separated by '>', e.g. \"Purchase Disciple of the Hand Tools > Purchase Tools (Lv. 1-9)\". A part that matches no entry, or several, stops the purchase." },
+            "pay_with": { "type": "string", "description": "The item or currency to pay with (name or id), e.g. \"Irregular Tomestone of Mendacity\" or \"gil\", for every item without its own; the player still approves in game." },
+            "approval": { "type": "string", "description": "Id of a standing approval (request_spending_approval): items it covers that can be paid with its currency are paid that way without asking; it caps what can be spent." },
+            "up_to": { "type": "boolean", "description": "Buy as many as the currency in hand (less what the player keeps) pays for, at most the quantity, and finish without an error when it runs out (default false: an item that can't be afforded is left out). For job steps after farming a currency whose yield varies." }
+          }
+        }
+        """;
+
     public static IEnumerable<McpTool> Create(Configuration config, PluginCompat compat)
     {
         void RequireEnabled()
@@ -89,47 +124,36 @@ internal static partial class ShopTools
                           "stop the list. A direct call answers within about a minute, so a list of more than 6 items or more than one stop runs " +
                           "as a job step (start_job with one buy_item step); a direct call refuses it before asking. An item no shop in the game " +
                           "data sells: the player is asked to open a shop that sells it, and it is bought there. Requires 'Market & purchases' in /xivmcp.",
-            InputSchema = """
-                {
-                  "type": "object",
-                  "properties": {
-                    "item": { "type": "string", "description": "Item name or id (one item)." },
-                    "quantity": { "type": "integer", "description": "How many more to buy (one item)." },
-                    "own": { "type": "integer", "description": "Instead of quantity: buy until you own this many in your bags and armoury chest (one item)." },
-                    "items": {
-                      "type": "array",
-                      "description": "A shopping list instead of 'item': names or ids, or objects.",
-                      "items": {
-                        "anyOf": [
-                          { "type": "string" },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "item": { "type": "string", "description": "Item name or id." },
-                              "quantity": { "type": "integer", "description": "How many more (default 1)." },
-                              "own": { "type": "integer", "description": "Instead of quantity: up to this many owned." },
-                              "pay_with": { "type": "string", "description": "The item or currency to pay this one with." }
-                            },
-                            "required": ["item"]
-                          }
-                        ]
-                      }
-                    },
-                    "npc": { "type": "string", "description": "One item only: the vendor NPC name or id (from find_vendors) to buy from." },
-                    "menu_option": { "type": "string", "description": "One item only: the NPC menu entry that opens the right shop, if it can't be found automatically, in the game's language or in English. For nested menus give the path, separated by '>', e.g. \"Purchase Disciple of the Hand Tools > Purchase Tools (Lv. 1-9)\". A part that matches no entry, or several, stops the purchase." },
-                    "pay_with": { "type": "string", "description": "The item or currency to pay with (name or id), e.g. \"Irregular Tomestone of Mendacity\" or \"gil\", for every item without its own; the player still approves in game." },
-                    "approval": { "type": "string", "description": "Id of a standing approval (request_spending_approval): items it covers that can be paid with its currency are paid that way without asking; it caps what can be spent." },
-                    "up_to": { "type": "boolean", "description": "Buy as many as the currency in hand (less what the player keeps) pays for, at most the quantity, and finish without an error when it runs out (default false: an item that can't be afforded is left out). For job steps after farming a currency whose yield varies." }
-                  }
-                }
-                """,
+            InputSchema = BuySchema,
             ReadOnly = false,
             AsksInCall = true,
             Handler = async (args, ct) =>
             {
                 RequireEnabled();
                 if (!await Gate.WaitAsync(0, ct).ConfigureAwait(false)) throw new ToolException("Another purchase is running.");
-                try { return await Buy(config, compat, args, ct).ConfigureAwait(false); }
+                try { return await Buy(config, compat, args, rehearse: false, ct).ConfigureAwait(false); }
+                finally { Gate.Release(); }
+            },
+        };
+
+        if (!Svc.PluginInterface.IsDev) yield break;
+
+        yield return new McpTool
+        {
+            Available = () => config.EnableDevTools,
+            Name = "rehearse_buy_item",
+            Description = "Development builds only: buy_item with the same arguments, up to the moment it would buy. It plans the list, always asks " +
+                          "in game (the window says it is a rehearsal), travels, opens each shop through the NPC's menus, shows the item's page or " +
+                          "tab and checks the live row and price, then closes the shop: nothing is bought or spent. For testing buy_item on real " +
+                          "shops without spending. Same limits: more than 6 items or more than one stop runs as a job step.",
+            InputSchema = BuySchema,
+            ReadOnly = false,
+            AsksInCall = true,
+            Handler = async (args, ct) =>
+            {
+                RequireEnabled();
+                if (!await Gate.WaitAsync(0, ct).ConfigureAwait(false)) throw new ToolException("Another purchase is running.");
+                try { return await Buy(config, compat, args, rehearse: true, ct).ConfigureAwait(false); }
                 finally { Gate.Release(); }
             },
         };
