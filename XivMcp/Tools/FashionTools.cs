@@ -185,7 +185,7 @@ internal static partial class FashionTools
                 if (!status.HintsAreThisWeeks) return facts;
                 // The plan complete_fashion_report would make: replacing a dye the player put on only when nothing else reaches the score.
                 var maxMarketPrice = args.Int("max_market_price", 50_000, 1, int.MaxValue);
-                var gathered = await Gather(report, set, retainers, glamour, maxMarketPrice, await GearsetsArg(args).ConfigureAwait(false), jobs().CanRun("switch_gearset"), ct).ConfigureAwait(false);
+                var gathered = await Gather(report, set, retainers, glamour, maxMarketPrice, await GearsetsArg(args).ConfigureAwait(false), jobs().CanRun("switch_gearset"), jobs().CanRun("edit_glamour_plate"), ct).ConfigureAwait(false);
                 var plans = await Solve(gathered, target, false).ConfigureAwait(false);
                 if (!plans[0].Outfit.ReachesTarget) plans = await Solve(gathered, target, true).ConfigureAwait(false);
                 var plan = plans[0];
@@ -295,7 +295,7 @@ internal static partial class FashionTools
                 var backLabel = memory?["back"]?.GetValue<string>();
                 // The gear set's pieces still move in a moment after its job changed.
                 if (asStep) await Gearsets.WaitUntilSettled(null, GearSettle.SettleTimeout, ct).ConfigureAwait(false);
-                var gathered = await Gather(report, set, retainers, glamour, maxMarketPrice, await GearsetsArg(args).ConfigureAwait(false), jobs().CanRun("switch_gearset"), ct).ConfigureAwait(false);
+                var gathered = await Gather(report, set, retainers, glamour, maxMarketPrice, await GearsetsArg(args).ConfigureAwait(false), jobs().CanRun("switch_gearset"), jobs().CanRun("edit_glamour_plate"), ct).ConfigureAwait(false);
                 // Dyes the player put on are only replaced when nothing else reaches the score, and only once they approve; the outfit
                 // they are then shown for starting is the one the job puts together. For another gear set, the job's own step asks once
                 // the set is on, from what is worn then.

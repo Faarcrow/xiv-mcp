@@ -96,7 +96,7 @@ internal static partial class FashionTools
     /// some; the outfit worn now counts as its gear set). Goes online for the hint lists and the market prices of pieces to buy there.
     /// </summary>
     private static async Task<Gathered> Gather(WeeklyReport report, FashionSet set, RetainerTracker retainers, GlamourTracker glamour, int maxMarketPrice,
-                                               IReadOnlySet<int>? only, bool canSwitch, CancellationToken ct)
+                                               IReadOnlySet<int>? only, bool canSwitch, bool canPlate, CancellationToken ct)
     {
         if (report.Hints.Count == 0) throw new ToolException("fashionreportxiv.com has no hints for this week yet.");
         // From the hints until the site posts its set, its set is the week before's: its pieces don't match these hints.
@@ -124,7 +124,7 @@ internal static partial class FashionTools
         var market = new HashSet<uint>();
         foreach (var wearer in wearers)
         {
-            var (slots, onMarket) = await Game.RunLoggedIn(() => Candidates(week, retainers, glamour, wearer)).ConfigureAwait(false);
+            var (slots, onMarket) = await Game.RunLoggedIn(() => Candidates(week, retainers, glamour, wearer, canPlate)).ConfigureAwait(false);
             options.Add((wearer, slots));
             market.UnionWith(onMarket);
         }
@@ -307,7 +307,7 @@ internal static partial class FashionTools
             : new WornPiece(item->ItemId, item->GlamourId != 0 ? item->GlamourId % 1_000_000 % 500_000 : item->ItemId, item->GetStain(0), item->GetStain(1));
 
     /// <summary>Every judged slot with the pieces <paramref name="w"/> may take there, and the pieces only the market board has. Framework thread.</summary>
-    private static unsafe (List<FashionSlot> Slots, List<uint> Market) Candidates(WeekWants week, RetainerTracker retainers, GlamourTracker glamour, Wearer w)
+    private static unsafe (List<FashionSlot> Slots, List<uint> Market) Candidates(WeekWants week, RetainerTracker retainers, GlamourTracker glamour, Wearer w, bool canPlate)
     {
         var im = InventoryManager.Instance();
         // Changing to another gear set puts what is worn now into the armoury chest, and the set's own pieces are worn, not carried.
@@ -391,7 +391,8 @@ internal static partial class FashionTools
             // own piece once the player approves.
             // A look that also covers another slot (a robe's) would leave that slot judged as empty, so those are left out. One base per
             // slot, and one candidate per matching look on it: a look that takes the week's dye may beat one that does not.
-            var lookIds = hintIds.Where(id => (InDresser(id) || InArmoire(id)) && Fits(id, slot) && !Blocks(id) && LookFits(id)
+            // Only while edit_glamour_plate may run: otherwise the job would stop at that step instead of buying.
+            var lookIds = !canPlate ? [] : hintIds.Where(id => (InDresser(id) || InArmoire(id)) && Fits(id, slot) && !Blocks(id) && LookFits(id)
                                               && !(worn.ItemId != 0 && worn.Look == id) && !list.Any(c => c.Look == id)).ToList();
             if (lookIds.Count > 0)
             {
@@ -694,7 +695,10 @@ internal static partial class FashionTools
         {
             var put = pieces.Where(c => !From(c, PieceSource.Worn) && !From(c, PieceSource.Plate)).ToList();
             // A piece that shows another item's look is put on as that very copy.
-            JsonNode Piece(FashionChoice c) => c.Piece!.Look is { } look ? new JsonObject { ["item"] = c.Piece.ItemId, ["look"] = look } : c.Piece.ItemId;
+            JsonNode Piece(FashionChoice c) => c.Piece!.Look is { } look ? new JsonObject { ["item"] = c.Piece.ItemId, ["look"] = look }
+        // A plain carried piece is the copy without a glamour: another copy may show some other look and score nothing.
+        : c.Piece.Source == PieceSource.Carried ? new JsonObject { ["item"] = c.Piece.ItemId, ["look"] = "none" }
+        : c.Piece.ItemId;
             var args = new JsonObject { ["items"] = new JsonArray(put.Where(c => c.Slot != GearSlots.RingLeft).Select(Piece).ToArray()) };
             if (put.FirstOrDefault(c => c.Slot == GearSlots.RingLeft) is { } left) args["left_ring"] = Piece(left);
             Add("present_fashion_report", args, "Puts on the outfit, presents it to the Masked Rose, and throws away cheap pieces it bought");
