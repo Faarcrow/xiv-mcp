@@ -107,16 +107,18 @@ internal static class Items
     ];
 
     /// <summary>
-    /// How many of an item are in the bags, the armoury chest (not equipped) and the currency container: where a purchase can arrive,
-    /// since gear bought from a vendor may go straight into the armoury chest, and currency items such as Ventures into the currency
-    /// container (a Venture bought from the Hunt Billmaster was not counted, so it was bought twice: 2026-12-03). Framework thread.
+    /// How many of an item the player has where a purchase can arrive: the bags and the armoury chest (not equipped), since gear bought
+    /// from a vendor may go straight into the armoury chest; for currency items such as Ventures, the game's own count, as they are held
+    /// without a slot any container lists (a Venture bought from the Hunt Billmaster on 2026-12-03 was not counted, so it looked
+    /// refused). Framework thread.
     /// </summary>
     public static unsafe int CountReceived(uint itemId)
     {
         var count = CountInBags(itemId);
         var im = InventoryManager.Instance();
         if (im == null || IsCrystal(itemId)) return count;
-        foreach (var box in Armoury.Append(InventoryType.Currency))
+        if (IsCurrency(itemId)) return Math.Max(count, im->GetInventoryItemCount(itemId));
+        foreach (var box in Armoury)
         {
             var c = im->GetInventoryContainer(box);
             if (c == null) continue;

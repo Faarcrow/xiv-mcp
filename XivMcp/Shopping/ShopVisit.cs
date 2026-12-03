@@ -408,7 +408,7 @@ internal static class ShopVisit
                 var after = await Game.Run(() => costs.Select(c => ShopOffers.Held(c.ItemId, false, 0)).ToArray()).ConfigureAwait(false);
                 if (costs.Select((c, i) => paymentBefore[i] - after[i]).Any(spent => spent > 0))
                     throw new ToolException($"{Items.Name(itemId)} was paid for ({string.Join(" and ", costs.Select((c, i) => $"{paymentBefore[i] - after[i]:N0} {Items.Name(c.ItemId)}"))}) " +
-                                            $"but did not show up in the bags, the armoury chest or the currency container, so it was not bought again (bought {have - before} of {quantity}).");
+                                            $"but was not counted as arrived, so it was not bought again (bought {have - before} of {quantity}).");
             }
             if (!arrived && ++failures >= 2)
                 throw new ToolException($"The purchase of {Items.Name(itemId)} didn't go through (bought {have - before} of {quantity}). The shop may have refused (stock, rank or currency).");
