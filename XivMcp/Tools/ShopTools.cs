@@ -425,7 +425,8 @@ internal static class ShopTools
     /// <summary>
     /// Names of the NPC's shops that list the item (the menu entries to pick), and whether one of them is a gil shop. Only used to
     /// choose the right menu entry; which NPC sells what comes from Item Vendor Location. Shops behind a sub-menu (TopicSelect, as
-    /// the city merchants have) or a greeting (PreHandler) are followed; the sub-menu's name comes before the shop's.
+    /// the city merchants have), a greeting (PreHandler) or a talk script's menu (CustomTalk) are followed; the sub-menu's name
+    /// comes before the shop's.
     /// </summary>
     private static (List<string> Names, bool Gil) ShopNamesFor(uint npcId, uint itemId)
     {
@@ -460,6 +461,14 @@ internal static class ShopTools
                 var any = false;
                 foreach (var shop in topic.Shop) any |= Visit(shop, depth + 1);
                 if (any && topic.Name.ExtractText() is { Length: > 0 } tn) names.Insert(at, tn);
+                return any;
+            }
+            // A talk script whose menu leads to several shops (the Itinerant Moogle's irregular tomestone exchanges).
+            if (entry.Is<CustomTalk>() && entry.GetValueOrDefault<CustomTalk>() is { } talk &&
+                Svc.Data.GetSubrowExcelSheet<CustomTalkNestHandlers>().TryGetRow(talk.SpecialLinks.RowId, out var nested))
+            {
+                var any = false;
+                foreach (var handler in nested) any |= Visit(handler.NestHandler, depth + 1);
                 return any;
             }
             return false;
