@@ -61,6 +61,8 @@ public class GcExchangeTests
     [InlineData(1002393u, 2)] // Serpent Quartermaster: Order of the Twin Adder
     [InlineData(1002390u, 3)] // Flame Quartermaster: Immortal Flames
     [InlineData(1009552u, 1)] // Maelstrom hunt billmaster (Allied Seals)
+    [InlineData(1009152u, 2)] // Twin Adder hunt billmaster
+    [InlineData(1001379u, 3)] // Immortal Flames hunt billmaster
     public void Quartermasters_and_billmasters_belong_to_their_grand_company(uint npc, uint gc)
     {
         Assert.Equal(gc, GcExchange.GrandCompanyOf(npc));
