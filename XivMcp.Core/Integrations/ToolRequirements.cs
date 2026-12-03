@@ -52,7 +52,7 @@ public static class ToolRequirements
         ["visit_world"] =
         [
             new("Lifestream", I, "Travels to the world or data center for you.",
-                "XIV MCP asks you to travel there with World Visit or Data Center Travel, and waits until you arrive."),
+                "XIV MCP asks you to travel there (World Visit within your region, Data Center Travel to another region), and waits until you arrive."),
         ],
         ["place_waymark_preset"] = [new("WaymarkPresetPlugin", I, "Also places presets from its library.", "Only the game's own preset slots.")],
         ["list_waymark_presets"] = [new("WaymarkPresetPlugin", I, "Also lists the presets in its library.", "Only the game's own preset slots.")],

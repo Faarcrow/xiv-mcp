@@ -49,9 +49,13 @@ public static class PlayerGuidance
     public static bool Reached(string destination, uint intendedUse) =>
         destination is "inn" or "lifestream" ? intendedUse == InnUse : intendedUse == HousingInteriorUse;
 
-    /// <summary>World Visit (same data center) or Data Center Travel (another one), as the game offers them at aetherytes.</summary>
-    public static string VisitWorld(string world, string dataCenter, bool sameDataCenter) => sameDataCenter
-        ? $"Travel to {world}: use World Visit at a large aetheryte."
+    /// <summary>
+    /// How the game gets there since patch 7.58: World Visit reaches every world of the region (another data center of it is picked
+    /// in the World Visit window, only at Limsa Lominsa's, Gridania's and Ul'dah's aetherytes); Data Center Travel only another region.
+    /// </summary>
+    public static string VisitWorld(string world, string dataCenter, bool sameDataCenter, bool sameRegion) =>
+        sameDataCenter ? $"Travel to {world}: use World Visit at a large aetheryte."
+        : sameRegion ? $"Travel to {world} on the {dataCenter} data center: use World Visit at the aetheryte in Limsa Lominsa, Gridania or Ul'dah, and pick {dataCenter} in its window."
         : $"Travel to {world} on the {dataCenter} data center: use Data Center Travel.";
 
     public static string OpenShop(string item) =>

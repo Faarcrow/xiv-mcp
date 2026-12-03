@@ -46,7 +46,7 @@ Going into an inn room, your house, apartment or workshop, and visiting another 
 |---|---|---|
 | Anywhere in the world (MappingTheRealm) | Takes you there | Puts the flag on your map (in the destination's zone) and asks you to go there |
 | Inn room, house, apartment, workshop (Lifestream) | Takes you inside | Asks you to go in |
-| Another world (Lifestream) | Travels there | Asks you to use World Visit or Data Center Travel |
+| Another world (Lifestream) | Travels there | Asks you to use World Visit (any world of your region, since patch 7.58) or Data Center Travel (another region) |
 
 When XIV MCP asks you to do something, you see the request in chat and as a notification, and the game's taskbar button flashes. The wait ends when you arrive, when you stop it with `stop_navigation`, or after the timeout (10 minutes by default). If you do not arrive in time, your assistant is told you did not get there, and why.
 
@@ -57,7 +57,7 @@ When XIV MCP asks you to do something, you see the request in chat and as a noti
 | `list_characters` | The characters XIV MCP has seen (in the lobby lists and in the game): worlds, data center, service account, and whether each is on the account in use |
 | `switch_character` | Logs out and into another character of the account, on any world, data center and service account, and waits until it is in the game. After a lost connection (error 90002 and the like) it presses OK and logs back in; other lobby errors, such as maintenance, stop it |
 | `refresh_character_list` | Logs out and straight back in, so XIV MCP learns this data center's character list |
-| `visit_world` | World visit or data center travel for the current character. A travel plugin travels for you (if it stops without getting there, for example with the aetheryte's menu left open, XIV MCP closes the menu and asks it again, up to three times); without one, XIV MCP asks you to use World Visit or Data Center Travel and waits until you arrive. |
+| `visit_world` | World visit or data center travel for the current character. Since patch 7.58, World Visit reaches every world of your region, other data centers of it included; Data Center Travel is only for another region. A travel plugin travels for you (if it stops without getting there, for example with the aetheryte's menu left open, XIV MCP closes the menu and asks it again, up to three times); without one, XIV MCP asks you to use World Visit or Data Center Travel and waits until you arrive. |
 | `switch_gearset` | Changes job by equipping a gear set, by number, name or job (the set with the highest item level of that job). When an item of the set is missing and the game offers a replacement, it answers Yes (or No with `replace_missing: false`). It returns once the job has changed and the set's pieces are on |
 | `equip_recommended_gear` | Puts on the best gear you have for your current job, as the game's own Recommended Gear does: it picks from your bags and armoury chest. It returns what changed. With `save`, it also saves the result into the gear set you wear; without it, your saved set stays as it is |
 | `leave_duty` | Leaves the current duty like the Duty Finder's Leave entry, once the current fight is over |

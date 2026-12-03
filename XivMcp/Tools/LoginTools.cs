@@ -155,10 +155,10 @@ internal static class LoginTools
         yield return new McpTool
         {
             Name = "visit_world",
-            Description = "Travels the current character to another world (world visit on the same data center, or data center travel to " +
-                          "another one) and waits until it arrived. With a travel plugin it travels by itself; otherwise XIV MCP asks the player to " +
-                          "use World Visit or Data Center Travel and waits for them, so tell the player. Use switch_character to log into a " +
-                          "different character instead. Requires 'Game & navigation' in /xivmcp.",
+            Description = "Travels the current character to another world and waits until it arrived: World Visit reaches every world of " +
+                          "the region (other data centers of it too, since patch 7.58), Data Center Travel another region. With a travel plugin it " +
+                          "travels by itself; otherwise XIV MCP asks the player to travel and waits for them, so tell the player. Use " +
+                          "switch_character to log into a different character instead. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -172,66 +172,83 @@ internal static class LoginTools
             ReadOnly = false,
             Handler = async (args, ct) =>
             {
-                var automatic = PluginCompat.IsLoaded(Lifestream);
                 var worldName = args.String("world") ?? throw new ToolException("'world' is required.");
-                if (!await Gate.WaitAsync(0, ct).ConfigureAwait(false)) throw new ToolException("A character switch or world travel is already running.");
-                try
-                {
-                    var target = await Game.RunLoggedIn(() =>
-                    {
-                        var world = PublicWorld(worldName);
-                        if (Svc.PlayerState.CurrentWorld.RowId == world.RowId) throw new ToolException($"Already on {world.Name.ExtractText()}.");
-                        EnsureSafeToLogOut();
-                        if (automatic) Svc.PluginInterface.GetIpcSubscriber<string, object>("Lifestream.ExecuteCommand").InvokeAction(world.Name.ExtractText());
-                        var current = Svc.Data.GetExcelSheet<World>().GetRowOrDefault(Svc.PlayerState.CurrentWorld.RowId);
-                        return (world.RowId, Name: world.Name.ExtractText(), Dc: XivMcp.Util.Worlds.DataCenterName(world),
-                                SameDc: current is { } cw && XivMcp.Util.Worlds.DataCenterId(cw) == XivMcp.Util.Worlds.DataCenterId(world));
-                    }).ConfigureAwait(false);
-                    if (!automatic) XivMcp.Util.PlayerGuide.Ask(XivMcp.Maps.PlayerGuidance.VisitWorld(target.Name, target.Dc ?? "", target.SameDc));
-
-                    var deadline = DateTime.UtcNow.AddSeconds(args.Int("timeout_seconds", 600, 30, 1800));
-                    var sentAt = DateTime.UtcNow;
-                    var attempts = 1;
-                    while (DateTime.UtcNow < deadline)
-                    {
-                        await Task.Delay(2000, ct).ConfigureAwait(false);
-                        var state = await Game.Run(() => new XivMcp.Maps.WorldVisitState(
-                            Svc.ClientState.IsLoggedIn && Svc.Objects.LocalPlayer is not null,
-                            Svc.PlayerState.CurrentWorld.RowId == target.RowId,
-                            LifestreamBusy(),
-                            Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51],
-                            DateTime.UtcNow - sentAt, attempts)).ConfigureAwait(false);
-                        if (!automatic)
-                        {
-                            if (state.LoggedIn && state.OnTarget) return new { arrived = target.Name, dataCenter = target.Dc, travelledBy = "player" };
-                            continue;
-                        }
-                        switch (XivMcp.Maps.WorldVisit.Next(state))
-                        {
-                            case XivMcp.Maps.WorldVisitAction.Arrived:
-                                return new { arrived = target.Name, dataCenter = target.Dc, travelledBy = "plugin", attempts };
-                            case XivMcp.Maps.WorldVisitAction.GiveUp:
-                                throw new ToolException($"The travel plugin stopped {attempts} times without reaching {target.Name}.");
-                            case XivMcp.Maps.WorldVisitAction.Retry:
-                                // It gave up without travelling (e.g. with the aetheryte's menu left open): free the character and send it again.
-                                await Recovery.Run(ct).ConfigureAwait(false);
-                                await Game.Run(() => { Svc.PluginInterface.GetIpcSubscriber<string, object>("Lifestream.ExecuteCommand").InvokeAction(target.Name); return true; }).ConfigureAwait(false);
-                                sentAt = DateTime.UtcNow;
-                                attempts++;
-                                break;
-                        }
-                    }
-                    throw new ToolException(automatic
-                        ? $"Not on {target.Name} after the timeout; the travel plugin may still be travelling or queued."
-                        : $"Not on {target.Name} after the timeout. Ask the player whether they are still travelling, then try again.");
-                }
-                finally
-                {
-                    if (!automatic) XivMcp.Util.PlayerGuide.Done();
-                    Gate.Release();
-                }
+                var arrival = await TravelToWorld(worldName, TimeSpan.FromSeconds(args.Int("timeout_seconds", 600, 30, 1800)), ct).ConfigureAwait(false);
+                return arrival.TravelledBy == "player"
+                    ? new { arrived = arrival.World, dataCenter = arrival.DataCenter, travelledBy = arrival.TravelledBy }
+                    : (object)new { arrived = arrival.World, dataCenter = arrival.DataCenter, travelledBy = arrival.TravelledBy, attempts = arrival.Attempts };
             },
         };
+    }
+
+    /// <summary>Where a world visit ended: the world, its data center, who travelled ("plugin" or "player") and how often the plugin was asked.</summary>
+    internal sealed record WorldArrival(string World, string DataCenter, string TravelledBy, int Attempts);
+
+    /// <summary>
+    /// Takes the current character to a world and waits until it is there: Lifestream travels, asked again when it gives up without
+    /// travelling; without it the player is asked. Throws when already there, when it isn't safe to leave, or when the world isn't
+    /// reached in time. Shares the gate with character switches.
+    /// </summary>
+    internal static async Task<WorldArrival> TravelToWorld(string worldName, TimeSpan timeout, CancellationToken ct)
+    {
+        var automatic = PluginCompat.IsLoaded(Lifestream);
+        if (!await Gate.WaitAsync(0, ct).ConfigureAwait(false)) throw new ToolException("A character switch or world travel is already running.");
+        try
+        {
+            var target = await Game.RunLoggedIn(() =>
+            {
+                var world = PublicWorld(worldName);
+                if (Svc.PlayerState.CurrentWorld.RowId == world.RowId) throw new ToolException($"Already on {world.Name.ExtractText()}.");
+                EnsureSafeToLogOut();
+                if (automatic) Svc.PluginInterface.GetIpcSubscriber<string, object>("Lifestream.ExecuteCommand").InvokeAction(world.Name.ExtractText());
+                var current = Svc.Data.GetExcelSheet<World>().GetRowOrDefault(Svc.PlayerState.CurrentWorld.RowId);
+                return (world.RowId, Name: world.Name.ExtractText(), Dc: XivMcp.Util.Worlds.DataCenterName(world),
+                        SameDc: current is { } cw && XivMcp.Util.Worlds.DataCenterId(cw) == XivMcp.Util.Worlds.DataCenterId(world),
+                        SameRegion: current is { } cr && XivMcp.Util.Worlds.RegionId(cr) == XivMcp.Util.Worlds.RegionId(world));
+            }).ConfigureAwait(false);
+            if (!automatic) XivMcp.Util.PlayerGuide.Ask(XivMcp.Maps.PlayerGuidance.VisitWorld(target.Name, target.Dc, target.SameDc, target.SameRegion));
+
+            var deadline = DateTime.UtcNow + timeout;
+            var sentAt = DateTime.UtcNow;
+            var attempts = 1;
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(2000, ct).ConfigureAwait(false);
+                var state = await Game.Run(() => new XivMcp.Maps.WorldVisitState(
+                    Svc.ClientState.IsLoggedIn && Svc.Objects.LocalPlayer is not null,
+                    Svc.PlayerState.CurrentWorld.RowId == target.RowId,
+                    LifestreamBusy(),
+                    Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51],
+                    DateTime.UtcNow - sentAt, attempts)).ConfigureAwait(false);
+                if (!automatic)
+                {
+                    if (state.LoggedIn && state.OnTarget) return new WorldArrival(target.Name, target.Dc, "player", 0);
+                    continue;
+                }
+                switch (XivMcp.Maps.WorldVisit.Next(state))
+                {
+                    case XivMcp.Maps.WorldVisitAction.Arrived:
+                        return new WorldArrival(target.Name, target.Dc, "plugin", attempts);
+                    case XivMcp.Maps.WorldVisitAction.GiveUp:
+                        throw new ToolException($"The travel plugin stopped {attempts} times without reaching {target.Name}.");
+                    case XivMcp.Maps.WorldVisitAction.Retry:
+                        // It gave up without travelling (e.g. with the aetheryte's menu left open): free the character and send it again.
+                        await Recovery.Run(ct).ConfigureAwait(false);
+                        await Game.Run(() => { Svc.PluginInterface.GetIpcSubscriber<string, object>("Lifestream.ExecuteCommand").InvokeAction(target.Name); return true; }).ConfigureAwait(false);
+                        sentAt = DateTime.UtcNow;
+                        attempts++;
+                        break;
+                }
+            }
+            throw new ToolException(automatic
+                ? $"Not on {target.Name} after the timeout; the travel plugin may still be travelling or queued."
+                : $"Not on {target.Name} after the timeout. Ask the player whether they are still travelling, then try again.");
+        }
+        finally
+        {
+            if (!automatic) XivMcp.Util.PlayerGuide.Done();
+            Gate.Release();
+        }
     }
 
     // ------------------------------------------------------------------ planning

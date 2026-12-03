@@ -46,21 +46,28 @@ public class PlayerGuidanceTests
             PlayerGuidance.WalkTo("Summoning Bell", "Mist", 10, 10),
             PlayerGuidance.OpenShop("Grade 8 Tincture of Strength"),
             PlayerGuidance.FindAppraiser,
-            PlayerGuidance.VisitWorld("Exampleworld", "Exampledc", true),
-            PlayerGuidance.VisitWorld("Farworld", "Fardc", false),
+            PlayerGuidance.VisitWorld("Exampleworld", "Exampledc", true, true),
+            PlayerGuidance.VisitWorld("Nearworld", "Neardc", false, true),
+            PlayerGuidance.VisitWorld("Farworld", "Fardc", false, false),
             PlayerGuidance.GoToZone("The Fringes"),
             PlayerGuidance.GoToFlag,
         }.Concat(new[] { "inn", "fc", "workshop", "home", "apartment" }.Select(PlayerGuidance.GoTo));
-        Assert.All(texts, t => Assert.DoesNotMatch(@"(n't|'re|'ve|'ll|'d|(it|that|there|what)'s|I'm)", t));
+        // 'd only as a whole ending (you'd), so Ul'dah passes.
+        Assert.All(texts, t => Assert.DoesNotMatch(@"(n't|'re|'ve|'ll|'d\b|(it|that|there|what)'s|I'm)", t));
     }
 
     [Fact]
     public void World_travel_names_the_world_and_how_to_get_there()
     {
-        var visit = PlayerGuidance.VisitWorld("Exampleworld", "Exampledc", sameDataCenter: true);
+        var visit = PlayerGuidance.VisitWorld("Exampleworld", "Exampledc", sameDataCenter: true, sameRegion: true);
         Assert.Contains("Exampleworld", visit);
         Assert.Contains("World Visit", visit);
-        var travel = PlayerGuidance.VisitWorld("Farworld", "Fardc", sameDataCenter: false);
+        // Since patch 7.58 another data center of the region is a World Visit too, picked in its window.
+        var near = PlayerGuidance.VisitWorld("Nearworld", "Neardc", sameDataCenter: false, sameRegion: true);
+        Assert.Contains("World Visit", near);
+        Assert.Contains("Neardc", near);
+        Assert.DoesNotContain("Data Center Travel", near);
+        var travel = PlayerGuidance.VisitWorld("Farworld", "Fardc", sameDataCenter: false, sameRegion: false);
         Assert.Contains("Farworld", travel);
         Assert.Contains("Fardc", travel);
         Assert.Contains("Data Center Travel", travel);

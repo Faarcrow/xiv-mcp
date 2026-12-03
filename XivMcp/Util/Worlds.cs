@@ -15,4 +15,7 @@ internal static class Worlds
 
     public static string DataCenterName(World? world) =>
         world is { } w ? DataCenter(w)?.Name.ExtractText() ?? "" : "";
+
+    /// <summary>The region (physical data center) a world is in: 1 Japan, 2 North America, 3 Europe, 4 Oceania; 0 unknown.</summary>
+    public static uint RegionId(World world) => DataCenter(world)?.Region.RowId ?? 0;
 }
