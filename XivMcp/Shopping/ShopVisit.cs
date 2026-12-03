@@ -116,6 +116,7 @@ internal static class ShopVisit
                     used.Add(label);
                     selected.Add(label);
                     unsafe { EventFramework.Instance()->InteractWithHandlerFromSelector(option); }
+                    Svc.Log.Information($"[MCP] Shop: answered {npcName}'s first menu by handler 0x{access.Entry:X} (option {option + 1}, \"{label}\").");
                     return "selected:" + label;
                 }
                 var inEnglish = english is null ? null : entries.Select(e => english.GetValueOrDefault(e.Trim())).ToList();
