@@ -36,6 +36,8 @@ internal static partial class NavigationTools
                         ? MappingTheRealmBridge.ToAnyInteractable(spot.Territory, spot.Position, [.. ids], c)
                         : MappingTheRealmBridge.ToInteractable(spot.Territory, spot.Position, spot.NpcId, MappingTheRealmBridge.InteractionRange, c),
                     steps, ct).ConfigureAwait(false);
+            else if (spot.Territory == 0)
+                throw new ToolException($"The game data does not say where {spot.Name} stands, so going there needs MappingTheRealm. Go there, then call again.");
             else
                 await GuideWalk(spot.Territory, spot.Position, spot.Name, ArriveRange + 2,
                     () => Svc.Objects.Any(o => Is(o) && Game.DistanceToPlayer(o.Position) <= ArriveRange + 1), steps, ct).ConfigureAwait(false);
@@ -44,10 +46,14 @@ internal static partial class NavigationTools
                ?? throw new ToolException($"You are where {spot.Name} should be, but the NPC is not there (it may only appear during a quest or event).");
     }
 
-    /// <summary>Gets into reach of the nearest matching object loaded in this zone. Null when there is none.</summary>
-    internal static async Task<object?> WalkTo(string label, Func<IGameObject, bool> match, List<string> steps, CancellationToken ct)
+    /// <summary>
+    /// Gets into reach of the nearest matching object loaded in this zone, within <paramref name="range"/> (default 120 yalms, so a bell
+    /// far off doesn't win over a better one elsewhere). Null when there is none.
+    /// </summary>
+    internal static async Task<object?> WalkTo(string label, Func<IGameObject, bool> match, List<string> steps, CancellationToken ct,
+                                               float range = LocalSearchRange)
     {
-        var target = await Game.RunLoggedIn(() => Nearest(match)).ConfigureAwait(false);
+        var target = await Game.RunLoggedIn(() => Nearest(match, range)).ConfigureAwait(false);
         if (target is not { } t) return null;
         if (t.Distance > ArriveRange + 0.5f)
         {
@@ -158,13 +164,13 @@ internal static partial class NavigationTools
 
     private readonly record struct Target(string Name, Vector3 Position, float Distance, uint BaseId, bool Interactable);
 
-    /// <summary>The nearest matching, targetable object within <see cref="LocalSearchRange"/>. Framework thread.</summary>
-    private static Target? Nearest(Func<IGameObject, bool> match)
+    /// <summary>The nearest matching, targetable object within <paramref name="range"/> (default <see cref="LocalSearchRange"/>). Framework thread.</summary>
+    private static Target? Nearest(Func<IGameObject, bool> match, float range = LocalSearchRange)
     {
         if (Svc.Objects.LocalPlayer is not { } self) return null;
         return Svc.Objects.Where(o => o.IsTargetable && o.Address != self.Address && match(o))
             .Select(o => new Target(o.Name.TextValue, o.Position, Vector3.Distance(o.Position, self.Position), o.BaseId, IsInteractable(o)))
-            .Where(x => x.Distance <= LocalSearchRange)
+            .Where(x => x.Distance <= range)
             .OrderBy(x => x.Distance)
             .Select(x => (Target?)x)
             .FirstOrDefault();

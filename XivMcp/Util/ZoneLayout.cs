@@ -22,6 +22,10 @@ internal static class ZoneLayout
     /// <summary>Whether the zone places any of these event objects.</summary>
     public static bool Places(uint territory, IReadOnlyCollection<uint> ids) => Placed.GetOrAdd(territory, Read).Any(o => ids.Contains(o.BaseId));
 
+    /// <summary>The event objects the zone places that <paramref name="wanted"/> picks, with where they stand.</summary>
+    public static List<(uint BaseId, Vector3 Position)> EventObjects(uint territory, Func<uint, bool> wanted) =>
+        Placed.GetOrAdd(territory, Read).Where(o => wanted(o.BaseId)).ToList();
+
     private static IReadOnlyList<(uint, Vector3)> Read(uint territory)
     {
         var found = new List<(uint, Vector3)>();

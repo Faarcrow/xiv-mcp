@@ -42,8 +42,10 @@ internal static partial class NavigationTools
                           "and waits: it puts the flag on the map and asks them to go there, or to enter the inn room or house. Tell the player " +
                           "when that happens. Destinations: summoning_bell (a bell loaded nearby, else the current zone's without teleporting, else the nearest by travel cost; with " +
                           "bell=preferred, or without MappingTheRealm, the bell location the player set in /xivmcp, falling back to the inn), company_chest (FC house, or its workshop if the chest stands there), workshop (FC workshop, the voyage " +
-                          "control panel), inn, home, fc_house, apartment, object (by name, loaded in the current zone), npc (an NPC anywhere in the " +
-                          "world by name, from the game data), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels to the " +
+                          "control panel), inn, home, fc_house, apartment, object (by name in the current zone: a loaded one, else one the zone's " +
+                          "layout places, or its aetheryte or aethernet shards by place name, \"aetheryte\" or \"aethernet shard\"), npc (an NPC " +
+                          "anywhere in the world by name or id: placed by the game data, or found by MappingTheRealm; when several NPCs share an " +
+                          "unplaced name it refuses unless one is loaded nearby, and names their ids), or fishing_spot (a fishing spot by name or id, as find_fish names it: travels to the " +
                           "ground near it; fish_until fishes). Waits until arrived and returns the steps taken; then use " +
                           "interact_with_object. Fails with the reason (MappingTheRealm's, when its route fails) and the steps so far when it cannot " +
                           "get there or times out (a job then waits). stop_navigation aborts. Teleports cost gil as usual, never below the gil the player keeps " +
@@ -54,7 +56,7 @@ internal static partial class NavigationTools
                   "type": "object",
                   "properties": {
                     "destination": { "type": "string", "enum": [{{string.Join(", ", Destinations.Select(d => $"\"{d}\""))}}] },
-                    "name": { "type": "string", "description": "For destination=object: the object's name (e.g. \"Material Supplier\"). For destination=npc: the NPC's name (e.g. \"Masked Rose\"). For destination=fishing_spot: the spot's name or id." },
+                    "name": { "type": "string", "description": "For destination=object: the object's name (e.g. \"Summoning Bell\", \"aetheryte\"). For destination=npc: the NPC's name or id (e.g. \"Masked Rose\", or an id from find_vendors). For destination=fishing_spot: the spot's name or id." },
                     "bell": { "type": "string", "enum": ["nearest", "preferred"], "description": "For destination=summoning_bell: nearest (default) for a quick errand; preferred for the place the player set in /xivmcp (their inn room, house, FC house or apartment), e.g. for a longer stay at the bell." },
                     "zone": { "type": "string", "description": "For destination=npc: part of the zone's or area's name (e.g. \"Pillars\" or \"Ishgard\"), when NPCs of the same name stand in several places. Without it the one that stands there for good and is nearest is picked." },
                     "timeout_seconds": { "type": "integer", "description": "Give up after this long (default 600, max 1800). The player may need a while when they walk or teleport themselves." }
@@ -152,6 +154,39 @@ internal static partial class NavigationTools
 
     // ------------------------------------------------------------------ flow
 
+    /// <summary>
+    /// An object of that name the current zone has but that is not loaded: an event object its layout places (the nearest), or one of its
+    /// aetherytes or aethernet shards (by their place names, or "aetheryte" / "aethernet shard"), which MappingTheRealm finds by id.
+    /// Null when the zone has none of that name.
+    /// </summary>
+    private static async Task<object?> ObjectInZone(string name, List<string> steps, CancellationToken ct)
+    {
+        var (here, map, at) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Svc.ClientState.MapId, Svc.Objects.LocalPlayer?.Position ?? default)).ConfigureAwait(false);
+        var q = name.Trim();
+        var (objects, aetherytes) = await Task.Run(() =>
+        {
+            var eobjNames = Svc.Data.GetExcelSheet<EObjName>();
+            string EObjNameOf(uint id) => eobjNames.GetRowOrDefault(id)?.Singular.ExtractText() ?? "";
+            var placed = ZoneLayout.EventObjects(here, id => EObjNameOf(id).Length > 0);
+            var exact = placed.Where(o => EObjNameOf(o.BaseId).Equals(q, StringComparison.OrdinalIgnoreCase)).ToList();
+            var named = exact.Count > 0 ? exact : placed.Where(o => Game.Matches(EObjNameOf(o.BaseId), q)).ToList();
+            var objects = named.OrderBy(o => Vector3.Distance(o.Position, at)).Select(o => (o.BaseId, o.Position, Name: EObjNameOf(o.BaseId))).ToList();
+            bool Generic(Aetheryte a) => a.IsAetheryte ? q.Equals("aetheryte", StringComparison.OrdinalIgnoreCase) : q.Equals("aethernet shard", StringComparison.OrdinalIgnoreCase);
+            var aetherytes = Svc.Data.GetExcelSheet<Aetheryte>().Where(a => a.Territory.RowId == here &&
+                    (Generic(a) || Game.Matches(Excel.Name(a.AethernetName), q) || Game.Matches(Excel.Name(a.PlaceName), q)))
+                .OrderByDescending(a => a.IsAetheryte).Select(a => (a.RowId, Name: Excel.Name(a.AethernetName) ?? Excel.Name(a.PlaceName) ?? q)).ToList();
+            return (objects, aetherytes);
+        }, ct).ConfigureAwait(false);
+        if (objects.FirstOrDefault() is { BaseId: not 0 } o)
+            return await GoToNpc(new NpcSpot(o.BaseId, o.Name, here, map, o.Position, true), steps, ct).ConfigureAwait(false);
+        if (aetherytes.FirstOrDefault() is not { RowId: not 0 } a) return null;
+        if (!await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
+            throw new ToolException($"{a.Name} is not in sight, and finding it needs MappingTheRealm. Go near it, then call again.");
+        await RouteWith(a.Name, c => MappingTheRealmBridge.ToInteractable(here, null, a.RowId, MappingTheRealmBridge.InteractionRange, c), steps, ct).ConfigureAwait(false);
+        return await Arrived(x => x.BaseId == a.RowId, steps, ct).ConfigureAwait(false)
+               ?? throw new ToolException($"MappingTheRealm took you to {a.Name}, but it is not there.");
+    }
+
     private static async Task<object> Navigate(string destination, string? name, string? zone, bool preferredBell, Integrations.WorkaroundLog workarounds,
                                                Configuration config, List<string> steps,
                                                CancellationToken ct)
@@ -171,15 +206,26 @@ internal static partial class NavigationTools
             case "npc":
             {
                 var territory = await Game.Run(() => (uint)Svc.ClientState.TerritoryType).ConfigureAwait(false);
-                var spot = await Task.Run(() => TriadData.FindNpc(name!, territory, zone), ct).ConfigureAwait(false)
-                           ?? throw new ToolException(zone is null ? $"No NPC named '{name}' has a place in the game data."
-                                                                   : $"No NPC named '{name}' stands in a zone matching '{zone}'.");
-                return await GoToNpc(spot, steps, ct).ConfigureAwait(false);
+                var found = await Task.Run(() => TriadData.Find(name!, territory, zone), ct).ConfigureAwait(false)
+                            ?? throw new ToolException(zone is null ? $"No NPC is named '{name}'."
+                                                                    : $"No NPC named '{name}' stands in a zone matching '{zone}' that the game data knows of. " +
+                                                                      "Without 'zone', MappingTheRealm also looks for NPCs the game data does not place.");
+                if (found.Spot is { } spot) return await GoToNpc(spot, steps, ct).ConfigureAwait(false);
+                // Several NPCs of the name, none placed: one loaded around the player is the one; otherwise it would be a guess.
+                var ids = found.Unplaced.ToHashSet();
+                return await WalkTo(found.Name, o => ids.Contains(o.BaseId), steps, ct, float.MaxValue).ConfigureAwait(false)
+                       ?? throw new ToolException($"{ids.Count} NPCs are named {found.Name}, and the game data does not say where they stand, so the nearest " +
+                                                  $"can't be told. Go near one first, or name one by its id ({string.Join(", ", found.Unplaced.Take(6))}).");
             }
 
             case "object":
-                return await WalkTo(name!, o => o.Name.TextValue.Equals(name, StringComparison.OrdinalIgnoreCase) || Game.Matches(o.Name.TextValue, name), steps, ct)
+            {
+                bool Named(IGameObject o) => o.Name.TextValue.Equals(name, StringComparison.OrdinalIgnoreCase) || Game.Matches(o.Name.TextValue, name);
+                // Any loaded one, however far (an aetheryte 146 yalms off was missed with the 120-yalm limit), else one the zone has.
+                return await WalkTo(name!, Named, steps, ct, float.MaxValue).ConfigureAwait(false)
+                       ?? await ObjectInZone(name!, steps, ct).ConfigureAwait(false)
                        ?? throw new ToolException($"No object named '{name}' in this zone.");
+            }
 
             case "summoning_bell":
             {

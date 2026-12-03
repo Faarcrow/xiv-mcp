@@ -27,6 +27,40 @@ public class NpcPickTests
     public void An_npc_with_no_data_counts_as_a_quest_copy() =>
         Assert.True(NpcPick.OnlyQuests(new NpcCandidate(1, 1, 0, [])));
 
+    // E'bolaff, Rhalgr's Reach's gear exchange, has no Level row: only the zone's layout places him (MappingTheRealm finds him by id).
+    private static readonly NpcCandidate Unplaced = new(1019453, 0, 0, [0x320086, 0x320088]);
+
+    [Fact]
+    public void An_unplaced_npc_that_stands_there_for_good_wins_over_a_placed_quest_copy() =>
+        Assert.Equal(Unplaced, NpcPick.Best([FoundationCopy, Unplaced], playerTerritory: 418, playerArea: Ishgard));
+
+    [Fact]
+    public void A_placed_npc_wins_over_an_unplaced_one_of_the_same_kind()
+    {
+        var placed = new NpcCandidate(7, 129, 0, [0x40001]);
+        Assert.Equal(placed, NpcPick.Best([Unplaced, placed], playerTerritory: 1, playerArea: 0));
+        Assert.Empty(NpcPick.UnplacedTies([Unplaced, placed], placed));
+    }
+
+    [Fact]
+    public void Several_unplaced_npcs_that_stand_there_for_good_are_a_guess()
+    {
+        // Sundries Vendors: many with no Level row.
+        var a = new NpcCandidate(1051633, 0, 0, [0x40001]);
+        var b = new NpcCandidate(1054385, 0, 0, [0x40002]);
+        var copy = new NpcCandidate(9, 0, 0, [0x10001]);
+        var best = NpcPick.Best([a, b, copy], playerTerritory: 1, playerArea: 0)!;
+        Assert.Equal([best == a ? b : a], NpcPick.UnplacedTies([a, b, copy], best));
+    }
+
+    [Fact]
+    public void One_unplaced_npc_that_stands_there_for_good_is_sure_even_with_unplaced_quest_copies()
+    {
+        var copy = new NpcCandidate(9, 0, 0, [0x10001]);
+        Assert.Equal(Unplaced, NpcPick.Best([copy, Unplaced], playerTerritory: 1, playerArea: 0));
+        Assert.Empty(NpcPick.UnplacedTies([copy, Unplaced], Unplaced));
+    }
+
     [Fact]
     public void Of_two_npcs_that_both_stand_there_for_good_the_one_in_the_players_area_wins()
     {
