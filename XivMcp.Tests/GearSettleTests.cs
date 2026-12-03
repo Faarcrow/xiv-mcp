@@ -53,4 +53,12 @@ public class GearSettleTests
         Assert.Equal("Snow Cotton Beret was not put on after 3 tries (the game refused it; is the character busy, e.g. still changing job?).",
                      EquipRetry.Refused("Snow Cotton Beret", 3));
     }
+
+    [Fact]
+    public void Refused_message_quotes_the_game_when_it_said_why()
+    {
+        Assert.Equal("Handking's Raising Hammer was not put on after 3 tries. The game said: \"Unable to change gear. Insufficient Armoury Chest space.\"",
+                     EquipRetry.Refused("Handking's Raising Hammer", 3,
+                                        ["Unable to change gear. Insufficient Armoury Chest space.", "Unable to change gear. Insufficient Armoury Chest space."]));
+    }
 }

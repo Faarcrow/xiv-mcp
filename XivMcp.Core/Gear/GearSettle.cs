@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Collections.Generic;
 using System;
 
 namespace XivMcp.Gear;
@@ -52,6 +54,9 @@ public static class EquipRetry
     public static EquipStep Next(int attempt, bool worn) =>
         worn ? EquipStep.Done : attempt < MaxAttempts ? EquipStep.Retry : EquipStep.GiveUp;
 
-    public static string Refused(string item, int attempts) =>
-        $"{item} was not put on after {attempts} tries (the game refused it; is the character busy, e.g. still changing job?).";
+    /// <summary>Why an item was not put on: what the game said if it said anything, else a guess.</summary>
+    public static string Refused(string item, int attempts, IReadOnlyList<string>? gameSaid = null) =>
+        gameSaid is { Count: > 0 }
+            ? $"{item} was not put on after {attempts} tries. The game said: \"{string.Join(" ", gameSaid.Distinct())}\""
+            : $"{item} was not put on after {attempts} tries (the game refused it; is the character busy, e.g. still changing job?).";
 }

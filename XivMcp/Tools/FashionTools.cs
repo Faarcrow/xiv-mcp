@@ -445,6 +445,8 @@ internal static class FashionTools
     private static async Task<object> Equip(string query, CancellationToken ct, int copies = 1)
     {
         // Right after a job change the game drops gear moves (e.g. the first piece after switch_gearset): try again after a moment.
+        // A refusal the game explains (a full armoury chest tab) is quoted.
+        using var feedback = new GameCommands.Feedback();
         int? slot = null;
         for (var attempt = 1; ; attempt++)
         {
@@ -460,7 +462,7 @@ internal static class FashionTools
                     await InventoryActionTools.WaitForNoPendingOperation(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
                     return attempt == 1 ? new { item = name, slot = target } : (object)new { item = name, slot = target, attempts = attempt };
                 case EquipStep.GiveUp:
-                    throw new ToolException(EquipRetry.Refused(name, attempt));
+                    throw new ToolException(EquipRetry.Refused(name, attempt, feedback.Messages));
             }
             Svc.Log.Information($"[MCP] equip: {name} was not put on (attempt {attempt}); trying again.");
             await Task.Delay(EquipRetry.Delay, ct).ConfigureAwait(false);

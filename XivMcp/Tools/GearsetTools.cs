@@ -87,13 +87,15 @@ internal static class GearsetTools
             Name = "equip_recommended_gear",
             Description = "Puts on the best gear you have for your current job, as the game's own Recommended Gear does (Character → Gear Set → " +
                           "Recommended Gear): it picks from your bags and armoury chest by item level and the job's stats. Returns what changed. " +
-                          "With save=true it also saves the result into the gear set you are wearing (off by default: your saved set stays " +
-                          "as it is). Not in combat, while crafting or gathering. Needs 'Game & navigation' in /xivmcp.",
+                          "With save=true it also saves the gear worn afterwards into the gear set you are wearing, also when nothing changed " +
+                          "(off by default: your saved set stays as it is). Pieces the game recommends but leaves off (e.g. a full armoury chest " +
+                          "tab with no room for the piece taken off) are listed in notPutOn with what the game said. Not in combat, while " +
+                          "crafting or gathering. Needs 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
-                    "save": { "type": "boolean", "description": "Also save the new gear into the gear set you are wearing (default false)." }
+                    "save": { "type": "boolean", "description": "Also save the gear worn afterwards into the gear set you are wearing (default false)." }
                   }
                 }
                 """,
@@ -118,6 +120,17 @@ internal static class GearsetTools
                     if (System.DateTime.UtcNow > until) throw new ToolException("The game did not work out the recommended gear within 10 seconds.");
                     await Task.Delay(100, ct).ConfigureAwait(false);
                 }
+                var recommended = await Game.Run(() =>
+                {
+                    var ids = new List<uint>();
+                    unsafe
+                    {
+                        foreach (var piece in RecommendEquipModule.Instance()->RecommendedItems)
+                            if (piece.Value != null && piece.Value->ItemId != 0) ids.Add(piece.Value->ItemId);
+                    }
+                    return ids;
+                }).ConfigureAwait(false);
+                using var feedback = new GameCommands.Feedback();
                 await Game.Run(() => { unsafe { RecommendEquipModule.Instance()->EquipRecommendedGear(); } return true; }).ConfigureAwait(false);
                 await Task.Delay(500, ct).ConfigureAwait(false);
                 if (!await Gearsets.WaitUntilSettled(null, System.TimeSpan.FromSeconds(15), ct).ConfigureAwait(false))
@@ -131,8 +144,10 @@ internal static class GearsetTools
                                         now = after.TryGetValue(slot, out var n) ? Excel.NameOf<Item>(n % GearsetPieces.HqOffset) : null,
                                     })
                                     .ToList();
+                var notPutOn = recommended.Where(id => !after.Values.Any(w => w % GearsetPieces.HqOffset == id)).Distinct()
+                                          .Select(id => Excel.NameOf<Item>(id)).ToList();
                 int? saved = null;
-                if (save && changed.Count > 0)
+                if (save)
                     saved = await Game.Run(() =>
                     {
                         unsafe
@@ -147,7 +162,13 @@ internal static class GearsetTools
                 return new
                 {
                     changed,
-                    note = changed.Count == 0 ? "You already wear the recommended gear." : null,
+                    note = notPutOn.Count > 0 ? null : changed.Count == 0 ? "You already wear the recommended gear." : null,
+                    notPutOn = notPutOn.Count > 0 ? notPutOn : null,
+                    gameSaid = notPutOn.Count > 0 && feedback.Messages.Count > 0 ? feedback.Messages.Distinct().ToList() : null,
+                    notPutOnNote = notPutOn.Count > 0
+                        ? "The game recommended these but left them off. A full armoury chest tab keeps a piece from going on when the piece it " +
+                          "replaces has nowhere to go: make room there (move_items to the bags), or put the piece on with equip_items."
+                        : null,
                     savedIntoGearset = saved,
                 };
             },
