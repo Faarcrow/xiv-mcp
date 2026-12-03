@@ -34,10 +34,6 @@ public static class PlayerGuidance
     /// <summary>The flag the player has on the map.</summary>
     public const string GoToFlag = "Go to the flag on your map. XIV MCP waits until you are there.";
 
-    /// <summary>A plot in a housing district.</summary>
-    public static string GoToPlot(string district, int ward, int plot) =>
-        $"Go to {district}, ward {ward}, plot {plot}. XIV MCP waits until you are at its placard.";
-
     /// <summary>Where to go, for the places travel plugins reach ("lifestream" means the preferred property, which without one is the inn).</summary>
     public static string GoTo(string destination) => destination switch
     {

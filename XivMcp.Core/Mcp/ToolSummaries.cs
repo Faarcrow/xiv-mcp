@@ -89,7 +89,7 @@ public static class ToolSummaries
         ["interact_with_object"] = "Talks to an NPC or uses an object near you, such as a summoning bell.",
         ["select_menu_option"] = "Clicks a choice in an open menu or dialogue. It can confirm purchases or discards.",
         ["load_game_data"] = "Has the game send your achievements or your titles, without opening their windows.",
-        ["navigate_to"] = "Gets you to a bell, your house, an inn or a named place, or shows the way. Teleports cost gil.",
+        ["navigate_to"] = "Gets you to a bell, an NPC, a map spot, a zone or a plot, or shows the way. Teleports cost gil.",
         ["stop_navigation"] = "Stops your character from walking or travelling.",
         ["switch_character"] = "Logs out and logs in as another of your characters, on any world.",
         ["refresh_character_list"] = "Logs out and back in, so XIV MCP learns your list of characters.",

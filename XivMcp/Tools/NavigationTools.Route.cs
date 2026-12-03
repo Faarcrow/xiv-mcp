@@ -19,17 +19,25 @@ namespace XivMcp.Tools;
 /// </summary>
 internal static partial class NavigationTools
 {
-    /// <summary>Travels to an NPC anywhere in the world and gets into reach of it. Returns where it ended up.</summary>
-    internal static async Task<object> GoToNpc(NpcSpot spot, List<string> steps, CancellationToken ct)
+    /// <summary>
+    /// Travels to an NPC anywhere in the world and gets into reach of it. Returns where it ended up. With <paramref name="ward"/>
+    /// (1-30), an NPC or object in a housing district is gone to in that ward (each ward has the same layout).
+    /// </summary>
+    internal static async Task<object> GoToNpc(NpcSpot spot, List<string> steps, CancellationToken ct, int? ward = null)
     {
         await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
         await WaitOutCasts(ct).ConfigureAwait(false);
         var ids = spot.Ids;
         bool Is(IGameObject o) => ids.Contains(o.BaseId);
-        if (!await Game.Run(() => Nearest(Is) is { Distance: <= ArriveRange + 0.5f }).ConfigureAwait(false))
+        if (ward is not null && !await Game.Run(() => IsHousingDistrict(spot.Territory)).ConfigureAwait(false))
+            throw new ToolException($"'ward' is for a place in a housing district; {spot.Name} stands in {TerritoryName(spot.Territory)}.");
+        var otherWard = ward is { } w && await Game.Run(() => CurrentWard() != w).ConfigureAwait(false);
+        if (otherWard || !await Game.Run(() => Nearest(Is) is { Distance: <= ArriveRange + 0.5f }).ConfigureAwait(false))
         {
             if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
-                await RouteWith(spot.Name, c => !spot.ExactHeight
+                await RouteWith(ward is { } inWard ? $"{spot.Name} in ward {inWard}" : spot.Name, c => ward is { } wardNo
+                    ? MappingTheRealmBridge.ToHousingInteractable(spot.Territory, spot.Position, spot.NpcId, wardNo, c)
+                    : !spot.ExactHeight
                     // A map position (a vendor plugin's) carries no height, and its zone can be wrong: MappingTheRealm finds the NPC by id.
                     ? MappingTheRealmBridge.ToEnpc(spot.NpcId, c)
                     : ids.Count > 1

@@ -33,7 +33,7 @@ internal static partial class NavigationTools
     private static string phase = "idle";
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
-    private static readonly string[] Destinations = ["summoning_bell", "company_chest", "workshop", "inn", "home", "fc_house", "apartment", "object", "npc", "place", "flag", "zone"];
+    private static readonly string[] Destinations = ["summoning_bell", "company_chest", "workshop", "inn", "home", "fc_house", "apartment", "object", "npc", "place", "flag", "zone", "plot"];
 
     public static IEnumerable<McpTool> Create(Configuration config)
     {
@@ -51,8 +51,10 @@ internal static partial class NavigationTools
                           "anywhere in the world by name or id: placed by the game data, or found by MappingTheRealm; when several NPCs share an " +
                           "unplaced name it refuses unless one is loaded nearby, and names their ids), place (map coordinates x/y as the in-game " +
                           "map shows them, in 'zone' or the zone the player is in, to ground within 'radius', default 10 yalms; or a fishing spot " +
-                          "by 'name' or id, as find_fish names it, to the ground near it: fish_until fishes), flag (the map flag), or zone (into " +
-                          "'zone', anywhere in it). Waits until arrived and returns the steps taken; then use " +
+                          "by 'name' or id, as find_fish names it, to the ground near it: fish_until fishes), flag (the map flag), zone (into " +
+                          "'zone', anywhere in it), or plot (a housing plot's placard: 'zone' is the district, Mist, The Lavender Beds, The Goblet, " +
+                          "Shirogane or Empyreum, with 'ward' 1-30 and 'plot' 1-60, 31-60 being the subdivision; on the player's world, so visit_world " +
+                          "first for another; needs MappingTheRealm). 'ward' also takes npc and object to that ward of a housing district. Waits until arrived and returns the steps taken; then use " +
                           "interact_with_object. Fails with the reason (MappingTheRealm's, when its route fails) and the steps so far when it cannot " +
                           "get there or times out (a job then waits). stop_navigation aborts. Teleports cost gil as usual, never below the gil the player keeps " +
                           "in /xivmcp. 'workarounds' names what XIV MCP did where MappingTheRealm falls short, when it did. Requires 'Game & " +
@@ -65,9 +67,11 @@ internal static partial class NavigationTools
                     "name": { "type": "string", "description": "For destination=object: the object's name (e.g. \"Summoning Bell\", \"aetheryte\"). For destination=npc: the NPC's name or id (e.g. \"Masked Rose\", or an id from find_vendors). For destination=place: a fishing spot's name or id, instead of x/y." },
                     "x": { "type": "number", "description": "For destination=place: the map X coordinate, as the in-game map shows it (about 1 to 42)." },
                     "y": { "type": "number", "description": "For destination=place: the map Y coordinate." },
+                    "ward": { "type": "integer", "description": "For destination=plot, or an npc or object in a housing district: the ward, 1 to 30." },
+                    "plot": { "type": "integer", "description": "For destination=plot: the plot, 1 to 60 (31 to 60 are the subdivision's)." },
                     "radius": { "type": "number", "description": "For destination=place or flag: how close counts as there, in yalms (default 10; 30 for a fishing spot)." },
                     "bell": { "type": "string", "enum": ["nearest", "preferred"], "description": "For destination=summoning_bell: nearest (default) for a quick errand; preferred for the place the player set in /xivmcp (their inn room, house, FC house or apartment), e.g. for a longer stay at the bell." },
-                    "zone": { "type": "string", "description": "For destination=npc: part of the zone's or area's name (e.g. \"Pillars\" or \"Ishgard\"), when NPCs of the same name stand in several places; without it the one that stands there for good and is nearest is picked. For destination=place: the zone of x/y (default: the one the player is in). For destination=zone: the zone to go to (name or territory id)." },
+                    "zone": { "type": "string", "description": "For destination=npc: part of the zone's or area's name (e.g. \"Pillars\" or \"Ishgard\"), when NPCs of the same name stand in several places; without it the one that stands there for good and is nearest is picked. For destination=place: the zone of x/y (default: the one the player is in). For destination=zone: the zone to go to (name or territory id). For destination=plot: the housing district." },
                     "timeout_seconds": { "type": "integer", "description": "Give up after this long (default 600, max 1800). The player may need a while when they walk or teleport themselves." }
                   },
                   "required": ["destination"]
@@ -85,6 +89,10 @@ internal static partial class NavigationTools
                 if (destination == "place" && name is null && (args.Float("x") is null || args.Float("y") is null))
                     throw new ToolException("destination=place needs 'x' and 'y' (with 'zone', or the zone you are in), or a fishing spot's 'name'.");
                 if (destination == "zone" && args.String("zone") is null) throw new ToolException("destination=zone needs 'zone'.");
+                if (destination == "plot" && (args.String("zone") is null || args.UInt("ward") is null || args.UInt("plot") is null))
+                    throw new ToolException("destination=plot needs 'zone' (the housing district), 'ward' and 'plot'.");
+                if (args.UInt("ward") is { } wardArg && wardArg is < 1 or > 30) throw new ToolException("'ward' is 1 to 30.");
+                if (args.UInt("plot") is { } plotArg && plotArg is < 1 or > 60) throw new ToolException("'plot' is 1 to 60 (31 to 60 are the subdivision's).");
                 var bell = args.String("bell")?.ToLowerInvariant() ?? "nearest";
                 if (bell is not ("nearest" or "preferred")) throw new ToolException($"Unknown bell '{bell}': nearest or preferred.");
 
@@ -166,12 +174,38 @@ internal static partial class NavigationTools
 
     // ------------------------------------------------------------------ flow
 
+    /// <summary>A housing district (Mist, The Lavender Beds, The Goblet, Shirogane, Empyreum) by name or territory id. Framework thread.</summary>
+    private static uint HousingDistrict(string name)
+    {
+        var districts = Svc.Data.GetExcelSheet<TerritoryType>()
+            .Where(t => t.TerritoryIntendedUse.RowId == PlayerGuidance.HousingAreaUse && Excel.Name(t.PlaceName) is { Length: > 0 }).ToList();
+        if (uint.TryParse(name, out var id) && districts.Any(t => t.RowId == id)) return id;
+        var q = name.Trim();
+        var match = districts.Where(t => Excel.Name(t.PlaceName)!.Equals(q, StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } exact ? exact
+            : districts.Where(t => Game.Matches(Excel.Name(t.PlaceName), q)).ToList();
+        if (match.Select(t => Excel.Name(t.PlaceName)).Distinct().Count() > 1)
+            throw new ToolException($"'{name}' matches several housing districts: {string.Join(", ", match.Select(t => Excel.Name(t.PlaceName)).Distinct())}.");
+        return match.OrderBy(t => t.RowId).FirstOrDefault().RowId is var found and not 0 ? found
+            : throw new ToolException($"No housing district called '{name}': {string.Join(", ", districts.Select(t => Excel.Name(t.PlaceName)).Distinct())}.");
+    }
+
+    /// <summary>A housing district (outside the houses). Framework thread.</summary>
+    private static bool IsHousingDistrict(uint territory) =>
+        Svc.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(territory)?.TerritoryIntendedUse.RowId == PlayerGuidance.HousingAreaUse;
+
+    /// <summary>The ward (1-30) the player is in, or 0 outside the housing districts. Framework thread.</summary>
+    private static unsafe int CurrentWard()
+    {
+        var housing = FFXIVClientStructs.FFXIV.Client.Game.HousingManager.Instance();
+        return housing == null || !IsHousingDistrict(Svc.ClientState.TerritoryType) ? 0 : housing->GetCurrentWard() + 1;
+    }
+
     /// <summary>
     /// An object of that name the current zone has but that is not loaded: an event object its layout places (the nearest), or one of its
     /// aetherytes or aethernet shards (by their place names, or "aetheryte" / "aethernet shard"), which MappingTheRealm finds by id.
     /// Null when the zone has none of that name.
     /// </summary>
-    private static async Task<object?> ObjectInZone(string name, List<string> steps, CancellationToken ct)
+    private static async Task<object?> ObjectInZone(string name, int? ward, List<string> steps, CancellationToken ct)
     {
         var (here, map, at) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Svc.ClientState.MapId, Svc.Objects.LocalPlayer?.Position ?? default)).ConfigureAwait(false);
         var q = name.Trim();
@@ -190,7 +224,7 @@ internal static partial class NavigationTools
             return (objects, aetherytes);
         }, ct).ConfigureAwait(false);
         if (objects.FirstOrDefault() is { BaseId: not 0 } o)
-            return await GoToNpc(new NpcSpot(o.BaseId, o.Name, here, map, o.Position, true), steps, ct).ConfigureAwait(false);
+            return await GoToNpc(new NpcSpot(o.BaseId, o.Name, here, map, o.Position, true), steps, ct, ward).ConfigureAwait(false);
         if (aetherytes.FirstOrDefault() is not { RowId: not 0 } a) return null;
         if (!await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
             throw new ToolException($"{a.Name} is not in sight, and finding it needs MappingTheRealm. Go near it, then call again.");
@@ -224,6 +258,18 @@ internal static partial class NavigationTools
                 var zoneName = TerritoryName(territory.RowId);
                 await TravelToArea(territory.RowId, MapToWorld(map, x, y), radius ?? PlaceReach, $"({x:0.0}, {y:0.0}) in {zoneName}", steps, ct).ConfigureAwait(false);
                 return new { zone = zoneName, x, y };
+            }
+
+            case "plot":
+            {
+                var district = await Game.Run(() => HousingDistrict(zone!)).ConfigureAwait(false);
+                var (ward, plot) = ((int)args.UInt("ward")!.Value, (int)args.UInt("plot")!.Value);
+                var label = $"{TerritoryName(district)}, ward {ward}, plot {plot}";
+                await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
+                if (!await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
+                    throw new ToolException($"Going to a plot needs MappingTheRealm. Go there yourself: {label}.");
+                await RouteWith(label, c => MappingTheRealmBridge.ToHousingPlot(district, ward, plot, c), steps, ct).ConfigureAwait(false);
+                return new { district = TerritoryName(district), ward, plot };
             }
 
             case "flag":
@@ -294,7 +340,13 @@ internal static partial class NavigationTools
                             ?? throw new ToolException(zone is null ? $"No NPC is named '{name}'."
                                                                     : $"No NPC named '{name}' stands in a zone matching '{zone}' that the game data knows of. " +
                                                                       "Without 'zone', MappingTheRealm also looks for NPCs the game data does not place.");
-                if (found.Spot is { } spot) return await GoToNpc(spot, steps, ct).ConfigureAwait(false);
+                var ward = args.UInt("ward") is { } wd ? (int)wd : (int?)null;
+                if (found.Spot is { } spot)
+                {
+                    if (ward is not null && spot.Territory == 0)
+                        throw new ToolException($"The game data does not say where {spot.Name} stands, so 'ward' can't be used for them.");
+                    return await GoToNpc(spot, steps, ct, ward).ConfigureAwait(false);
+                }
                 // Several NPCs of the name, none placed: one loaded around the player is the one; otherwise it would be a guess.
                 var ids = found.Unplaced.ToHashSet();
                 return await WalkTo(found.Name, o => ids.Contains(o.BaseId), steps, ct, float.MaxValue).ConfigureAwait(false)
@@ -305,9 +357,12 @@ internal static partial class NavigationTools
             case "object":
             {
                 bool Named(IGameObject o) => o.Name.TextValue.Equals(name, StringComparison.OrdinalIgnoreCase) || Game.Matches(o.Name.TextValue, name);
+                var ward = args.UInt("ward") is { } wd ? (int)wd : (int?)null;
                 // Any loaded one, however far (an aetheryte 146 yalms off was missed with the 120-yalm limit), else one the zone has.
-                return await WalkTo(name!, Named, steps, ct, float.MaxValue).ConfigureAwait(false)
-                       ?? await ObjectInZone(name!, steps, ct).ConfigureAwait(false)
+                // In another ward of a housing district, the loaded ones are this ward's.
+                var loadedAreThere = ward is null || await Game.Run(() => CurrentWard() == ward).ConfigureAwait(false);
+                return (loadedAreThere ? await WalkTo(name!, Named, steps, ct, float.MaxValue).ConfigureAwait(false) : null)
+                       ?? await ObjectInZone(name!, ward, steps, ct).ConfigureAwait(false)
                        ?? throw new ToolException($"No object named '{name}' in this zone.");
             }
 
