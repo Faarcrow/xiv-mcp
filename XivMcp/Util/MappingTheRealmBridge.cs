@@ -13,8 +13,8 @@ namespace XivMcp.Util;
 /// inside zones (aetherytes, the aethernet, zone doors, lifts, mount and flight by its own settings, walking with vnavmesh) and
 /// travels it. Route calls return a task that ends when the travel is done or fails with MappingTheRealm's reason; one route runs at
 /// a time, and Stop only ends a route XIV MCP started. The calls use the shapes of API 6 (MappingTheRealm 1.0.0.13): every route
-/// ends with movement options, which have to be passed even when null (null = its own settings), and the interactable routes take a
-/// range before them.
+/// ends with movement options, which have to be passed even when null (null = its own settings; see <see cref="Options"/>), and the
+/// interactable routes take a range before them.
 /// </summary>
 internal static class MappingTheRealmBridge
 {
@@ -27,6 +27,30 @@ internal static class MappingTheRealmBridge
     public const float InteractionRange = 0f;
 
     public static bool Loaded => PluginCompat.IsLoaded(InternalName);
+
+    /// <summary>
+    /// The gil every route must leave the player (the "Always keep" gil amount in /xivmcp), or null for none: MappingTheRealm then
+    /// leaves out teleports that would spend below it. Set by the plugin at start.
+    /// </summary>
+    public static Func<int?> GilReserve { get; set; } = () => null;
+
+    /// <summary>
+    /// The options a route call passes. MappingTheRealm's MovementOptions, by its field names (Dalamud's IPC carries them over by name);
+    /// a field left null keeps the player's own MappingTheRealm setting, and with nothing set the call passes null as before.
+    /// </summary>
+    private sealed class MovementOptions
+    {
+        public bool? UseAetherytes { get; init; }
+        public int? MinimumGilReserve { get; init; }
+    }
+
+    /// <param name="teleports">False: no teleports for this route (the aethernet, mount and walking only).</param>
+    private static object? Options(bool teleports = true)
+    {
+        var reserve = GilReserve();
+        if (teleports && reserve is null) return null;
+        return new MovementOptions { UseAetherytes = teleports ? null : false, MinimumGilReserve = reserve };
+    }
 
     /// <summary>Loaded and answering on its IPC with API 6 or newer; an older one is not used. Framework thread.</summary>
     public static bool Available => ApiVersion >= Api;
@@ -58,21 +82,21 @@ internal static class MappingTheRealmBridge
     public static Task ToInteractable(uint territory, Vector3? position, uint baseId, float range, CancellationToken ct) =>
         position is { } at
             ? Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint, float, object?, Task>("MappingTheRealm.PathToInteractable")
-                .InvokeFunc(territory, at, baseId, range, null), ct)
+                .InvokeFunc(territory, at, baseId, range, Options()), ct)
             : Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, uint, float, object?, Task>("MappingTheRealm.PathToInteractableById")
-                .InvokeFunc(territory, baseId, range, null), ct);
+                .InvokeFunc(territory, baseId, range, Options()), ct);
 
     /// <summary>
     /// Into reach of an NPC (its ENpc id) wherever MappingTheRealm has it placed, its placement in the current zone first. For an NPC
     /// whose zone or position comes from elsewhere (a vendor plugin's map position), so a wrong zone there does not send the route astray.
     /// </summary>
     public static Task ToEnpc(uint enpcId, CancellationToken ct) =>
-        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, object?, Task>("MappingTheRealm.PathToEnpc").InvokeFunc(enpcId, null), ct);
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, object?, Task>("MappingTheRealm.PathToEnpc").InvokeFunc(enpcId, Options()), ct);
 
     /// <summary>To a place in a zone, into the game's interaction range of whichever of these NPCs or objects is there.</summary>
     public static Task ToAnyInteractable(uint territory, Vector3 position, uint[] baseIds, CancellationToken ct) =>
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint[], object?, Task>("MappingTheRealm.PathToAnyInteractable")
-            .InvokeFunc(territory, position, baseIds, null), ct);
+            .InvokeFunc(territory, position, baseIds, Options()), ct);
 
     /// <summary>
     /// To reachable ground within <paramref name="radius"/> of a point in a zone; <paramref name="withHeight"/> false measures on the
@@ -80,11 +104,14 @@ internal static class MappingTheRealmBridge
     /// </summary>
     public static Task ToArea(uint territory, Vector3 centre, float radius, bool withHeight, CancellationToken ct) =>
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, float, bool, object?, Task>("MappingTheRealm.PathToArea")
-            .InvokeFunc(territory, centre, radius, withHeight, null), ct);
+            .InvokeFunc(territory, centre, radius, withHeight, Options()), ct);
 
-    /// <summary>To the nearest of these event objects, by route cost across every zone MappingTheRealm knows them in.</summary>
-    public static Task ToNearest(uint[] eventObjects, CancellationToken ct) =>
-        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint[], object?, Task>("MappingTheRealm.PathToNearestEobj").InvokeFunc(eventObjects, null), ct);
+    /// <summary>
+    /// To the nearest of these event objects, by route cost across every zone MappingTheRealm knows them in; with
+    /// <paramref name="teleports"/> false, only those reachable without teleporting.
+    /// </summary>
+    public static Task ToNearest(uint[] eventObjects, CancellationToken ct, bool teleports = true) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint[], object?, Task>("MappingTheRealm.PathToNearestEobj").InvokeFunc(eventObjects, Options(teleports)), ct);
 
     /// <summary>
     /// Which of these places is nearest by MappingTheRealm's travel cost estimate from where the character is (API 7): its index, or -1

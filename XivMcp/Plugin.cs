@@ -157,6 +157,7 @@ public sealed class Plugin : IDalamudPlugin
         gate = new XivMcp.Permissions.ToolGate(policyStore, new ConsentApprovalGate(), probe, audit, notifier);
         Consent.Gate = gate; // questions during a call keep their session answers with the gate's, cleared with them
         Buyback.Start(Config);
+        MappingTheRealmBridge.GilReserve = () => Config.ShopReserves.TryGetValue(1, out var gil) && gil > 0 ? (int)Math.Min(gil, int.MaxValue) : null;
 
         jobs = new JobManager(registry, gate, () => roster.CurrentAccount);
         caches.Add(jobs);
