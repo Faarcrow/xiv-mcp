@@ -79,7 +79,12 @@ internal static class PurchaseDialogs
         if (filled >= UIState.Instance()->NpcTrade.Requests.Count) return filled;
         // The slot was picked but its list of copies came a frame later: pick the copy now. (Without this the first prism exchange
         // at the Itinerant Moogle on 2026-12-03 waited on the slot for 8 s, was cancelled, "Exchange failed.", and bought on a retry.)
-        if (trade->SelectedTurnInSlot == filled) return RankUpHandIn.PickItem(trade, filled) ? filled + 1 : filled;
+        if (trade->SelectedTurnInSlot == filled)
+        {
+            if (!RankUpHandIn.PickItem(trade, filled)) return filled;
+            Svc.Log.Information($"[MCP] Item request: slot {filled + 1}'s list of copies came late; picked the copy on a later look.");
+            return filled + 1;
+        }
         if (trade->SelectedTurnInSlot >= 0 || RetainerUi.Ready("ContextIconMenu")) return filled; // a slot's item list is still up
         return RankUpHandIn.Fill(trade, filled) ? filled + 1 : filled;
     }
