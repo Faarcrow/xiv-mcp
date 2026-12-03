@@ -202,7 +202,7 @@ internal static class ItemUseTools
             npcs = npcs.Length > 0 ? npcs.Take(3).Select(id => new { npc = ItemSourceTools.NpcName(id), npcId = id }).ToList() : null,
             npcsLeftOut = npcs.Length > 3 ? npcs.Length - 3 : (int?)null,
             npcNote = npcs.Length == 0 ? "No NPC that opens this exchange was found in the game data." : null,
-            needsQuest = quest != 0 ? new { id = quest, name = QuestName(quest), done = QuestDone(quest) } : null,
+            needsQuest = quest != 0 ? new { id = quest, name = QuestName(quest), done = QuestDone(quest), repeatable = Repeatable(quest) } : null,
             needsAchievement = entry.AchievementUnlock.RowId != 0 ? Excel.Ref(entry.AchievementUnlock) : null,
         };
     }
@@ -295,14 +295,22 @@ internal static class ItemUseTools
         };
     }
 
-    private static object QuestHandIn(ItemUse u) => new
+    private static object QuestHandIn(ItemUse u)
     {
-        quest = QuestName(u.Source),
-        questId = u.Source,
-        done = QuestDone(u.Source),
-        accepted = QuestAccepted(u.Source),
-        note = "Read from the quest's script: the quest asks for it at some step (best effort).",
-    };
+        var repeatable = Repeatable(u.Source);
+        return new
+        {
+            quest = QuestName(u.Source),
+            questId = u.Source,
+            done = QuestDone(u.Source),
+            accepted = QuestAccepted(u.Source),
+            repeatable,
+            note = "Read from the quest's script: the quest asks for it at some step (best effort)." +
+                   (repeatable == true ? " The quest can be taken again after it is done (relic weapon steps: once per weapon), so done does not mean the item is no longer needed." : ""),
+        };
+    }
+
+    private static bool? Repeatable(uint quest) => Svc.Data.GetExcelSheet<Quest>().GetRowOrDefault(quest)?.IsRepeatable == true ? true : null;
 
     /// <summary>A quest's name without the journal icon (a private-use glyph) some names start with.</summary>
     private static string? QuestName(uint quest) =>
