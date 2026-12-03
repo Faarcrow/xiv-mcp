@@ -73,7 +73,7 @@ internal static partial class ShopTools
             Name = "find_vendors",
             Description = "Every way to buy an item from NPCs, from the game data: gil shops, exchanges (tomestones, scrips, seals, items) and your " +
                           "Grand Company's seal exchange, each with what one trade costs, how much of it you hold, the NPCs that sell it that " +
-                          "way (with their zone where the game data places them) and why a way can't be used yet (a quest, achievement " +
+                          "way (with their zone where the game data places them, and cannotReach when MappingTheRealm finds no way there) and why a way can't be used yet (a quest, achievement " +
                           "or rank). Needs a logged-in character.",
             InputSchema = """
                 { "type": "object", "properties": { "item": { "type": "string", "description": "Item name or id." } }, "required": ["item"] }
@@ -83,6 +83,7 @@ internal static partial class ShopTools
                 var item = await Game.Run(() => Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."))).ConfigureAwait(false);
                 var data = await ItemUseData.Get(ct).ConfigureAwait(false);
                 var options = await Game.RunLoggedIn(() => ShopOffers.For(item.RowId, data)).ConfigureAwait(false);
+                var reach = await ShopVisit.Reach(options.SelectMany(o => o.Npcs.Take(6)), ct).ConfigureAwait(false);
                 return await Game.Run(() => (object?)new
                 {
                     item = new { id = item.RowId, name = item.Name.ExtractText() },
@@ -98,6 +99,7 @@ internal static partial class ShopTools
                             npc = ItemSourceTools.NpcName(n),
                             npcId = n,
                             zone = TriadData.Locate(n, "") is { } spot ? NavigationTools.TerritoryName(spot.Territory) : null,
+                            cannotReach = reach(n) == false ? true : (bool?)null,
                         }).ToList(),
                         npcsLeftOut = o.Npcs.Count > 6 ? o.Npcs.Count - 6 : (int?)null,
                     }).ToList(),
@@ -115,7 +117,7 @@ internal static partial class ShopTools
                           "list. Before travelling it asks the player once in game for the whole list: the cost of each item, and how to pay where " +
                           "an item can be bought several ways (pay_with narrows it; a standing approval's currency decides by itself). Gil-only " +
                           "lists ask only above the gil limit, or when the player set buy_item to Ask. Items that are already learned, can't be " +
-                          "bought yet (a quest, achievement or rank), can't be afforded, or would spend below the amounts the player keeps " +
+                          "bought yet (a quest, achievement or rank, or no way to any NPC that sells it: a zone not unlocked, an aetheryte not attuned), can't be afforded, or would spend below the amounts the player keeps " +
                           "in /xivmcp are left out and said why. Then, nearest stop first, it travels with MappingTheRealm (needs 'Game & navigation'), " +
                           "opens each shop once through the NPC's menus (the game's own choice of handler, so every client language works), " +
                           "picks the scrip exchange's pages or the seal exchange's tabs, buys in batches of up to 99 (gear one at a time), confirms " +

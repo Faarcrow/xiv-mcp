@@ -46,6 +46,25 @@ internal static class ShopVisit
         return order;
     }
 
+    /// <summary>
+    /// Whether MappingTheRealm has a way to each of these NPCs, asked once per zone the game data places them in (its transport graph:
+    /// unlocked zones, attuned aetherytes; the player's own zone is taken as reachable): false for no way, null when not known (an NPC
+    /// the game data does not place, more than <see cref="ReachZones"/> zones, or no MappingTheRealm).
+    /// </summary>
+    public static async Task<Func<uint, bool?>> Reach(IEnumerable<uint> npcs, CancellationToken ct)
+    {
+        var (here, places) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType,
+            npcs.Distinct().Select(n => (Npc: n, Spot: TriadData.Locate(n, ""))).Where(x => x.Spot is not null)
+                .ToDictionary(x => x.Npc, x => (x.Spot!.Territory, x.Spot.Position)))).ConfigureAwait(false);
+        var zones = new Dictionary<uint, bool?> { [here] = true };
+        foreach (var (territory, position) in places.Values.GroupBy(p => p.Territory).Select(g => g.First()).Where(p => p.Territory != here).Take(ReachZones))
+            zones[territory] = await MappingTheRealmBridge.CanReach(territory, position, ct).ConfigureAwait(false);
+        return npc => places.TryGetValue(npc, out var p) && zones.TryGetValue(p.Territory, out var reach) ? reach : null;
+    }
+
+    /// <summary>At most this many zones are asked about per purchase (Grade 8 Dark Matter alone sells in dozens).</summary>
+    private const int ReachZones = 40;
+
     /// <summary>Travels into reach of the NPC: MappingTheRealm finds it by id; without it, a spot the game data has is shown the way.</summary>
     public static async Task GoTo(uint npc, bool navigation, List<string> steps, CancellationToken ct)
     {

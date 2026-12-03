@@ -46,7 +46,23 @@ public static class PaymentPlan
     /// every gil merchant). Options that can't be used yet stay apart from open ones, so a group never sends the player to a shop that
     /// won't sell yet. The first option's order is kept; the shop names are joined (at most three, then "and N more").
     /// </summary>
-    public static List<PaymentOption> Group(IEnumerable<PaymentOption> options)
+    public static List<PaymentOption> Group(IEnumerable<PaymentOption> options) => GroupOptions(options);
+
+    /// <summary>
+    /// Leaves out the NPCs the travel plugin finds no way to (<paramref name="reachable"/> false; null is unknown, e.g. an NPC the game data
+    /// does not place, and is kept). A way left without NPCs is locked with the reason, so it is not offered as a choice.
+    /// </summary>
+    public static List<PaymentOption> Reachable(IEnumerable<PaymentOption> options, Func<uint, bool?> reachable) =>
+        options.Select(o =>
+        {
+            if (o.Npcs.Count == 0) return o;
+            var kept = o.Npcs.Where(n => reachable(n) != false).ToList();
+            if (kept.Count == o.Npcs.Count) return o;
+            return kept.Count > 0 ? o with { Npcs = kept }
+                 : o with { Locked = o.Locked ?? "no way is known to any NPC that sells it this way (a zone not unlocked yet, or an aetheryte not attuned)" };
+        }).ToList();
+
+    private static List<PaymentOption> GroupOptions(IEnumerable<PaymentOption> options)
     {
         var groups = new List<(PaymentOption Option, List<string> Names)>();
         foreach (var option in options)

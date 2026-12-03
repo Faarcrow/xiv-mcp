@@ -29,6 +29,8 @@ internal static partial class ShopTools
         public int Need { get; set; }
         public List<PaymentOption> Options { get; set; } = [];
         public PaymentDecision? Decision { get; set; }
+        public uint? PayWith { get; set; }
+        public uint? Approved { get; set; }
         public PaymentOption? Way { get; set; }
         public bool UsesApproval { get; set; }
         public string? Left { get; set; }
@@ -86,7 +88,19 @@ internal static partial class ShopTools
                 approval = Approvals.Get(approvalId, 0, args.Caller?.ApprovalOwner ?? "assistant", anyItem: true);
                 steps.Add($"Using standing approval {approval.Id} ({approval.Remaining:N0} {Items.Name(approval.CurrencyId)} left).");
             }
-            return (wanted.Select((w, i) => Prepare(i, w, payWithAll, data, approval, upTo)).ToList(), approval);
+            return (wanted.Select((w, i) => Prepare(i, w, payWithAll, data, approval)).ToList(), approval);
+        }).ConfigureAwait(false);
+
+        // Vendors MappingTheRealm finds no way to (a zone not unlocked, an aetheryte not attuned) are left out before asking.
+        var reach = await ShopVisit.Reach(lines.SelectMany(l => l.Options).SelectMany(o => o.Npcs), ct).ConfigureAwait(false);
+        await Game.Run(() =>
+        {
+            foreach (var line in lines.Where(l => l.Left is null && l.Options.Count > 0))
+            {
+                line.Options = PaymentPlan.Reachable(line.Options, reach);
+                line.Decision = PaymentPlan.Decide(line.Options, line.Need, upTo, line.PayWith, line.Approved, Items.Name);
+            }
+            return true;
         }).ConfigureAwait(false);
 
         // A shop the game data doesn't know: the player opens one, and the purchase goes on in it.
@@ -235,9 +249,10 @@ internal static partial class ShopTools
 
     /// <summary>
     /// One line, on the framework thread: the item (already learned unique items are left out), how many are still needed, the ways
-    /// to buy it and how to pay (<see cref="PaymentPlan.Decide"/>, with a standing approval's currency when it covers the item).
+    /// to buy it, and what to pay with if said (pay_with, or a standing approval's currency when it covers the item). How to pay is
+    /// decided after the ways are checked for reachability (<see cref="PaymentPlan.Decide"/>).
     /// </summary>
-    private static Line Prepare(int index, Wanted w, string? payWithAll, ItemUseData.Data data, Approvals.Approval? approval, bool upTo)
+    private static Line Prepare(int index, Wanted w, string? payWithAll, ItemUseData.Data data, Approvals.Approval? approval)
     {
         var line = new Line(index, w.Query);
         Item item;
@@ -259,10 +274,9 @@ internal static partial class ShopTools
         }
         line.Options = ShopOffers.For(item.RowId, data);
         if (line.Options.Count == 0) return line;
-        var payWith = (w.PayWith ?? payWithAll) is { } p ? Items.ResolveAnyLanguage(p).RowId : (uint?)null;
-        uint? approved = approval is not null && approval.Covers(item.RowId) && line.Options.Any(o => o.CostIds.Contains(approval.CurrencyId))
+        line.PayWith = (w.PayWith ?? payWithAll) is { } p ? Items.ResolveAnyLanguage(p).RowId : (uint?)null;
+        line.Approved = approval is not null && approval.Covers(item.RowId) && line.Options.Any(o => o.CostIds.Contains(approval.CurrencyId))
             ? approval.CurrencyId : null;
-        line.Decision = PaymentPlan.Decide(line.Options, line.Need, upTo, payWith, approved, Items.Name);
         return line;
     }
 

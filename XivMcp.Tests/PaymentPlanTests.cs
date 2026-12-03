@@ -119,6 +119,20 @@ public class PaymentPlanTests
     }
 
     [Fact]
+    public void Npcs_with_no_way_to_them_are_left_out_and_a_way_without_any_is_locked()
+    {
+        var both = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48, npcs: [1, 2]);
+        var far = Prisms("Newest Irregular Tomestone Exchange", 1769929, 51751, 10, npcs: [3]);
+        var unknown = Prisms("Another", 7, 51750, 10, npcs: [4]);
+        var result = PaymentPlan.Reachable([both, far, unknown], n => n switch { 2 or 3 => false, 4 => null, _ => true });
+        Assert.Equal([1u], result[0].Npcs);
+        Assert.Null(result[0].Locked);
+        Assert.NotNull(result[1].Locked);
+        Assert.Same(unknown, result[2]);
+        Assert.Equal(PaymentDecisionKind.Choose, Decide(result).Kind); // the locked way is no choice; the other two are
+    }
+
+    [Fact]
     public void An_option_reads_as_what_it_costs_for_the_quantity()
     {
         var past = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48);
