@@ -53,7 +53,8 @@ internal static partial class FashionTools
                       "emptied. A piece worn in its slot that only lost its dye or glamour stays. Then, with 'held_before' (how many of each item " +
                       "the armoury chest and the worn gear held), the copies the armoury chest holds beyond that go to the bags: pieces worn " +
                       "in between that came from the bags, a retainer, the glamour dresser, the armoire or a purchase. complete_fashion_report " +
-                      "ends its jobs with it as a finally step, with the outfit worn when the job began. Fails, after doing what it can, when " +
+                      "ends its jobs with it as a finally step, with the outfit worn when the job began. Only as a job step, and only with such a " +
+                      "snapshot: the weapon, and every worn item counted in 'held_before'. Fails, after doing what it can, when " +
                       "a piece is nowhere to be found. Not in combat. Requires 'Items & retainers' in /xivmcp.",
         InputSchema = """
             {
@@ -126,6 +127,11 @@ internal static partial class FashionTools
         {
             throw new ToolException($"'outfit' or 'held_before' is not as described: {ex.Message}");
         }
+        // Only the snapshot a job took: a made-up outfit would strip the slots it leaves out, and a made-up 'held_before' would send the
+        // player's own armoury pieces to the bags.
+        if (!args.InJob)
+            throw new ToolException("restore_outfit only runs as a job's step, with the outfit the job noted when it began (complete_fashion_report adds it).");
+        if (OutfitRestore.SnapshotProblem(outfit.Values, before) is { } problem) throw new ToolException(problem);
 
         var putBack = new List<string>();
         var notFound = new List<string>();

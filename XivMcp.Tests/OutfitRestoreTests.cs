@@ -74,3 +74,40 @@ public class OutfitRestoreTests
         Assert.Equal(slot, OutfitRestore.SlotOf(name));
     }
 }
+
+/// <summary>restore_outfit takes only a snapshot as complete_fashion_report makes it: a partial or empty one would strip slots or empty the armoury chest.</summary>
+public class OutfitSnapshotCheckTests
+{
+    private static readonly Piece Weapon = new(GearSlots.MainHand, 100);
+    private static readonly Piece Head = new(GearSlots.Head, 200);
+
+    [Fact]
+    public void A_snapshot_with_the_weapon_and_every_worn_item_counted_is_fine()
+    {
+        Assert.Null(OutfitRestore.SnapshotProblem([Weapon, Head], new Dictionary<uint, int> { [100] = 1, [200] = 1, [300] = 2 }));
+    }
+
+    [Fact]
+    public void An_outfit_without_a_weapon_is_refused()
+    {
+        Assert.NotNull(OutfitRestore.SnapshotProblem([Head], new Dictionary<uint, int> { [200] = 1 }));
+    }
+
+    [Fact]
+    public void An_empty_held_before_is_refused()
+    {
+        Assert.NotNull(OutfitRestore.SnapshotProblem([Weapon], new Dictionary<uint, int>()));
+    }
+
+    [Fact]
+    public void A_held_before_that_misses_a_worn_item_is_refused()
+    {
+        Assert.NotNull(OutfitRestore.SnapshotProblem([Weapon, Head], new Dictionary<uint, int> { [100] = 1 }));
+    }
+
+    [Fact]
+    public void Without_held_before_only_the_outfit_is_checked()
+    {
+        Assert.Null(OutfitRestore.SnapshotProblem([Weapon], null));
+    }
+}
