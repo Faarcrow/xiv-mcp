@@ -87,9 +87,10 @@ internal static class Consent
     }
 
     /// <summary>Shows the request in game and waits for the answer. Throws if the player declines or does not answer in time.</summary>
-    public static async Task Require(string title, IReadOnlyList<string> details, TimeSpan timeout, CancellationToken ct)
+    /// <param name="source">Who asks (a plugin's name, Caller.Name); the assistant by default.</param>
+    public static async Task Require(string title, IReadOnlyList<string> details, TimeSpan timeout, CancellationToken ct, string? source = null)
     {
-        var request = new Request(title, details) { Deadline = DateTime.UtcNow + timeout };
+        var request = new Request(title, details) { Deadline = DateTime.UtcNow + timeout, Source = source ?? "your AI assistant" };
         var answer = await Ask(request, timeout, ct).ConfigureAwait(false);
         if (answer != ApprovalDecision.Denied) return;
         throw new ToolException(DateTime.UtcNow >= request.Deadline
@@ -101,9 +102,13 @@ internal static class Consent
     /// Shows the request with <paramref name="choices"/> in game; the player answers each and approves. Returns the option picked per
     /// question (none for a request without questions). Throws if the player declines or does not answer in time.
     /// </summary>
-    public static async Task<int[]> Choose(string title, IReadOnlyList<string> details, IReadOnlyList<Choice> choices, TimeSpan timeout, CancellationToken ct)
+    public static async Task<int[]> Choose(string title, IReadOnlyList<string> details, IReadOnlyList<Choice> choices, TimeSpan timeout, CancellationToken ct,
+                                           string? source = null)
     {
-        var request = new Request(title, details) { Deadline = DateTime.UtcNow + timeout, Choices = choices, Chosen = choices.Select(_ => -1).ToArray() };
+        var request = new Request(title, details)
+        {
+            Deadline = DateTime.UtcNow + timeout, Choices = choices, Chosen = choices.Select(_ => -1).ToArray(), Source = source ?? "your AI assistant",
+        };
         var answer = await Ask(request, timeout, ct).ConfigureAwait(false);
         if (answer != ApprovalDecision.Denied && request.AllChosen)
         {

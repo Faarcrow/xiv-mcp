@@ -60,7 +60,7 @@ internal static partial class ShopTools
         {
             var item = args.String("item") ?? throw new ToolException("'item' (or 'items') is required.");
             var own = args.UInt("own") is { } n ? (int)Math.Min(n, 9999) : (int?)null;
-            var quantity = args.Int("quantity", own is null ? 0 : 0, 0, 9999);
+            var quantity = args.Int("quantity", 0, 0, 9999);
             if (own is null && quantity <= 0) throw new ToolException("'quantity' must be at least 1.");
             list.Add(new Wanted(item, quantity, own, null));
         }
@@ -78,6 +78,10 @@ internal static partial class ShopTools
         var data = await ItemUseData.Get(ct).ConfigureAwait(false);
         var payWithAll = args.String("pay_with");
         var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
+        var owner = args.Caller?.ApprovalOwner ?? "assistant";
+        // The reserves as they are now: the settings window may change them while the purchase runs.
+        var reserves = await Game.Run(() => new Dictionary<uint, long>(config.ShopReserves)).ConfigureAwait(false);
+        long Keep(uint id) => reserves.GetValueOrDefault(id);
 
         // 1. Every line: the item, how many are still needed, the ways to buy it and how to pay.
         var (lines, approval) = await Game.RunLoggedIn(() =>
@@ -85,10 +89,10 @@ internal static partial class ShopTools
             Approvals.Approval? approval = null;
             if (args.String("approval") is { } approvalId)
             {
-                approval = Approvals.Get(approvalId, 0, args.Caller?.ApprovalOwner ?? "assistant", anyItem: true);
+                approval = Approvals.Get(approvalId, 0, owner, anyItem: true);
                 steps.Add($"Using standing approval {approval.Id} ({approval.Remaining:N0} {Items.Name(approval.CurrencyId)} left).");
             }
-            return (wanted.Select((w, i) => Prepare(i, w, payWithAll, data, approval)).ToList(), approval);
+            return (wanted.Select((w, i) => Prepare(i, w, payWithAll, data)).ToList(), approval);
         }).ConfigureAwait(false);
 
         // Vendors MappingTheRealm finds no way to (a zone not unlocked, an aetheryte not attuned) are left out before asking.
@@ -98,7 +102,11 @@ internal static partial class ShopTools
             foreach (var line in lines.Where(l => l.Left is null && l.Options.Count > 0))
             {
                 line.Options = PaymentPlan.Reachable(line.Options, reach);
-                line.Decision = PaymentPlan.Decide(line.Options, line.Need, upTo, line.PayWith, line.Approved, Items.Name);
+                // A standing approval decides how to pay for the items it covers, when a shop that can be used now takes its currency.
+                line.Approved = approval is not null && approval.Covers(line.ItemId) &&
+                                line.Options.Any(o => o.Locked is null && o.Npcs.Count > 0 && o.CostIds.Contains(approval.CurrencyId))
+                    ? approval.CurrencyId : null;
+                line.Decision = PaymentPlan.Decide(line.Options, line.Need, upTo, line.PayWith, line.Approved, Items.Name, Keep);
             }
             return true;
         }).ConfigureAwait(false);
@@ -106,7 +114,7 @@ internal static partial class ShopTools
         // A shop the game data doesn't know: the player opens one, and the purchase goes on in it.
         if (single && lines[0].Left is null && lines[0].Options.Count == 0)
             return rehearse ? throw new ToolException($"No NPC in the game data sells {lines[0].Name}; a rehearsal needs one.")
-                            : await BuyInOpenedShop(config, compat, args, lines[0], data, steps, ct).ConfigureAwait(false);
+                            : await BuyInOpenedShop(config, compat, args, lines[0], data, Keep, steps, ct).ConfigureAwait(false);
         foreach (var line in lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.Refuse }))
             line.Left = line.Decision!.Problem;
         foreach (var line in lines.Where(l => l.Left is null && l.Decision is null))
@@ -114,7 +122,7 @@ internal static partial class ShopTools
         foreach (var line in lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.One }))
         {
             line.Way = line.Decision!.Options[0];
-            line.UsesApproval = approval is not null && line.Way.CostIds.Contains(approval.CurrencyId);
+            line.UsesApproval = PurchaseRules.UsesApproval(line.Way, approval?.CurrencyId, approval?.Covers(line.ItemId) == true);
         }
         if (single && args.String("npc") is { } npcArg && lines[0].Way is { } way)
         {
@@ -122,21 +130,19 @@ internal static partial class ShopTools
             lines[0].Way = npcs.Count > 0 ? way with { Npcs = npcs } : throw new ToolException($"'{npcArg}' doesn't sell {lines[0].Name} this way. find_vendors shows who does.");
         }
         var choosing = lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.Choose }).ToList();
-        Fit(lines, config, upTo, choosingLeftOut: false);
+        Fit(lines, Keep, upTo);
         if (single && lines[0].Left is { } why) throw new ToolException($"{lines[0].Name} can't be bought: {why}");
         if (!lines.Any(l => l.Active) && choosing.Count == 0) return Result(lines, 0, null, steps, workarounds);
 
         // 2. Lists with several stops or many items take longer than a direct call may: a job step has no such limit.
-        var firstStops = ShoppingPlan.Visits(Planned(lines), await ShopVisit.Rank(lines.Where(l => l.Active).SelectMany(l => l.Way!.Npcs).Distinct().ToList(), ct).ConfigureAwait(false));
-        if (!args.InJob && (lines.Count(l => l.Active) + choosing.Count > DirectCallLines || firstStops.Count > 1))
-            throw new ToolException($"This purchase takes {Math.Max(1, firstStops.Count)} stops and {lines.Count(l => l.Active) + choosing.Count} items, longer than a " +
-                                    $"direct call may take: run it as a job step (start_job with one {(rehearse ? "rehearse_buy_item" : "buy_item")} step and the same " +
-                                    "arguments). Nothing was bought.");
+        // A line still to choose counts as sold by any of its vendors: the fewest stops the list can take, counted again after the choice.
+        var planned = Planned(lines).Concat(choosing.Select(l => PurchaseRules.Choosing(l.Index, l.ItemId, l.Name, l.Need, l.Decision!.Options))).ToList();
+        var firstStops = ShoppingPlan.Visits(planned, await ShopVisit.Rank(planned.SelectMany(l => l.Way.Npcs).Distinct().ToList(), ct).ConfigureAwait(false));
+        TooLongForACall(args, rehearse, planned.Count, firstStops.Count);
 
         // 3. How to pay is the player's decision, asked once for the whole list, before travelling.
-        var gilTotal = lines.Where(l => l.Active && l.Way!.PaysGil).Sum(l => (long)l.Way!.Costs[0].Amount * l.Need);
-        var ask = rehearse || args.MustAsk || choosing.Count > 0 || lines.Any(l => l.Active && !l.Way!.PaysGil && !l.UsesApproval) ||
-                  (config.AskAboveGil > 0 && gilTotal > config.AskAboveGil);
+        var ask = rehearse || PurchaseRules.MustAsk(lines.Where(l => l.Active).Select(l => new AskedLine(l.Way!, l.Need, l.UsesApproval)).ToList(),
+                                                    choosing.Count > 0, args.MustAsk, config.AskAboveGil);
         if (ask)
         {
             string Describe(PaymentOption o, int need) => PaymentPlan.Describe(o, need, Items.Name);
@@ -144,26 +150,28 @@ internal static partial class ShopTools
             details.AddRange(lines.Where(l => l.Left is not null).Select(l => $"Not bought: {l.Name}. {l.Left}"));
             details.Add(choosing.Count > 0 ? "Pick how to pay for the items below, then approve. Asked before going to the vendors."
                                            : "Asked before going to the vendors.");
-            if (rehearse) details.Insert(0, "Rehearsal: XIV MCP goes to the vendors and opens the shops, but buys nothing and spends nothing.");
+            if (rehearse) details.Insert(0, "Rehearsal: XIV MCP goes to the vendors and opens the shops, but buys nothing. Teleports cost gil as usual.");
             var title = (rehearse ? "Rehearse: " : "") + (single ? $"Buy {lines[0].Name}?" : $"Buy {lines.Count(l => l.Active) + choosing.Count} items?");
             steps.Add("Waiting for approval in game.");
             var picks = await Consent.Choose(title, details,
                 choosing.Select(l => new Consent.Choice($"{l.Need}x {l.Name}: how to pay?", l.Decision!.Options.Select(o => Describe(o, l.Need)).ToList())).ToList(),
-                ConsentTimeout, ct).ConfigureAwait(false);
+                ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
             for (var i = 0; i < choosing.Count; i++)
             {
                 choosing[i].Way = choosing[i].Decision!.Options[picks[i]];
-                choosing[i].UsesApproval = approval is not null && choosing[i].Way!.CostIds.Contains(approval.CurrencyId);
+                choosing[i].UsesApproval = PurchaseRules.UsesApproval(choosing[i].Way!, approval?.CurrencyId, approval?.Covers(choosing[i].ItemId) == true);
                 steps.Add($"You chose for {choosing[i].Name}: {Describe(choosing[i].Way!, choosing[i].Need)}.");
             }
             steps.Add("Approved in game.");
-            Fit(lines, config, upTo, choosingLeftOut: true);
+            Fit(lines, Keep, upTo);
         }
 
         // 4. The fewest stops that sell everything, nearest first; then each stop: go there, open each of its shops once, buy, close.
         var rank = await ShopVisit.Rank(lines.Where(l => l.Active).SelectMany(l => l.Way!.Npcs).Distinct().ToList(), ct, workarounds).ConfigureAwait(false);
         var visits = ShoppingPlan.Visits(Planned(lines), rank);
+        if (choosing.Count > 0) TooLongForACall(args, rehearse, lines.Count(l => l.Active), visits.Count, afterChoice: true);
         string? shopLeftOpen = null;
+        string? stopped = null; // why the rest of the list was left
         var path = single ? ShopMenu.ParsePath(args.String("menu_option")) : [];
         compat.PauseClickers();
         try
@@ -179,7 +187,6 @@ internal static partial class ShopTools
                     steps.Add($"Could not get to {npcName}: {e.Message}");
                     continue;
                 }
-                var stop = false;
                 foreach (var group in here.GroupBy(l => Access(data, l, visit.Npc).Window))
                 {
                     var access = Access(data, group.First(), visit.Npc);
@@ -199,16 +206,21 @@ internal static partial class ShopTools
                                                     "so nothing was bought. get_menu after talking to the vendor shows the entries.");
                         foreach (var line in group)
                         {
-                            try { line.Bought = await BuyLine(window, line, approval, upTo, npcName, rehearse, id => config.ShopReserves.GetValueOrDefault(id), steps, ct).ConfigureAwait(false); }
+                            try { line.Bought = await BuyLine(window, line, approval, owner, upTo, npcName, rehearse, Keep, steps, ct).ConfigureAwait(false); }
                             catch (ToolException e) when (!single || rehearse)
                             {
                                 line.Left = e.Message;
                                 steps.Add($"{line.Name}: {e.Message}");
-                                if (await Game.Run(Items.FreeBagSlots).ConfigureAwait(false) == 0) { stop = true; break; }
+                                if (await Game.Run(Items.FreeBagSlots).ConfigureAwait(false) == 0) { stopped = "Not bought: the bags are full."; break; }
                             }
                         }
                         try { await ShopVisit.Close(args.Caller, ct).ConfigureAwait(false); }
-                        catch (ToolException e) when (Buyback.Declined(e)) { shopLeftOpen = e.Message; }
+                        catch (ToolException e) when (Buyback.Declined(e))
+                        {
+                            // The shop stays open, so the next stop could not be reached: the rest of the list is left.
+                            shopLeftOpen = e.Message;
+                            stopped = $"Not bought: the shop at {npcName} stayed open (you kept its buyback), so the list stopped there.";
+                        }
                     }
                     catch
                     {
@@ -216,11 +228,11 @@ internal static partial class ShopTools
                         await CloseQuietly(args, CancellationToken.None).ConfigureAwait(false);
                         throw;
                     }
-                    if (stop) break;
+                    if (stopped is not null) break;
                 }
-                if (stop)
+                if (stopped is not null)
                 {
-                    foreach (var l in lines.Where(l => l.Active && l.Bought == 0)) l.Left ??= "Not bought: the bags are full.";
+                    foreach (var l in lines.Where(l => l.Active && l.Bought == 0)) l.Left ??= stopped;
                     break;
                 }
             }
@@ -252,7 +264,7 @@ internal static partial class ShopTools
     /// to buy it, and what to pay with if said (pay_with, or a standing approval's currency when it covers the item). How to pay is
     /// decided after the ways are checked for reachability (<see cref="PaymentPlan.Decide"/>).
     /// </summary>
-    private static Line Prepare(int index, Wanted w, string? payWithAll, ItemUseData.Data data, Approvals.Approval? approval)
+    private static Line Prepare(int index, Wanted w, string? payWithAll, ItemUseData.Data data)
     {
         var line = new Line(index, w.Query);
         Item item;
@@ -275,18 +287,24 @@ internal static partial class ShopTools
         line.Options = ShopOffers.For(item.RowId, data);
         if (line.Options.Count == 0) return line;
         line.PayWith = (w.PayWith ?? payWithAll) is { } p ? Items.ResolveAnyLanguage(p).RowId : (uint?)null;
-        line.Approved = approval is not null && approval.Covers(item.RowId) && line.Options.Any(o => o.CostIds.Contains(approval.CurrencyId))
-            ? approval.CurrencyId : null;
         return line;
     }
 
     /// <summary>Leaves out the lines that would spend past what the player holds less their reserves (in list order).</summary>
-    private static void Fit(List<Line> lines, Configuration config, bool upTo, bool choosingLeftOut)
+    private static void Fit(List<Line> lines, Func<uint, long> keep, bool upTo)
     {
-        var (kept, skipped) = ShoppingPlan.Fit(Planned(lines), id => config.ShopReserves.GetValueOrDefault(id), upTo, Items.Name);
+        var (kept, skipped) = ShoppingPlan.Fit(Planned(lines), keep, upTo, Items.Name);
         foreach (var k in kept) lines[k.Index].Need = k.Need;
         foreach (var s in skipped) lines[s.Index].Left = s.Reason;
-        _ = choosingLeftOut;
+    }
+
+    /// <summary>A direct call has to answer within about a minute: more items or stops than that run as a job step. Nothing is bought yet.</summary>
+    private static void TooLongForACall(ToolArgs args, bool rehearse, int items, int stops, bool afterChoice = false)
+    {
+        if (args.InJob || (items <= DirectCallLines && stops <= 1)) return;
+        throw new ToolException($"This purchase takes {Math.Max(1, stops)} stops and {items} items{(afterChoice ? " with the ways to pay chosen" : "")}, " +
+                                $"longer than a direct call may take: run it as a job step (start_job with one {(rehearse ? "rehearse_buy_item" : "buy_item")} " +
+                                "step and the same arguments). Nothing was bought.");
     }
 
     private static List<PlannedLine> Planned(List<Line> lines) =>
@@ -297,8 +315,12 @@ internal static partial class ShopTools
         line.Way!.ShopIds.SelectMany(s => data.Catalog.AccessTo(s)).FirstOrDefault(a => a.Npc == npc)
         ?? new ShopAccess(npc, 0, line.Way.ShopIds[0], [line.Way.ShopIds[0]]);
 
-    /// <summary>Buys one line in the open window: shows its page, checks the live price, then buys (a rehearsal stops before buying).</summary>
-    private static async Task<int> BuyLine(IShopWindow window, Line line, Approvals.Approval? approval, bool upTo, string npcName, bool rehearse,
+    /// <summary>
+    /// Buys one line in the open window: shows its page, checks the live price, then buys (a rehearsal stops before buying). A standing
+    /// approval is read again first, so what earlier lines spent counts and a revoked or expired one stops the line. What arrived
+    /// before an error is kept in <see cref="Line.Bought"/>.
+    /// </summary>
+    private static async Task<int> BuyLine(IShopWindow window, Line line, Approvals.Approval? approval, string owner, bool upTo, string npcName, bool rehearse,
                                            Func<uint, long> keep, List<string> steps, CancellationToken ct)
     {
         var way = line.Way!;
@@ -316,10 +338,22 @@ internal static partial class ShopTools
             steps.Add($"Rehearsal: {line.Name} is listed in {window.Name}" + (cost is null ? "" : $"; {cost.TrimEnd('.')}") + ". Not bought.");
             return 0;
         }
-        var bought = await ShopVisit.Buy(window, line.ItemId, line.Need, (int)way.Units, before, steps, ct, line.UsesApproval ? approval : null, upTo,
-                                         way.Kind == ShopKind.Exchange ? way.CostIds : null, way.Costs, keep).ConfigureAwait(false);
+        var current = line.UsesApproval && approval is not null
+            ? await Game.Run(() => Approvals.Get(approval.Id, line.ItemId, owner)).ConfigureAwait(false)
+            : null;
         line.From = npcName;
-        return bought;
+        try
+        {
+            return await ShopVisit.Buy(window, line.ItemId, line.Need, (int)way.Units, before, steps, ct, current, upTo,
+                                       way.Kind == ShopKind.Exchange ? way.CostIds : null, way.Costs, keep).ConfigureAwait(false);
+        }
+        catch (ToolException e)
+        {
+            line.Bought = await Game.Run(() => Items.CountReceived(line.ItemId)).ConfigureAwait(false) - before;
+            if (line.Bought > 0 && !e.Message.Contains("bought ", StringComparison.Ordinal))
+                throw new ToolException($"{e.Message} ({line.Bought} of {line.Need} were bought before that.)");
+            throw;
+        }
     }
 
     private static async Task CloseQuietly(ToolArgs args, CancellationToken ct)
@@ -354,7 +388,7 @@ internal static partial class ShopTools
     /// on there, asking in game with the price the window shows (gil only above the gil limit, or when the player set Ask).
     /// </summary>
     private static async Task<object?> BuyInOpenedShop(Configuration config, PluginCompat compat, ToolArgs args, Line line, ItemUseData.Data data,
-                                                       List<string> steps, CancellationToken ct)
+                                                       Func<uint, long> keep, List<string> steps, CancellationToken ct)
     {
         if (await Game.Run(ShopWindows.Open).ConfigureAwait(false) is null)
         {
@@ -391,7 +425,7 @@ internal static partial class ShopTools
                         window.PaysGil ? $"About {gil:N0} gil." : costLine ?? "This shop is not paid with gil: the price is shown in the shop window.",
                     };
                     steps.Add("Waiting for approval in game.");
-                    await Consent.Require($"Buy {line.Name}?", details, ConsentTimeout, ct).ConfigureAwait(false);
+                    await Consent.Require($"Buy {line.Name}?", details, ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
                     steps.Add("Approved in game.");
                 }
                 await window.Show(line.ItemId, data.Index.ShopsSelling(line.ItemId), steps, ct).ConfigureAwait(false);
@@ -399,7 +433,14 @@ internal static partial class ShopTools
                 var units = await Game.Run(() => (int)Math.Max(1u, data.Index.ShopsSelling(line.ItemId)
                     .SelectMany(s => Svc.Data.GetExcelSheet<SpecialShop>().GetRow(s).Item).SelectMany(e => e.ReceiveItems)
                     .Where(r => r.Item.RowId == line.ItemId).Select(r => r.ReceiveCount).DefaultIfEmpty(1u).Max())).ConfigureAwait(false);
-                var bought = await ShopVisit.Buy(window, line.ItemId, line.Need, window.PaysGil ? 1 : units, before, steps, ct).ConfigureAwait(false);
+                // What one trade costs, so the reserves hold and a paid batch is never bought twice: gil at the item's price, or the row the
+                // window shows (unknown for windows that don't show costs: then neither check can be made).
+                var costs = await Game.Run(() => window.PaysGil
+                    ? [new PaymentCost(PaymentOption.Gil, Math.Max(1u, Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(line.ItemId)?.PriceMid ?? 1), 0)]
+                    : ExchangeRows.Pick(window.Rows(line.ItemId)) is { Costs.Count: > 0 } row
+                        ? row.Costs.Select(c => new PaymentCost(c.ItemId, c.Amount, c.Owned)).ToList()
+                        : (IReadOnlyList<PaymentCost>?)null).ConfigureAwait(false);
+                var bought = await ShopVisit.Buy(window, line.ItemId, line.Need, window.PaysGil ? 1 : units, before, steps, ct, costs: costs, keep: keep).ConfigureAwait(false);
                 string? shopLeftOpen = null;
                 try { await ShopVisit.Close(args.Caller, ct).ConfigureAwait(false); }
                 catch (ToolException e) when (Buyback.Declined(e)) { shopLeftOpen = e.Message; }

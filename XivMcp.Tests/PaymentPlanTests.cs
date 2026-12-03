@@ -119,6 +119,27 @@ public class PaymentPlanTests
     }
 
     [Fact]
+    public void What_the_player_keeps_is_not_spent_when_choosing_how_to_pay()
+    {
+        // Gil would win, but all but 100 gil is kept: the tomestone way is the one left.
+        var gil = new PaymentOption("a merchant", [262144], 10, [new PaymentCost(PaymentOption.Gil, 280, 1000)], [Moogle], Kind: ShopKind.Gil);
+        var past = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48);
+        var decision = PaymentPlan.Decide([gil, past], 10, false, null, null, Name, id => id == PaymentOption.Gil ? 900 : 0);
+        Assert.Equal(PaymentDecisionKind.One, decision.Kind);
+        Assert.Same(past, decision.Options[0]);
+        var none = PaymentPlan.Decide([gil], 10, false, null, null, Name, id => id == PaymentOption.Gil ? 900 : 0);
+        Assert.Contains("above what you keep", none.Problem);
+    }
+
+    [Fact]
+    public void Paying_with_a_currency_whose_only_shop_is_locked_says_so()
+    {
+        var newest = Prisms("Newest Irregular Tomestone Exchange", 1769929, AstronomyII, 10, locked: "needs a quest");
+        var past = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48);
+        Assert.StartsWith("The shops that sell it for Irregular Tomestone of Astronomy II cannot be used yet.", Decide([newest, past], payWith: AstronomyII).Problem);
+    }
+
+    [Fact]
     public void Npcs_with_no_way_to_them_are_left_out_and_a_way_without_any_is_locked()
     {
         var both = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48, npcs: [1, 2]);

@@ -28,8 +28,9 @@ public sealed record PaymentOption(string Shop, IReadOnlyList<uint> ShopIds, uin
     /// <summary>Trades needed for <paramref name="quantity"/> items.</summary>
     public long Trades(int quantity) => (long)Math.Ceiling(quantity / (double)Math.Max(1u, Units));
 
-    /// <summary>The player holds what <paramref name="trades"/> trades take.</summary>
-    public bool Covers(long trades) => Costs.Count > 0 && Costs.All(c => c.Held >= c.Amount * trades);
+    /// <summary>The player holds what <paramref name="trades"/> trades take, above what they keep (<paramref name="keep"/>, per cost; none by default).</summary>
+    public bool Covers(long trades, System.Func<uint, long>? keep = null) =>
+        Costs.Count > 0 && Costs.All(c => c.Held - (keep?.Invoke(c.ItemId) ?? 0) >= c.Amount * trades);
 }
 
 public enum PaymentDecisionKind { Refuse, One, Choose }
@@ -88,13 +89,13 @@ public static class PaymentPlan
         a.Count == b.Count && a.All(x => b.Any(y => y.ItemId == x.ItemId && y.Amount == x.Amount));
 
     /// <summary>
-    /// The ways the player can pay for <paramref name="quantity"/> (with <paramref name="upTo"/>, for at least one trade): only shops
-    /// some NPC opens and that can be used now, only those taking <paramref name="payWith"/> and the approval's currency when given.
-    /// Without either, gil wins when a gil shop sells it (gil purchases need no choice). None: refuse, saying what each way costs and
-    /// what the player holds.
+    /// The ways the player can pay for <paramref name="quantity"/> (with <paramref name="upTo"/>, for at least one trade) above what they
+    /// keep (<paramref name="keep"/>, the "Always keep" amounts): only shops some NPC opens and that can be used now, only those taking
+    /// <paramref name="payWith"/> and the approval's currency when given. Without either, gil wins when a gil shop sells it (gil
+    /// purchases need no choice). None: refuse, saying what each way costs and what the player holds.
     /// </summary>
     public static PaymentDecision Decide(IReadOnlyList<PaymentOption> options, int quantity, bool upTo, uint? payWith, uint? approvalCurrency,
-                                         Func<uint, string> name)
+                                         Func<uint, string> name, Func<uint, long>? keep = null)
     {
         var reachable = options.Where(o => o.Npcs.Count > 0).ToList();
         var open = reachable.Where(o => o.Locked is null).ToList();
@@ -104,20 +105,27 @@ public static class PaymentPlan
 
         if (candidates.Count == 0)
         {
+            string NoneFor(uint currency, string what) => reachable.Any(o => o.CostIds.Contains(currency))
+                ? $"The shops that sell it for {what} cannot be used yet."
+                : $"No shop sells it for {what}.";
             var why = payWith is { } p && open.All(o => !o.CostIds.Contains(p))
-                ? $"No shop sells it for {name(p)}."
+                ? NoneFor(p, name(p))
                 : approvalCurrency is { } c && open.All(o => !o.CostIds.Contains(c))
-                    ? $"No shop sells it for {name(c)}, the approval's currency."
+                    ? NoneFor(c, $"{name(c)}, the approval's currency")
                     : open.Count == 0 && reachable.Count > 0
                         ? "The shops that sell it cannot be used yet."
                         : "No shop that an NPC opens sells it.";
             return new PaymentDecision(PaymentDecisionKind.Refuse, [], Explain(why, reachable, quantity, name));
         }
 
-        var affordable = candidates.Where(o => o.Covers(upTo ? 1 : o.Trades(quantity))).ToList();
+        long Trades(PaymentOption o) => upTo ? 1 : o.Trades(quantity);
+        var affordable = candidates.Where(o => o.Covers(Trades(o), keep)).ToList();
         if (affordable.Count == 0)
-            return new PaymentDecision(PaymentDecisionKind.Refuse, [],
-                Explain(upTo ? "You do not have enough for even one trade." : $"You do not have enough for {quantity}.", candidates, quantity, name));
+        {
+            var enough = upTo ? "enough for even one trade" : $"enough for {quantity}";
+            var kept = keep is not null && candidates.Any(o => o.Covers(Trades(o))) ? " above what you keep (Always keep in /xivmcp)" : "";
+            return new PaymentDecision(PaymentDecisionKind.Refuse, [], Explain($"You do not have {enough}{kept}.", candidates, quantity, name));
+        }
         if (payWith is null && approvalCurrency is null && affordable.FirstOrDefault(o => o.PaysGil) is { } gil)
             return new PaymentDecision(PaymentDecisionKind.One, [gil]);
         // A standing approval already says how the player pays: no choice to make.
