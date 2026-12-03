@@ -155,6 +155,12 @@ internal static class ShopTools
                         {
                             // Spending anything but gil is the player's decision; the shop window with the price is open right now.
                             var isGil = window == "Shop";
+                            var costLine = isGil ? null : await Game.Run(() => ExchangeCostLine(item.RowId)).ConfigureAwait(false);
+                            if (costLine is not null)
+                            {
+                                steps.Add(costLine);
+                                Svc.Log.Information($"[MCP] buy_item {name}: {costLine}");
+                            }
                             // A standing approval (request_spending_approval) replaces the popup for non-gil purchases; it is checked again per batch.
                             Approvals.Approval? approval = null;
                             if (!isGil && args.String("approval") is { } approvalId)
@@ -170,7 +176,7 @@ internal static class ShopTools
                                     isGil ? $"About {(long)(offer.GilPrice ?? 0) * quantity:N0} gil (you have {check.Gil:N0})"
                                           : "This shop is not paid with gil: the price is shown in the shop window that is open now.",
                                 };
-                                if (!isGil && await Game.Run(() => ExchangeCostLine(item.RowId)).ConfigureAwait(false) is { } costLine) details.Add(costLine);
+                                if (costLine is not null) details.Add(costLine);
                                 steps.Add("Waiting for approval in game.");
                                 await Consent.Require(isGil ? $"Buy {name} for gil?" : $"Buy {name} with a non-gil currency?", details, ConsentTimeout, ct).ConfigureAwait(false);
                                 steps.Add("Approved in game.");
@@ -751,7 +757,9 @@ internal static class ShopTools
     /// <summary>What one trade of the row <see cref="BuyBatch"/> will take costs, for the approval; null when not known. Framework thread.</summary>
     private static string? ExchangeCostLine(uint itemId)
     {
-        if (ExchangeRows.Pick(ExchangeRowsFor(itemId)) is not { Costs.Count: > 0 } row) return null;
+        var rows = ExchangeRowsFor(itemId);
+        if (ExchangeRows.Pick(rows) is not { } row) return null;
+        if (row.Costs.Count == 0) return $"Exchange row {row.Index} of {rows.Count} giving it; its cost could not be read.";
         var costs = string.Join(" and ", row.Costs.Select(c => $"{c.Amount:N0} {Items.Name(c.ItemId)} (you have {c.Owned:N0})"));
         return row.Affordable ? $"One trade costs {costs}." : $"One trade costs {costs}: not enough.";
     }
