@@ -49,10 +49,7 @@ internal static class ShopTools
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     /// <summary>A vendor of the item. GilPrice is set when one of the NPC's own gil shops lists the item.</summary>
-    private sealed record Offer(uint NpcId, string Npc, uint Territory, (float X, float Y)? Coords, int? GilPrice, List<string> ShopNames)
-    {
-        public int UnitsPerTrade => 1;
-    }
+    private sealed record Offer(uint NpcId, string Npc, uint Territory, (float X, float Y)? Coords, int? GilPrice, List<string> ShopNames);
 
     public static IEnumerable<McpTool> Create(Configuration config, PluginCompat compat)
     {
@@ -181,7 +178,8 @@ internal static class ShopTools
                             var gilBefore = await Game.Run(Gil).ConfigureAwait(false);
                             if (window == "InclusionShop") await ShowInInclusionShop(item.RowId, steps, ct).ConfigureAwait(false);
                             if (window == "GrandCompanyExchange") await ShowInGcExchange(item.RowId, steps, ct).ConfigureAwait(false);
-                            var bought = await Purchase(item.RowId, quantity, offer, check.Before, steps, ct, approval, args.Bool("up_to", false)).ConfigureAwait(false);
+                            var units = isGil ? 1 : await Game.Run(() => UnitsPerTrade(item.RowId, selling)).ConfigureAwait(false);
+                            var bought = await Purchase(item.RowId, quantity, units, check.Before, steps, ct, approval, args.Bool("up_to", false)).ConfigureAwait(false);
                             // The purchase is done either way: a shop kept open for its buyback is reported, not an error.
                             string? shopLeftOpen = null;
                             try { await CloseShop(args.Caller, ct).ConfigureAwait(false); }
@@ -586,7 +584,7 @@ internal static class ShopTools
     /// Buys in batches until the bags hold the wanted quantity. Under a standing approval it first buys one, learns the real unit cost
     /// from the approved currency's drop, and then never buys more than the remaining approved amount covers.
     /// </summary>
-    private static async Task<int> Purchase(uint itemId, int quantity, Offer offer, int before, List<string> steps, CancellationToken ct,
+    private static async Task<int> Purchase(uint itemId, int quantity, int unitsPerTrade, int before, List<string> steps, CancellationToken ct,
                                             Approvals.Approval? approval = null, bool upTo = false)
     {
         var target = before + quantity;
@@ -601,7 +599,7 @@ internal static class ShopTools
             ct.ThrowIfCancellationRequested();
             var have = await Game.Run(() => Items.CountReceived(itemId)).ConfigureAwait(false);
             if (have >= target) return have - before;
-            var remainingUnits = (int)Math.Ceiling((target - have) / (double)offer.UnitsPerTrade);
+            var remainingUnits = (int)Math.Ceiling((target - have) / (double)unitsPerTrade);
             var batch = ShopMenu.BatchSize(remainingUnits, stackSize, MaxBatch);
             if (approval is not null)
             {
@@ -629,7 +627,7 @@ internal static class ShopTools
 
             var fired = await Game.Run(() => BuyBatch(itemId, batch)).ConfigureAwait(false);
             if (fired is not null) throw new ToolException(fired);
-            steps.Add($"Buying {batch * offer.UnitsPerTrade}.");
+            steps.Add($"Buying {batch * unitsPerTrade}.");
 
             // Confirm dialogs and wait for the items to arrive.
             var deadline = DateTime.UtcNow.AddSeconds(8);
@@ -820,6 +818,21 @@ internal static class ShopTools
     /// Refuses before travelling when every exchange that sells the item needs a quest the character hasn't done: the game leaves
     /// those pages out of the exchange window, so the item would just be missing there.
     /// </summary>
+    /// <summary>
+    /// How many of the item one exchange trade gives: the most any exchange selling it gives (Magicked Prisms come ten to a trade).
+    /// Purchases count trades, so the last one overshoots by less than a trade; an exchange that gives fewer just takes another round.
+    /// </summary>
+    private static int UnitsPerTrade(uint itemId, IReadOnlyList<uint> selling)
+    {
+        var sheet = Svc.Data.GetExcelSheet<SpecialShop>();
+        var most = 1u;
+        foreach (var id in selling)
+            foreach (var entry in sheet.GetRow(id).Item)
+                foreach (var receive in entry.ReceiveItems)
+                    if (receive.Item.RowId == itemId) most = Math.Max(most, receive.ReceiveCount);
+        return (int)most;
+    }
+
     private static bool RequireUnlocked(uint itemId, IReadOnlyList<uint> selling)
     {
         if (Svc.Data.GetExcelSheet<Item>().TryGetRow(itemId, out var item) &&
