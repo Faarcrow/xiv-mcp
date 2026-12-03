@@ -30,6 +30,13 @@ public sealed class McpTool
     /// <summary>What the tool may do (ids from <see cref="XivMcp.Permissions.Capabilities"/>). Third-party tools are gated on these.</summary>
     public IReadOnlyList<string> Capabilities { get; init; } = [];
 
+    /// <summary>
+    /// The tool asks the player in game itself, with everything it is about to do (buy_item's one window for a whole list). When the
+    /// player set the tool to Ask, the gate leaves the question to the tool (<see cref="ToolArgs.MustAsk"/>) instead of asking first and
+    /// letting the tool ask again.
+    /// </summary>
+    public bool AsksInCall { get; init; }
+
     /// <summary>When set, the tool is only listed (and callable) while this returns true, e.g. while the plugin it drives is loaded.</summary>
     public Func<bool>? Available { get; init; }
 
@@ -49,7 +56,7 @@ public sealed class McpTool
         return new McpTool
         {
             Name = Name, Description = Description, InputSchema = InputSchema, Handler = Handler, ReadOnly = ReadOnly, Destructive = Destructive,
-            Provider = provider, Capabilities = capabilities,
+            AsksInCall = AsksInCall, Provider = provider, Capabilities = capabilities,
             Available = available is null ? own : own is null ? available : () => available() && own(),
         };
     }
@@ -58,7 +65,7 @@ public sealed class McpTool
     public McpTool WithHandler(Func<Func<ToolArgs, CancellationToken, Task<object?>>, Func<ToolArgs, CancellationToken, Task<object?>>> wrap) => new()
     {
         Name = Name, Description = Description, InputSchema = InputSchema, Handler = wrap(Handler), ReadOnly = ReadOnly, Destructive = Destructive,
-        Provider = Provider, Capabilities = Capabilities, Available = Available,
+        AsksInCall = AsksInCall, Provider = Provider, Capabilities = Capabilities, Available = Available,
     };
 
     /// <summary>The input schema; a broken one is logged and replaced by an empty schema, so one tool can't break tools/list for all.</summary>
@@ -117,6 +124,12 @@ public sealed class ToolArgs(JsonObject? args)
     /// while the player reads the window.
     /// </summary>
     public DateTime? CalledUtc { get; set; }
+
+    /// <summary>
+    /// The player set this tool to Ask and the gate left the question to it (<see cref="McpTool.AsksInCall"/>): it must ask in game
+    /// before acting, even where it otherwise would not (a gil purchase under the limit).
+    /// </summary>
+    public bool MustAsk { get; set; }
 
     public JsonNode? Node(string name) => args[name];
 

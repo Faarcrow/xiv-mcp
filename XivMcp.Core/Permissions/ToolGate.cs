@@ -369,6 +369,12 @@ public sealed class ToolGate(IPolicyStore store, IApprovalGate gate, IGameProbe 
         if (mode == PolicyMode.Ask)
         {
             if (Sessions.Has(sessionOwner, tool.Name, sessionKey) && !BuiltInCapabilities.IsCritical(tool)) decision = "approved_session";
+            else if (tool.AsksInCall)
+            {
+                // One question, the tool's own, with everything it is about to do: the tool refuses to act without it.
+                args.MustAsk = true;
+                decision = "asked_in_call";
+            }
             else
             {
                 var caps = BuiltInCapabilities.Of(tool).Select(Capabilities.Find).OfType<Capability>().Where(c => c.Id != Capabilities.ReadGame).ToList();

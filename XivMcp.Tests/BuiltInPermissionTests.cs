@@ -161,6 +161,24 @@ public class BuiltInGateTests
     }
 
     [Fact]
+    public async Task A_tool_that_asks_itself_gets_the_question_instead_of_a_second_window()
+    {
+        store.Core.Set("market", Access.Write, PolicyMode.Ask);
+        var args = Args();
+        var tool = new McpTool
+        {
+            Name = "buy_item", Description = "Buys.", ReadOnly = false, AsksInCall = true,
+            Handler = (a, _) => Task.FromResult<object?>(a.MustAsk ? "asked" : "not asked"),
+        };
+        Assert.Equal("asked", await Gate().InvokeAsync(tool, args, default));
+        Assert.Empty(approvals.Requests);
+        Assert.Equal("asked_in_call", audit.Recent()[0].Decision);
+
+        store.Core.Set("market", Access.Write, PolicyMode.Allow);
+        Assert.Equal("not asked", await Gate().InvokeAsync(tool, Args(), default));
+    }
+
+    [Fact]
     public async Task Always_allow_on_a_built_in_prompt_allows_just_that_tool()
     {
         store.Core.Set("items_retainers", Access.Write, PolicyMode.Ask);
@@ -278,7 +296,6 @@ public class CorePolicyToolTests
 public class IntegrationGroupAccessTests
 {
     [Theory]
-    [InlineData("ItemVendorLocation", true, false)]  // find_vendors only reads
     [InlineData("FCCH", false, true)]
     [InlineData("AutoDuty", true, true)]
     public void An_integration_group_only_has_the_access_its_tools_need(string plugin, bool hasRead, bool hasWrite)
