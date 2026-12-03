@@ -43,8 +43,8 @@ internal sealed partial class ConfigWindow
             "market" => () =>
             {
                 window.DrawGilLimit();
+                window.DrawReserves();
                 window.DrawBuybackLimit();
-                if (!(window.compat?.ItemVendorLocation ?? false)) DrawVendorPluginMissing();
             },
             _ => null,
         };

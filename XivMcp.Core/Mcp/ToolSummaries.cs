@@ -35,6 +35,7 @@ public static class ToolSummaries
         ["search_game_data"] = "Finds entries in the game data, such as an item or a quest by name.",
         ["get_game_data_row"] = "Looks at one entry of the game data in full.",
         ["get_item_uses"] = "Finds what an item is good for: exchanges, recipes, turn-ins and quests that take it.",
+        ["find_vendors"] = "Finds every way to buy an item from NPCs: the shops, what they ask and who sells it.",
         ["inspect_window"] = "Looks at what an open game window shows.",
         ["get_collections"] = "Checks how many mounts, minions, orchestrion rolls and other collectibles you own.",
         ["get_armoire"] = "Looks at what is stored in your armoire.",
@@ -118,7 +119,7 @@ public static class ToolSummaries
         ["get_market_listings"] = "Looks at what your retainers are selling and whether someone sells cheaper.",
         ["get_sales"] = "Lists the sales your retainers made while XIV MCP was running.",
         ["list_approvals"] = "Lists the spending approvals you have given.",
-        ["buy_item"] = "Buys an item from a vendor. Purchases not paid in gil ask you first.",
+        ["buy_item"] = "Buys items from vendors, a whole list at once. Asks you first, once, before spending.",
         ["buy_ceruleum_tanks"] = "Buys Ceruleum Tanks with company credits from the workshop's mammet. Asks you first.",
         ["buy_with_company_credits"] = "Buys anything the workshop mammet's credit exchange sells, with company credits.",
         ["request_spending_approval"] = "Asks you to allow spending up to an amount of one currency, so later purchases need no more asking.",
@@ -216,8 +217,6 @@ public static class ToolSummaries
         // Gather & Chill
         ["gather_until"] = "Gathers until you have the amounts you need, moving your character from node to node.",
 
-        // Item Vendor Location
-        ["find_vendors"] = "Finds which NPCs sell an item and where they stand.",
 
         // FCCH
         ["fc_chest_transfer"] = "Puts items into the free company chest or takes them out.",

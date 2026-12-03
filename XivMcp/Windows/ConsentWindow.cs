@@ -49,11 +49,13 @@ internal sealed class ConsentWindow : Window
             ImGui.PushTextWrapPos(460 * Ui.Scale);
             foreach (var line in request.Details) ImGui.BulletText(line);
             if (request.Warning is not null) ImGui.TextColored(request.Risk >= RiskLevel.High ? Red : Amber, request.Warning);
-            if (request.Choices is { } choices)
+            for (var q = 0; q < request.Choices.Count; q++)
             {
+                var choice = request.Choices[q];
                 ImGui.Spacing();
-                for (var i = 0; i < choices.Count; i++)
-                    if (ImGui.RadioButton($"{choices[i]}##choice{i}", request.Chosen == i)) request.Chosen = i;
+                ImGui.TextColored(Accent, choice.Label);
+                for (var i = 0; i < choice.Options.Count; i++)
+                    if (ImGui.RadioButton($"{choice.Options[i]}##choice{q}_{i}", request.Chosen[q] == i)) request.Chosen[q] = i;
             }
             ImGui.PopTextWrapPos();
             var left = request.Deadline - DateTime.UtcNow;
@@ -63,7 +65,7 @@ internal sealed class ConsentWindow : Window
             // The approve buttons wake up a moment after the request appears (a click meant for the game can't approve it); Decline
             // always works.
             // With options, approving needs one picked.
-            var armed = DateTime.UtcNow - request.AskedUtc >= ArmDelay && (request.Choices is null || request.Chosen >= 0);
+            var armed = DateTime.UtcNow - request.AskedUtc >= ArmDelay && request.AllChosen;
             using (ImRaii.Disabled(!armed))
             {
                 if (ImGui.Button("Approve once", w) && armed) Consent.Answer(request, ApprovalDecision.ApprovedOnce);

@@ -20,7 +20,7 @@ internal static partial class NavigationTools
         public IReadOnlyList<uint> Ids => SameSpot is { Count: > 0 } copies ? [NpcId, .. copies] : [NpcId];
     }
 
-    /// <summary>An NPC spot from a zone and map coordinates (as Item Vendor Location reports them, on the zone's default map). Framework thread.</summary>
+    /// <summary>An NPC spot from a zone and map coordinates (on the zone's default map). Framework thread.</summary>
     internal static NpcSpot? FindNpc(uint npcId, uint territory, float mapX, float mapY)
     {
         if (territory == 0 || Svc.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(territory)?.Map.ValueNullable is not { } map) return null;

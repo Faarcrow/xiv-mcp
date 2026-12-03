@@ -45,7 +45,7 @@ public static class PluginGuide
         ("Custom deliveries", ["vsatisfy"]),
         ("Duties", ["AutoDuty"]),
         ("Gold Saucer", ["Saucy", "TriadBuddy"]),
-        ("Market and items", ["ItemVendorLocation", "PennyPincher", "FCCH", "AutoRetainer"]),
+        ("Market and items", ["PennyPincher", "FCCH", "AutoRetainer"]),
         ("Waymarks", ["WaymarkPresetPlugin"]),
     ];
 

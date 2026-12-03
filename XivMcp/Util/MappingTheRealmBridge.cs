@@ -86,6 +86,36 @@ internal static class MappingTheRealmBridge
     public static Task ToNearest(uint[] eventObjects, CancellationToken ct) =>
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint[], object?, Task>("MappingTheRealm.PathToNearestEobj").InvokeFunc(eventObjects, null), ct);
 
+    /// <summary>
+    /// Which of these places is nearest by MappingTheRealm's travel cost estimate from where the character is (API 7): its index, or -1
+    /// when none can be reached or MappingTheRealm is older. Moves nothing.
+    /// </summary>
+    public static async Task<int> Closest((uint Territory, Vector3 Position)[] places, CancellationToken ct)
+    {
+        if (places.Length == 0) return -1;
+        var query = await Game.Run(() =>
+        {
+            if (ApiVersion < 7) return null;
+            try
+            {
+                return Svc.PluginInterface.GetIpcSubscriber<(uint, Vector3)[], CancellationToken, Task<int>>("MappingTheRealm.FindClosestDestination")
+                    .InvokeFunc(places, ct);
+            }
+            catch (Exception ex)
+            {
+                Svc.Log.Warning($"[MCP] MappingTheRealm.FindClosestDestination: {ex.Message}");
+                return null;
+            }
+        }).ConfigureAwait(false);
+        if (query is null) return -1;
+        try { return await query.WaitAsync(ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Svc.Log.Warning($"[MCP] MappingTheRealm.FindClosestDestination failed: {Reason(ex)}");
+            return -1;
+        }
+    }
+
     /// <summary>Ends the route XIV MCP started, if one runs. Framework thread.</summary>
     public static void Stop()
     {

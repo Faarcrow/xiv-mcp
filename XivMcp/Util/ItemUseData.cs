@@ -17,7 +17,8 @@ namespace XivMcp.Util;
 /// </summary>
 internal static class ItemUseData
 {
-    public sealed record Data(ItemUseIndex Index, IReadOnlyDictionary<uint, uint[]> ShopNpcs, IReadOnlyDictionary<uint, uint> Tomestones);
+    /// <summary>The uses index, the shop catalog (which NPC opens which shop) and Tomestones row → tomestone item.</summary>
+    public sealed record Data(ItemUseIndex Index, Shopping.ShopCatalog Catalog, IReadOnlyDictionary<uint, uint> Tomestones);
 
     private static readonly object Lock = new();
     private static Task<Data>? built;
@@ -204,59 +205,9 @@ internal static class ItemUseData
         }
 
         var index = b.Build();
-        var npcs = ShopNpcs();
+        var catalog = Shopping.ShopCatalog.Build();
         Svc.Log.Information($"[MCP] Item uses read from the game data in {watch.ElapsedMilliseconds} ms: {index.Count} uses of {index.Items} items, " +
-                            $"{npcs.Count} exchanges with their NPCs.");
-        return new Data(index, npcs, tomestones);
-    }
-
-    /// <summary>
-    /// The NPCs behind each exchange (SpecialShop): an NPC reaches its shops directly or through pre-handlers, topic menus, talk scripts
-    /// (and their nested handlers) and the multi-page exchanges.
-    /// </summary>
-    private static Dictionary<uint, uint[]> ShopNpcs()
-    {
-        var found = new Dictionary<uint, HashSet<uint>>();
-        var nests = Svc.Data.GetSubrowExcelSheet<CustomTalkNestHandlers>();
-        var series = Svc.Data.GetSubrowExcelSheet<InclusionShopSeries>();
-        foreach (var npc in Svc.Data.GetExcelSheet<ENpcBase>())
-            foreach (var entry in npc.ENpcData)
-                Visit(npc.RowId, entry, 0);
-        // The gemstone traders: a FateShop row is the NPC, listing the exchanges its stock grows through.
-        foreach (var trader in Svc.Data.GetExcelSheet<FateShop>())
-            foreach (var shop in trader.SpecialShop)
-                if (IsSpecialShop(shop.RowId)) Add(shop.RowId, trader.RowId);
-        return found.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
-
-        void Add(uint shop, uint npc)
-        {
-            if (!found.TryGetValue(shop, out var set)) found[shop] = set = [];
-            set.Add(npc);
-        }
-
-        void Visit(uint npc, RowRef entry, int depth)
-        {
-            var id = entry.RowId;
-            if (id == 0 || depth > 4) return;
-            if (IsSpecialShop(id)) { Add(id, npc); return; }
-            if (entry.Is<PreHandler>() && entry.GetValueOrDefault<PreHandler>() is { } pre) { Visit(npc, pre.Target, depth + 1); return; }
-            if (entry.Is<TopicSelect>() && entry.GetValueOrDefault<TopicSelect>() is { } topic)
-            {
-                foreach (var shop in topic.Shop) Visit(npc, shop, depth + 1);
-                return;
-            }
-            if (entry.Is<CustomTalk>() && entry.GetValueOrDefault<CustomTalk>() is { } talk)
-            {
-                if (nests.TryGetRow(talk.SpecialLinks.RowId, out var handlers))
-                    foreach (var handler in handlers) Visit(npc, handler.NestHandler, depth + 1);
-                else Visit(npc, talk.SpecialLinks, depth + 1);
-                foreach (var s in talk.Script) if (IsSpecialShop(s.ScriptArg)) Add(s.ScriptArg, npc);
-                return;
-            }
-            if (entry.Is<InclusionShop>() && entry.GetValueOrDefault<InclusionShop>() is { } inclusion)
-                foreach (var category in inclusion.Category)
-                    if (category.ValueNullable is { } c && c.InclusionShopSeries.RowId != 0 && series.TryGetRow(c.InclusionShopSeries.RowId, out var pages))
-                        foreach (var page in pages) if (page.SpecialShop.RowId != 0) Add(page.SpecialShop.RowId, npc);
-        }
+                            $"{catalog.Exchanges} exchanges with their NPCs.");
+        return new Data(index, catalog, tomestones);
     }
 }

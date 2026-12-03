@@ -1,0 +1,305 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Excel.Sheets;
+using XivMcp.Mcp;
+using XivMcp.Shops;
+using XivMcp.Tools;
+using XivMcp.Util;
+using static XivMcp.Shopping.ShopUi;
+
+namespace XivMcp.Shopping;
+
+/// <summary>
+/// One kind of shop window. Every kind has the same steps: show the page that lists the item (scrip exchange pages, seal exchange
+/// tabs), read the live rows and costs where the window has them, buy, close. Supporting another kind of shop means one more class
+/// here, listed in <see cref="ShopWindows.All"/>. Framework thread unless async.
+/// </summary>
+internal interface IShopWindow
+{
+    /// <summary>The window's (addon's) name.</summary>
+    string Name { get; }
+
+    /// <summary>Paid with gil (a merchant's shop).</summary>
+    bool PaysGil { get; }
+
+    /// <summary>Shows the page or tab that lists the item; <paramref name="shops"/> are the shops (row ids) chosen to buy it from.</summary>
+    Task Show(uint itemId, IReadOnlyList<uint> shops, List<string> steps, CancellationToken ct);
+
+    /// <summary>The rows that give the item, with their live costs where the window shows them (empty when it doesn't).</summary>
+    List<ExchangeRow> Rows(uint itemId);
+
+    /// <summary>Asks the window to buy; <paramref name="payWith"/> picks the row paid that way. Returns an error text, or null when sent.</summary>
+    string? Buy(uint itemId, int quantity, IReadOnlyCollection<uint>? payWith);
+
+    void Close();
+}
+
+internal static class ShopWindows
+{
+    public static readonly IShopWindow[] All =
+    [
+        new GilShopWindow(), new ExchangeWindow("ShopExchangeItem"), new ExchangeWindow("ShopExchangeCurrency"), new ScripExchangeWindow(),
+        new SealExchangeWindow(),
+    ];
+
+    /// <summary>The shop window that is open, or null.</summary>
+    public static IShopWindow? Open() => All.FirstOrDefault(w => Visible(w.Name));
+}
+
+/// <summary>A merchant's gil shop (Shop): its values list the item ids from 441 (count at 2); buying is (0, row, quantity, 0).</summary>
+internal sealed class GilShopWindow : IShopWindow
+{
+    public string Name => "Shop";
+    public bool PaysGil => true;
+
+    public Task Show(uint itemId, IReadOnlyList<uint> shops, List<string> steps, CancellationToken ct) => Task.CompletedTask;
+
+    public List<ExchangeRow> Rows(uint itemId) => [];
+
+    public unsafe string? Buy(uint itemId, int quantity, IReadOnlyCollection<uint>? payWith)
+    {
+        var shop = Addon(Name);
+        var count = (int)Value(shop, 2);
+        for (var i = 0; i < count; i++)
+            if (Value(shop, 14 + 427 + i) == itemId)
+            {
+                Fire(shop, true, 0, i, quantity, 0);
+                return null;
+            }
+        return "The item is not in this gil shop's list (wrong vendor or the item isn't unlocked for you yet).";
+    }
+
+    public unsafe void Close() => Fire(Addon(Name), true, -1);
+}
+
+/// <summary>
+/// The common exchange windows (ShopExchangeItem, ShopExchangeCurrency): rows from the shop agent, which keeps three costs per row with
+/// what the player holds; a tomestone window (ShopExchangeCurrency) leaves those empty and shows them itself. Buying is (0, row, quantity, 0).
+/// </summary>
+internal sealed class ExchangeWindow(string name) : IShopWindow
+{
+    public string Name => name;
+    public bool PaysGil => false;
+
+    public Task Show(uint itemId, IReadOnlyList<uint> shops, List<string> steps, CancellationToken ct) => Task.CompletedTask;
+
+    public unsafe List<ExchangeRow> Rows(uint itemId)
+    {
+        var result = new List<ExchangeRow>();
+        if (!Visible(Name)) return result;
+        var agent = (AgentShop*)AgentModule.Instance()->GetAgentByInternalId(AgentId.Shop);
+        if (agent == null || agent->ItemReceive == null) return result;
+        var rows = agent->ItemReceiveSpan;
+        var costs = agent->ItemCostSpan;
+        var known = costs.Length >= rows.Length * 3;
+        var window = Addon(Name);
+        for (var i = 0; i < rows.Length; i++)
+        {
+            if (rows[i].ItemId != itemId) continue;
+            var list = new List<ExchangeCost>();
+            for (var c = i * 3; known && c < i * 3 + 3; c++)
+                if (costs[c].ItemId != 0) list.Add(new ExchangeCost(costs[c].ItemId, costs[c].ItemCount, costs[c].OwnedItemCount));
+            if (list.Count == 0 && Name == "ShopExchangeCurrency" && CurrencyWindowCost(window, i, itemId) is { } cost) list.Add(cost);
+            result.Add(new ExchangeRow(i, list));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// A tomestone exchange window is paid in one currency for every row and does not fill the shop agent's costs: the window has the
+    /// currency (value 21), how much the player holds (86), each row's name (90 + row) and price (456 + row), as read 2026-12-03 at
+    /// Hismena's Poetics exchange. Null unless the row's name is the item's, so another layout is not misread.
+    /// </summary>
+    private static unsafe ExchangeCost? CurrencyWindowCost(AtkUnitBase* window, int row, uint itemId)
+    {
+        const int CurrencyIndex = 21, HeldIndex = 86, NameIndex = 90, PriceIndex = 456;
+        if (PriceIndex + row >= window->AtkValuesCount) return null;
+        var currency = Value(window, CurrencyIndex);
+        if (currency == 0 || Text(window, NameIndex + row) is not { } rowName || !rowName.Equals(Items.Name(itemId), StringComparison.OrdinalIgnoreCase)) return null;
+        return new ExchangeCost(currency, Value(window, PriceIndex + row), Value(window, HeldIndex));
+    }
+
+    public unsafe string? Buy(uint itemId, int quantity, IReadOnlyCollection<uint>? payWith)
+    {
+        if (ExchangeRows.Pick(Rows(itemId), payWith) is not { } row) return $"The item is not in this exchange ({Name}), not paid that way.";
+        Fire(Addon(Name), true, 0, row.Index, quantity, 0);
+        return null;
+    }
+
+    public unsafe void Close() => Addon(Name)->Close(true);
+}
+
+/// <summary>
+/// The scrip exchange with pages and sub-pages (InclusionShop): the item rows are values from 300 in steps of 18 (count at 298); the
+/// page dropdown is command 12, a sub-page 13, buying 14 with (row, quantity).
+/// </summary>
+internal sealed class ScripExchangeWindow : IShopWindow
+{
+    public string Name => "InclusionShop";
+    public bool PaysGil => false;
+
+    private static unsafe int Row(uint itemId)
+    {
+        var addon = Addon("InclusionShop");
+        if (addon == null) return -1;
+        var count = (int)Value(addon, 298);
+        for (var i = 0; i < count; i++)
+            if (Value(addon, 300 + i * 18) == itemId) return i;
+        return -1;
+    }
+
+    private static unsafe string? PageText(int index) => Text(Addon("InclusionShop"), index);
+
+    /// <summary>
+    /// Selects the page and sub-page that show the item: the window's categories leading to a shop that sells it first, then the
+    /// sub-page named after that shop (the window names its sub-pages after the shops).
+    /// </summary>
+    public async Task Show(uint itemId, IReadOnlyList<uint> shops, List<string> steps, CancellationToken ct)
+    {
+        if (await Game.Run(() => Row(itemId) >= 0).ConfigureAwait(false)) return;
+        var (names, likely) = await Game.Run(() => ShopNames(shops)).ConfigureAwait(false);
+        var categories = await Game.Run(() => ExchangePages.Categories(PageText)).ConfigureAwait(false);
+        var order = Enumerable.Range(0, categories.Count).OrderBy(p => likely.Contains(categories[p].Trim()) ? 0 : 1).ToList();
+        foreach (var page in order)
+        {
+            await Game.Run(() => { SelectPage(page); return true; }).ConfigureAwait(false);
+            await Task.Delay(700, ct).ConfigureAwait(false);
+            if (await Game.Run(() => Row(itemId) >= 0).ConfigureAwait(false))
+            {
+                steps.Add($"Exchange page \"{categories[page]}\".");
+                return;
+            }
+            var subPages = await Game.Run(() => ExchangePages.SubPages(PageText)).ConfigureAwait(false);
+            if (ExchangePages.SubPageOf(subPages, names) is not { } sub) continue;
+            await Game.Run(() => { unsafe { FireMixed(Addon(Name), 13, (uint)sub); } return true; }).ConfigureAwait(false);
+            await Task.Delay(700, ct).ConfigureAwait(false);
+            if (await Game.Run(() => Row(itemId) >= 0).ConfigureAwait(false))
+            {
+                steps.Add($"Exchange page \"{categories[page]}\", sub-page \"{subPages[sub]}\".");
+                return;
+            }
+        }
+        throw new ToolException($"{Items.Name(itemId)} is not offered on any page of this exchange"
+            + (names.Count > 0 ? $" (it is sold in: {string.Join(", ", names)})." : "."));
+    }
+
+    private static unsafe void SelectPage(int page)
+    {
+        var a = Addon("InclusionShop");
+        if (a == null) throw new ToolException("The exchange window closed.");
+        // Keep the page dropdown in step with the selection, like a click on it.
+        for (var i = 0; i < a->UldManager.NodeListCount; i++)
+        {
+            var node = a->UldManager.NodeList[i];
+            if (node != null && (int)node->Type == 1015 && node->NodeId == 7 && node->GetAsAtkComponentNode()->Component != null)
+                ((AtkComponentDropDownList*)node->GetAsAtkComponentNode()->Component)->SelectItem(page);
+        }
+        FireMixed(a, 12, (uint)page);
+    }
+
+    /// <summary>Names of the shops (SpecialShop) and of the exchange categories that lead to them.</summary>
+    private static (HashSet<string> Shops, HashSet<string> Categories) ShopNames(IReadOnlyList<uint> shops)
+    {
+        var sheet = Svc.Data.GetExcelSheet<SpecialShop>();
+        var names = shops.Select(id => sheet.GetRowOrDefault(id)?.Name.ExtractText().Trim() ?? "").Where(n => n.Length > 0)
+                         .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ids = shops.ToHashSet();
+        var series = Svc.Data.GetSubrowExcelSheet<InclusionShopSeries>();
+        var categories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var category in Svc.Data.GetExcelSheet<InclusionShopCategory>())
+            if (category.InclusionShopSeries.RowId != 0 && series.TryGetRow(category.InclusionShopSeries.RowId, out var subs)
+                && subs.Any(s => ids.Contains(s.SpecialShop.RowId)))
+                categories.Add(category.Name.ExtractText().Trim());
+        return (names, categories);
+    }
+
+    public List<ExchangeRow> Rows(uint itemId) => [];
+
+    public unsafe string? Buy(uint itemId, int quantity, IReadOnlyCollection<uint>? payWith)
+    {
+        var index = Row(itemId);
+        if (index < 0) return "The item is not on the exchange page that is shown.";
+        FireMixed(Addon(Name), 14, (uint)index, (uint)quantity);
+        return null;
+    }
+
+    public unsafe void Close() => Addon(Name)->Close(true);
+}
+
+/// <summary>The Grand Company seal exchange (GrandCompanyExchange), as <see cref="GcExchange"/> reads it: rank and category tabs.</summary>
+internal sealed class SealExchangeWindow : IShopWindow
+{
+    public string Name => "GrandCompanyExchange";
+    public bool PaysGil => false;
+
+    private static unsafe bool Listed(uint itemId)
+    {
+        var a = Addon("GrandCompanyExchange");
+        return a != null && a->IsVisible && GcExchange.Find(i => Value(a, i), itemId) is not null;
+    }
+
+    /// <summary>Clicks through the rank tabs and category tabs (Materials first) until the item list has it, as a player would.</summary>
+    public async Task Show(uint itemId, IReadOnlyList<uint> shops, List<string> steps, CancellationToken ct)
+    {
+        if (await Game.Run(() => Listed(itemId)).ConfigureAwait(false)) return;
+        var rankShown = -1;
+        foreach (var (rank, category) in GcExchange.Pages())
+        {
+            if (rank != rankShown)
+            {
+                if (!await Game.Run(() => ClickTab(GcExchange.RankTabNode + rank)).ConfigureAwait(false))
+                    throw new ToolException("The seal exchange's rank tabs could not be clicked (the window may have changed).");
+                rankShown = rank;
+                await Task.Delay(500, ct).ConfigureAwait(false);
+            }
+            if (!await Game.Run(() => ClickTab(GcExchange.CategoryTabNode + category)).ConfigureAwait(false)) continue;
+            await Task.Delay(500, ct).ConfigureAwait(false);
+            if (await Game.Run(() => Listed(itemId)).ConfigureAwait(false))
+            {
+                steps.Add($"Seal exchange: rank tab {rank + 1}, category tab {category + 1}.");
+                return;
+            }
+        }
+        throw new ToolException($"{Items.Name(itemId)} is not on any page of this seal exchange.");
+    }
+
+    /// <summary>Clicks a rank or category tab (a radio button by node id).</summary>
+    private static unsafe bool ClickTab(int nodeId)
+    {
+        var addon = Addon("GrandCompanyExchange");
+        if (addon == null || !addon->IsVisible) throw new ToolException("The seal exchange window closed.");
+        var node = addon->GetNodeById((uint)nodeId);
+        if (node == null || (int)node->Type < 1000 || !node->IsVisible()) return false;
+        var component = ((AtkComponentNode*)node)->Component;
+        if (component == null || component->GetComponentType() != ComponentType.RadioButton) return false;
+        return VentureTools.Click(addon, (AtkComponentButton*)component);
+    }
+
+    public List<ExchangeRow> Rows(uint itemId) => [];
+
+    public unsafe string? Buy(uint itemId, int quantity, IReadOnlyCollection<uint>? payWith)
+    {
+        var gcx = Addon(Name);
+        if (GcExchange.Find(i => Value(gcx, i), itemId) is not { } row) return "The item is not on the seal exchange page that is shown.";
+        if (row.CurrencyDialog) return "This seal exchange item opens a separate quantity dialog, which buy_item doesn't drive yet.";
+        var rank = Svc.PlayerState.GetGrandCompanyRank(Svc.PlayerState.GrandCompany.Value);
+        if (rank < row.RankNeeded) return $"Your Grand Company rank ({rank}) is too low for this item (needs rank {row.RankNeeded}).";
+        // As AutoRetainer buys: 0, row, amount, then (zero, can buy, opens the currency dialog, zero, zero, zero).
+        var atk = stackalloc AtkValue[9];
+        for (var i = 0; i < 9; i++) atk[i] = default;
+        atk[0].Type = AtkValueType.Int; atk[0].Int = 0;
+        atk[1].Type = AtkValueType.Int; atk[1].Int = row.Index;
+        atk[2].Type = AtkValueType.Int; atk[2].Int = row.Stackable ? quantity : 1;
+        atk[4].Type = AtkValueType.Bool; atk[4].Byte = 1;
+        atk[5].Type = AtkValueType.Bool; atk[5].Byte = 0;
+        gcx->FireCallback(9, atk, true);
+        return null;
+    }
+
+    public unsafe void Close() => Fire(Addon(Name), true, -1);
+}

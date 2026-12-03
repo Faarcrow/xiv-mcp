@@ -315,18 +315,6 @@ internal sealed partial class ConfigWindow : Window
             }
     }
 
-    /// <summary>Purchases find vendors through Item Vendor Location; offers to install it when it is missing.</summary>
-    private static void DrawVendorPluginMissing()
-    {
-        IconText(FontAwesomeIcon.InfoCircle, Cyan);
-        ImGui.SameLine();
-        ImGui.TextColored(Cyan, "Requires the Item Vendor Location plugin (finds the vendors).");
-        ImGui.SameLine();
-        if (ImGui.SmallButton("Install Item Vendor Location"))
-            Svc.PluginInterface.OpenPluginInstallerTo(Dalamud.Interface.PluginInstallerOpenKind.AllPlugins, "Item Vendor Location");
-        Tooltip("Opens the Dalamud plugin installer filtered to Item Vendor Location; install it from there.");
-    }
-
     /// <summary>Whether XIV MCP turns on the plugins a task needs (installed but off) for the task, and off again afterwards.</summary>
     private void DrawTurnOnNeededPlugins()
     {
@@ -370,6 +358,60 @@ internal sealed partial class ConfigWindow : Window
             config.Save();
         }
         ImGui.TextColored(Muted, config.AskAboveGil == 0 ? "0: gil purchases never ask." : $"Gil purchases above {config.AskAboveGil:N0} gil ask first.");
+    }
+
+    private string reserveCurrency = "";
+    private int reserveAmount;
+    private string? reserveProblem;
+
+    /// <summary>How much of a currency buy_item always leaves you (per currency, set only here).</summary>
+    private void DrawReserves()
+    {
+        var config = plugin.Config;
+        ImGui.Spacing();
+        IconText(FontAwesomeIcon.PiggyBank, Muted);
+        ImGui.SameLine();
+        ImGui.TextUnformatted("Always keep");
+        Tooltip("Purchases by your assistant never spend these below the amount. A shopping list that would leaves those items out.");
+        foreach (var (id, amount) in config.ShopReserves.OrderBy(r => Items.Name(r.Key)).ToList())
+        {
+            using var rowId = ImRaii.PushId((int)id);
+            var keep = (int)Math.Min(amount, int.MaxValue);
+            ImGui.SetNextItemWidth(Math.Min(140 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+            if (ImGui.InputInt("##keep", ref keep, 100, 1000))
+            {
+                config.ShopReserves[id] = Math.Max(0, keep);
+                config.Save();
+            }
+            ImGui.SameLine();
+            ImGui.TextUnformatted(Items.Name(id));
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Remove"))
+            {
+                config.ShopReserves.Remove(id);
+                config.Save();
+            }
+        }
+        ImGui.SetNextItemWidth(Math.Min(220 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        ImGui.InputTextWithHint("##reserve-currency", "Currency name or id, e.g. Allagan Tomestone of Poetics", ref reserveCurrency, 80);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(Math.Min(120 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        ImGui.InputInt("##reserve-amount", ref reserveAmount, 100, 1000);
+        ImGui.SameLine();
+        if (ImGui.SmallButton("Keep it") && reserveCurrency.Trim().Length > 0)
+        {
+            try
+            {
+                var item = Items.Resolve(reserveCurrency.Trim());
+                config.ShopReserves[item.RowId] = Math.Max(0, reserveAmount);
+                config.Save();
+                reserveCurrency = "";
+                reserveAmount = 0;
+                reserveProblem = null;
+            }
+            catch (Mcp.ToolException ex) { reserveProblem = ex.Message; }
+        }
+        if (reserveProblem is not null) ImGui.TextColored(Muted, reserveProblem);
     }
 
     /// <summary>The market value of sold items above which XIV MCP asks before it closes the shop or dismisses the retainer holding their buyback.</summary>

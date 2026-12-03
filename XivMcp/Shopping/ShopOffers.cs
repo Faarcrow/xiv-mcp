@@ -1,0 +1,115 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using Lumina.Excel.Sheets;
+using XivMcp.Shops;
+using XivMcp.Util;
+
+namespace XivMcp.Shopping;
+
+/// <summary>
+/// Every way to buy an item, from the shop catalog: gil shops, exchanges (paid with currencies or items) and the player's own Grand
+/// Company seal exchange, with what one trade costs, what the player holds, the NPCs that open the shop and why a way can't be used
+/// yet (a quest, achievement, event or rank). Framework thread, logged in.
+/// </summary>
+internal static class ShopOffers
+{
+    public static List<PaymentOption> For(uint itemId, ItemUseData.Data data)
+    {
+        var options = new List<PaymentOption>();
+        var catalog = data.Catalog;
+        var gc = Svc.PlayerState.GrandCompany.RowId;
+        List<uint> Usable(IEnumerable<uint> npcs) => npcs.Where(n => GcExchange.GrandCompanyOf(n) is not { } own || own == gc).Distinct().ToList();
+
+        if (Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(itemId) is { } item && catalog.GilSales(itemId).Count > 0)
+        {
+            var shops = Svc.Data.GetExcelSheet<GilShop>();
+            var gil = Held(PaymentOption.Gil, false, 0);
+            foreach (var sale in catalog.GilSales(itemId))
+            {
+                var shop = shops.GetRowOrDefault(sale.Shop);
+                var locked = QuestLock(sale.Quests) ?? AchievementLock(sale.Achievement)
+                             ?? (shop is { } g ? QuestLock([g.Quest.RowId]) ?? FestivalLock(g.FestivalId, g.FestivalPhase) : null);
+                options.Add(new PaymentOption(shop?.Name.ExtractText().Trim() is { Length: > 0 } n ? n : "a merchant", [sale.Shop], 1,
+                                              [new PaymentCost(PaymentOption.Gil, Math.Max(1u, item.PriceMid), gil)], Usable(catalog.NpcsOf(sale.Shop)), locked, ShopKind.Gil));
+            }
+        }
+
+        var specials = Svc.Data.GetExcelSheet<SpecialShop>();
+        foreach (var shopId in data.Index.ShopsSelling(itemId))
+        {
+            var shop = specials.GetRow(shopId);
+            foreach (var entry in shop.Item)
+            {
+                var units = entry.ReceiveItems.Where(r => r.Item.RowId == itemId).Select(r => r.ReceiveCount).FirstOrDefault();
+                if (units == 0) continue;
+                var costs = new List<PaymentCost>();
+                foreach (var cost in entry.ItemCosts)
+                {
+                    if (cost.ItemCost.RowId == 0 || (cost.CurrencyCost == 0 && cost.CollectabilityCost == 0)) continue;
+                    var id = ItemUseData.CostItem(cost.CostType, cost.ItemCost.RowId, data);
+                    if (id == 0) { costs.Clear(); break; } // a currency the running game can't name: not offered
+                    costs.Add(new PaymentCost(id, Math.Max(1u, cost.CurrencyCost), Held(id, ItemUses.ExchangeCosts.IsHq(cost.CostType), cost.CollectabilityCost)));
+                }
+                if (costs.Count == 0) continue;
+                var locked = QuestLock([entry.Quest.RowId, shop.Quest.RowId]) ?? AchievementLock(entry.AchievementUnlock.RowId)
+                             ?? FestivalLock((ushort)shop.RequiredFestival.RowId, shop.RequiredFestivalPhase);
+                options.Add(new PaymentOption(shop.Name.ExtractText().Trim() is { Length: > 0 } n ? n : $"exchange {shopId}", [shopId], units, costs,
+                                              Usable(catalog.NpcsOf(shopId)), locked));
+            }
+        }
+
+        if (gc is >= 1 and <= 3)
+        {
+            var exchange = ShopCatalog.SealExchangeOf(gc);
+            var rank = Svc.PlayerState.GetGrandCompanyRank(Svc.PlayerState.GrandCompany.Value);
+            var seal = 19 + gc; // Storm, Serpent, Flame Seal
+            foreach (var sale in catalog.SealSales(itemId).Where(s => s.GrandCompany == gc))
+                options.Add(new PaymentOption("Grand Company seal exchange", [exchange], 1, [new PaymentCost(seal, Math.Max(1u, sale.Seals), Held(seal, false, 0))],
+                                              catalog.NpcsOf(exchange), rank < sale.Rank ? $"needs Grand Company rank {sale.Rank}, you have {rank}" : null,
+                                              ShopKind.GrandCompany));
+        }
+        return PaymentPlan.Group(options);
+    }
+
+    /// <summary>How much of a cost the player holds: gil, a currency, or the item in the bags and armoury chest.</summary>
+    public static unsafe long Held(uint id, bool hq, ushort minCollectability)
+    {
+        var im = InventoryManager.Instance();
+        if (im == null) return 0;
+        if (id == PaymentOption.Gil) return im->GetGil();
+        if (minCollectability > 0) return Items.CountInBags(id, minCollectability);
+        if (hq) return im->GetInventoryItemCount(id, true);
+        return Items.IsCurrency(id) ? Math.Max(im->GetInventoryItemCount(id), Collectables.CurrencyHeld(id)) : Items.CountReceived(id);
+    }
+
+    private static string? QuestLock(IEnumerable<uint> quests)
+    {
+        foreach (var quest in quests)
+            if (quest != 0 && !QuestManager.IsQuestComplete(quest))
+                return $"needs the quest \"{Svc.Data.GetExcelSheet<Quest>().GetRowOrDefault(quest)?.Name.ExtractText().Trim() ?? $"#{quest}"}\"";
+        return null;
+    }
+
+    /// <summary>An achievement not done yet; unknown (achievements not loaded this session) counts as done, the shop then decides.</summary>
+    private static unsafe string? AchievementLock(uint achievement)
+    {
+        if (achievement == 0) return null;
+        var a = FFXIVClientStructs.FFXIV.Client.Game.UI.Achievement.Instance();
+        if (a == null || !a->IsLoaded() || a->IsComplete((int)achievement)) return null;
+        return $"needs the achievement \"{Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Achievement>().GetRowOrDefault(achievement)?.Name.ExtractText() ?? $"#{achievement}"}\"";
+    }
+
+    /// <summary>A shop that only sells during an event (and phase) that is not on now.</summary>
+    private static unsafe string? FestivalLock(ushort festival, ushort phase)
+    {
+        if (festival == 0) return null;
+        var main = GameMain.Instance();
+        if (main == null) return null;
+        foreach (var active in main->ActiveFestivals)
+            if (active.Id == festival && (phase == 0 || active.Phase == phase)) return null;
+        return "only sold during a seasonal event that is not on now";
+    }
+}

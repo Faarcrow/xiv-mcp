@@ -24,6 +24,10 @@ internal static class Approvals
         public long MaxAmount { get; set; }
         public long Spent { get; set; }
         public List<uint> Items { get; set; } = [];
+
+        /// <summary>The approval may be spent on the item (no item list, or the item is on it).</summary>
+        public bool Covers(uint itemId) => Items.Count == 0 || Items.Contains(itemId);
+
         public DateTime ExpiresUtc { get; set; }
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
         public bool Revoked { get; set; }
@@ -110,7 +114,8 @@ internal static class Approvals
 
     /// <summary>The active approval with that id, if it covers the item. Throws with a reason otherwise.</summary>
     /// <param name="owner">Who wants to use it (Caller.ApprovalOwner): an approval only works for whoever it was made for.</param>
-    public static Approval Get(string id, uint itemId, string owner = "assistant")
+    /// <param name="anyItem">Only check that the approval can be used at all; which items it covers is checked per item (<see cref="Approval.Covers"/>).</param>
+    public static Approval Get(string id, uint itemId, string owner = "assistant", bool anyItem = false)
     {
         lock (Sync)
         {
@@ -122,7 +127,7 @@ internal static class Approvals
             if (a.Answer == ApprovalAnswer.Unanswered) throw new ToolException($"Approval {a.Id} was not answered in time; ask again.");
             if (DateTime.UtcNow >= a.ExpiresUtc) throw new ToolException($"Approval {a.Id} has expired.");
             if (a.Remaining <= 0) throw new ToolException($"Approval {a.Id} is used up ({a.Spent:N0}/{a.MaxAmount:N0} {Items.Name(a.CurrencyId)}).");
-            if (a.Items.Count > 0 && !a.Items.Contains(itemId)) throw new ToolException($"Approval {a.Id} doesn't cover {Items.Name(itemId)}.");
+            if (!anyItem && !a.Covers(itemId)) throw new ToolException($"Approval {a.Id} doesn't cover {XivMcp.Util.Items.Name(itemId)}.");
             return Clone(a);
         }
     }

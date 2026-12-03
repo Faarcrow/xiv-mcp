@@ -164,7 +164,7 @@ public class DependencyTests
     [Fact]
     public void Plugins_that_only_improve_a_tool_are_hints_not_errors()
     {
-        var status = new World().With("ItemVendorLocation", "2.0").Check(BuiltInDep("sell_item"));
+        var status = new World().With("MappingTheRealm", "1.0").Check(BuiltInDep("sell_item"));
         Assert.Equal(DependencyState.Ok, status.State);
         Assert.False(status.IsError);
         Assert.Contains(status.Install, p => p.InternalName == "PennyPincher" && !p.Needed);

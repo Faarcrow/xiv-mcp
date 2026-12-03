@@ -15,8 +15,8 @@ public class PaymentPlanTests
     };
 
     // Magicked Prisms (Job Mastery) at the Itinerant Moogle: ten per irregular tomestone.
-    private static PaymentOption Prisms(string shop, uint shopId, uint tomestone, long held, uint quest = 0, uint[]? npcs = null) =>
-        new(shop, [shopId], 10, [new PaymentCost(tomestone, 1, held)], npcs ?? [Moogle], quest);
+    private static PaymentOption Prisms(string shop, uint shopId, uint tomestone, long held, string? locked = null, uint[]? npcs = null) =>
+        new(shop, [shopId], 10, [new PaymentCost(tomestone, 1, held)], npcs ?? [Moogle], locked);
 
     private static PaymentDecision Decide(IReadOnlyList<PaymentOption> options, int quantity = 10, bool upTo = false, uint? payWith = null,
                                           uint? approval = null) =>
@@ -57,7 +57,7 @@ public class PaymentPlanTests
     {
         var decision = Decide([Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48)], payWith: AstronomyII);
         Assert.Equal(PaymentDecisionKind.Refuse, decision.Kind);
-        Assert.StartsWith("No exchange sells it for Irregular Tomestone of Astronomy II.", decision.Problem);
+        Assert.StartsWith("No shop sells it for Irregular Tomestone of Astronomy II.", decision.Problem);
     }
 
     [Fact]
@@ -74,10 +74,11 @@ public class PaymentPlanTests
     public void Exchanges_without_an_npc_or_with_a_quest_left_are_not_offered()
     {
         var noNpc = Prisms("Items in Development", 1769524, Mendacity, 48, npcs: []);
-        var locked = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48, quest: 70000);
+        var locked = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48, locked: "needs the quest Endwalker");
         var decision = Decide([noNpc, locked]);
         Assert.Equal(PaymentDecisionKind.Refuse, decision.Kind);
-        Assert.Contains("need a quest first", decision.Problem);
+        Assert.Contains("can't be used yet", decision.Problem);
+        Assert.Contains("(needs the quest Endwalker)", decision.Problem);
     }
 
     [Fact]
@@ -108,9 +109,9 @@ public class PaymentPlanTests
     {
         // Craftsman's Cunning Materia IX: 200 Purple Crafters' Scrip on a city scrip exchange page and in another NPC's shop.
         const uint Purple = 33913;
-        PaymentOption Materia(string shop, uint id, uint npc, uint quest = 0) => new(shop, [id], 1, [new PaymentCost(Purple, 200, 3570)], [npc], quest);
+        PaymentOption Materia(string shop, uint id, uint npc, string? locked = null) => new(shop, [id], 1, [new PaymentCost(Purple, 200, 3570)], [npc], locked);
         var grouped = PaymentPlan.Group([Materia("Purple Scrip Exchange (Materia)", 1770302, 1),
-                                         Materia("Materia", 1770419, 2), Materia("Materia I", 1770867, 3, quest: 70000)]);
+                                         Materia("Materia", 1770419, 2), Materia("Materia I", 1770867, 3, locked: "needs a quest")]);
         Assert.Equal(2, grouped.Count);
         Assert.Equal("Purple Scrip Exchange (Materia) or Materia", grouped[0].Shop);
         Assert.Equal([1u, 2u], grouped[0].Npcs);
@@ -123,5 +124,22 @@ public class PaymentPlanTests
         var past = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48);
         Assert.Equal("3 Irregular Tomestone of Mendacity (you have 48): Past Irregular Tomestone Exchange, 10 per trade",
                      PaymentPlan.Describe(past, 25, Name));
+    }
+
+    [Fact]
+    public void Gil_wins_when_a_gil_shop_sells_it_unless_the_caller_names_another_way()
+    {
+        var gil = new PaymentOption("Merchant", [262144], 1, [new PaymentCost(PaymentOption.Gil, 50, 1000)], [1001], Kind: ShopKind.Gil);
+        var scrip = new PaymentOption("Scrip Exchange", [1770111], 1, [new PaymentCost(33913, 10, 500)], [1002]);
+        Assert.Same(gil, Decide([scrip, gil]).Options[0]);
+        Assert.Same(scrip, Decide([scrip, gil], payWith: 33913).Options[0]);
+    }
+
+    [Fact]
+    public void Many_shop_names_are_shortened()
+    {
+        PaymentOption Gil(string shop) => new(shop, [262144], 1, [new PaymentCost(PaymentOption.Gil, 50, 1000)], [1001], Kind: ShopKind.Gil);
+        var grouped = PaymentPlan.Group([Gil("A"), Gil("B"), Gil("C"), Gil("D"), Gil("E")]);
+        Assert.Equal("A, B, C and 2 more", Assert.Single(grouped).Shop);
     }
 }

@@ -10,7 +10,7 @@ namespace XivMcp.Integrations;
 /// The integrations XIV MCP maintains: tools whose whole purpose is driving one other plugin. They register through the same
 /// provider + capability contract as third-party plugins, under a <see cref="ProviderTrust.Maintained"/> provider named after the
 /// plugin they drive, and are only offered while that plugin is loaded. Core tools that merely use a plugin as an optional backend
-/// (navigate_to with MappingTheRealm, visit_world with Lifestream, buy_item with Item Vendor Location, …) stay core: they also work without.
+/// (navigate_to and buy_item with MappingTheRealm, visit_world with Lifestream, …) stay core: they also work without.
 /// </summary>
 public static class IntegrationCatalog
 {
@@ -68,10 +68,6 @@ public static class IntegrationCatalog
         new("GatherChill", "Gather & Chill", "Gathering until the bags hold what you need.", new Dictionary<string, string[]>
         {
             ["gather_until"] = [MoveCharacter, GameUi],
-        }),
-        new("ItemVendorLocation", "Item Vendor Location", "Which NPCs sell an item and where they stand.", new Dictionary<string, string[]>
-        {
-            ["find_vendors"] = [],
         }),
         new("FCCH", "FCCH", "Free company chest deposits and withdrawals.", new Dictionary<string, string[]>
         {

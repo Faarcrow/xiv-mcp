@@ -63,6 +63,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Optional: gil purchases costing more than this in one buy_item call also ask in game first (0 = gil never asks).</summary>
     public int AskAboveGil { get; set; }
 
+    /// <summary>Currency or item id → how much of it buy_item always leaves the player (set only in /xivmcp; none by default).</summary>
+    public System.Collections.Generic.Dictionary<uint, long> ShopReserves { get; set; } = new();
+
     /// <summary>
     /// Before XIV MCP closes a merchant's shop or dismisses a retainer while what it sold there can still be bought back, it asks in
     /// game when their market value is above this (or unknown). 0 = never ask. Older settings files get the default.

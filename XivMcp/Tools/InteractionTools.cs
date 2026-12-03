@@ -357,7 +357,7 @@ internal static class InteractionTools
                           "prompt, and whether a dialogue text box is waiting for a click.",
             Handler = (_, _) => Game.RunLoggedIn<object?>(() => new
             {
-                menu = ShopTools.MenuEntries(out _)?.Select((text, index) => new { index, text }).ToList(),
+                menu = Shopping.ShopUi.MenuEntries(out _)?.Select((text, index) => new { index, text }).ToList(),
                 yesNoPrompt = GameWindows.YesNoPrompt(),
                 dialogueWaiting = RetainerUi.Ready("Talk"),
                 openWindows = VisibleAddons(),
@@ -413,12 +413,12 @@ internal static class InteractionTools
                 }
                 var selected = await Game.RunLoggedIn(() =>
                 {
-                    var entries = ShopTools.MenuEntries(out var menuAddon) ?? throw new ToolException("No menu is open. Use interact_with_object first.");
+                    var entries = Shopping.ShopUi.MenuEntries(out var menuAddon) ?? throw new ToolException("No menu is open. Use interact_with_object first.");
                     var index = int.TryParse(option, out var i) ? i
                         : entries.FindIndex(e => e.Equals(option, StringComparison.OrdinalIgnoreCase)) is >= 0 and var exact ? exact
                         : entries.FindIndex(e => e.StartsWith(option, StringComparison.OrdinalIgnoreCase));
                     if (index < 0) throw new ToolException($"No menu entry matches '{option}'. Entries: {string.Join(" | ", entries)}");
-                    ShopTools.FireMenu(menuAddon, index);
+                    Shopping.ShopUi.FireMenu(menuAddon, index);
                     return entries[index];
                 }).ConfigureAwait(false);
                 await WaitFor(() => !VisibleAddons().SequenceEqual(before), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
@@ -427,7 +427,7 @@ internal static class InteractionTools
                 {
                     selected,
                     openWindows = VisibleAddons(),
-                    menu = ShopTools.MenuEntries(out _),
+                    menu = Shopping.ShopUi.MenuEntries(out _),
                 }).ConfigureAwait(false);
             },
         };

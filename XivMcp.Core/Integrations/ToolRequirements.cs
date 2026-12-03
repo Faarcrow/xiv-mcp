@@ -47,18 +47,8 @@ public static class ToolRequirements
             new("Lifestream", I, "Takes you into your house, apartment, inn room or workshop.",
                 "XIV MCP asks you to go in, and waits until you are there."),
         ],
-        ["buy_item"] =
-        [
-            new("ItemVendorLocation", I, "Finds the vendors that sell the item, their prices and where they stand.",
-                "XIV MCP asks you to open a vendor's shop yourself, then buys from it."),
-            Route,
-        ],
-        ["turn_in_collectables"] =
-        [
-            new("ItemVendorLocation", I, "Finds where a Collectable Appraiser stands.",
-                "XIV MCP asks you to go to an appraiser, and waits until you are next to one."),
-            Route,
-        ],
+        ["buy_item"] = [Route],
+        ["turn_in_collectables"] = [Route],
         ["visit_world"] =
         [
             new("Lifestream", I, "Travels to the world or data center for you.",

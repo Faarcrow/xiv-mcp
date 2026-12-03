@@ -334,11 +334,7 @@ internal static class CraftPlanTools
                 options.Add(new { how = "fish", job = "FSH", tool = WahToolsBridge.Loaded ? "catch_fish" : null });
             // Vendors that take other currencies (gemstones, scrips) show up under "exchange", and may need unlocking first.
             if (GilShopItems.Value.Contains(id))
-                switch (ShopTools.SoldByVendor(id))
-                {
-                    case true: options.Add(new { how = "buy", from = "gil vendor", tool = "find_vendors / buy_item" }); break;
-                    case null: options.Add(new { how = "buy?", hint = "a vendor-location plugin would show which vendors sell it" }); break;
-                }
+                options.Add(new { how = "buy", from = "gil vendor", tool = "find_vendors / buy_item" });
             if (Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(id) is { IsUntradable: false, ItemSearchCategory.RowId: > 0 })
                 options.Add(new { how = "market board", tool = "get_market_prices / buy_from_market_board" });
             if (Ventured.Value.Contains(id))

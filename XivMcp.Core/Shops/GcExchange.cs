@@ -47,12 +47,15 @@ public static class GcExchange
                 if (category != MaterialsTab) yield return (rank, category);
     }
 
-    /// <summary>The Grand Company (1 Maelstrom, 2 Twin Adder, 3 Immortal Flames) whose seal exchange the NPC runs, or null.</summary>
-    public static int? GrandCompanyOf(uint npcId) => npcId switch
+    /// <summary>
+    /// The Grand Company (1 Maelstrom, 2 Twin Adder, 3 Immortal Flames) an NPC trades for only, or null: the seal exchange
+    /// quartermasters and the hunt billmasters (Allied Seals), who deal with members of their own company.
+    /// </summary>
+    public static uint? GrandCompanyOf(uint npcId) => npcId switch
     {
-        1002387 => 1, // Storm Quartermaster
-        1002393 => 2, // Serpent Quartermaster
-        1002390 => 3, // Flame Quartermaster
+        1002387 or 1009552 => 1, // Storm Quartermaster, Maelstrom hunt billmaster
+        1002393 or 1009152 => 2, // Serpent Quartermaster, Twin Adder hunt billmaster
+        1002390 or 1001379 => 3, // Flame Quartermaster, Immortal Flames hunt billmaster
         _ => null,
     };
 }

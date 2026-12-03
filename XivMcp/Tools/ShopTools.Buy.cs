@@ -1,0 +1,388 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using Lumina.Excel.Sheets;
+using XivMcp.Mcp;
+using XivMcp.Shopping;
+using XivMcp.Shops;
+using XivMcp.Util;
+
+namespace XivMcp.Tools;
+
+/// <summary>buy_item: plans a shopping list from the game data, asks the player once, then buys stop by stop.</summary>
+internal static partial class ShopTools
+{
+    /// <summary>A direct call answers within about a minute: a list with more items, or more than one stop, belongs in a job step.</summary>
+    private const int DirectCallLines = 6;
+
+    private sealed record Wanted(string Query, int Quantity, int? Own, string? PayWith);
+
+    /// <summary>One line of the list as it goes: what is needed, how it is paid, what came of it.</summary>
+    private sealed class Line(int index, string name)
+    {
+        public int Index { get; } = index;
+        public string Name { get; set; } = name;
+        public uint ItemId { get; set; }
+        public int Need { get; set; }
+        public List<PaymentOption> Options { get; set; } = [];
+        public PaymentDecision? Decision { get; set; }
+        public PaymentOption? Way { get; set; }
+        public bool UsesApproval { get; set; }
+        public string? Left { get; set; }
+        public int Bought { get; set; }
+        public string? From { get; set; }
+        public bool Active => Left is null && Way is not null;
+    }
+
+    /// <summary>The list from the arguments: 'items', or 'item' with 'quantity'.</summary>
+    private static List<Wanted> WantedList(ToolArgs args)
+    {
+        var list = new List<Wanted>();
+        if (args.Array("items") is { } items)
+        {
+            foreach (var node in items)
+            {
+                if (node is JsonValue v && v.TryGetValue<string>(out var text)) { list.Add(new Wanted(text, 1, null, null)); continue; }
+                if (node is not JsonObject o) throw new ToolException("Each entry of 'items' is an item name or id, or { item, quantity | own, pay_with }.");
+                var item = o["item"]?.ToString() ?? throw new ToolException("An entry of 'items' has no 'item'.");
+                var own = o["own"] is { } ownNode ? JsonNumber.Int(ownNode) : null;
+                var quantity = o["quantity"] is { } q ? JsonNumber.Int(q) ?? 0 : own is null ? 1 : 0;
+                if (own is null && quantity <= 0) throw new ToolException($"'quantity' for {item} must be at least 1.");
+                list.Add(new Wanted(item, Math.Min(quantity, 9999), own is { } n ? Math.Clamp(n, 0, 9999) : null, o["pay_with"]?.ToString()));
+            }
+        }
+        else
+        {
+            var item = args.String("item") ?? throw new ToolException("'item' (or 'items') is required.");
+            var own = args.UInt("own") is { } n ? (int)Math.Min(n, 9999) : (int?)null;
+            var quantity = args.Int("quantity", own is null ? 0 : 0, 0, 9999);
+            if (own is null && quantity <= 0) throw new ToolException("'quantity' must be at least 1.");
+            list.Add(new Wanted(item, quantity, own, null));
+        }
+        if (list.Count == 0) throw new ToolException("'items' is empty.");
+        return list;
+    }
+
+    private static async Task<object?> Buy(Configuration config, PluginCompat compat, ToolArgs args, CancellationToken ct)
+    {
+        var wanted = WantedList(args);
+        var single = args.Array("items") is null;
+        var steps = new List<string>();
+        var upTo = args.Bool("up_to", false);
+        var data = await ItemUseData.Get(ct).ConfigureAwait(false);
+        var payWithAll = args.String("pay_with");
+
+        // 1. Every line: the item, how many are still needed, the ways to buy it and how to pay.
+        var (lines, approval) = await Game.RunLoggedIn(() =>
+        {
+            Approvals.Approval? approval = null;
+            if (args.String("approval") is { } approvalId)
+            {
+                approval = Approvals.Get(approvalId, 0, args.Caller?.ApprovalOwner ?? "assistant", anyItem: true);
+                steps.Add($"Using standing approval {approval.Id} ({approval.Remaining:N0} {Items.Name(approval.CurrencyId)} left).");
+            }
+            return (wanted.Select((w, i) => Prepare(i, w, payWithAll, data, approval, upTo)).ToList(), approval);
+        }).ConfigureAwait(false);
+
+        // A shop the game data doesn't know: the player opens one, and the purchase goes on in it.
+        if (single && lines[0].Left is null && lines[0].Options.Count == 0)
+            return await BuyInOpenedShop(config, compat, args, lines[0], data, steps, ct).ConfigureAwait(false);
+        foreach (var line in lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.Refuse }))
+            line.Left = line.Decision!.Problem;
+        foreach (var line in lines.Where(l => l.Left is null && l.Decision is null))
+            line.Left = "No shop in the game data sells it.";
+        foreach (var line in lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.One }))
+        {
+            line.Way = line.Decision!.Options[0];
+            line.UsesApproval = approval is not null && line.Way.CostIds.Contains(approval.CurrencyId);
+        }
+        if (single && args.String("npc") is { } npcArg && lines[0].Way is { } way)
+        {
+            var npcs = way.Npcs.Where(n => uint.TryParse(npcArg, out var id) ? n == id : Game.Matches(ItemSourceTools.NpcName(n), npcArg)).ToList();
+            lines[0].Way = npcs.Count > 0 ? way with { Npcs = npcs } : throw new ToolException($"'{npcArg}' doesn't sell {lines[0].Name} this way. find_vendors shows who does.");
+        }
+        var choosing = lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.Choose }).ToList();
+        Fit(lines, config, upTo, choosingLeftOut: false);
+        if (single && lines[0].Left is { } why) throw new ToolException($"{lines[0].Name} can't be bought: {why}");
+        if (!lines.Any(l => l.Active) && choosing.Count == 0) return Result(lines, 0, null, steps);
+
+        // 2. Lists with several stops or many items take longer than a direct call may: a job step has no such limit.
+        var firstStops = ShoppingPlan.Visits(Planned(lines), await ShopVisit.Rank(lines.Where(l => l.Active).SelectMany(l => l.Way!.Npcs).Distinct().ToList(), ct).ConfigureAwait(false));
+        if (!args.InJob && (lines.Count(l => l.Active) + choosing.Count > DirectCallLines || firstStops.Count > 1))
+            throw new ToolException($"This purchase takes {Math.Max(1, firstStops.Count)} stops and {lines.Count(l => l.Active) + choosing.Count} items, longer than a " +
+                                    "direct call may take: run it as a job step (start_job with one buy_item step and the same arguments). Nothing was bought.");
+
+        // 3. How to pay is the player's decision, asked once for the whole list, before travelling.
+        var gilTotal = lines.Where(l => l.Active && l.Way!.PaysGil).Sum(l => (long)l.Way!.Costs[0].Amount * l.Need);
+        var ask = args.MustAsk || choosing.Count > 0 || lines.Any(l => l.Active && !l.Way!.PaysGil && !l.UsesApproval) ||
+                  (config.AskAboveGil > 0 && gilTotal > config.AskAboveGil);
+        if (ask)
+        {
+            string Describe(PaymentOption o, int need) => PaymentPlan.Describe(o, need, Items.Name);
+            var details = lines.Where(l => l.Active).Select(l => $"{l.Need}x {l.Name}: {Describe(l.Way!, l.Need)}" + (l.UsesApproval ? " (standing approval)" : "")).ToList();
+            details.AddRange(lines.Where(l => l.Left is not null).Select(l => $"Not bought: {l.Name}. {l.Left}"));
+            details.Add(choosing.Count > 0 ? "Pick how to pay for the items below, then approve. Asked before going to the vendors."
+                                           : "Asked before going to the vendors.");
+            var title = single ? $"Buy {lines[0].Name}?" : $"Buy {lines.Count(l => l.Active) + choosing.Count} items?";
+            steps.Add("Waiting for approval in game.");
+            var picks = await Consent.Choose(title, details,
+                choosing.Select(l => new Consent.Choice($"{l.Need}x {l.Name}: how to pay?", l.Decision!.Options.Select(o => Describe(o, l.Need)).ToList())).ToList(),
+                ConsentTimeout, ct).ConfigureAwait(false);
+            for (var i = 0; i < choosing.Count; i++)
+            {
+                choosing[i].Way = choosing[i].Decision!.Options[picks[i]];
+                choosing[i].UsesApproval = approval is not null && choosing[i].Way!.CostIds.Contains(approval.CurrencyId);
+                steps.Add($"You chose for {choosing[i].Name}: {Describe(choosing[i].Way!, choosing[i].Need)}.");
+            }
+            steps.Add("Approved in game.");
+            Fit(lines, config, upTo, choosingLeftOut: true);
+        }
+
+        // 4. The fewest stops that sell everything, nearest first; then each stop: go there, open each of its shops once, buy, close.
+        var rank = await ShopVisit.Rank(lines.Where(l => l.Active).SelectMany(l => l.Way!.Npcs).Distinct().ToList(), ct).ConfigureAwait(false);
+        var visits = ShoppingPlan.Visits(Planned(lines), rank);
+        string? shopLeftOpen = null;
+        var path = single ? ShopMenu.ParsePath(args.String("menu_option")) : [];
+        compat.PauseClickers();
+        try
+        {
+            foreach (var visit in visits)
+            {
+                var npcName = ItemSourceTools.NpcName(visit.Npc);
+                var here = visit.Lines.Select(i => lines[i]).ToList();
+                try { await ShopVisit.GoTo(visit.Npc, config.AllowGameNavigation, steps, ct).ConfigureAwait(false); }
+                catch (ToolException e)
+                {
+                    foreach (var l in here) l.Left = e.Message;
+                    steps.Add($"Could not get to {npcName}: {e.Message}");
+                    continue;
+                }
+                var stop = false;
+                foreach (var group in here.GroupBy(l => Access(data, l, visit.Npc).Window))
+                {
+                    var access = Access(data, group.First(), visit.Npc);
+                    var matched = new List<string>();
+                    IShopWindow window;
+                    try { window = await ShopVisit.Open(access, npcName, path, matched, steps, ct).ConfigureAwait(false); }
+                    catch (ToolException e)
+                    {
+                        foreach (var l in group) l.Left = e.Message;
+                        await CloseQuietly(args, ct).ConfigureAwait(false);
+                        continue;
+                    }
+                    try
+                    {
+                        if (path.FirstOrDefault(p => !matched.Contains(p, StringComparer.OrdinalIgnoreCase)) is { } unmatched)
+                            throw new ToolException($"menu_option \"{unmatched}\" matched no menu entry (the shop that opened was found another way), " +
+                                                    "so nothing was bought. get_menu after talking to the vendor shows the entries.");
+                        foreach (var line in group)
+                        {
+                            try { line.Bought = await BuyLine(window, line, approval, upTo, npcName, steps, ct).ConfigureAwait(false); }
+                            catch (ToolException e) when (!single)
+                            {
+                                line.Left = e.Message;
+                                steps.Add($"{line.Name}: {e.Message}");
+                                if (await Game.Run(Items.FreeBagSlots).ConfigureAwait(false) == 0) { stop = true; break; }
+                            }
+                        }
+                        try { await ShopVisit.Close(args.Caller, ct).ConfigureAwait(false); }
+                        catch (ToolException e) when (Buyback.Declined(e)) { shopLeftOpen = e.Message; }
+                    }
+                    catch
+                    {
+                        // A refused purchase or a declined question: don't leave the shop open (the character stays busy until it closes).
+                        await CloseQuietly(args, CancellationToken.None).ConfigureAwait(false);
+                        throw;
+                    }
+                    if (stop) break;
+                }
+                if (stop)
+                {
+                    foreach (var l in lines.Where(l => l.Active && l.Bought == 0)) l.Left ??= "Not bought: the bags are full.";
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            compat.ResumeClickers();
+        }
+        if (single)
+        {
+            var line = lines[0];
+            if (line.Left is { } problem) throw new ToolException(problem);
+            var now = await Game.Run(() => Items.CountReceived(line.ItemId)).ConfigureAwait(false);
+            return new
+            {
+                bought = line.Bought, requested = line.Need, item = line.Name, from = line.From,
+                paidWith = string.Join(" and ", line.Way!.CostIds.Select(Items.Name)), nowInBags = now, shopLeftOpen, steps,
+            };
+        }
+        if (lines.All(l => l.Bought == 0) && lines.Any(l => l.Left is not null && l.Way is not null))
+            throw new ToolException("Nothing was bought. " + string.Join(" ", lines.Where(l => l.Left is not null).Select(l => $"{l.Name}: {l.Left}")));
+        return Result(lines, visits.Count, shopLeftOpen, steps);
+    }
+
+    /// <summary>
+    /// One line, on the framework thread: the item (already learned unique items are left out), how many are still needed, the ways
+    /// to buy it and how to pay (<see cref="PaymentPlan.Decide"/>, with a standing approval's currency when it covers the item).
+    /// </summary>
+    private static Line Prepare(int index, Wanted w, string? payWithAll, ItemUseData.Data data, Approvals.Approval? approval, bool upTo)
+    {
+        var line = new Line(index, w.Query);
+        Item item;
+        try { item = Items.Resolve(w.Query); }
+        catch (ToolException e) { line.Left = e.Message; return line; }
+        line.ItemId = item.RowId;
+        line.Name = item.Name.ExtractText();
+        if (ShopUnlocks.AlreadyLearned(Svc.Unlocks.IsItemUnlockable(item), Svc.Unlocks.IsItemUnlocked(item), item.IsUnique))
+        {
+            line.Left = "It is already learned, so shops won't sell it again (and it isn't needed).";
+            return line;
+        }
+        var held = Items.CountReceived(item.RowId);
+        line.Need = ShoppingPlan.Need(w.Quantity, w.Own, held);
+        if (line.Need == 0)
+        {
+            line.Left = $"You already have {held}.";
+            return line;
+        }
+        line.Options = ShopOffers.For(item.RowId, data);
+        if (line.Options.Count == 0) return line;
+        var payWith = (w.PayWith ?? payWithAll) is { } p ? Items.ResolveAnyLanguage(p).RowId : (uint?)null;
+        uint? approved = approval is not null && approval.Covers(item.RowId) && line.Options.Any(o => o.CostIds.Contains(approval.CurrencyId))
+            ? approval.CurrencyId : null;
+        line.Decision = PaymentPlan.Decide(line.Options, line.Need, upTo, payWith, approved, Items.Name);
+        return line;
+    }
+
+    /// <summary>Leaves out the lines that would spend past what the player holds less their reserves (in list order).</summary>
+    private static void Fit(List<Line> lines, Configuration config, bool upTo, bool choosingLeftOut)
+    {
+        var (kept, skipped) = ShoppingPlan.Fit(Planned(lines), id => config.ShopReserves.GetValueOrDefault(id), upTo, Items.Name);
+        foreach (var k in kept) lines[k.Index].Need = k.Need;
+        foreach (var s in skipped) lines[s.Index].Left = s.Reason;
+        _ = choosingLeftOut;
+    }
+
+    private static List<PlannedLine> Planned(List<Line> lines) =>
+        lines.Where(l => l.Active).Select(l => new PlannedLine(l.Index, l.ItemId, l.Name, l.Need, l.Way!)).ToList();
+
+    /// <summary>How the NPC reaches the shop a line is bought in.</summary>
+    private static ShopAccess Access(ItemUseData.Data data, Line line, uint npc) =>
+        line.Way!.ShopIds.SelectMany(s => data.Catalog.AccessTo(s)).FirstOrDefault(a => a.Npc == npc)
+        ?? new ShopAccess(npc, 0, line.Way.ShopIds[0], [line.Way.ShopIds[0]]);
+
+    /// <summary>Buys one line in the open window: shows its page, checks the live price, then buys.</summary>
+    private static async Task<int> BuyLine(IShopWindow window, Line line, Approvals.Approval? approval, bool upTo, string npcName, List<string> steps,
+                                           CancellationToken ct)
+    {
+        var way = line.Way!;
+        if (window.PaysGil != way.PaysGil)
+            throw new ToolException(window.PaysGil ? $"A gil shop opened, not {way.Shop}." : $"{window.Name} opened, not a gil shop.");
+        await window.Show(line.ItemId, way.ShopIds, steps, ct).ConfigureAwait(false);
+        if (await Game.Run(() => ShopVisit.RowProblem(window, line.ItemId, way)).ConfigureAwait(false) is { } problem)
+            throw new ToolException($"{problem}; nothing was bought.");
+        var (before, slots, free) = await Game.Run(() => (Items.CountReceived(line.ItemId), Items.SlotsNeeded(line.ItemId, line.Need), Items.FreeBagSlots())).ConfigureAwait(false);
+        if (slots > free) throw new ToolException($"{line.Need}x {line.Name} needs {slots} free bag slots; only {free} are free.");
+        var bought = await ShopVisit.Buy(window, line.ItemId, line.Need, (int)way.Units, before, steps, ct, line.UsesApproval ? approval : null, upTo,
+                                         way.Kind == ShopKind.Exchange ? way.CostIds : null).ConfigureAwait(false);
+        line.From = npcName;
+        return bought;
+    }
+
+    private static async Task CloseQuietly(ToolArgs args, CancellationToken ct)
+    {
+        try { await ShopVisit.Close(args.Caller, ct).ConfigureAwait(false); }
+        catch (Exception e) { Svc.Log.Warning(e, "Closing the shop after a failed purchase failed"); }
+    }
+
+    private static object Result(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps) => new
+    {
+        items = lines.Select(l => new
+        {
+            item = l.Name,
+            wanted = l.Need > 0 ? l.Need : (int?)null,
+            bought = l.Bought,
+            paidWith = l.Way is { } w ? string.Join(" and ", w.CostIds.Select(Items.Name)) : null,
+            from = l.From,
+            notBought = l.Bought == 0 ? l.Left : null,
+            note = l.Bought > 0 && l.Bought < l.Need ? l.Left : null,
+        }).ToList(),
+        stops,
+        shopLeftOpen,
+        steps,
+    };
+
+    /// <summary>
+    /// A single item no shop in the game data sells: the player opens a shop that sells it (unless one is open), and the purchase goes
+    /// on there, asking in game with the price the window shows (gil only above the gil limit, or when the player set Ask).
+    /// </summary>
+    private static async Task<object?> BuyInOpenedShop(Configuration config, PluginCompat compat, ToolArgs args, Line line, ItemUseData.Data data,
+                                                       List<string> steps, CancellationToken ct)
+    {
+        if (await Game.Run(ShopWindows.Open).ConfigureAwait(false) is null)
+        {
+            PlayerGuide.Ask(Maps.PlayerGuidance.OpenShop(line.Name));
+            steps.Add($"Asked you to open the shop of a vendor that sells {line.Name}.");
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(TimeSpan.FromMinutes(10));
+            try
+            {
+                while (await Game.Run(ShopWindows.Open).ConfigureAwait(false) is null)
+                    await Task.Delay(500, wait.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new ToolException($"No shop was opened within 10 minutes, so nothing was bought. Ask the player to open a shop that sells {line.Name}, then try again.");
+            }
+            finally { PlayerGuide.Done(); }
+            steps.Add("You opened a shop.");
+        }
+        compat.PauseClickers();
+        try
+        {
+            var window = await Game.Run(ShopWindows.Open).ConfigureAwait(false) ?? throw new ToolException("The shop window closed.");
+            try
+            {
+                var costLine = window.PaysGil ? null : await Game.Run(() => ShopVisit.CostLine(window, line.ItemId)).ConfigureAwait(false);
+                if (costLine is not null) steps.Add(costLine);
+                var gil = window.PaysGil ? (long)(Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(line.ItemId)?.PriceMid ?? 0) * line.Need : 0;
+                if (args.MustAsk || !window.PaysGil || (config.AskAboveGil > 0 && gil > config.AskAboveGil))
+                {
+                    var details = new List<string>
+                    {
+                        $"Buy {line.Need}x {line.Name} in the shop that is open now.",
+                        window.PaysGil ? $"About {gil:N0} gil." : costLine ?? "This shop is not paid with gil: the price is shown in the shop window.",
+                    };
+                    steps.Add("Waiting for approval in game.");
+                    await Consent.Require($"Buy {line.Name}?", details, ConsentTimeout, ct).ConfigureAwait(false);
+                    steps.Add("Approved in game.");
+                }
+                await window.Show(line.ItemId, data.Index.ShopsSelling(line.ItemId), steps, ct).ConfigureAwait(false);
+                var before = await Game.Run(() => Items.CountReceived(line.ItemId)).ConfigureAwait(false);
+                var units = await Game.Run(() => (int)Math.Max(1u, data.Index.ShopsSelling(line.ItemId)
+                    .SelectMany(s => Svc.Data.GetExcelSheet<SpecialShop>().GetRow(s).Item).SelectMany(e => e.ReceiveItems)
+                    .Where(r => r.Item.RowId == line.ItemId).Select(r => r.ReceiveCount).DefaultIfEmpty(1u).Max())).ConfigureAwait(false);
+                var bought = await ShopVisit.Buy(window, line.ItemId, line.Need, window.PaysGil ? 1 : units, before, steps, ct).ConfigureAwait(false);
+                string? shopLeftOpen = null;
+                try { await ShopVisit.Close(args.Caller, ct).ConfigureAwait(false); }
+                catch (ToolException e) when (Buyback.Declined(e)) { shopLeftOpen = e.Message; }
+                var now = await Game.Run(() => Items.CountReceived(line.ItemId)).ConfigureAwait(false);
+                return new { bought, requested = line.Need, item = line.Name, from = "the shop you opened", nowInBags = now, shopLeftOpen, steps };
+            }
+            catch
+            {
+                await CloseQuietly(args, CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
+        }
+        finally
+        {
+            compat.ResumeClickers();
+        }
+    }
+}

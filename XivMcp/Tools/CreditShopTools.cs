@@ -167,10 +167,10 @@ internal static class CreditShopTools
             var state = await Game.Run(() =>
             {
                 if (GameWindows.Ready(Window)) return "open";
-                if (picked || ShopTools.MenuEntries(out var menu) is not { } entries) return null;
+                if (picked || Shopping.ShopUi.MenuEntries(out var menu) is not { } entries) return null;
                 var index = entries.FindIndex(e => e.Contains(shopName, StringComparison.OrdinalIgnoreCase));
                 if (index < 0) return "menu:" + string.Join(" | ", entries);
-                ShopTools.FireMenu(menu, index);
+                Shopping.ShopUi.FireMenu(menu, index);
                 return "picked";
             }).ConfigureAwait(false);
             if (state == "open") { steps.Add("Company Credit Exchange open."); await Task.Delay(400, ct).ConfigureAwait(false); return; }
@@ -267,10 +267,10 @@ internal static class CreditShopTools
         await Task.Delay(300, ct).ConfigureAwait(false);
         await Game.Run(() =>
         {
-            if (ShopTools.MenuEntries(out var menu) is { } entries && menu != 0)
+            if (Shopping.ShopUi.MenuEntries(out var menu) is { } entries && menu != 0)
             {
                 var quit = entries.FindIndex(e => e.StartsWith("Nothing", StringComparison.OrdinalIgnoreCase) || e.StartsWith("Cancel", StringComparison.OrdinalIgnoreCase));
-                if (quit >= 0) ShopTools.FireMenu(menu, quit);
+                if (quit >= 0) Shopping.ShopUi.FireMenu(menu, quit);
                 else unsafe { ((AtkUnitBase*)menu)->Close(true); }
             }
             return true;

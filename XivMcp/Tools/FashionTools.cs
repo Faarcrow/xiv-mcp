@@ -677,7 +677,7 @@ internal static class FashionTools
                 if (RetainerUi.Ready("SelectYesno")) { FireYes(); return true; }
                 if (RetainerUi.Ready("SelectString"))
                 {
-                    var entries = ShopTools.MenuEntries(out _);
+                    var entries = Shopping.ShopUi.MenuEntries(out _);
                     RetainerUi.SelectMenuIndex(!chose ? 1 : Math.Max(0, (entries?.Count ?? 1) - 1)); // present, or leave afterwards
                     chose = true;
                     return true;

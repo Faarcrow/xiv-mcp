@@ -40,14 +40,20 @@ internal static class Consent
         /// <summary>Offer "Always allow" (sets the capabilities to Allow for that plugin; critical ones excluded).</summary>
         public bool OfferAlways { get; init; }
 
-        /// <summary>Options the player picks one of before approving (e.g. how to pay); null for a plain yes or no.</summary>
-        public IReadOnlyList<string>? Choices { get; init; }
+        /// <summary>Questions the player answers before approving, one option each (how to pay for each item); empty for a plain yes or no.</summary>
+        public IReadOnlyList<Choice> Choices { get; init; } = [];
 
-        /// <summary>The option the player picked, -1 while none is.</summary>
-        public int Chosen { get; set; } = -1;
+        /// <summary>The option picked per question, -1 while none is.</summary>
+        public int[] Chosen { get; set; } = [];
+
+        /// <summary>Every question has an answer (or there are none).</summary>
+        public bool AllChosen => Choices.Count == 0 || (Chosen.Length == Choices.Count && Chosen.All(c => c >= 0));
 
         internal TaskCompletionSource<ApprovalDecision> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
+
+    /// <summary>One question of a request: its label and the options to pick one from.</summary>
+    public sealed record Choice(string Label, IReadOnlyList<string> Options);
 
     private static readonly List<Request> Pending = [];
     private static readonly Lock Sync = new();
@@ -92,16 +98,16 @@ internal static class Consent
     }
 
     /// <summary>
-    /// Shows the request with <paramref name="choices"/> in game; the player picks one and approves. Returns the index picked. Throws if
-    /// the player declines or does not answer in time.
+    /// Shows the request with <paramref name="choices"/> in game; the player answers each and approves. Returns the option picked per
+    /// question (none for a request without questions). Throws if the player declines or does not answer in time.
     /// </summary>
-    public static async Task<int> Choose(string title, IReadOnlyList<string> details, IReadOnlyList<string> choices, TimeSpan timeout, CancellationToken ct)
+    public static async Task<int[]> Choose(string title, IReadOnlyList<string> details, IReadOnlyList<Choice> choices, TimeSpan timeout, CancellationToken ct)
     {
-        var request = new Request(title, details) { Deadline = DateTime.UtcNow + timeout, Choices = choices };
+        var request = new Request(title, details) { Deadline = DateTime.UtcNow + timeout, Choices = choices, Chosen = choices.Select(_ => -1).ToArray() };
         var answer = await Ask(request, timeout, ct).ConfigureAwait(false);
-        if (answer != ApprovalDecision.Denied && request.Chosen >= 0 && request.Chosen < choices.Count)
+        if (answer != ApprovalDecision.Denied && request.AllChosen)
         {
-            Svc.Log.Information($"[MCP] Player picked: {choices[request.Chosen]}");
+            for (var i = 0; i < choices.Count; i++) Svc.Log.Information($"[MCP] Player picked for {choices[i].Label}: {choices[i].Options[request.Chosen[i]]}");
             return request.Chosen;
         }
         throw new ToolException(DateTime.UtcNow >= request.Deadline

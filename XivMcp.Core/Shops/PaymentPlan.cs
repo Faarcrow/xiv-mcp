@@ -7,15 +7,23 @@ namespace XivMcp.Shops;
 /// <summary>What one trade costs of one thing (an item or a currency), and how much of it the player holds.</summary>
 public readonly record struct PaymentCost(uint ItemId, uint Amount, long Held);
 
+/// <summary>The kind of shop a way to pay goes through: a gil shop, an exchange (SpecialShop) or a Grand Company seal exchange.</summary>
+public enum ShopKind : byte { Gil, Exchange, GrandCompany }
+
 /// <summary>
-/// One way to buy an item at an exchange: what a trade costs and gives, the exchanges (SpecialShop ids) that offer it this way (several
-/// when they share a name and price), the NPCs that open them, and the quest still needed, if any.
+/// One way to buy an item: what a trade costs and gives, the shops (row ids) that offer it this way (several when they ask the same),
+/// the NPCs that open them, and why it can't be used yet (a quest, rank or event), if so.
 /// </summary>
 public sealed record PaymentOption(string Shop, IReadOnlyList<uint> ShopIds, uint Units, IReadOnlyList<PaymentCost> Costs,
-                                   IReadOnlyList<uint> Npcs, uint MissingQuest = 0)
+                                   IReadOnlyList<uint> Npcs, string? Locked = null, ShopKind Kind = ShopKind.Exchange)
 {
+    public const uint Gil = 1;
+
     /// <summary>The cost item ids, which tell two ways of paying apart.</summary>
     public IReadOnlyList<uint> CostIds => Costs.Select(c => c.ItemId).ToList();
+
+    /// <summary>Paid with gil alone.</summary>
+    public bool PaysGil => Costs.Count == 1 && Costs[0].ItemId == Gil;
 
     /// <summary>Trades needed for <paramref name="quantity"/> items.</summary>
     public long Trades(int quantity) => (long)Math.Ceiling(quantity / (double)Math.Max(1u, Units));
@@ -29,47 +37,51 @@ public enum PaymentDecisionKind { Refuse, One, Choose }
 /// <summary>What buy_item does about paying: refuse (with why), go with one way, or let the player choose among several.</summary>
 public sealed record PaymentDecision(PaymentDecisionKind Kind, IReadOnlyList<PaymentOption> Options, string? Problem = null);
 
-/// <summary>Deciding how to pay for an exchange item before travelling to a vendor.</summary>
+/// <summary>Deciding how to pay for an item before travelling to a vendor.</summary>
 public static class PaymentPlan
 {
     /// <summary>
     /// Options with the same costs are one way of paying, wherever they are sold: the player chooses what to pay with, not the shop
-    /// (the Itinerant Moogle's two "Newest" exchanges; a scrip item on a city exchange page and in a shop elsewhere). Options whose
-    /// exchange still needs a quest stay apart from open ones, so a group never sends the player to a shop that won't sell yet. The
-    /// first option's order is kept; the shop names are joined.
+    /// (the Itinerant Moogle's two "Newest" exchanges; a scrip item on a city exchange page and in a shop elsewhere; one price at
+    /// every gil merchant). Options that can't be used yet stay apart from open ones, so a group never sends the player to a shop that
+    /// won't sell yet. The first option's order is kept; the shop names are joined (at most three, then "and N more").
     /// </summary>
     public static List<PaymentOption> Group(IEnumerable<PaymentOption> options)
     {
-        var groups = new List<PaymentOption>();
+        var groups = new List<(PaymentOption Option, List<string> Names)>();
         foreach (var option in options)
         {
-            var same = groups.FindIndex(g => g.Units == option.Units && SameCosts(g.Costs, option.Costs) &&
-                                             (g.MissingQuest == 0) == (option.MissingQuest == 0));
-            if (same < 0) { groups.Add(option); continue; }
-            var g = groups[same];
-            groups[same] = g with
+            var same = groups.FindIndex(g => g.Option.Kind == option.Kind && g.Option.Units == option.Units && SameCosts(g.Option.Costs, option.Costs) &&
+                                             (g.Option.Locked is null) == (option.Locked is null));
+            if (same < 0) { groups.Add((option, [option.Shop])); continue; }
+            var (g, names) = groups[same];
+            if (!names.Contains(option.Shop)) names.Add(option.Shop);
+            groups[same] = (g with
             {
-                Shop = g.Shop.Split(" or ").Contains(option.Shop) ? g.Shop : $"{g.Shop} or {option.Shop}",
                 ShopIds = g.ShopIds.Concat(option.ShopIds).Distinct().ToList(),
                 Npcs = g.Npcs.Concat(option.Npcs).Distinct().ToList(),
-            };
+            }, names);
         }
-        return groups;
+        return groups.Select(g => g.Option with { Shop = JoinNames(g.Names) }).ToList();
     }
+
+    private static string JoinNames(List<string> names) =>
+        names.Count <= 3 ? string.Join(" or ", names) : $"{string.Join(", ", names.Take(3))} and {names.Count - 3} more";
 
     private static bool SameCosts(IReadOnlyList<PaymentCost> a, IReadOnlyList<PaymentCost> b) =>
         a.Count == b.Count && a.All(x => b.Any(y => y.ItemId == x.ItemId && y.Amount == x.Amount));
 
     /// <summary>
-    /// The ways the player can pay for <paramref name="quantity"/> (with <paramref name="upTo"/>, for at least one trade): only exchanges
-    /// some NPC opens and whose quest is done, only those taking <paramref name="payWith"/> and the approval's currency when given. None:
-    /// refuse, saying what each way costs and what the player holds.
+    /// The ways the player can pay for <paramref name="quantity"/> (with <paramref name="upTo"/>, for at least one trade): only shops
+    /// some NPC opens and that can be used now, only those taking <paramref name="payWith"/> and the approval's currency when given.
+    /// Without either, gil wins when a gil shop sells it (gil purchases need no choice). None: refuse, saying what each way costs and
+    /// what the player holds.
     /// </summary>
     public static PaymentDecision Decide(IReadOnlyList<PaymentOption> options, int quantity, bool upTo, uint? payWith, uint? approvalCurrency,
                                          Func<uint, string> name)
     {
         var reachable = options.Where(o => o.Npcs.Count > 0).ToList();
-        var open = reachable.Where(o => o.MissingQuest == 0).ToList();
+        var open = reachable.Where(o => o.Locked is null).ToList();
         var candidates = open;
         if (payWith is { } pay) candidates = candidates.Where(o => o.CostIds.Contains(pay)).ToList();
         if (approvalCurrency is { } currency) candidates = candidates.Where(o => o.CostIds.Contains(currency)).ToList();
@@ -77,12 +89,12 @@ public static class PaymentPlan
         if (candidates.Count == 0)
         {
             var why = payWith is { } p && open.All(o => !o.CostIds.Contains(p))
-                ? $"No exchange sells it for {name(p)}."
+                ? $"No shop sells it for {name(p)}."
                 : approvalCurrency is { } c && open.All(o => !o.CostIds.Contains(c))
-                    ? $"No exchange sells it for {name(c)}, the approval's currency."
+                    ? $"No shop sells it for {name(c)}, the approval's currency."
                     : open.Count == 0 && reachable.Count > 0
-                        ? "The exchanges that sell it need a quest first."
-                        : "No exchange that an NPC opens sells it.";
+                        ? "The shops that sell it can't be used yet."
+                        : "No shop that an NPC opens sells it.";
             return new PaymentDecision(PaymentDecisionKind.Refuse, [], Explain(why, reachable, quantity, name));
         }
 
@@ -90,13 +102,15 @@ public static class PaymentPlan
         if (affordable.Count == 0)
             return new PaymentDecision(PaymentDecisionKind.Refuse, [],
                 Explain(upTo ? "You do not have enough for even one trade." : $"You do not have enough for {quantity}.", candidates, quantity, name));
+        if (payWith is null && approvalCurrency is null && affordable.FirstOrDefault(o => o.PaysGil) is { } gil)
+            return new PaymentDecision(PaymentDecisionKind.One, [gil]);
         // A standing approval already says how the player pays: no choice to make.
         return affordable.Count == 1 || approvalCurrency is not null
             ? new PaymentDecision(PaymentDecisionKind.One, [affordable[0]])
             : new PaymentDecision(PaymentDecisionKind.Choose, affordable);
     }
 
-    /// <summary>"1 Irregular Tomestone of Mendacity (you have 48)", for every cost of one trade, and the total for the quantity.</summary>
+    /// <summary>"3 Irregular Tomestone of Mendacity (you have 48): Past Irregular Tomestone Exchange, 10 per trade", for the quantity.</summary>
     public static string Describe(PaymentOption o, int quantity, Func<uint, string> name)
     {
         var trades = o.Trades(quantity);
@@ -107,5 +121,5 @@ public static class PaymentPlan
 
     private static string Explain(string why, IReadOnlyList<PaymentOption> options, int quantity, Func<uint, string> name) =>
         options.Count == 0 ? why : why + " Ways to pay: " + string.Join("; ", options.Select(o =>
-            Describe(o, quantity, name) + (o.MissingQuest != 0 ? " (needs a quest first)" : ""))) + ".";
+            Describe(o, quantity, name) + (o.Locked is { } locked ? $" ({locked})" : ""))) + ".";
 }

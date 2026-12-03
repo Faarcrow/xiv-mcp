@@ -69,7 +69,7 @@ internal static class CollectableTools
                 if (npc is null)
                 {
                     if (!config.AllowGameNavigation) throw new ToolException("No Collectable Appraiser nearby and 'Game & navigation' is off; go to one first.");
-                    var spot = await Game.Run(() => AppraiserSpot(args.UInt("npc"), plan.Npcs)).ConfigureAwait(false);
+                    var spot = await AppraiserSpot(args.UInt("npc"), plan.Npcs, ct).ConfigureAwait(false);
                     if (spot is not null) await NavigationTools.GoToNpc(spot, steps, ct).ConfigureAwait(false);
                     else await AskForAppraiser(plan.Npcs, steps, ct).ConfigureAwait(false);
                     npc = await Game.Run(() => NearbyAppraiser(plan.Npcs)).ConfigureAwait(false) ?? throw new ToolException("Arrived, but no appraiser is in reach.");
@@ -258,24 +258,17 @@ internal static class CollectableTools
         steps.Add("You are at a Collectable Appraiser.");
     }
 
-    /// <summary>Where an appraiser stands (Item Vendor Location knows NPC positions): the requested one, else the current zone's, else any.</summary>
-    private static NavigationTools.NpcSpot? AppraiserSpot(uint? wanted, HashSet<uint> npcs)
+    /// <summary>
+    /// Where to find an appraiser: the requested one, else the nearest (<see cref="XivMcp.Shopping.ShopVisit.Rank"/>), as a spot
+    /// MappingTheRealm finds by id; without MappingTheRealm, one the game data places (shown the way). Null when neither works.
+    /// </summary>
+    private static async Task<NavigationTools.NpcSpot?> AppraiserSpot(uint? wanted, HashSet<uint> npcs, CancellationToken ct)
     {
-        if (!ShopTools.ItemVendorLocationLoaded) return null;
-        var here = Svc.ClientState.TerritoryType;
-        NavigationTools.NpcSpot? fallback = null;
-        foreach (var id in wanted is { } w ? [w] : npcs.ToArray())
-        {
-            (uint, (float, float))? loc = null;
-            try { loc = Svc.PluginInterface.GetIpcSubscriber<uint, (uint, (float, float))?>("ItemVendorLocation.GetVendorLocation").InvokeFunc(id); }
-            catch { /* unknown */ }
-            if (loc is not { Item1: not 0 } l) continue;
-            var spot = NavigationTools.FindNpc(id, l.Item1, l.Item2.Item1, l.Item2.Item2);
-            if (spot is null) continue;
-            if (spot.Territory == here) return spot;
-            fallback ??= spot;
-        }
-        return fallback;
+        var order = wanted is { } w ? [w] : await XivMcp.Shopping.ShopVisit.Rank(npcs, ct).ConfigureAwait(false);
+        if (order.Count == 0) return null;
+        if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
+            return new NavigationTools.NpcSpot(order[0], ItemSourceTools.NpcName(order[0]), 0, 0, default, false);
+        return order.Select(id => TriadData.Locate(id, ItemSourceTools.NpcName(id))).FirstOrDefault(s => s is not null);
     }
 
     // ------------------------------------------------------------------ the window
@@ -307,11 +300,11 @@ internal static class CollectableTools
                 if (DateTime.UtcNow - lastAction < TimeSpan.FromMilliseconds(800)) return null;
                 if (RetainerUi.Ready("Talk")) { RetainerUi.ClickTalk(); return "talk"; }
                 // Some appraisers show a menu first: pick the collectables entry.
-                if (ShopTools.MenuEntries(out var menu) is { } entries)
+                if (Shopping.ShopUi.MenuEntries(out var menu) is { } entries)
                 {
                     var i = entries.FindIndex(e => e.Contains("ollectable", StringComparison.OrdinalIgnoreCase) || e.Contains("Trade", StringComparison.OrdinalIgnoreCase));
                     if (i < 0) throw new ToolException($"Unexpected menu: {string.Join(" | ", entries)}");
-                    ShopTools.FireMenu(menu, i);
+                    Shopping.ShopUi.FireMenu(menu, i);
                     return "menu";
                 }
                 return null;

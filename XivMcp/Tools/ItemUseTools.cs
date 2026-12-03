@@ -76,7 +76,7 @@ internal static class ItemUseTools
                 }
 
                 // Exchanges some NPC opens first: those without one are mostly old or unused rows.
-                uses = uses.OrderBy(u => u.Kind == ItemUseKind.Exchange && !data.ShopNpcs.ContainsKey(u.Source) ? 1 : 0).ToList();
+                uses = uses.OrderBy(u => u.Kind == ItemUseKind.Exchange && data.Catalog.NpcsOf(u.Source).Count == 0 ? 1 : 0).ToList();
                 var groups = ItemUsePages.Page(uses, kinds, limit, offset);
                 return await Game.Run(() => (object?)new
                 {
@@ -160,7 +160,7 @@ internal static class ItemUseTools
         var shop = Svc.Data.GetExcelSheet<SpecialShop>().GetRow(u.Source);
         var entry = shop.Item[(int)u.Index];
         var quest = entry.Quest.RowId != 0 ? entry.Quest.RowId : shop.Quest.RowId;
-        var npcs = data.ShopNpcs.GetValueOrDefault(shop.RowId) ?? [];
+        var npcs = data.Catalog.NpcsOf(shop.RowId);
         return new
         {
             shop = shop.Name.ExtractText() is { Length: > 0 } n ? n : null,
@@ -179,9 +179,9 @@ internal static class ItemUseTools
                     minCollectability = c.CollectabilityCost > 0 ? c.CollectabilityCost : (ushort?)null,
                 };
             }).ToList(),
-            npcs = npcs.Length > 0 ? npcs.Take(3).Select(id => new { npc = ItemSourceTools.NpcName(id), npcId = id }).ToList() : null,
-            npcsLeftOut = npcs.Length > 3 ? npcs.Length - 3 : (int?)null,
-            npcNote = npcs.Length == 0 ? "No NPC that opens this exchange was found in the game data." : null,
+            npcs = npcs.Count > 0 ? npcs.Take(3).Select(id => new { npc = ItemSourceTools.NpcName(id), npcId = id }).ToList() : null,
+            npcsLeftOut = npcs.Count > 3 ? npcs.Count - 3 : (int?)null,
+            npcNote = npcs.Count == 0 ? "No NPC that opens this exchange was found in the game data." : null,
             needsQuest = quest != 0 ? new { id = quest, name = QuestName(quest), done = QuestDone(quest), repeatable = Repeatable(quest) } : null,
             needsAchievement = entry.AchievementUnlock.RowId != 0 ? Excel.Ref(entry.AchievementUnlock) : null,
         };
