@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Memory;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -648,10 +649,13 @@ internal static class ShopTools
             // Confirm dialogs and wait for the items to arrive.
             var deadline = DateTime.UtcNow.AddSeconds(8);
             var arrived = false;
+            var handedIn = 0;
             while (DateTime.UtcNow < deadline)
             {
                 await Task.Delay(250, ct).ConfigureAwait(false);
-                var (warning, now) = await Game.Run(() => (ConfirmDialogs(), Items.CountReceived(itemId))).ConfigureAwait(false);
+                var (warning, now, filled) = await Game.Run(() => (ConfirmDialogs(), Items.CountReceived(itemId), HandInRequest(handedIn))).ConfigureAwait(false);
+                if (filled > handedIn) steps.Add($"Put the payment into slot {filled} of the item request window.");
+                handedIn = filled;
                 if (warning is not null && !warned)
                 {
                     warned = true;
@@ -675,6 +679,7 @@ internal static class ShopTools
                     break;
                 }
             }
+            if (!arrived) await Game.Run(CancelRequest).ConfigureAwait(false);
             if (!arrived && ++failures >= 2)
                 throw new ToolException($"The purchase didn't go through (bought {have - before} of {quantity}). The shop may have refused (stock, rank or currency).");
             await Task.Delay(Random.Shared.Next(400, 700), ct).ConfigureAwait(false);
@@ -728,6 +733,35 @@ internal static class ShopTools
             return null;
         }
         return "No shop window is open.";
+    }
+
+    /// <summary>
+    /// An exchange paid with items can ask for them in the game's item request window ("Item Request") instead of a confirmation: each
+    /// requested item is put into its slot, as clicking the slot and then the item does, and then Trade is pressed. Returns how many
+    /// slots are filled. Framework thread.
+    /// </summary>
+    private static unsafe int HandInRequest(int filled)
+    {
+        var request = (AddonRequest*)Addon("Request");
+        if (request == null || !request->AtkUnitBase.IsVisible || !request->AtkUnitBase.IsReady) return filled;
+        var trade = AgentNpcTrade.Instance();
+        if (trade == null || !trade->IsAgentActive()) return filled;
+        if (request->HandOverButton != null && request->HandOverButton->IsEnabled)
+        {
+            VentureTools.Click(&request->AtkUnitBase, request->HandOverButton);
+            return filled;
+        }
+        if (trade->SelectedTurnInSlot >= 0 || RetainerUi.Ready("ContextIconMenu")) return filled; // a slot's item list is still up
+        if (filled >= UIState.Instance()->NpcTrade.Requests.Count) return filled;
+        return RankUpHandIn.Fill(trade, filled) ? filled + 1 : filled;
+    }
+
+    /// <summary>Cancels an item request window a purchase left open (the payment was not there). Framework thread.</summary>
+    private static unsafe bool CancelRequest()
+    {
+        var request = (AddonRequest*)Addon("Request");
+        if (request == null || !request->AtkUnitBase.IsVisible || request->CancelButton == null) return false;
+        return VentureTools.Click(&request->AtkUnitBase, request->CancelButton);
     }
 
     /// <summary>

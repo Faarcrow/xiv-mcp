@@ -109,9 +109,10 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
 
     /// <summary>
     /// Picks the request's slot, then of the copies the game offers for it the one with the highest collectability
-    /// (<see cref="HandOverPlanner.BestOption"/>), as clicking the slot and the item does.
+    /// (<see cref="HandOverPlanner.BestOption"/>), as clicking the slot and the item does. Also used by buy_item for exchanges
+    /// paid with items, which ask for them in the same window.
     /// </summary>
-    private static unsafe bool Fill(AgentNpcTrade* trade, int index)
+    internal static unsafe bool Fill(AgentNpcTrade* trade, int index)
     {
         var result = new AtkValue();
         var values = stackalloc AtkValue[4];
