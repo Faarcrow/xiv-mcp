@@ -360,9 +360,10 @@ internal sealed partial class ConfigWindow : Window
         ImGui.TextColored(Muted, config.AskAboveGil == 0 ? "0: gil purchases never ask." : $"Gil purchases above {config.AskAboveGil:N0} gil ask first.");
     }
 
-    private string reserveCurrency = "";
+    private uint reserveCurrency;
     private int reserveAmount;
-    private string? reserveProblem;
+    private string reserveFilter = "";
+    private List<Shops.ReserveChoice>? reserveChoices; // read when the picker opens
 
     /// <summary>How much of a currency buy_item always leaves you (per currency, set only here).</summary>
     private void DrawReserves()
@@ -393,25 +394,53 @@ internal sealed partial class ConfigWindow : Window
             }
         }
         ImGui.SetNextItemWidth(Math.Min(220 * Ui.Scale, ImGui.GetContentRegionAvail().X));
-        ImGui.InputTextWithHint("##reserve-currency", "Currency name or id, e.g. Allagan Tomestone of Poetics", ref reserveCurrency, 80);
+        using (var combo = ImRaii.Combo("##reserve-currency", reserveCurrency == 0 ? "Pick a currency you hold" : Items.Name(reserveCurrency)))
+        {
+            if (combo) DrawReserveChoices(config);
+            else
+            {
+                reserveChoices = null; // held amounts change: read them again next time
+                reserveFilter = "";
+            }
+        }
         ImGui.SameLine();
         ImGui.SetNextItemWidth(Math.Min(120 * Ui.Scale, ImGui.GetContentRegionAvail().X));
         ImGui.InputInt("##reserve-amount", ref reserveAmount, 100, 1000);
         ImGui.SameLine();
-        if (ImGui.SmallButton("Keep it") && reserveCurrency.Trim().Length > 0)
+        using (ImRaii.Disabled(reserveCurrency == 0))
         {
-            try
+            if (ImGui.SmallButton("Keep it"))
             {
-                var item = Items.Resolve(reserveCurrency.Trim());
-                config.ShopReserves[item.RowId] = Math.Max(0, reserveAmount);
+                config.ShopReserves[reserveCurrency] = Math.Max(0, reserveAmount);
                 config.Save();
-                reserveCurrency = "";
+                reserveCurrency = 0;
                 reserveAmount = 0;
-                reserveProblem = null;
             }
-            catch (Mcp.ToolException ex) { reserveProblem = ex.Message; }
         }
-        if (reserveProblem is not null) ImGui.TextColored(Muted, reserveProblem);
+    }
+
+    /// <summary>The picker's list: what shops take as payment that you hold now, filtered by what you type.</summary>
+    private void DrawReserveChoices(Configuration config)
+    {
+        if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##reserve-filter", "Type to filter", ref reserveFilter, 64);
+        if (reserveChoices is null)
+        {
+            var built = ItemUseData.Get(System.Threading.CancellationToken.None);
+            if (!built.IsCompletedSuccessfully)
+            {
+                ImGui.TextColored(Muted, "Reading the shops…");
+                return;
+            }
+            reserveChoices = Svc.ClientState.IsLoggedIn ? Shopping.ShopOffers.Payments(built.Result) : [];
+        }
+        var shown = Shops.ReserveChoices.Filter(reserveChoices, reserveFilter, config.ShopReserves.Keys);
+        if (shown.Count == 0)
+            ImGui.TextColored(Muted, !Svc.ClientState.IsLoggedIn ? "Log in to see what you hold." : reserveFilter.Trim().Length > 0 ? "No currency you hold matches." : "Nothing left to pick.");
+        foreach (var choice in shown)
+            if (ImGui.Selectable($"{choice.Name}  ({choice.Held:N0})##{choice.Id}", choice.Id == reserveCurrency))
+                reserveCurrency = choice.Id;
     }
 
     /// <summary>The market value of sold items above which XIV MCP asks before it closes the shop or dismisses the retainer holding their buyback.</summary>

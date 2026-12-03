@@ -79,6 +79,18 @@ internal static class ShopOffers
         return PaymentPlan.Group(options);
     }
 
+    /// <summary>
+    /// Everything a shop NPC takes as payment, with what the player holds of it: gil, the Grand Company seals and every exchange's
+    /// costs (tomestones, scrips, items). Framework thread (scrips are mapped by the running game).
+    /// </summary>
+    public static List<ReserveChoice> Payments(ItemUseData.Data data)
+    {
+        var ids = new HashSet<uint> { PaymentOption.Gil, 20, 21, 22 };
+        foreach (var (type, id) in data.Catalog.ExchangeCosts)
+            if (ItemUseData.CostItem(type, id, data) is var item and not 0) ids.Add(item);
+        return ids.Select(id => new ReserveChoice(id, Items.Name(id), Held(id, false, 0))).ToList();
+    }
+
     /// <summary>How much of a cost the player holds: gil, a currency, or the item in the bags and armoury chest.</summary>
     public static unsafe long Held(uint id, bool hq, ushort minCollectability)
     {

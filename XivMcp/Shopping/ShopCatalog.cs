@@ -34,6 +34,10 @@ internal sealed class ShopCatalog
     private readonly Dictionary<uint, List<ShopAccess>> access = new();
     private readonly Dictionary<uint, List<GilSale>> gil = new();
     private readonly Dictionary<uint, List<SealSale>> seals = new();
+    private readonly HashSet<(byte CostType, uint CostId)> exchangeCosts = [];
+
+    /// <summary>What the exchanges NPCs open take as payment, as the data writes it (see <see cref="ItemUseData.CostItem"/>).</summary>
+    public IReadOnlyCollection<(byte CostType, uint CostId)> ExchangeCosts => exchangeCosts;
 
     public IReadOnlyList<ShopAccess> AccessTo(uint shop) => access.GetValueOrDefault(shop) ?? [];
 
@@ -53,6 +57,13 @@ internal sealed class ShopCatalog
     {
         var catalog = new ShopCatalog();
         catalog.ReadAccess();
+        var specials = Svc.Data.GetExcelSheet<SpecialShop>();
+        foreach (var shop in catalog.access.Keys.Where(k => KindOf(k) == ExchangeKind))
+            if (specials.GetRowOrDefault(shop) is { } row)
+                foreach (var entry in row.Item)
+                    foreach (var cost in entry.ItemCosts)
+                        if (cost.ItemCost.RowId != 0 && (cost.CurrencyCost != 0 || cost.CollectabilityCost != 0))
+                            catalog.exchangeCosts.Add((cost.CostType, cost.ItemCost.RowId));
         foreach (var rows in Svc.Data.GetSubrowExcelSheet<GilShopItem>())
             foreach (var row in rows)
                 if (row.Item.RowId != 0)
