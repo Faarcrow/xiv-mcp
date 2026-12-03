@@ -12,8 +12,9 @@ namespace XivMcp.Shopping;
 /// <summary>
 /// Every way to buy an item, from the shop catalog: gil shops, exchanges (paid with currencies or items) and the player's own Grand
 /// Company seal exchange, with what one trade costs, what the player holds, the NPCs that open the shop and why a way can't be used
-/// yet (a quest, achievement, event or rank). Shops no NPC opens (retired ones, Island Sanctuary's) are left out. Framework thread,
-/// logged in.
+/// yet (a quest, achievement or rank). Shops no NPC opens (retired ones, Island Sanctuary's) are left out. A shop's festival is not
+/// a lock: the Itinerant Moogle's "Newest" exchange (festival 88 in the data) sold Astronomy II on 2026-12-03 with festivals 257, 147,
+/// 256 and 120 active. Framework thread, logged in.
 /// </summary>
 internal static class ShopOffers
 {
@@ -34,7 +35,7 @@ internal static class ShopOffers
                 if (npcs.Count == 0) continue;
                 var shop = shops.GetRowOrDefault(sale.Shop);
                 var locked = QuestLock(sale.Quests) ?? AchievementLock(sale.Achievement)
-                             ?? (shop is { } g ? QuestLock([g.Quest.RowId]) ?? FestivalLock(g.FestivalId, g.FestivalPhase) : null);
+                             ?? (shop is { } g ? QuestLock([g.Quest.RowId]) : null);
                 options.Add(new PaymentOption(shop?.Name.ExtractText().Trim() is { Length: > 0 } n ? n : "a merchant", [sale.Shop], 1,
                                               [new PaymentCost(PaymentOption.Gil, Math.Max(1u, item.PriceMid), gil)], npcs, locked, ShopKind.Gil));
             }
@@ -59,8 +60,7 @@ internal static class ShopOffers
                     costs.Add(new PaymentCost(id, Math.Max(1u, cost.CurrencyCost), Held(id, ItemUses.ExchangeCosts.IsHq(cost.CostType), cost.CollectabilityCost)));
                 }
                 if (costs.Count == 0) continue;
-                var locked = QuestLock([entry.Quest.RowId, shop.Quest.RowId]) ?? AchievementLock(entry.AchievementUnlock.RowId)
-                             ?? FestivalLock((ushort)shop.RequiredFestival.RowId, shop.RequiredFestivalPhase);
+                var locked = QuestLock([entry.Quest.RowId, shop.Quest.RowId]) ?? AchievementLock(entry.AchievementUnlock.RowId);
                 options.Add(new PaymentOption(shop.Name.ExtractText().Trim() is { Length: > 0 } n ? n : $"{Items.Name(costs[0].ItemId)} exchange", [shopId], units, costs,
                                               npcs, locked));
             }
@@ -105,16 +105,5 @@ internal static class ShopOffers
         var a = FFXIVClientStructs.FFXIV.Client.Game.UI.Achievement.Instance();
         if (a == null || !a->IsLoaded() || a->IsComplete((int)achievement)) return null;
         return $"needs the achievement \"{Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Achievement>().GetRowOrDefault(achievement)?.Name.ExtractText() ?? $"#{achievement}"}\"";
-    }
-
-    /// <summary>A shop that only sells during an event (and phase) that is not on now.</summary>
-    private static unsafe string? FestivalLock(ushort festival, ushort phase)
-    {
-        if (festival == 0) return null;
-        var main = GameMain.Instance();
-        if (main == null) return null;
-        foreach (var active in main->ActiveFestivals)
-            if (active.Id == festival && (phase == 0 || active.Phase == phase)) return null;
-        return "only sold during a seasonal event that is not on now";
     }
 }
