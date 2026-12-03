@@ -20,6 +20,15 @@ public class ExchangeRowsTests
     }
 
     [Fact]
+    public void The_chosen_way_to_pay_picks_its_row_even_when_another_comes_first()
+    {
+        // The Newest exchange: Astronomy II first, Astronomy I second; the player chose Astronomy I.
+        var rows = new[] { new ExchangeRow(0, [new(51751, 1, 10)]), new ExchangeRow(1, [new(51750, 1, 3)]) };
+        Assert.Equal(1, ExchangeRows.Pick(rows, [51750u])!.Index);
+        Assert.Null(ExchangeRows.Pick(rows, [Mendacity]));
+    }
+
+    [Fact]
     public void Every_cost_of_a_row_must_be_held()
     {
         var rows = new[]

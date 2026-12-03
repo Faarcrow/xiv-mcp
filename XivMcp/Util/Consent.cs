@@ -40,6 +40,12 @@ internal static class Consent
         /// <summary>Offer "Always allow" (sets the capabilities to Allow for that plugin; critical ones excluded).</summary>
         public bool OfferAlways { get; init; }
 
+        /// <summary>Options the player picks one of before approving (e.g. how to pay); null for a plain yes or no.</summary>
+        public IReadOnlyList<string>? Choices { get; init; }
+
+        /// <summary>The option the player picked, -1 while none is.</summary>
+        public int Chosen { get; set; } = -1;
+
         internal TaskCompletionSource<ApprovalDecision> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -80,6 +86,24 @@ internal static class Consent
         var request = new Request(title, details) { Deadline = DateTime.UtcNow + timeout };
         var answer = await Ask(request, timeout, ct).ConfigureAwait(false);
         if (answer != ApprovalDecision.Denied) return;
+        throw new ToolException(DateTime.UtcNow >= request.Deadline
+            ? $"No answer in game within {timeout.TotalSeconds:0} s; nothing was done. Ask the player to watch for the XIV MCP approval window."
+            : "The player declined in game; nothing was done.");
+    }
+
+    /// <summary>
+    /// Shows the request with <paramref name="choices"/> in game; the player picks one and approves. Returns the index picked. Throws if
+    /// the player declines or does not answer in time.
+    /// </summary>
+    public static async Task<int> Choose(string title, IReadOnlyList<string> details, IReadOnlyList<string> choices, TimeSpan timeout, CancellationToken ct)
+    {
+        var request = new Request(title, details) { Deadline = DateTime.UtcNow + timeout, Choices = choices };
+        var answer = await Ask(request, timeout, ct).ConfigureAwait(false);
+        if (answer != ApprovalDecision.Denied && request.Chosen >= 0 && request.Chosen < choices.Count)
+        {
+            Svc.Log.Information($"[MCP] Player picked: {choices[request.Chosen]}");
+            return request.Chosen;
+        }
         throw new ToolException(DateTime.UtcNow >= request.Deadline
             ? $"No answer in game within {timeout.TotalSeconds:0} s; nothing was done. Ask the player to watch for the XIV MCP approval window."
             : "The player declined in game; nothing was done.");

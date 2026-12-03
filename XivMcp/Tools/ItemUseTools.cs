@@ -109,11 +109,6 @@ internal static class ItemUseTools
         return ids;
     }
 
-    private static unsafe uint ItemOfSpecialId(uint specialId)
-    {
-        var cm = CurrencyManager.Instance();
-        return cm == null || specialId is 0 or > 255 ? 0 : cm->GetItemIdBySpecialId((byte)specialId);
-    }
 
     private static object Facts(Item item)
     {
@@ -184,12 +179,7 @@ internal static class ItemUseTools
                 .Select(r => new { id = r.Item.RowId, name = Items.Name(r.Item.RowId), amount = r.ReceiveCount, hq = r.ReceiveHq ? true : (bool?)null }).ToList(),
             costs = entry.ItemCosts.Where(c => c.ItemCost.RowId != 0 && (c.CurrencyCost > 0 || c.CollectabilityCost > 0)).Select(c =>
             {
-                var id = ExchangeCosts.Classify(c.CostType, c.ItemCost.RowId) switch
-                {
-                    (CostCurrency.Tomestone, var t) => data.Tomestones.GetValueOrDefault(t),
-                    (CostCurrency.Special, var s) => ItemOfSpecialId(s),
-                    (_, var i) => i,
-                };
+                var id = ItemUseData.CostItem(c.CostType, c.ItemCost.RowId, data);
                 return new
                 {
                     id,
@@ -247,7 +237,7 @@ internal static class ItemUseTools
         if (shop?.RewardType == 2 && Svc.Data.GetExcelSheet<CollectablesShopRewardItem>().GetRowOrDefault(rewardRow) is { } item)
             reward = new { item = ItemRef(item.Item.RowId), low = item.RewardLow, mid = item.RewardMid, high = item.RewardHigh };
         else if (Svc.Data.GetExcelSheet<CollectablesShopRewardScrip>().GetRowOrDefault(rewardRow) is { } scrip)
-            reward = new { item = ItemRef(ItemOfSpecialId(scrip.Currency)), low = scrip.LowReward, mid = scrip.MidReward, high = scrip.HighReward };
+            reward = new { item = ItemRef(ItemUseData.ItemOfSpecialId(scrip.Currency)), low = scrip.LowReward, mid = scrip.MidReward, high = scrip.HighReward };
         return new
         {
             // The appraisers' shops are only named in Japanese in the game data.

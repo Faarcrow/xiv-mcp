@@ -92,6 +92,62 @@ public class ShopMenuTests
         Assert.Equal(1, ShopMenu.Pick(menu, [], ShopNames, ["Purchase Disciple of the Hand Tools"])?.Index);
     }
 
+    // The Itinerant Moogle's talk menu, then his exchanges, as the game data has them in each language (custom/005/
+    // CtsEtcVoyagerMoogle_00566 rows A1/A2 and SpecialShop 1769929-1769931).
+    public static TheoryData<string, string[], string[]> Moogle => new()
+    {
+        { "en", ["Exchange irregular tomestones.", "Consult the Mogpendium.", "Cancel"],
+                ["Newest Irregular Tomestone Exchange", "Previous Irregular Tomestone Exchange", "Past Irregular Tomestone Exchange", "Cancel"] },
+        { "de", ["Ungewöhnliche Allagische Steine tauschen", "Das Mogpendium öffnen", "Abbrechen"],
+                ["Ungewöhnliche Allagische Steine (neu)", "Ungewöhnliche Allagische Steine (vorherig)", "Ungewöhnliche Allagische Steine (alt)", "Abbrechen"] },
+        { "fr", ["Échanger des mémoquartz inhabituels", "Ouvrir le Guide Mog Mog (objets précieux)", "Annuler"],
+                ["Récents mémoquartz inhabituels", "Précédents mémoquartz inhabituels", "Anciens mémoquartz inhabituels", "Annuler"] },
+        { "ja", ["希少トームストーンの取引", "だいじなもの「モグモグガイドブック」を開く", "キャンセル"],
+                ["最新の希少トームストーンの取引", "前回の希少トームストーンの取引", "以前の希少トームストーンの取引", "キャンセル"] },
+    };
+
+    private static readonly string?[] TalkInEnglish = ["Exchange irregular tomestones.", "Consult the Mogpendium.", null];
+
+    private static readonly string?[] ShopsInEnglish =
+        ["Newest Irregular Tomestone Exchange", "Previous Irregular Tomestone Exchange", "Past Irregular Tomestone Exchange", null];
+
+    [Theory]
+    [MemberData(nameof(Moogle))]
+    public void The_talk_menu_is_judged_on_its_English_text_in_every_language(string language, string[] talk, string[] shops)
+    {
+        var past = shops[2]; // the shop chosen to pay with Mendacity, by its name in the game's language
+        var used = new List<string>();
+        var first = ShopMenu.Pick(talk, [], [past], used, TalkInEnglish);
+        Assert.True(first?.Index == 0, language);
+        used.Add(talk[0]);
+        Assert.Equal(2, ShopMenu.Pick(shops, [], [past], used, ShopsInEnglish)?.Index);
+    }
+
+    [Theory]
+    [MemberData(nameof(Moogle))]
+    public void Without_English_texts_only_the_English_game_finds_the_talk_entry(string language, string[] talk, string[] shops)
+    {
+        _ = shops;
+        Assert.Equal(language == "en", ShopMenu.Pick(talk, [], [], []) is not null);
+    }
+
+    [Theory]
+    [MemberData(nameof(Moogle))]
+    public void An_English_menu_option_works_in_every_language(string language, string[] talk, string[] shops)
+    {
+        _ = talk;
+        Assert.True(ShopMenu.Pick(shops, ["Past Irregular Tomestone Exchange"], [], [], ShopsInEnglish)?.Index == 2, language);
+    }
+
+    [Fact]
+    public void A_menu_option_fitting_several_entries_is_not_guessed()
+    {
+        // German: every exchange starts with the same words.
+        string[] shops = ["Ungewöhnliche Allagische Steine (neu)", "Ungewöhnliche Allagische Steine (vorherig)", "Ungewöhnliche Allagische Steine (alt)", "Abbrechen"];
+        Assert.Null(ShopMenu.Pick(shops, ["Ungewöhnliche Allagische Steine"], [], []));
+        Assert.Equal(2, ShopMenu.Pick(shops, ["Ungewöhnliche Allagische Steine (alt)"], [], [])?.Index);
+    }
+
     [Theory]
     [InlineData(3, 1, 1)]     // gear doesn't stack: one at a time
     [InlineData(150, 99, 99)] // stackable: up to 99 per batch

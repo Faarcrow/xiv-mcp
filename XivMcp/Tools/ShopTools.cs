@@ -89,9 +89,12 @@ internal static class ShopTools
                           "opens the shop through the NPC's menus (also a topic menu in front of the shops) and buys the quantity in batches of up to 99 " +
                           "(gear, which doesn't stack, one piece at a time), confirming like a player; on the warning that the item can't be equipped " +
                           "it ticks the Proceed box. Checks free " +
-                          "bag slots (and gil for gil shops) first and verifies what arrived. Gil shops buy directly. Any other shop (tomestones, " +
-                          "scrips, seals, items) shows an approval popup in game while its window is open, and only buys when the player clicks " +
-                          "Approve. Supported shop windows: gil shops, the common exchange windows and the scrip exchanges with several pages, where " +
+                          "bag slots (and gil for gil shops) first and verifies what arrived. Gil shops buy directly. For an exchange (tomestones, " +
+                          "scrips, items such as irregular tomestones) it works out every way to pay from the game data with what the player holds, " +
+                          "before travelling: with one way the player approves it in game, with several the player picks one in the approval window " +
+                          "(pay_with narrows them to one currency or item; a standing approval's currency decides by itself); then it opens that " +
+                          "exchange and buys from the row paid that way. Exchanges the game data does not describe (the Grand Company seal exchange) " +
+                          "ask in game once the shop is open. Supported shop windows: gil shops, the common exchange windows and the scrip exchanges with several pages, where " +
                           "it picks the page and sub-page that sell the item, and the Grand Company seal exchange (your own company's Quartermaster; " +
                           "it picks the rank and category tab). Requires 'Market & purchases' in /xivmcp.",
             InputSchema = """
@@ -101,7 +104,8 @@ internal static class ShopTools
                     "item": { "type": "string", "description": "Item name or id." },
                     "quantity": { "type": "integer", "description": "How many to buy." },
                     "npc": { "type": "string", "description": "Vendor NPC name or id (from find_vendors); default: a gil vendor, in a city first, the current zone first." },
-                    "menu_option": { "type": "string", "description": "The NPC menu entry that opens the right shop, if it can't be found automatically. For nested menus give the path, separated by '>', e.g. \"Purchase Disciple of the Hand Tools > Purchase Tools (Lv. 1-9)\"; levels the path doesn't name are matched against the shops that sell the item." },
+                    "menu_option": { "type": "string", "description": "The NPC menu entry that opens the right shop, if it can't be found automatically, in the game's language or in English. For nested menus give the path, separated by '>', e.g. \"Purchase Disciple of the Hand Tools > Purchase Tools (Lv. 1-9)\"; levels the path doesn't name are matched against the shops that sell the item. A part that matches no entry, or several, stops the purchase." },
+                    "pay_with": { "type": "string", "description": "The item or currency to pay with (name or id), e.g. \"Irregular Tomestone of Mendacity\" or \"gil\", when it can be bought several ways; the player still approves in game." },
                     "approval": { "type": "string", "description": "Id of a standing approval (request_spending_approval) to use instead of asking per purchase; it caps what can be spent." },
                     "up_to": { "type": "boolean", "description": "With an approval: buy as many as the currency in hand pays for, at most 'quantity', and finish without an error when it runs out (default false: not enough currency is an error). For job steps after farming a currency whose yield varies." }
                   },
@@ -119,12 +123,42 @@ internal static class ShopTools
                 try
                 {
                     var item = await Game.RunLoggedIn(() => Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."))).ConfigureAwait(false);
-                    var selling = (await ItemUseData.Get(ct).ConfigureAwait(false)).Index.ShopsSelling(item.RowId);
+                    var data = await ItemUseData.Get(ct).ConfigureAwait(false);
+                    var selling = data.Index.ShopsSelling(item.RowId);
                     await Game.Run(() => RequireUnlocked(item.RowId, selling)).ConfigureAwait(false);
-                    var offer = ItemVendorLocationLoaded
-                        ? await Game.Run(() => PickOffer(item.RowId, args.String("npc"))).ConfigureAwait(false)
-                        : await AskForShop(item, steps, ct).ConfigureAwait(false);
                     var name = item.Name.ExtractText();
+                    var upTo = args.Bool("up_to", false);
+
+                    // A standing approval (request_spending_approval) replaces asking for non-gil purchases; it is checked again per batch.
+                    Approvals.Approval? approval = null;
+                    if (args.String("approval") is { } approvalId)
+                    {
+                        approval = Approvals.Get(approvalId, item.RowId, args.Caller?.ApprovalOwner ?? "assistant");
+                        steps.Add($"Using standing approval {approval.Id} ({approval.Remaining:N0} {Items.Name(approval.CurrencyId)} left).");
+                    }
+                    var payWith = args.String("pay_with") is { } pw ? await Game.Run(() => Items.ResolveAnyLanguage(pw).RowId).ConfigureAwait(false) : (uint?)null;
+
+                    // How to pay is the player's decision, asked before travelling: the game data knows every exchange that sells the item
+                    // and what one trade costs. Gil shops stay first unless the caller names another way to pay.
+                    PaymentOption? paying = null;
+                    var soldForGil = FishingTools.SoldForGil(item.RowId);
+                    if (payWith == 1 && !soldForGil) throw new ToolException($"No vendor sells {name} for gil.");
+                    if (payWith is not (null or 1) || approval is not null || !soldForGil)
+                    {
+                        var options = await Game.RunLoggedIn(() => PaymentOptions(item.RowId, data)).ConfigureAwait(false);
+                        if (options.Count > 0)
+                        {
+                            var decision = PaymentPlan.Decide(options, quantity, upTo, payWith, approval?.CurrencyId, Items.Name);
+                            if (decision.Kind == PaymentDecisionKind.Refuse) throw new ToolException($"{name} can't be bought: {decision.Problem}");
+                            paying = await ChoosePayment(name, quantity, decision, approval, steps, ct).ConfigureAwait(false);
+                        }
+                        else if (payWith is not null)
+                            steps.Add($"The game data lists no exchange for {name}, so pay_with was not checked; the shop shows the price.");
+                    }
+
+                    var offer = ItemVendorLocationLoaded
+                        ? await Game.Run(() => PickOffer(item.RowId, args.String("npc"), paying)).ConfigureAwait(false)
+                        : await AskForShop(item, steps, ct).ConfigureAwait(false);
 
                     // Does it fit, and (for a known gil price) can we afford it?
                     var check = await Game.RunLoggedIn(() =>
@@ -151,25 +185,32 @@ internal static class ShopTools
                     compat.PauseClickers();
                     try
                     {
-                        var window = await OpenShop(offer, args.String("menu_option"), steps, ct).ConfigureAwait(false);
+                        var path = ShopMenu.ParsePath(args.String("menu_option"));
+                        var matched = new List<string>();
+                        var window = await OpenShop(offer, path, matched, steps, ct).ConfigureAwait(false);
                         try
                         {
-                            // Spending anything but gil is the player's decision; the shop window with the price is open right now.
+                            // A menu_option part that matched nothing means the shop open now was picked another way: maybe not the one meant.
+                            if (path.FirstOrDefault(p => !matched.Contains(p, StringComparer.OrdinalIgnoreCase)) is { } unmatched)
+                                throw new ToolException($"menu_option \"{unmatched}\" matched no menu entry (the shop that opened was found another way), " +
+                                                        "so nothing was bought. get_menu after talking to the vendor shows the entries.");
                             var isGil = window == "Shop";
-                            var costLine = isGil ? null : await Game.Run(() => ExchangeCostLine(item.RowId)).ConfigureAwait(false);
+                            if (isGil) approval = null;
+                            if (paying is not null)
+                            {
+                                if (isGil) throw new ToolException($"A gil shop opened, not the exchange you chose ({paying.Shop}); nothing was bought.");
+                                if (await Game.Run(() => PayingRowProblem(item.RowId, paying)).ConfigureAwait(false) is { } problem)
+                                    throw new ToolException($"{problem}; nothing was bought.");
+                            }
+                            // Spending anything but gil is the player's decision: asked before travelling when the game data knows the price,
+                            // else now, with the shop window and its price open.
+                            var costLine = isGil || paying is not null ? null : await Game.Run(() => ExchangeCostLine(item.RowId)).ConfigureAwait(false);
                             if (costLine is not null)
                             {
                                 steps.Add(costLine);
                                 Svc.Log.Information($"[MCP] buy_item {name}: {costLine}");
                             }
-                            // A standing approval (request_spending_approval) replaces the popup for non-gil purchases; it is checked again per batch.
-                            Approvals.Approval? approval = null;
-                            if (!isGil && args.String("approval") is { } approvalId)
-                            {
-                                approval = Approvals.Get(approvalId, item.RowId, args.Caller?.ApprovalOwner ?? "assistant");
-                                steps.Add($"Using standing approval {approval.Id} ({approval.Remaining:N0} {Items.Name(approval.CurrencyId)} left).");
-                            }
-                            if (approval is null && (!isGil || (config.AskAboveGil > 0 && (long)(offer.GilPrice ?? 0) * quantity > config.AskAboveGil)))
+                            if (approval is null && paying is null && (!isGil || (config.AskAboveGil > 0 && (long)(offer.GilPrice ?? 0) * quantity > config.AskAboveGil)))
                             {
                                 var details = new List<string>
                                 {
@@ -184,10 +225,10 @@ internal static class ShopTools
                             }
 
                             var gilBefore = await Game.Run(Gil).ConfigureAwait(false);
-                            if (window == "InclusionShop") await ShowInInclusionShop(item.RowId, steps, ct).ConfigureAwait(false);
+                            if (window == "InclusionShop") await ShowInInclusionShop(item.RowId, paying?.ShopIds ?? selling, steps, ct).ConfigureAwait(false);
                             if (window == "GrandCompanyExchange") await ShowInGcExchange(item.RowId, steps, ct).ConfigureAwait(false);
-                            var units = isGil ? 1 : await Game.Run(() => UnitsPerTrade(item.RowId, selling)).ConfigureAwait(false);
-                            var bought = await Purchase(item.RowId, quantity, units, check.Before, steps, ct, approval, args.Bool("up_to", false)).ConfigureAwait(false);
+                            var units = isGil ? 1 : (int?)paying?.Units ?? await Game.Run(() => UnitsPerTrade(item.RowId, selling)).ConfigureAwait(false);
+                            var bought = await Purchase(item.RowId, quantity, units, check.Before, steps, ct, approval, upTo, paying?.CostIds).ConfigureAwait(false);
                             // The purchase is done either way: a shop kept open for its buyback is reported, not an error.
                             string? shopLeftOpen = null;
                             try { await CloseShop(args.Caller, ct).ConfigureAwait(false); }
@@ -199,7 +240,7 @@ internal static class ShopTools
                                 requested = quantity,
                                 item = name,
                                 from = offer.Npc,
-                                paidWith = isGil ? "gil" : "non-gil currency (approved in game)",
+                                paidWith = isGil ? "gil" : paying is not null ? string.Join(" and ", paying.CostIds.Select(Items.Name)) : "non-gil currency (approved in game)",
                                 gilSpent = isGil ? gilBefore - after.Gil : (long?)null,
                                 nowInBags = after.Count,
                                 shopLeftOpen,
@@ -411,10 +452,19 @@ internal static class ShopTools
                                                             o.Territory == here, o.Coords is not null)).ToList();
     }
 
-    private static Offer PickOffer(uint itemId, string? npc)
+    private static Offer PickOffer(uint itemId, string? npc, PaymentOption? paying)
     {
         var offers = Offers(itemId);
         if (offers.Count == 0) throw new ToolException("No NPC vendor sells this item (according to Item Vendor Location).");
+        if (paying is not null)
+        {
+            // The way to pay is chosen: only the NPCs that open that exchange, and only its name on their menus.
+            offers = offers.Where(o => paying.Npcs.Contains(o.NpcId))
+                .Select(o => o with { GilPrice = null, ShopNames = ShopNamesFor(o.NpcId, itemId, paying.ShopIds).Names }).ToList();
+            if (offers.Count == 0)
+                throw new ToolException($"Item Vendor Location does not know where {string.Join(" or ", paying.Npcs.Select(ItemSourceTools.NpcName).Distinct())} " +
+                                        $"stands, who opens {paying.Shop}. Go there and call again with npc set.");
+        }
         // A Quartermaster only trades with members of its own Grand Company.
         var gc = (int)Svc.PlayerState.GrandCompany.RowId;
         if (offers.Any(o => GcExchange.GrandCompanyOf(o.NpcId) is not null))
@@ -436,7 +486,7 @@ internal static class ShopTools
     /// the city merchants have), a greeting (PreHandler) or a talk script's menu (CustomTalk) are followed; the sub-menu's name
     /// comes before the shop's.
     /// </summary>
-    private static (List<string> Names, bool Gil) ShopNamesFor(uint npcId, uint itemId)
+    private static (List<string> Names, bool Gil) ShopNamesFor(uint npcId, uint itemId, IReadOnlyCollection<uint>? onlyShops = null)
     {
         var names = new List<string>();
         var gil = false;
@@ -451,6 +501,7 @@ internal static class ShopTools
             if (id == 0 || depth > 3) return false;
             if (id is >= 262144 and < 327680)
             {
+                if (onlyShops is not null) return false;
                 if (!Svc.Data.GetSubrowExcelSheet<GilShopItem>().TryGetRow(id, out var rows) || !rows.Any(r => r.Item.RowId == itemId)) return false;
                 gil = true;
                 if (Svc.Data.GetExcelSheet<GilShop>().GetRowOrDefault(id)?.Name.ExtractText() is { Length: > 0 } n) names.Add(n);
@@ -458,6 +509,7 @@ internal static class ShopTools
             }
             if (id is >= 1769472 and < 1835008 && Svc.Data.GetExcelSheet<SpecialShop>().GetRowOrDefault(id) is { } special)
             {
+                if (onlyShops is not null && !onlyShops.Contains(id)) return false;
                 if (!special.Item.Any(e => e.ReceiveItems.Any(i => i.Item.RowId == itemId))) return false;
                 if (special.Name.ExtractText() is { Length: > 0 } sn) names.Add(sn);
                 return true;
@@ -505,9 +557,14 @@ internal static class ShopTools
     // ------------------------------------------------------------------ the shop windows
 
     /// <summary>Talks to the vendor and opens the shop. Returns the shop window that opened ("Shop" = gil shop).</summary>
-    private static async Task<string> OpenShop(Offer offer, string? menuOption, List<string> steps, CancellationToken ct)
+    private static async Task<string> OpenShop(Offer offer, IReadOnlyList<string> path, List<string> matched, List<string> steps, CancellationToken ct)
     {
-        if (await Game.Run(() => AnyVisible(ShopAddons)).ConfigureAwait(false) is { } already) return already;
+        if (await Game.Run(() => AnyVisible(ShopAddons)).ConfigureAwait(false) is { } already)
+        {
+            matched.AddRange(path); // no menu to go through
+            return already;
+        }
+        var english = await Game.Run(() => MenuEnglish(offer.NpcId)).ConfigureAwait(false);
         // A vendor that won't trade yet says why in the chat log (e.g. a gemstone trader before the zone's contribution is done).
         using var feedback = new GameCommands.Feedback();
         var npc = await Game.RunLoggedIn(() =>
@@ -524,7 +581,6 @@ internal static class ShopTools
         var attempts = 1;
         var reacted = false;
         var interactedAt = DateTime.UtcNow;
-        var path = ShopMenu.ParsePath(menuOption);
         var used = new List<string>();     // names and entries taken on earlier menu levels
         var selected = new List<string>(); // the entries selected, for the error
         var deadline = DateTime.UtcNow.AddSeconds(15);
@@ -540,12 +596,14 @@ internal static class ShopTools
                 if (RetainerUi.Ready("Talk")) { RetainerUi.ClickTalk(); return "talk"; }
                 var entries = MenuEntries(out var addon);
                 if (entries is null) return null;
-                if (ShopMenu.Pick(entries, path, offer.ShopNames, used) is not { } choice)
+                var inEnglish = english is null ? null : entries.Select(e => english.GetValueOrDefault(e.Trim())).ToList();
+                if (ShopMenu.Pick(entries, path, offer.ShopNames, used, inEnglish) is not { } choice)
                 {
                     LeaveMenu(addon, entries); // don't leave the menu up for the next try
                     return "menu:" + string.Join(" | ", entries);
                 }
                 used.Add(choice.Matched ?? entries[choice.Index]);
+                if (choice.Matched is { } part) matched.Add(part);
                 used.Add(entries[choice.Index]);
                 selected.Add(entries[choice.Index]);
                 FireMenu(addon, choice.Index);
@@ -602,7 +660,7 @@ internal static class ShopTools
     /// from the approved currency's drop, and then never buys more than the remaining approved amount covers.
     /// </summary>
     private static async Task<int> Purchase(uint itemId, int quantity, int unitsPerTrade, int before, List<string> steps, CancellationToken ct,
-                                            Approvals.Approval? approval = null, bool upTo = false)
+                                            Approvals.Approval? approval = null, bool upTo = false, IReadOnlyCollection<uint>? payWith = null)
     {
         var target = before + quantity;
         var failures = 0;
@@ -642,7 +700,7 @@ internal static class ShopTools
             }
             var currencyBefore = approval is null ? 0 : await Game.Run(() => CurrencyCount(approval.CurrencyId)).ConfigureAwait(false);
 
-            var fired = await Game.Run(() => BuyBatch(itemId, batch)).ConfigureAwait(false);
+            var fired = await Game.Run(() => BuyBatch(itemId, batch, payWith)).ConfigureAwait(false);
             if (fired is not null) throw new ToolException(fired);
             steps.Add($"Buying {batch * unitsPerTrade}.");
 
@@ -687,7 +745,7 @@ internal static class ShopTools
     }
 
     /// <summary>Fires the buy callback in the open shop window. Returns an error text, or null when sent.</summary>
-    private static unsafe string? BuyBatch(uint itemId, int quantity)
+    private static unsafe string? BuyBatch(uint itemId, int quantity, IReadOnlyCollection<uint>? payWith)
     {
         if (Addon("Shop") is var shop && shop != null && shop->IsVisible)
         {
@@ -728,7 +786,7 @@ internal static class ShopTools
         {
             var addon = Addon(name);
             if (addon == null || !addon->IsVisible) continue;
-            if (ExchangeRows.Pick(ExchangeRowsFor(itemId)) is not { } row) return $"The item is not in this exchange ({name}).";
+            if (ExchangeRows.Pick(ExchangeRowsFor(itemId), payWith) is not { } row) return $"The item is not in this exchange ({name}), not paid that way.";
             Fire(addon, true, 0, row.Index, quantity, 0);
             return null;
         }
@@ -762,6 +820,155 @@ internal static class ShopTools
         var request = (AddonRequest*)Addon("Request");
         if (request == null || !request->AtkUnitBase.IsVisible || request->CancelButton == null) return false;
         return VentureTools.Click(&request->AtkUnitBase, request->CancelButton);
+    }
+
+    // ------------------------------------------------------------------ how to pay (before travelling)
+
+    /// <summary>
+    /// The ways to buy the item at an exchange, from the game data: per exchange entry that gives it, what one trade costs (tomestones
+    /// and scrips as the items they are), how much of each the player holds, the NPCs that open the exchange and the quest it still
+    /// needs. The same name and price at several exchanges is one way. Framework thread.
+    /// </summary>
+    private static List<PaymentOption> PaymentOptions(uint itemId, ItemUseData.Data data)
+    {
+        var sheet = Svc.Data.GetExcelSheet<SpecialShop>();
+        var options = new List<PaymentOption>();
+        foreach (var shopId in data.Index.ShopsSelling(itemId))
+        {
+            var shop = sheet.GetRow(shopId);
+            foreach (var entry in shop.Item)
+            {
+                var units = entry.ReceiveItems.Where(r => r.Item.RowId == itemId).Select(r => r.ReceiveCount).FirstOrDefault();
+                if (units == 0) continue;
+                var costs = new List<PaymentCost>();
+                foreach (var cost in entry.ItemCosts)
+                {
+                    if (cost.ItemCost.RowId == 0 || (cost.CurrencyCost == 0 && cost.CollectabilityCost == 0)) continue;
+                    var id = ItemUseData.CostItem(cost.CostType, cost.ItemCost.RowId, data);
+                    if (id == 0) { costs.Clear(); break; } // a currency the running game can't name: not offered
+                    costs.Add(new PaymentCost(id, Math.Max(1u, cost.CurrencyCost), Held(id, XivMcp.ItemUses.ExchangeCosts.IsHq(cost.CostType), cost.CollectabilityCost)));
+                }
+                if (costs.Count == 0) continue;
+                var quest = entry.Quest.RowId != 0 ? entry.Quest.RowId : shop.Quest.RowId;
+                options.Add(new PaymentOption(shop.Name.ExtractText().Trim() is { Length: > 0 } n ? n : $"exchange {shopId}", [shopId], units, costs,
+                                              data.ShopNpcs.GetValueOrDefault(shopId) ?? [], quest != 0 && !QuestManager.IsQuestComplete(quest) ? quest : 0));
+            }
+        }
+        return PaymentPlan.Group(options);
+    }
+
+    /// <summary>How much of a cost the player holds: gil, a currency, or the item in the bags and armoury chest. Framework thread.</summary>
+    private static unsafe long Held(uint id, bool hq, ushort minCollectability)
+    {
+        if (id == 1) return Gil();
+        var im = InventoryManager.Instance();
+        if (im == null) return 0;
+        if (minCollectability > 0) return Items.CountInBags(id, minCollectability);
+        if (hq) return im->GetInventoryItemCount(id, true);
+        return Items.IsCurrency(id) ? Math.Max(im->GetInventoryItemCount(id), Collectables.CurrencyHeld(id)) : Items.CountReceived(id);
+    }
+
+    /// <summary>
+    /// Asks the player how to pay, before travelling: one way is approved or declined, several are a choice in the approval window. A
+    /// standing approval has already said it (its currency). Returns the way to pay; throws when declined.
+    /// </summary>
+    private static async Task<PaymentOption> ChoosePayment(string name, int quantity, PaymentDecision decision, Approvals.Approval? approval,
+                                                           List<string> steps, CancellationToken ct)
+    {
+        string Describe(PaymentOption o) => PaymentPlan.Describe(o, quantity, Items.Name);
+        if (approval is not null)
+        {
+            steps.Add($"Paying {Describe(decision.Options[0])}.");
+            return decision.Options[0];
+        }
+        var details = new List<string> { $"Buy {quantity}x {name}." };
+        if (decision.Kind == PaymentDecisionKind.One)
+        {
+            var only = decision.Options[0];
+            details.Add($"Pays {Describe(only)}.");
+            details.Add("Asked before going to the vendor.");
+            steps.Add("Waiting for approval in game.");
+            await Consent.Require($"Buy {name} with {string.Join(" and ", only.CostIds.Select(Items.Name))}?", details, ConsentTimeout, ct).ConfigureAwait(false);
+            steps.Add($"Approved in game: {Describe(only)}.");
+            return only;
+        }
+        details.Add("Pick how to pay, then approve. Asked before going to the vendor.");
+        steps.Add($"Waiting in game for how to pay ({decision.Options.Count} ways).");
+        var picked = decision.Options[await Consent.Choose($"How to pay for {name}?", details, decision.Options.Select(Describe).ToList(), ConsentTimeout, ct)
+                                         .ConfigureAwait(false)];
+        steps.Add($"You chose in game: {Describe(picked)}.");
+        return picked;
+    }
+
+    /// <summary>
+    /// Why the open exchange window can't sell the item the way the player chose to pay (no row paid that way, or another price than
+    /// the game data says); null when it can, or for windows whose rows aren't read here (scrip pages, seals). Framework thread.
+    /// </summary>
+    private static unsafe string? PayingRowProblem(uint itemId, PaymentOption paying)
+    {
+        if (!new[] { "ShopExchangeItem", "ShopExchangeCurrency" }.Any(n => Addon(n) is var a && a != null && a->IsVisible)) return null;
+        var rows = ExchangeRowsFor(itemId);
+        if (rows.Count == 0) return $"The exchange that opened does not list {Items.Name(itemId)}";
+        string Costs(IEnumerable<(uint Id, uint Amount)> costs) => string.Join(" and ", costs.Select(c => $"{c.Amount:N0} {Items.Name(c.Id)}"));
+        if (ExchangeRows.Pick(rows, paying.CostIds) is not { } row)
+            return $"The exchange that opened does not take {Costs(paying.Costs.Select(c => (c.ItemId, c.Amount)))} for it (it asks " +
+                   string.Join(", or ", rows.Select(r => Costs(r.Costs.Select(c => (c.ItemId, c.Amount)))).Where(t => t.Length > 0)) + ")";
+        foreach (var cost in paying.Costs)
+            if (row.Costs.FirstOrDefault(c => c.ItemId == cost.ItemId) is { } live && live.Amount != cost.Amount)
+                return $"The shop asks {live.Amount:N0} {Items.Name(cost.ItemId)} per trade, not {cost.Amount:N0} as the game data says";
+        return null;
+    }
+
+    /// <summary>
+    /// The English text of what an NPC's menus show, keyed by the text in the game's language: its shop and topic names and the lines of
+    /// its talk scripts (the same row of a talk's dialogue sheet in English). Lets the English keyword check and an English menu_option
+    /// work in every language. Null when the game runs in English. Framework thread.
+    /// </summary>
+    private static Dictionary<string, string>? MenuEnglish(uint npcId)
+    {
+        if (Svc.ClientState.ClientLanguage == Dalamud.Game.ClientLanguage.English) return null;
+        const Dalamud.Game.ClientLanguage En = Dalamud.Game.ClientLanguage.English;
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (Svc.Data.GetExcelSheet<ENpcBase>().GetRowOrDefault(npcId) is not { } npc) return map;
+        foreach (var data in npc.ENpcData) Visit(data, 0);
+        return map;
+
+        void Add(string? local, string? english)
+        {
+            if (local?.Trim() is { Length: > 0 } l && english?.Trim() is { Length: > 0 } e) map.TryAdd(l, e);
+        }
+
+        string? Name<T>(uint id, Func<T, string> text, Dalamud.Game.ClientLanguage? language = null) where T : struct, Lumina.Excel.IExcelRow<T> =>
+            Svc.Data.GetExcelSheet<T>(language).GetRowOrDefault(id) is { } row ? text(row) : null;
+
+        void Visit(Lumina.Excel.RowRef entry, int depth)
+        {
+            var id = entry.RowId;
+            if (id == 0 || depth > 4) return;
+            if (id is >= 262144 and < 327680) { Add(Name<GilShop>(id, r => r.Name.ExtractText()), Name<GilShop>(id, r => r.Name.ExtractText(), En)); return; }
+            if (ItemUseData.IsSpecialShop(id)) { Add(Name<SpecialShop>(id, r => r.Name.ExtractText()), Name<SpecialShop>(id, r => r.Name.ExtractText(), En)); return; }
+            if (entry.Is<PreHandler>() && entry.GetValueOrDefault<PreHandler>() is { } pre) { Visit(pre.Target, depth + 1); return; }
+            if (entry.Is<TopicSelect>() && entry.GetValueOrDefault<TopicSelect>() is { } topic)
+            {
+                Add(topic.Name.ExtractText(), Name<TopicSelect>(id, r => r.Name.ExtractText(), En));
+                foreach (var shop in topic.Shop) Visit(shop, depth + 1);
+                return;
+            }
+            if (entry.Is<CustomTalk>() && entry.GetValueOrDefault<CustomTalk>() is { } talk)
+            {
+                // Its lines (menu entries among them): the same row in both languages is the same line.
+                var sheetName = $"custom/{(id & 0xFFFF) / 100:D3}/{talk.Name.ExtractText()}";
+                try
+                {
+                    var english = Svc.Data.GetExcelSheet<QuestDialogueText>(En, sheetName);
+                    foreach (var line in Svc.Data.GetExcelSheet<QuestDialogueText>(null, sheetName))
+                        Add(line.Value.ExtractText(), english.GetRowOrDefault(line.RowId)?.Value.ExtractText());
+                }
+                catch (Exception ex) { Svc.Log.Debug($"[MCP] No dialogue sheet {sheetName}: {ex.Message}"); }
+                if (Svc.Data.GetSubrowExcelSheet<CustomTalkNestHandlers>().TryGetRow(talk.SpecialLinks.RowId, out var nested))
+                    foreach (var handler in nested) Visit(handler.NestHandler, depth + 1);
+            }
+        }
     }
 
     /// <summary>
@@ -935,11 +1142,10 @@ internal static class ShopTools
     /// Selects the page and sub-page of the open exchange that show the item: goes through the window's categories (those leading to
     /// a shop that sells it first) and picks the sub-page named after that shop.
     /// </summary>
-    private static async Task ShowInInclusionShop(uint itemId, List<string> steps, CancellationToken ct)
+    private static async Task ShowInInclusionShop(uint itemId, IReadOnlyList<uint> selling, List<string> steps, CancellationToken ct)
     {
         bool Visible() { unsafe { var a = Addon("InclusionShop"); return a != null && InclusionIndex(a, itemId) >= 0; } }
         if (await Game.Run(Visible).ConfigureAwait(false)) return;
-        var selling = (await ItemUseData.Get(ct).ConfigureAwait(false)).Index.ShopsSelling(itemId);
         var (shops, likely) = await Game.Run(() => InclusionShopNames(selling)).ConfigureAwait(false);
         var categories = await Game.Run(() => ExchangePages.Categories(InclusionText)).ConfigureAwait(false);
         var order = Enumerable.Range(0, categories.Count).OrderBy(p => likely.Contains(categories[p].Trim()) ? 0 : 1).ToList();

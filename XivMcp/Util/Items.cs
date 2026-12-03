@@ -27,6 +27,22 @@ internal static class Items
         };
     }
 
+    /// <summary>
+    /// <see cref="Resolve"/>, and when the game runs in another language and nothing matches, the item's English name (an assistant may
+    /// name a currency in English for a German game).
+    /// </summary>
+    public static Item ResolveAnyLanguage(string query)
+    {
+        try { return Resolve(query); }
+        catch (ToolException) when (!uint.TryParse(query, out _) && Svc.ClientState.ClientLanguage != Dalamud.Game.ClientLanguage.English)
+        {
+            var english = Svc.Data.GetExcelSheet<Item>(Dalamud.Game.ClientLanguage.English)
+                .FirstOrDefault(i => i.Name.ExtractText().Equals(query, StringComparison.OrdinalIgnoreCase));
+            if (english.RowId != 0) return Svc.Data.GetExcelSheet<Item>().GetRow(english.RowId);
+            throw;
+        }
+    }
+
     public static string Name(uint itemId) => Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(itemId)?.Name.ExtractText() ?? $"Item {itemId}";
 
     public static bool IsCrystal(uint itemId) => itemId is >= 2 and <= 19;

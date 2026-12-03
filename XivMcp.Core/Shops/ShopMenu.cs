@@ -22,16 +22,31 @@ public static class ShopMenu
         menuOption is null ? [] : menuOption.Split(PathSeparator).Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
 
     /// <summary>
-    /// The entry to select on the menu that is shown, or null when it can't be told. Names already used on an earlier level are
-    /// skipped (so a level never picks the topic again); without a matching name, the only entry that looks like buying is taken.
+    /// The entry to select on the menu that is shown, or null when it can't be told. The caller's path comes first: it may be in the
+    /// game's language or in English (<paramref name="english"/> holds each entry's English text where it is known), and a path part
+    /// that fits several entries can't be told. Then the names of the shops that sell the item, then the only entry that looks like
+    /// buying (judged on its English text, so it works in every language). Names already used on an earlier level are skipped (so a
+    /// level never picks the topic again).
     /// </summary>
     public static MenuChoice? Pick(IReadOnlyList<string> entries, IReadOnlyList<string> path, IReadOnlyList<string> shopNames,
-                                   IReadOnlyCollection<string> used)
+                                   IReadOnlyCollection<string> used, IReadOnlyList<string?>? english = null)
     {
-        foreach (var name in path.Concat(shopNames).Where(n => n.Length > 0 && !used.Contains(n, StringComparer.OrdinalIgnoreCase)))
+        bool Fresh(string n) => n.Length > 0 && !used.Contains(n, StringComparer.OrdinalIgnoreCase);
+        foreach (var name in path.Where(Fresh))
+        {
+            var index = Match(entries, name);
+            if (index == Ambiguous) return null;
+            if (index < 0 && english is not null) index = Match(english, name);
+            if (index == Ambiguous) return null;
+            if (index >= 0) return new MenuChoice(index, name);
+        }
+        foreach (var name in shopNames.Where(Fresh))
             if (Match(entries, name) is var index and >= 0)
                 return new MenuChoice(index, name);
-        var buying = entries.Select((e, i) => (e, i)).Where(x => LooksLikeBuying(x.e) && !used.Contains(x.e, StringComparer.OrdinalIgnoreCase)).ToList();
+        var buying = entries.Select((e, i) => (e, i))
+            .Where(x => LooksLikeBuying(english is not null && x.i < english.Count && english[x.i] is { } en ? en : x.e) &&
+                        !used.Contains(x.e, StringComparer.OrdinalIgnoreCase))
+            .ToList();
         return buying.Count == 1 ? new MenuChoice(buying[0].i, null) : null;
     }
 
@@ -39,17 +54,26 @@ public static class ShopMenu
     public static int BatchSize(int remaining, int stackSize, int maxBatch) =>
         remaining <= 0 ? 0 : stackSize <= 1 ? 1 : Math.Min(maxBatch, remaining);
 
-    /// <summary>Exact match, then a prefix either way (entries carry level ranges), then containment.</summary>
-    private static int Match(IReadOnlyList<string> entries, string name)
+    private const int Ambiguous = -2;
+
+    /// <summary>
+    /// Exact match, then a prefix either way (entries carry level ranges), then containment; -1 for none, <see cref="Ambiguous"/> when
+    /// a prefix or containment fits several entries (German shop names share a long prefix).
+    /// </summary>
+    private static int Match(IReadOnlyList<string?> entries, string name)
     {
         var list = entries.ToList();
-        var exact = list.FindIndex(e => e.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var exact = list.FindIndex(e => e is not null && e.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (exact >= 0) return exact;
-        var prefix = list.FindIndex(e => e.StartsWith(name, StringComparison.OrdinalIgnoreCase) ||
-                                         name.StartsWith(e, StringComparison.OrdinalIgnoreCase) && e.Length > 4);
-        if (prefix >= 0) return prefix;
-        return list.FindIndex(e => e.Contains(name, StringComparison.OrdinalIgnoreCase));
+        var prefix = Indexes(list, e => e.StartsWith(name, StringComparison.OrdinalIgnoreCase) ||
+                                        name.StartsWith(e, StringComparison.OrdinalIgnoreCase) && e.Length > 4);
+        if (prefix.Count > 0) return prefix.Count == 1 ? prefix[0] : Ambiguous;
+        var contains = Indexes(list, e => e.Contains(name, StringComparison.OrdinalIgnoreCase));
+        return contains.Count switch { 0 => -1, 1 => contains[0], _ => Ambiguous };
     }
+
+    private static List<int> Indexes(List<string?> list, Func<string, bool> fits) =>
+        list.Select((e, i) => (e, i)).Where(x => x.e is not null && fits(x.e)).Select(x => x.i).ToList();
 
     private static bool LooksLikeBuying(string entry) =>
         entry.Contains("Purchase", StringComparison.OrdinalIgnoreCase) || entry.Contains("Buy", StringComparison.OrdinalIgnoreCase) ||

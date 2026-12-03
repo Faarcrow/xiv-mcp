@@ -11,13 +11,22 @@ public sealed record ExchangeRow(int Index, IReadOnlyList<ExchangeCost> Costs)
 {
     /// <summary>The player holds every cost of one trade. Unknown costs (none read) don't count as affordable.</summary>
     public bool Affordable => Costs.Count > 0 && Costs.All(c => c.Owned >= c.Amount);
+
+    /// <summary>The row is paid with exactly these items or currencies.</summary>
+    public bool PaidWith(IReadOnlyCollection<uint> costIds) =>
+        Costs.Count == costIds.Count && Costs.All(c => costIds.Contains(c.ItemId));
 }
 
 public static class ExchangeRows
 {
     /// <summary>
     /// The row to buy from when an exchange lists the item more than once, once per currency (the Itinerant Moogle's exchanges: one row
-    /// per irregular tomestone): the first one the player can pay for, else the first (the game then says what is missing).
+    /// per irregular tomestone): with <paramref name="payWith"/> (the way the player chose to pay), only a row paid with exactly that;
+    /// otherwise the first one the player can pay for, else the first (the game then says what is missing).
     /// </summary>
-    public static ExchangeRow? Pick(IReadOnlyList<ExchangeRow> rows) => rows.FirstOrDefault(r => r.Affordable) ?? rows.FirstOrDefault();
+    public static ExchangeRow? Pick(IReadOnlyList<ExchangeRow> rows, IReadOnlyCollection<uint>? payWith = null)
+    {
+        if (payWith is not null) rows = rows.Where(r => r.PaidWith(payWith)).ToList();
+        return rows.FirstOrDefault(r => r.Affordable) ?? rows.FirstOrDefault();
+    }
 }

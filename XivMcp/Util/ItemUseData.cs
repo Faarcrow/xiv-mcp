@@ -31,6 +31,24 @@ internal static class ItemUseData
         }
     }
 
+    /// <summary>
+    /// The item an exchange cost stands for: a tomestone by its Tomestones row, a scrip by the special currency id the running game maps,
+    /// or the item itself; 0 when it can't be told. Framework thread (special currencies).
+    /// </summary>
+    public static uint CostItem(byte costType, uint costId, Data data) => ExchangeCosts.Classify(costType, costId) switch
+    {
+        (CostCurrency.Tomestone, var t) => data.Tomestones.GetValueOrDefault(t),
+        (CostCurrency.Special, var s) => ItemOfSpecialId(s),
+        (_, var i) => i,
+    };
+
+    /// <summary>The item the running game maps a special currency id (scrips) to; 0 when none. Framework thread.</summary>
+    public static unsafe uint ItemOfSpecialId(uint specialId)
+    {
+        var cm = FFXIVClientStructs.FFXIV.Client.Game.CurrencyManager.Instance();
+        return cm == null || specialId is 0 or > 255 ? 0 : cm->GetItemIdBySpecialId((byte)specialId);
+    }
+
     /// <summary>SpecialShop row ids (the exchanges): the range ENpcData and talk scripts point into.</summary>
     public static bool IsSpecialShop(uint id) => id is >= 1769472 and < 1835008;
 
