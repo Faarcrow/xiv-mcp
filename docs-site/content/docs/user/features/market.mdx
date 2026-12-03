@@ -42,6 +42,7 @@ icon: Coins
 - **As many as you can afford**: `up_to` buys as many as the currency in hand pays for (at most the quantity asked) and finishes without an error, e.g. after farming tomestones whose yield varies.
 - **Grand Company seals**: only your own company's Quartermaster sells to you. `buy_item` clicks through the seal exchange's rank and category tabs until the item is listed. Items that open a separate quantity window, such as Ventures, aren't supported yet.
 - **Gear** doesn't stack, so it is bought one piece at a time. Pieces that go into the armoury chest count as bought.
+- **Questions during a purchase**: `buy_item` answers Yes only to the game's own purchase questions ("Purchase X for Y gil?", "Exchange X for Y?"). Any other question is answered No and stops that item, such as the warning that the gear you trade in has materia, belongs to a gear set or is high quality.
 - **Gear your job cannot equip** (yet, or ever): the game asks you to tick *Proceed* before *OK*. `buy_item` ticks it on that warning and says so in its steps. Any other question with that box, such as bait above your fisher level or a weapon you already own, is answered No and stops that item.
 - **Out of the line of sight**: when the vendor doesn't answer (a counter in the way), `buy_item` talks again without the game's line-of-sight check, then from right next to the vendor, as `interact_with_object` does.
 - **When a shop refuses an item**, the rest of the list goes on and the answer says what happened. Full bags stop the list.
