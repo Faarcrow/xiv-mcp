@@ -131,7 +131,7 @@ internal sealed partial class ConfigWindow
                     break;
                 case "grok":
                     DrawConfigApp("grok", detected[chosen], "https://docs.x.ai/build",
-                        "Adds XIV MCP to Grok Build, xAI's agent for your terminal. grok.com only connects to servers on the internet, so it can't reach the game.",
+                        "Adds XIV MCP to Grok Build, xAI's agent for your terminal. grok.com only connects to servers on the internet, so it cannot reach the game.",
                         "Add to Grok Build", () => ClientInstaller.AddToGrok(endpoint, token), ClientInstaller.GrokConfigPath,
                         ["Start a new grok session.", "Ask about your character."]);
                     break;
@@ -152,7 +152,7 @@ internal sealed partial class ConfigWindow
         else if (connected[chosen])
             Status(FontAwesomeIcon.Check, Green, $"Set up in {app.Name}. It connects whenever {app.Name} is running.");
         else
-            Status(FontAwesomeIcon.Hourglass, Muted, "Not connected yet. Once it's set up, ask your assistant something about your character.");
+            Status(FontAwesomeIcon.Hourglass, Muted, "Not connected yet. Once it is set up, ask your assistant something about your character.");
 
         // 4. The how-to skill, taking it out again, and what using an AI app costs.
         Gap(10);
@@ -265,8 +265,8 @@ internal sealed partial class ConfigWindow
         }
 
         if (hovered)
-            Tooltip(dim ? $"{app.Name} is coming soon: its setup hasn't been tested with the app yet." :
-                    (connected[i] ? $"XIV MCP is set up in {app.Name}." : detected[i] == false ? $"{app.Name} doesn't seem to be installed on this PC." : $"Connect {app.Name}") +
+            Tooltip(dim ? $"{app.Name} is coming soon: its setup has not been tested with the app yet." :
+                    (connected[i] ? $"XIV MCP is set up in {app.Name}." : detected[i] == false ? $"{app.Name} does not seem to be installed on this PC." : $"Connect {app.Name}") +
                     (app.Paid ? "\nNeeds a paid plan for regular use: the free plan's limits run out quickly with game control." : app.Id == "lmstudio" ? "\nFree: runs models on your own PC." : ""));
     }
 
@@ -355,7 +355,7 @@ internal sealed partial class ConfigWindow
         }
         ResultLine("codex");
         Steps(["Restart ChatGPT.", "Switch to Codex and ask about your character."]);
-        Hint("XIV MCP shows up in Codex. ChatGPT's Chat mode only connects to servers on the internet, so it can't reach the game.");
+        Hint("XIV MCP shows up in Codex. ChatGPT's Chat mode only connects to servers on the internet, so it cannot reach the game.");
         Gap(4);
         if (ImGui.TreeNode("Prefer to do it by hand?"))
         {
@@ -628,7 +628,7 @@ internal sealed partial class ConfigWindow
         Paragraph("Any app that supports MCP servers over HTTP can connect.");
         CommandBox("json", JsonConfig(endpoint, token is null ? null : Masked), JsonConfig(endpoint, token), "Copy JSON");
         Steps(["Add the JSON to the app's MCP server settings.", "Restart the app and ask about your character."]);
-        Hint("Apps that can only start programs on your PC (stdio) can't use this. Claude Desktop is one of them: use its button instead.");
+        Hint("Apps that can only start programs on your PC (stdio) cannot use this. Claude Desktop is one of them: use its button instead.");
     }
 
     private void DrawServerAndToken(string endpoint)
@@ -722,7 +722,7 @@ internal sealed partial class ConfigWindow
 
     private void NotInstalled(string app, string download)
     {
-        Status(FontAwesomeIcon.ExclamationTriangle, Amber, $"{app} doesn't seem to be installed on this PC.");
+        Status(FontAwesomeIcon.ExclamationTriangle, Amber, $"{app} does not seem to be installed on this PC.");
         ImGui.SameLine();
         if (ImGui.SmallButton($"Get {app}")) Dalamud.Utility.Util.OpenLink(download);
         Gap(6);

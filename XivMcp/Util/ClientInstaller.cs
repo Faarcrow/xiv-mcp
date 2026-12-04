@@ -83,7 +83,7 @@ internal static class ClientInstaller
         catch (Exception ex)
         {
             Svc.Log.Warning(ex, "[MCP] Could not open the Claude Desktop extension.");
-            return new Result(false, $"Couldn't open the extension: {ex.Message}. Use Show file and drag it into Claude Desktop.");
+            return new Result(false, $"Could not open the extension: {ex.Message}. Use Show file and drag it into Claude Desktop.");
         }
     }
 
@@ -114,7 +114,7 @@ internal static class ClientInstaller
         catch (Exception ex)
         {
             Svc.Log.Warning(ex, $"[MCP] Could not open the {app} install link.");
-            return new Result(false, $"Couldn't open {app}: {ex.Message}");
+            return new Result(false, $"Could not open {app}: {ex.Message}");
         }
     }
 
@@ -137,7 +137,7 @@ internal static class ClientInstaller
         catch (Exception ex)
         {
             Svc.Log.Warning(ex, "[MCP] Could not update Codex's config.toml.");
-            return new Result(false, $"Couldn't update config.toml: {ex.Message}");
+            return new Result(false, $"Could not update config.toml: {ex.Message}");
         }
     }
 
@@ -150,7 +150,7 @@ internal static class ClientInstaller
             if (!File.Exists(path)) return new Result(true, "Not set up: there is no Codex configuration.");
             var existing = File.ReadAllText(path);
             var removed = ClientSetup.RemoveCodexEntry(existing);
-            if (removed == existing) return new Result(true, "Not set up: XIV MCP isn't in the Codex configuration.");
+            if (removed == existing) return new Result(true, "Not set up: XIV MCP is not in the Codex configuration.");
             File.Copy(path, path + ".xivmcp-backup", overwrite: true);
             File.WriteAllText(path, removed);
             return new Result(true, "Removed (previous config saved as config.toml.xivmcp-backup). Restart ChatGPT to apply it.");
@@ -158,7 +158,7 @@ internal static class ClientInstaller
         catch (Exception ex)
         {
             Svc.Log.Warning(ex, "[MCP] Could not update Codex's config.toml.");
-            return new Result(false, $"Couldn't update config.toml: {ex.Message}");
+            return new Result(false, $"Could not update config.toml: {ex.Message}");
         }
     }
 
@@ -185,12 +185,12 @@ internal static class ClientInstaller
         ? EditConfig(BionicConfigPath, existing => ClientSetup.MergeBionicConfig(existing, endpoint, token, Guid.NewGuid().ToString()), SetupStatus.BionicHasServer,
             "Added to LM Studio. It connects within a few seconds; ffxiv is listed under Settings → Integrations → MCP.", "Already set up with this address and token.")
         : EditJsonConfig(LmStudioConfigPath, "mcpServers", existing => ClientSetup.MergeJsonServer(existing, "mcpServers", endpoint, token),
-            "Added to LM Studio. If it doesn't show up under Integrations → MCP, restart LM Studio.", "Already set up with this address and token.");
+            "Added to LM Studio. If it does not show up under Integrations → MCP, restart LM Studio.", "Already set up with this address and token.");
 
     public static Result RemoveFromLmStudio() => IsBionic
-        ? EditConfig(BionicConfigPath, ClientSetup.RemoveBionicServer, SetupStatus.BionicHasServer, "Removed from LM Studio.", "Not set up: XIV MCP isn't in LM Studio's servers.")
+        ? EditConfig(BionicConfigPath, ClientSetup.RemoveBionicServer, SetupStatus.BionicHasServer, "Removed from LM Studio.", "Not set up: XIV MCP is not in LM Studio's servers.")
         : EditJsonConfig(LmStudioConfigPath, "mcpServers", existing => ClientSetup.RemoveJsonServer(existing, "mcpServers"),
-            "Removed from LM Studio.", "Not set up: XIV MCP isn't in LM Studio's mcp.json.");
+            "Removed from LM Studio.", "Not set up: XIV MCP is not in LM Studio's mcp.json.");
 
     private static Result EditJsonConfig(string path, string key, Func<string, string> edit, string done, string unchanged) =>
         EditConfig(path, edit, json => SetupStatus.HasServer(json, key), done, unchanged);
@@ -208,11 +208,11 @@ internal static class ClientInstaller
             File.WriteAllText(path, edited);
             return new Result(true, existing.Length > 0 ? $"{done} (Previous file saved as {Path.GetFileName(path)}.xivmcp-backup.)" : done);
         }
-        catch (FormatException ex) { return new Result(false, $"{Path.GetFileName(path)} couldn't be read, so it was left alone: {ex.Message}"); }
+        catch (FormatException ex) { return new Result(false, $"{Path.GetFileName(path)} could not be read, so it was left alone: {ex.Message}"); }
         catch (Exception ex)
         {
             Svc.Log.Warning(ex, $"[MCP] Could not update {path}.");
-            return new Result(false, $"Couldn't update {Path.GetFileName(path)}: {ex.Message}");
+            return new Result(false, $"Could not update {Path.GetFileName(path)}: {ex.Message}");
         }
     }
 
@@ -234,7 +234,7 @@ internal static class ClientInstaller
         "Added to GitHub Copilot. Restart the Copilot app (or start a new Copilot CLI session) to load it.", "Already set up with this address and token.");
 
     public static Result RemoveFromCopilot() => EditJsonConfig(CopilotConfigPath, "mcpServers",
-        existing => ClientSetup.RemoveJsonServer(existing, "mcpServers"), "Removed from GitHub Copilot.", "Not set up: XIV MCP isn't in Copilot's mcp-config.json.");
+        existing => ClientSetup.RemoveJsonServer(existing, "mcpServers"), "Removed from GitHub Copilot.", "Not set up: XIV MCP is not in Copilot's mcp-config.json.");
 
     /// <summary>Grok Build's user config. (grok.com only reaches servers on the internet; Grok Build runs on this PC.)</summary>
     public static string GrokConfigPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".grok", "config.toml");
@@ -261,7 +261,7 @@ internal static class ClientInstaller
         catch (Exception ex)
         {
             Svc.Log.Warning(ex, $"[MCP] Could not update {path}.");
-            return new Result(false, $"Couldn't update {Path.GetFileName(path)}: {ex.Message}");
+            return new Result(false, $"Could not update {Path.GetFileName(path)}: {ex.Message}");
         }
     }
 
@@ -447,7 +447,7 @@ internal static class ClientInstaller
     /// <summary>Adds (or updates) XIV MCP in Claude Code for all projects, by running the claude CLI without a console window.</summary>
     public static async System.Threading.Tasks.Task<Result> AddToClaudeCodeAsync(string endpoint, string? token)
     {
-        if (FindClaudeCli() is not { } cli) return new Result(false, "Couldn't find Claude Code (the claude command). Install it, or copy the command and run it yourself.");
+        if (FindClaudeCli() is not { } cli) return new Result(false, "Could not find Claude Code (the claude command). Install it, or copy the command and run it yourself.");
         try
         {
             await Run(cli, ClientSetup.ClaudeCodeRemoveArgs()); // fails harmlessly when there is no earlier entry
@@ -459,7 +459,7 @@ internal static class ClientInstaller
         catch (Exception ex)
         {
             Svc.Log.Warning(ex, "[MCP] Could not run the claude CLI.");
-            return new Result(false, $"Couldn't run Claude Code: {ex.Message}");
+            return new Result(false, $"Could not run Claude Code: {ex.Message}");
         }
     }
 
@@ -469,7 +469,7 @@ internal static class ClientInstaller
     /// </summary>
     public static async System.Threading.Tasks.Task<Result> RemoveFromClaudeCodeAsync()
     {
-        if (FindClaudeCli() is not { } cli) return new Result(false, "Couldn't find Claude Code (the claude command).");
+        if (FindClaudeCli() is not { } cli) return new Result(false, "Could not find Claude Code (the claude command).");
         try
         {
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -493,7 +493,7 @@ internal static class ClientInstaller
         catch (Exception ex)
         {
             Svc.Log.Warning(ex, "[MCP] Could not run the claude CLI.");
-            return new Result(false, $"Couldn't run Claude Code: {ex.Message}");
+            return new Result(false, $"Could not run Claude Code: {ex.Message}");
         }
     }
 
