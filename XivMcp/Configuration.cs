@@ -26,6 +26,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Apps set up on the Connect tab that read the how-to skill XIV MCP wrote (SkillInstaller): its folder goes with the last.</summary>
     public System.Collections.Generic.HashSet<string> SkillApps { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Apps seen reading the how-to skill from XIV MCP itself (skills over MCP): they need no copy in their skills folder.</summary>
+    public System.Collections.Generic.HashSet<string> SkillAppsOverMcp { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Allow / Ask / Deny per permission group (core areas and maintained integrations) and access (read / write) for XIV MCP's own
     /// tools. Enforced by the permission gate before a tool runs; unset entries use the group's defaults.

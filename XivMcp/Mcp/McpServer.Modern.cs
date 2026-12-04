@@ -63,7 +63,10 @@ public sealed partial class McpServer
                 "tasks/get" or "tasks/update" or "tasks/cancel" => ModernProtocol.Complete(TaskMethod(request), ServerInfo),
                 "resources/list" => ModernProtocol.Complete(ListResources(), ServerInfo, 300_000, "private"),
                 "resources/templates/list" => ModernProtocol.Complete(new JsonObject { ["resourceTemplates"] = new JsonArray() }, ServerInfo, 3_600_000, "public"),
+                "resources/read" when SkillUri(request.Params) is { } uri => ModernProtocol.Complete(ReadSkillFile(uri, request), ServerInfo, 3_600_000, "public"),
                 "resources/read" => ModernProtocol.Complete(ReadResourceModern(request.Params), ServerInfo, 0, "private"),
+                "skills/list" => ModernProtocol.Complete(new JsonObject { ["skills"] = new JsonArray(XivMcp.Guide.SkillCatalog.Current.Skill()) }, ServerInfo, 3_600_000, "public"),
+                "skills/get" => ModernProtocol.Complete(GetSkill(request), ServerInfo, 3_600_000, "public"),
                 _ => throw new RpcException(ModernProtocol.MethodNotFound, $"Method not found: {request.Method}"),
             };
             await WriteJson(res, 200, new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["result"] = result }).ConfigureAwait(false);
@@ -98,12 +101,38 @@ public sealed partial class McpServer
         {
             ["tools"] = new JsonObject { ["listChanged"] = true },
             ["resources"] = new JsonObject { ["subscribe"] = true, ["listChanged"] = false },
-            ["extensions"] = new JsonObject { [ModernProtocol.TasksExtension] = new JsonObject() },
+            ["extensions"] = new JsonObject { [ModernProtocol.TasksExtension] = new JsonObject(), [ModernProtocol.SkillsExtension] = new JsonObject() },
         },
         // Built per request from the guide, like initialize's: only tools the client can call now, waiting advice for its app.
         ["instructions"] = XivMcp.Guide.ServerInstructions.Build(Listed, XivMcp.Guide.ClientApps.FromName(request.ClientName),
             tasks: request.Has(ModernProtocol.TasksExtension)),
     };
+
+    private static string? SkillUri(JsonObject p) =>
+        p["uri"]?.GetValueKind() == System.Text.Json.JsonValueKind.String && p["uri"]!.GetValue<string>() is { } u && u.StartsWith(XivMcp.Guide.SkillCatalog.Scheme, StringComparison.Ordinal) ? u : null;
+
+    /// <summary>skills/get: the one skill XIV MCP serves.</summary>
+    private JsonObject GetSkill(ModernProtocol.Request request)
+    {
+        var catalog = XivMcp.Guide.SkillCatalog.Current;
+        if (request.Params["uri"]?.ToString() != catalog.SkillUri) throw new RpcException(ModernProtocol.InvalidParams, $"No skill at {request.Params["uri"]}.");
+        SkillRead(request);
+        return new JsonObject { ["skill"] = catalog.Skill() };
+    }
+
+    private JsonObject ReadSkillFile(string uri, ModernProtocol.Request request)
+    {
+        var entry = XivMcp.Guide.SkillCatalog.Current.Resource(uri) ?? throw new RpcException(ModernProtocol.InvalidParams, $"Resource not found: {uri}");
+        if (uri == XivMcp.Guide.SkillCatalog.Current.SkillUri) SkillRead(request);
+        return new JsonObject { ["contents"] = new JsonArray(entry) };
+    }
+
+    /// <summary>An app read the skill over MCP: Claude Code then needs no copy in its skills folder (it would list the skill twice).</summary>
+    private void SkillRead(ModernProtocol.Request request)
+    {
+        if (XivMcp.Guide.ClientApps.FromName(request.ClientName) == XivMcp.Guide.ClientApp.ClaudeCode && !config.SkillAppsOverMcp.Contains("claude"))
+            _ = Task.Run(() => SkillInstaller.ServedOverMcp("claude", config));
+    }
 
     /// <summary>resources/read with 2026-07-28's error for an unknown resource (-32602 instead of -32002).</summary>
     private JsonObject ReadResourceModern(JsonObject p)

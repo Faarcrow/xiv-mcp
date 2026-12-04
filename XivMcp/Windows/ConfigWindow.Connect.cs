@@ -476,6 +476,11 @@ internal sealed partial class ConfigWindow
             ResultLine("skill");
             return;
         }
+        if (plugin.Config.SkillAppsOverMcp.Contains(app.Id))
+        {
+            Hint($"{app.Name} reads the how-to skill from XIV MCP itself, so it needs no folder. XIV MCP keeps it current.");
+            return;
+        }
         var state = skills[Index(app.Id)];
         Hint(state switch
         {

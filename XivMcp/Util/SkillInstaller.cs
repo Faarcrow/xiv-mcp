@@ -53,6 +53,7 @@ internal static class SkillInstaller
     public static ClientInstaller.Result Install(string appId, Configuration config)
     {
         if (Root(appId) is not { } root) return new(false, "This app doesn't read skills from a folder.");
+        if (config.SkillAppsOverMcp.Contains(appId)) return new(true, "It reads the how-to skill from XIV MCP itself, so no folder is needed.");
         var folder = Folder(root);
         if (StateAt(folder) == State.NotOurs)
             return new(false, $"{folder} exists and was not made by XIV MCP, so it was left alone.");
@@ -80,6 +81,27 @@ internal static class SkillInstaller
             return new(true, "Removed the how-to skill.");
         }
         catch (Exception ex) { return new(false, $"Could not remove the skill: {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// An app read the skill from XIV MCP itself (skills over MCP): remember it, and remove the copy XIV MCP wrote in its own skills
+    /// folder, so the app doesn't list the skill twice. Only for folders no other app set up here reads.
+    /// </summary>
+    public static void ServedOverMcp(string appId, Configuration config)
+    {
+        if (Root(appId) is not { } root || !config.SkillAppsOverMcp.Add(appId)) return;
+        config.SkillApps.Remove(appId);
+        config.Save();
+        Svc.Log.Information($"[MCP] {appId} reads the how-to skill over MCP.");
+        if (config.SkillApps.Any(a => Root(a) == root)) return;
+        var folder = Folder(root);
+        if (StateAt(folder) is not (State.Current or State.Outdated)) return;
+        try
+        {
+            Directory.Delete(folder, true);
+            Svc.Log.Information($"[MCP] Removed the how-to skill's copy in {folder}: the app gets it from XIV MCP.");
+        }
+        catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not remove {folder}: {ex.Message}"); }
     }
 
     /// <summary>At plugin start: brings every skill folder XIV MCP wrote up to date with this version's guide.</summary>

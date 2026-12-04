@@ -20,15 +20,18 @@ public static partial class SkillFiles
     /// <summary>Kept under the 1,024 characters VS Code and the skills standard allow.</summary>
     public const int DescriptionLimit = 1024;
 
-    private const string Description =
+    public const string Description =
         "Use when the player asks about their Final Fantasy XIV character or game, or wants something done in the game with the XIV MCP " +
         "tools (the ffxiv server), such as bags and retainers, what an item is for or where to get it, quests and allied society dailies, travel, " +
         "buying from vendors, the market board, crafting, gathering, fishing, custom deliveries, duties, gear and glamour, the Fashion " +
         "Report, Triple Triad, or background jobs (is it done, why did it stop). Says which tools to start with, in which order, and how " +
         "to watch long jobs without polling.";
 
-    /// <summary>The full skill: SKILL.md (start, rules, routing) and one reference file per guide topic. Paths use '/'.</summary>
-    public static IReadOnlyDictionary<string, string> Full(string version)
+    /// <summary>
+    /// The full skill: SKILL.md (start, rules, routing) and one reference file per guide topic. Paths use '/'. Without a version (as
+    /// served over MCP) the bytes only change with the guide, so apps that approve a skill by its digests don't ask again per release.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> Full(string? version)
     {
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var t in AssistantGuide.Topics)
@@ -101,8 +104,9 @@ public static partial class SkillFiles
         return string.Join("\n", rules);
     }
 
-    private static string Header(string description, string version) =>
-        $"---\nname: {Name}\ndescription: {description}\nmetadata:\n  xivmcp-version: \"{version}\"\n  xivmcp-hash: \"{{hash}}\"\n---\n\n";
+    private static string Header(string description, string? version) =>
+        $"---\nname: {Name}\ndescription: {description}\nmetadata:\n" + (version is null ? "" : $"  xivmcp-version: \"{version}\"\n") +
+        "  xivmcp-hash: \"{hash}\"\n---\n\n";
 
     /// <summary>Puts the hash of every file (SKILL.md with the hash left out) into SKILL.md's metadata.</summary>
     private static string Sign(string skillMd, IReadOnlyDictionary<string, string> others)
