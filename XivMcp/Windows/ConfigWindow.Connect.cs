@@ -52,8 +52,22 @@ internal sealed partial class ConfigWindow
     private SkillInstaller.State[] skills = new SkillInstaller.State[Clients.Length];
     private DateTime nextDetect = DateTime.MinValue;
 
-    /// <summary>The outcome of the last button press, per app id.</summary>
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ClientInstaller.Result> results = new();
+    /// <summary>The outcome of the last button press, per app id ("id" for setting the app up, "id-remove" for taking it out).</summary>
+    private readonly ActionResults results = new();
+
+    /// <summary>Button outcomes: setting an app up clears the outcome of taking it out, and the other way round, so no stale line stays.</summary>
+    private sealed class ActionResults : System.Collections.Concurrent.ConcurrentDictionary<string, ClientInstaller.Result>
+    {
+        public new ClientInstaller.Result this[string key]
+        {
+            get => base[key];
+            set
+            {
+                TryRemove(key.EndsWith("-remove", StringComparison.Ordinal) ? key[..^"-remove".Length] : key + "-remove", out _);
+                base[key] = value;
+            }
+        }
+    }
 
     /// <summary>An action running in the background (the claude CLI), by app id.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> busy = new();
@@ -147,6 +161,8 @@ internal sealed partial class ConfigWindow
         // Only for apps XIV MCP is set up in: there is nothing to remove otherwise.
         if (connected[chosen])
             using (ImRaii.PushId(app.Id)) DrawRemoval(app);
+        else
+            ResultLine($"{app.Id}-remove"); // the removal section closes with the removal: its outcome shows here
         Gap(14);
         DrawCosts(app);
 
