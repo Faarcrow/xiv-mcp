@@ -411,7 +411,7 @@ public sealed partial class McpServer : IDisposable
         };
     }
 
-    private async Task<JsonObject> CallTool(JsonObject? p, string? client, CancellationToken ct)
+    private async Task<JsonObject> CallTool(JsonObject? p, string? client, CancellationToken ct, bool asTask = false)
     {
         var name = p?["name"]?.GetValue<string>() ?? throw new RpcException(-32602, "Missing tool name");
         if (!tools.TryGet(name, out var tool)) throw new RpcException(-32602, $"Unknown tool: {name}");
@@ -438,7 +438,13 @@ public sealed partial class McpServer : IDisposable
         try
         {
             var caller = XivMcp.Permissions.Caller.Assistant(client);
-            var result = await gate.InvokeAsync(tool, new ToolArgs(p?["arguments"] as JsonObject), ct, caller: caller).ConfigureAwait(false);
+            var result = await gate.InvokeAsync(tool, new ToolArgs(p?["arguments"] as JsonObject) { AsTask = asTask }, ct, caller: caller).ConfigureAwait(false);
+            if (result is ToolTask task)
+            {
+                Activity.End(activity, false, DateTime.UtcNow);
+                Svc.Log.Information($"[MCP] Tool call: {name} by {client ?? "unknown client"}, as a task for job {task.JobId}");
+                return StartTask(task, client);
+            }
             if (result is ToolResultWithImages withImages)
             {
                 images = withImages.Images;

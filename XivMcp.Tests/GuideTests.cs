@@ -68,6 +68,9 @@ public class GuideTests
         Assert.Contains("end your turn", ServerInstructions.Waiting(ClientApp.Codex));
         Assert.Contains("wait_for_job", ServerInstructions.Waiting(ClientApp.Opencode));
         Assert.Contains("25 seconds", ServerInstructions.Waiting(ClientApp.CopilotCli));
+        // An app that runs wait_for_job as an MCP task is told it goes to the background, whatever app it is.
+        Assert.Contains("in the background", ServerInstructions.Waiting(ClientApp.Codex, tasks: true));
+        Assert.Contains("in the background", ServerInstructions.Build(Known.Contains, ClientApp.Unknown, tasks: true));
     }
 
     [Fact]

@@ -128,6 +128,13 @@ internal static class JobTools
             {
                 var id = args.String("id") ?? throw new ToolException("'id' is required.");
                 var m = manager();
+                // The app runs the call as a task (2026-07-28): no wait here; the app polls the task until the job stops.
+                if (args.AsTask)
+                {
+                    var found = m.Get(id);
+                    var until = args.Node("max_seconds") is null ? (DateTime?)null : DateTime.UtcNow.AddSeconds(args.Int("max_seconds", 60, 1, 7 * 24 * 3600));
+                    return new ToolTask(found.Id, until);
+                }
                 var limit = (int)XivMcp.Guide.ClientApps.Waiting(XivMcp.Guide.ClientApps.FromName(client())).Limit.TotalSeconds;
                 var max = TimeSpan.FromSeconds(args.Int("max_seconds", limit, 1, limit));
                 var started = DateTime.UtcNow;
@@ -148,21 +155,7 @@ internal static class JobTools
                     ct.ThrowIfCancellationRequested();
                     job = m.Get(id);
                 }
-                return new
-                {
-                    asOf = DateTime.UtcNow,
-                    waitedSeconds = Math.Round((DateTime.UtcNow - started).TotalSeconds),
-                    stillRunning = Running(job),
-                    job = JobManager.Describe(job),
-                    log = job.Log.TakeLast(10).ToList(),
-                    next = job.State switch
-                    {
-                        JobManager.JobState.Pending => "A step failed or was stopped: read its error, then update_job (retry, skip or new steps) with resume=true.",
-                        JobManager.JobState.Paused => "Paused: resume_job continues it.",
-                        JobManager.JobState.Queued or JobManager.JobState.Running => "Still running: wait_for_job again while the player waits, or end your turn.",
-                        _ => null,
-                    },
-                };
+                return WaitResult(job, started);
             },
         };
 
@@ -247,6 +240,23 @@ internal static class JobTools
             };
         }
     }
+
+    /// <summary>wait_for_job's answer, also the result of its task once the job stops.</summary>
+    internal static object WaitResult(JobManager.Job job, DateTime started) => new
+    {
+        asOf = DateTime.UtcNow,
+        waitedSeconds = Math.Round((DateTime.UtcNow - started).TotalSeconds),
+        stillRunning = Running(job),
+        job = JobManager.Describe(job),
+        log = job.Log.TakeLast(10).ToList(),
+        next = job.State switch
+        {
+            JobManager.JobState.Pending => "A step failed or was stopped: read its error, then update_job (retry, skip or new steps) with resume=true.",
+            JobManager.JobState.Paused => "Paused: resume_job continues it.",
+            JobManager.JobState.Queued or JobManager.JobState.Running => "Still running: wait_for_job again while the player waits, or end your turn.",
+            _ => null,
+        },
+    };
 
     /// <summary>Still to come or under way: wait_for_job waits while this holds.</summary>
     private static bool Running(JobManager.Job job) => job.State is JobManager.JobState.Queued or JobManager.JobState.Running;

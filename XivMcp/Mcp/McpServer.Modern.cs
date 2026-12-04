@@ -59,7 +59,8 @@ public sealed partial class McpServer
             {
                 "server/discover" => ModernProtocol.Complete(Discover(request), ServerInfo, 60_000, "private"),
                 "tools/list" => ModernProtocol.Complete(ToolList(), ServerInfo, 60_000, "private"),
-                "tools/call" => ModernProtocol.Complete(await CallTool(request.Params, request.Client, ct).ConfigureAwait(false), ServerInfo),
+                "tools/call" => ModernProtocol.Complete(await CallTool(request.Params, request.Client, ct, request.Has(ModernProtocol.TasksExtension)).ConfigureAwait(false), ServerInfo),
+                "tasks/get" or "tasks/update" or "tasks/cancel" => ModernProtocol.Complete(TaskMethod(request), ServerInfo),
                 "resources/list" => ModernProtocol.Complete(ListResources(), ServerInfo, 300_000, "private"),
                 "resources/templates/list" => ModernProtocol.Complete(new JsonObject { ["resourceTemplates"] = new JsonArray() }, ServerInfo, 3_600_000, "public"),
                 "resources/read" => ModernProtocol.Complete(ReadResourceModern(request.Params), ServerInfo, 0, "private"),
@@ -97,10 +98,11 @@ public sealed partial class McpServer
         {
             ["tools"] = new JsonObject { ["listChanged"] = true },
             ["resources"] = new JsonObject { ["subscribe"] = true, ["listChanged"] = false },
-            ["extensions"] = new JsonObject(),
+            ["extensions"] = new JsonObject { [ModernProtocol.TasksExtension] = new JsonObject() },
         },
         // Built per request from the guide, like initialize's: only tools the client can call now, waiting advice for its app.
-        ["instructions"] = XivMcp.Guide.ServerInstructions.Build(Listed, XivMcp.Guide.ClientApps.FromName(request.ClientName)),
+        ["instructions"] = XivMcp.Guide.ServerInstructions.Build(Listed, XivMcp.Guide.ClientApps.FromName(request.ClientName),
+            tasks: request.Has(ModernProtocol.TasksExtension)),
     };
 
     /// <summary>resources/read with 2026-07-28's error for an unknown resource (-32602 instead of -32002).</summary>
@@ -117,6 +119,7 @@ public sealed partial class McpServer
     private async Task Listen(ModernProtocol.Request request, HttpListenerResponse res, CancellationToken ct)
     {
         var subscriptionId = request.Id!;
+        // Task updates are not pushed: apps poll tasks/get (Claude Code does), so taskIds are left out of what is honoured.
         var (filter, failure) = ModernProtocol.ParseListen(request, CanonicalResource, _ => false);
         if (failure is not null)
         {

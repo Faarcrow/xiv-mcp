@@ -17,7 +17,7 @@ public static class ServerInstructions
     /// <summary>Codex shows only the first line, cut here, before the model searches.</summary>
     public const int FirstLineLimit = 250;
 
-    public static string Build(Func<string, bool> listed, ClientApp app)
+    public static string Build(Func<string, bool> listed, ClientApp app, bool tasks = false)
     {
         var routing = AssistantGuide.Topics
             .Select(t => (Topic: t, Tools: t.Tools.Where(listed).ToList()))
@@ -25,15 +25,18 @@ public static class ServerInstructions
             .Select(x => $"- {x.Topic.Title} [{x.Topic.Id}]: {string.Join(", ", x.Tools.Select(n => $"`{n}`"))}");
         var text = AssistantGuide.InstructionsTemplate.Replace("\r\n", "\n")
             .Replace("{routing}", string.Join("\n", routing))
-            .Replace("{waiting}", Waiting(app));
+            .Replace("{waiting}", Waiting(app, tasks));
         // A rule that names a tool this session doesn't list would send the model after a tool it can't call.
         var lines = text.Split('\n').Where(l => !l.StartsWith("- ", StringComparison.Ordinal) || AssistantGuide.MentionedTools(l).All(listed));
         return string.Join("\n", lines).Trim();
     }
 
     /// <summary>How to learn how a background job went, in this app.</summary>
-    public static string Waiting(ClientApp app)
+    public static string Waiting(ClientApp app, bool tasks = false)
     {
+        // The app runs wait_for_job as an MCP task: it returns at once and the app wakes the assistant when the job stops.
+        if (tasks)
+            return "Then call `wait_for_job`: your app runs it in the background, so keep talking with the player; you are told when the job stops.";
         var waiting = ClientApps.Waiting(app);
         return waiting.Backgrounds
             ? "Then wait for it with `wait_for_job`: a long wait moves to the background, so you can keep talking with the player."

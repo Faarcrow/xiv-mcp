@@ -142,6 +142,12 @@ public sealed class ToolArgs(JsonObject? args)
     /// </summary>
     public bool MustAsk { get; set; }
 
+    /// <summary>
+    /// The app declared MCP tasks on this call (2026-07-28): a tool that would wait long may return a <see cref="ToolTask"/> instead
+    /// of waiting, and the app polls it in the background.
+    /// </summary>
+    public bool AsTask { get; set; }
+
     public JsonNode? Node(string name) => args[name];
 
     /// <summary>An array argument; also one sent as a JSON string (clients whose copy of the schema predates the parameter do that).</summary>

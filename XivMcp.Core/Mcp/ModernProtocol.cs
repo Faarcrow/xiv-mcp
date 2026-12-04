@@ -127,7 +127,7 @@ public static class ModernProtocol
     /// </summary>
     public static JsonObject Complete(JsonObject result, JsonObject serverInfo, int? ttlMs = null, string? cacheScope = null)
     {
-        result["resultType"] = "complete";
+        result["resultType"] ??= "complete"; // a task keeps its own
         var meta = result["_meta"] as JsonObject ?? new JsonObject();
         meta[MetaServerInfo] = serverInfo.DeepClone();
         result["_meta"] = meta;
