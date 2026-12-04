@@ -21,6 +21,11 @@ public class AlwaysLoadTests
         Assert.Null(Tool("get_game_status", new ToolProvider("HelloMcp", "Hello MCP", ProviderTrust.ThirdParty)).ToListEntry()["_meta"]);
 
     [Fact]
+    public void Only_a_few_tools_ask_to_stay_loaded() =>
+        // Anthropic's tool search advice: keep the 3 to 5 most used tools loaded and defer the rest; each costs every request.
+        Assert.InRange(McpTool.AlwaysLoaded.Count, 1, 5);
+
+    [Fact]
     public void Every_always_loaded_tool_is_a_core_tool() =>
         Assert.All(McpTool.AlwaysLoaded, n => Assert.True(PermissionCatalog.CoreTools.ContainsKey(n), n));
 }
