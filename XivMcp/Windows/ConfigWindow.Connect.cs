@@ -461,7 +461,7 @@ internal sealed partial class ConfigWindow
         using var indent = ImRaii.PushIndent(ImGui.GetFrameHeight(), false);
         if (app.Id == "claude-desktop")
         {
-            Hint("Claude Desktop's chat doesn't read the tips XIV MCP sends when it connects. A short skill tells Claude to look up how " +
+            Hint("Claude Desktop's chat does not read the tips XIV MCP sends when it connects. A short skill tells Claude to look up how " +
                  "to do a task (get_guide) before it starts.");
             if (SecondaryButton(FontAwesomeIcon.FileArchive, "Save the skill")) results["skill"] = SkillInstaller.SaveDesktopZip();
             ResultLine("skill");

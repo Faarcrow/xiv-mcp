@@ -52,7 +52,7 @@ internal static class SkillInstaller
     /// <summary>Writes (or rewrites) the skill for an app and remembers that the app uses it.</summary>
     public static ClientInstaller.Result Install(string appId, Configuration config)
     {
-        if (Root(appId) is not { } root) return new(false, "This app doesn't read skills from a folder.");
+        if (Root(appId) is not { } root) return new(false, "This app does not read skills from a folder.");
         if (config.SkillAppsOverMcp.Contains(appId)) return new(true, "It reads the how-to skill from XIV MCP itself, so no folder is needed.");
         var folder = Folder(root);
         if (StateAt(folder) == State.NotOurs)
