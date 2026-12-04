@@ -309,6 +309,7 @@ internal static class ClientInstaller
                 "claude" => Read(Path.Combine(home, ".claude.json")) is { } j && SetupStatus.ClaudeCodeHasServer(j),
                 "codex" => CodexHasEntry(),
                 "copilot" => Read(CopilotConfigPath) is { } cp && SetupStatus.HasServer(cp, "mcpServers"),
+                "opencode" => OpencodeConfigFiles.Any(f => Read(f) is { } oc && SetupStatus.OpencodeHasServer(oc)),
                 "grok" => Read(GrokConfigPath) is { } gk && ClientSetup.HasCodexEntry(gk),
                 "vscode" => Read(Path.Combine(appData, "Code", "User", "mcp.json")) is { } v && SetupStatus.HasServer(v, "servers"),
                 "cursor" => Read(Path.Combine(home, ".cursor", "mcp.json")) is { } c && SetupStatus.HasServer(c, "mcpServers"),
@@ -356,20 +357,82 @@ internal static class ClientInstaller
 
     private static readonly System.Collections.Generic.Dictionary<string, (DateTime Written, long Length, string Text)> ReadCache = new();
 
+    // ---------------------------------------------------------------- OpenCode
+
+    /// <summary>
+    /// OpenCode 2's folder for settings that apply to every project: OPENCODE_CONFIG_DIR, or "opencode" in XDG_CONFIG_HOME or
+    /// ~\.config (OpenCode uses those folders on Windows too).
+    /// </summary>
+    public static string OpencodeConfigDir =>
+        Environment.GetEnvironmentVariable("OPENCODE_CONFIG_DIR") is { Length: > 0 } dir ? dir
+        : Path.Combine(Environment.GetEnvironmentVariable("XDG_CONFIG_HOME") is { Length: > 0 } xdg ? xdg
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config"), "opencode");
+
+    private static string[] OpencodeConfigFiles => [Path.Combine(OpencodeConfigDir, "opencode.json"), Path.Combine(OpencodeConfigDir, "opencode.jsonc")];
+
+    /// <summary>The file XIV MCP writes to: opencode.json, or opencode.jsonc when only that one exists (as `opencode mcp add --global` picks).</summary>
+    public static string OpencodeConfigPath => OpencodeConfigFiles.FirstOrDefault(File.Exists) ?? OpencodeConfigFiles[0];
+
+    /// <summary>The opencode command: on PATH, or in npm's global folder (the game may have started before it was installed).</summary>
+    public static string? FindOpencodeCli() => FindCli("opencode", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm"));
+
+    /// <summary>The command, the desktop app, or the settings folder.</summary>
+    public static bool OpencodeInstalled => FindOpencodeCli() is not null || InstalledApp("OpenCode") is not null || Directory.Exists(OpencodeConfigDir);
+
+    /// <summary>
+    /// Adds (or updates) XIV MCP in OpenCode 2's settings for every project. OpenCode 1 reads the same file but not OpenCode 2's
+    /// mcp.servers, and stops starting over it, so when the opencode command is OpenCode 1 (asked with --version, without a console
+    /// window) nothing is written.
+    /// </summary>
+    public static async System.Threading.Tasks.Task<Result> AddToOpencodeAsync(string endpoint, string? token)
+    {
+        if (FindOpencodeCli() is { } cli)
+        {
+            try
+            {
+                var (code, output) = await Run(cli, ["--version"]);
+                var major = ClientSetup.OpencodeMajorVersion(output);
+                if (major is null)
+                    return new Result(false, $"Could not tell which OpenCode {cli} is ({(output.Length > 0 ? output : $"exit code {code}")}), so nothing was changed.");
+                if (major < 2)
+                    return new Result(false, $"The opencode command on this PC is OpenCode {output.Trim()}. XIV MCP sets up OpenCode 2, and OpenCode 1 reads the " +
+                                             "same settings but would stop starting over the new entry. Install OpenCode 2 and remove OpenCode 1, then try again.");
+            }
+            catch (Exception ex)
+            {
+                Svc.Log.Warning(ex, "[MCP] Could not run the opencode command.");
+                return new Result(false, $"Could not run {cli}: {ex.Message}");
+            }
+        }
+        return EditConfig(OpencodeConfigPath, existing => ClientSetup.MergeOpencodeConfig(existing, endpoint, token), SetupStatus.OpencodeHasServer,
+            "Added to OpenCode for all your projects.", "Already set up with this address and token.");
+    }
+
+    /// <summary>Takes XIV MCP out of OpenCode's settings, from both files if both have it.</summary>
+    public static Result RemoveFromOpencode()
+    {
+        var result = new Result(true, "Not set up: XIV MCP is not in OpenCode's settings.");
+        foreach (var file in OpencodeConfigFiles.Where(f => Read(f) is { } json && SetupStatus.OpencodeHasServer(json)))
+            if (!(result = EditConfig(file, ClientSetup.RemoveOpencodeServer, SetupStatus.OpencodeHasServer, "Removed from OpenCode.", "")).Ok) break;
+        return result;
+    }
+
     // ---------------------------------------------------------------- Claude Code
 
     /// <summary>
     /// The claude CLI: on PATH, where the native installer puts it (~/.local/bin), or npm's global folder. The game may have been
     /// started before Claude Code was installed, so PATH alone isn't enough.
     /// </summary>
-    public static string? FindClaudeCli()
+    public static string? FindClaudeCli() => FindCli("claude",
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm"));
+
+    /// <summary>A command (name.exe or name.cmd) on PATH or in one of <paramref name="moreDirs"/>, or null.</summary>
+    private static string? FindCli(string command, params string[] moreDirs)
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-                   .Append(Path.Combine(home, ".local", "bin")).Append(Path.Combine(appData, "npm"));
+        var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).Concat(moreDirs);
         foreach (var dir in dirs)
-            foreach (var name in new[] { "claude.exe", "claude.cmd" })
+            foreach (var name in new[] { command + ".exe", command + ".cmd" })
             {
                 try
                 {

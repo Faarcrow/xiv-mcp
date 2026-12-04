@@ -25,7 +25,7 @@ internal static class SkillInstaller
     public static string? Root(string appId) => appId switch
     {
         "claude" => Path.Combine(Home, ".claude", "skills"),
-        "codex" or "copilot" or "cursor" or "grok" or "vscode" => Path.Combine(Home, ".agents", "skills"),
+        "codex" or "copilot" or "cursor" or "grok" or "opencode" or "vscode" => Path.Combine(Home, ".agents", "skills"),
         _ => null,
     };
 

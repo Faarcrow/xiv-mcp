@@ -182,7 +182,8 @@ internal static class XivMcpWindowTools
             Description = "Development builds only: presses a control in XIV MCP's own window as if it were clicked, to test the window.\n" +
                           "It runs the same code as a click. Without 'control' it lists the controls on screen now, by id: 'tab:<name>' (e.g. " +
                           "'tab:Plugins'), 'job:<id>:<pause|resume|retry|skip|cancel|fold|show-earlier|hide-earlier>', 'overlay:preview', " +
-                          "'overlay:reset-position', 'overlay:layout:<minimal|full>', 'overlay:job:<id>:<pause|resume|retry|cancel|expand|open>'. " +
+                          "'overlay:reset-position', 'overlay:layout:<minimal|full>', 'overlay:job:<id>:<pause|resume|retry|cancel|expand|open>', " +
+                          "'app:<app>' (a Connect tab tile), 'connect:<app>:removal', 'connect:opencode:<add|remove>'. " +
                           "Cancel asks for a second press within 4 seconds, like a click. The approval window and the permission settings can't be " +
                           "pressed. Only controls on screen can be pressed.",
             InputSchema = """

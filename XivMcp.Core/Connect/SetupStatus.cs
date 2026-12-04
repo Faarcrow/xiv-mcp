@@ -25,6 +25,10 @@ public static class SetupStatus
     public static bool HasServer(string json, string key) =>
         Parse(json)?[key] is JsonObject servers && servers.ContainsKey(ClientSetup.ServerName);
 
+    /// <summary>OpenCode's opencode.json(c): XIV MCP under mcp.servers (OpenCode 2), or as mcp.ffxiv (OpenCode 1's shape, which 2 still reads).</summary>
+    public static bool OpencodeHasServer(string json) =>
+        Parse(json)?["mcp"] is JsonObject mcp && (mcp["servers"] is JsonObject servers && servers.ContainsKey(ClientSetup.ServerName) || mcp[ClientSetup.ServerName] is JsonObject);
+
     /// <summary>LM Studio's Bionic app (ng-mcp.json): a server named like XIV MCP's that is switched on.</summary>
     public static bool BionicHasServer(string json) =>
         Parse(json)?["servers"] is JsonArray servers &&

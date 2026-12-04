@@ -182,6 +182,41 @@ public static class ClientSetup
         return root.ToJsonString(Indented);
     }
 
+    // ---------------------------------------------------------------- OpenCode
+
+    private static readonly string[] OpencodeServer = ["mcp", "servers", ServerName];
+
+    /// <summary>
+    /// OpenCode 2's global opencode.json(c) with XIV MCP under mcp.servers, edited in place like OpenCode's own `opencode mcp add`
+    /// does: comments and formatting stay. An entry in OpenCode 1's shape (mcp.ffxiv), which OpenCode 2 still reads, is replaced.
+    /// No timeout: OpenCode 2 lets a tool call run for 12 hours.
+    /// </summary>
+    public static string MergeOpencodeConfig(string existing, string endpoint, string? token)
+    {
+        var server = new JsonObject { ["type"] = "remote" };
+        foreach (var (k, v) in HttpServer(endpoint, token)) server[k] = v?.DeepClone();
+        return JsoncEdit.Set(RemoveOpencodeV1Entry(existing), OpencodeServer, server);
+    }
+
+    /// <summary>
+    /// OpenCode's config without XIV MCP, in either shape; everything else stays as written. "servers" and "mcp" go too when nothing
+    /// else is left in them, so taking XIV MCP out gives back the file it was added to.
+    /// </summary>
+    public static string RemoveOpencodeServer(string existing)
+    {
+        var text = JsoncEdit.Remove(RemoveOpencodeV1Entry(existing), OpencodeServer);
+        foreach (var path in new[] { OpencodeServer[..2], OpencodeServer[..1] })
+            if (JsoncEdit.IsEmptyObject(text, path)) text = JsoncEdit.Remove(text, path);
+        return text;
+    }
+
+    private static string RemoveOpencodeV1Entry(string existing) =>
+        JsoncEdit.Get(existing, ["mcp", ServerName]) is JsonObject ? JsoncEdit.Remove(existing, ["mcp", ServerName]) : existing;
+
+    /// <summary>The major version in what `opencode --version` printed ("opencode v2.4.4" is 2, "1.14.33" is 1), or null.</summary>
+    public static int? OpencodeMajorVersion(string output) =>
+        Regex.Match(output, @"(\d+)\.\d+\.\d+") is { Success: true } m && int.TryParse(m.Groups[1].Value, out var major) ? major : null;
+
     /// <summary>The JSON config without XIV MCP; unchanged (but reformatted) when it wasn't there.</summary>
     public static string RemoveJsonServer(string existing, string key)
     {

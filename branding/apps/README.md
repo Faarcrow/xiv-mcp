@@ -7,6 +7,7 @@ Logos of AI apps that the Connect tab shows when the app isn't installed on the 
 | `grok.svg` | Grok (xAI) | [LobeHub Icons](https://github.com/lobehub/lobe-icons) 1.95.1, MIT |
 | `copilot.svg` | GitHub Copilot | LobeHub Icons 1.95.1, MIT |
 | `cursor.svg` | Cursor | LobeHub Icons 1.95.1, MIT |
+| `opencode.svg` | OpenCode | LobeHub Icons 1.107.0, MIT |
 
 The logos are trademarks of their owners and are used only to name the app a button connects to.
 

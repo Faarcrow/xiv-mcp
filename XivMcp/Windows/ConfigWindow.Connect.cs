@@ -34,6 +34,7 @@ internal sealed partial class ConfigWindow
         new("lmstudio", "LM Studio", FontAwesomeIcon.Microchip, () => ClientInstaller.LmStudioInstalled,
             n => Has(n, "lm studio") || Has(n, "lmstudio") || Has(n, "bionic"), Main: true, Paid: false),
         new("claude", "Claude Code", FontAwesomeIcon.Terminal, () => ClientInstaller.FindClaudeCli() is not null, n => Has(n, "claude-code")),
+        new("opencode", "OpenCode", FontAwesomeIcon.Terminal, () => ClientInstaller.OpencodeInstalled, n => Has(n, "opencode")),
         new("copilot", "GitHub Copilot", FontAwesomeIcon.Robot, () => ClientInstaller.CopilotInstalled, n => Has(n, "copilot") && !Has(n, "visual studio code"), Untested: true),
         new("vscode", "VS Code", FontAwesomeIcon.FileCode, () => ClientInstaller.IsRegistered("vscode"), n => Has(n, "visual studio code") || Has(n, "vscode")),
         new("cursor", "Cursor", FontAwesomeIcon.MousePointer, () => ClientInstaller.IsRegistered("cursor"), n => Has(n, "cursor"), Untested: true),
@@ -96,6 +97,7 @@ internal sealed partial class ConfigWindow
                 case "claude-desktop": DrawClaudeDesktop(endpoint, token, detected[chosen]); break;
                 case "claude": DrawClaudeCode(endpoint, token, detected[chosen]); break;
                 case "codex": DrawCodex(endpoint, token, detected[chosen]); break;
+                case "opencode": DrawOpencode(endpoint, token, detected[chosen]); break;
                 case "vscode":
                     DrawLinkApp(app, detected[chosen], ClientSetup.VsCodeLink(endpoint, token), "https://code.visualstudio.com/",
                         "Adds XIV MCP to GitHub Copilot in VS Code, for all your projects.",
@@ -296,6 +298,31 @@ internal sealed partial class ConfigWindow
         }
     }
 
+    /// <summary>OpenCode 2, in the terminal and the desktop app: its settings file is written in place (see ClientInstaller.AddToOpencodeAsync).</summary>
+    private void DrawOpencode(string endpoint, string? token, bool? installed)
+    {
+        Paragraph("Adds XIV MCP to OpenCode 2, in the terminal and the desktop app, for all your projects.");
+        if (installed == false) NotInstalled("OpenCode", "https://opencode.ai/download");
+        var running = busy.ContainsKey("opencode");
+        using (ImRaii.Disabled(running))
+            if ((PrimaryButton(FontAwesomeIcon.Plus, running ? "Adding…" : connected[Index("opencode")] ? "Update in OpenCode" : "Add to OpenCode")
+                 | Controls.Consume("connect:opencode:add")) && !running)
+            {
+                busy["opencode"] = true;
+                results.TryRemove("opencode", out _);
+                _ = System.Threading.Tasks.Task.Run(async () =>
+                {
+                    try { results["opencode"] = WithSkill("opencode", await ClientInstaller.AddToOpencodeAsync(endpoint, token)); }
+                    finally { busy.TryRemove("opencode", out _); }
+                });
+            }
+        Tooltip($"Writes the entry to {ClientInstaller.OpencodeConfigPath}, OpenCode's settings for all your projects. Everything else in the " +
+                "file stays as you wrote it, comments included, and the old file is backed up.");
+        ResultLine("opencode");
+        Steps(["Start OpenCode, or keep using it if it is open: it picks up the change by itself.", "Ask about your character."]);
+        Hint("Needs OpenCode 2. OpenCode 1, which winget still installs, cannot read the entry, so XIV MCP leaves its settings alone.");
+    }
+
     private void DrawCodex(string endpoint, string? token, bool? installed)
     {
         Paragraph("Adds XIV MCP to Codex in the ChatGPT app, and to the Codex CLI and IDE extension. They share one configuration.");
@@ -371,6 +398,7 @@ internal sealed partial class ConfigWindow
     /// <summary>How to take XIV MCP out of the app again: a button where XIV MCP can do it safely, otherwise the app's own steps.</summary>
     private void DrawRemoval(ClientApp app)
     {
+        if (Controls.Consume($"connect:{app.Id}:removal")) ImGui.SetNextItemOpen(true);
         if (!ImGui.TreeNode($"Remove XIV MCP from {app.Name}")) return;
         Gap(4);
         switch (app.Id)
@@ -406,6 +434,13 @@ internal sealed partial class ConfigWindow
                 break;
             case "cursor":
                 RemovalSteps(["Open ~/.cursor/mcp.json in your user folder. Cursor's settings also list it under MCP.", "Delete the ffxiv entry and save the file."]);
+                break;
+            case "opencode":
+                if (SecondaryButton(FontAwesomeIcon.Trash, "Remove from OpenCode") | Controls.Consume("connect:opencode:remove"))
+                    results["opencode-remove"] = WithoutSkill("opencode", ClientInstaller.RemoveFromOpencode());
+                Tooltip($"Deletes the XIV MCP entry from {ClientInstaller.OpencodeConfigPath}. Everything else in the file stays as you wrote it, " +
+                        "and the old file is backed up.");
+                ResultLine("opencode-remove");
                 break;
             case "copilot":
                 if (SecondaryButton(FontAwesomeIcon.Trash, "Remove from GitHub Copilot")) results["copilot-remove"] = WithoutSkill("copilot", ClientInstaller.RemoveFromCopilot());
@@ -553,6 +588,8 @@ internal sealed partial class ConfigWindow
             Gap(4);
             Hint("Claude, ChatGPT, GitHub Copilot and Cursor include a small amount of use on their free plans, and game control uses it up " +
                  "quickly. For regular use you need a paid plan. With an API key, every token is billed, with no limit unless you set one with the provider.");
+            Gap(4);
+            Hint("OpenCode works with the provider you sign in to (one of these plans, an API key, or OpenCode's own models), so the same applies.");
             Gap(4);
             Hint("LM Studio runs models on your own PC and costs nothing extra, but small models handle this many tools poorly.");
             Gap(4);

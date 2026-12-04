@@ -54,6 +54,7 @@ internal static class AppIcons
                 "claude-desktop" or "claude" => StoreLogo("Claude_") ?? ExeIcon(LocalApp("AnthropicClaude", "claude.exe")),
                 "codex" => StoreLogo("OpenAI.Codex_") ?? StoreLogo("OpenAI.ChatGPT"),
                 "copilot" => ClientInstaller.InstalledApp("GitHub Copilot") is { Length: > 0 } copilotExe ? ExeIcon(copilotExe) : null,
+                "opencode" => ClientInstaller.InstalledApp("OpenCode") is { Length: > 0 } opencodeExe ? ExeIcon(opencodeExe) : null,
                 "vscode" => ExeIcon(SchemeExe("vscode") ?? LocalApp(Path.Combine("Programs", "Microsoft VS Code"), "Code.exe")),
                 "cursor" => ExeIcon(SchemeExe("cursor") ?? LocalApp(Path.Combine("Programs", "cursor"), "Cursor.exe")),
                 // LM Studio's desktop app is now Bionic (its own link scheme and folder).

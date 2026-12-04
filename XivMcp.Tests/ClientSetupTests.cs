@@ -224,6 +224,60 @@ public class ClientSetupTests
         Assert.Equal("*", Assert.Single(server["ffxiv"]!["tools"]!.AsArray())!.GetValue<string>());
     }
 
+    // ---- OpenCode 2: ~/.config/opencode/opencode.json(c), edited in place
+
+    [Fact]
+    public void OpenCode_entries_are_remote_servers_under_mcp_servers()
+    {
+        var config = Json(ClientSetup.MergeOpencodeConfig("", Endpoint, Token));
+        var server = config["mcp"]!["servers"]!["ffxiv"]!;
+        Assert.Equal("remote", server["type"]!.GetValue<string>());
+        Assert.Equal(Endpoint, server["url"]!.GetValue<string>());
+        Assert.Equal($"Bearer {Token}", server["headers"]!["Authorization"]!.GetValue<string>());
+        Assert.Null(server["timeout"]); // OpenCode 2 gives a tool call 12 hours
+        Assert.Null(Json(ClientSetup.MergeOpencodeConfig("", Endpoint, null))["mcp"]!["servers"]!["ffxiv"]!["headers"]);
+        Assert.True(SetupStatus.OpencodeHasServer(config.ToJsonString()));
+    }
+
+    [Fact]
+    public void OpenCode_keeps_the_players_comments_and_takes_over_an_entry_in_OpenCode_1s_shape()
+    {
+        const string mine = "{\n  // my setup\n  \"mcp\": {\n    \"exa\": { \"type\": \"remote\", \"url\": \"https://mcp.exa.ai/mcp\" },\n" +
+                            "    \"ffxiv\": { \"type\": \"remote\", \"url\": \"http://localhost:1/mcp\" },\n  },\n}\n";
+        var merged = ClientSetup.MergeOpencodeConfig(mine, Endpoint, Token);
+        Assert.Contains("// my setup", merged);
+        Assert.Contains("\"exa\": { \"type\": \"remote\", \"url\": \"https://mcp.exa.ai/mcp\" },", merged);
+        Assert.DoesNotContain("localhost:1/", merged);
+        Assert.Contains(Endpoint, merged);
+        Assert.Same(merged, ClientSetup.MergeOpencodeConfig(merged, Endpoint, Token));
+        var removed = ClientSetup.RemoveOpencodeServer(merged);
+        Assert.False(SetupStatus.OpencodeHasServer(removed));
+        Assert.Contains("\"exa\"", removed);
+        Assert.False(SetupStatus.OpencodeHasServer(ClientSetup.RemoveOpencodeServer(mine)));
+        Assert.Throws<FormatException>(() => ClientSetup.MergeOpencodeConfig("[]", Endpoint, Token));
+    }
+
+    [Theory]
+    [InlineData("{\n  \"model\": \"x\"\n}\n")]
+    [InlineData("{\n  \"mcp\": {\n    \"exa\": { \"type\": \"remote\", \"url\": \"u\" }, // search\n  },\n}\n")]
+    [InlineData("{\r\n\t\"mcp\": {\r\n\t\t\"servers\": {\r\n\t\t\t\"exa\": {}\r\n\t\t}\r\n\t}\r\n}")]
+    public void Taking_OpenCode_out_again_gives_back_the_file(string mine)
+    {
+        Assert.Equal(mine, ClientSetup.RemoveOpencodeServer(ClientSetup.MergeOpencodeConfig(mine, Endpoint, Token)));
+        // Files that started empty keep the braces.
+        Assert.Equal("{\n}\n", ClientSetup.RemoveOpencodeServer(ClientSetup.MergeOpencodeConfig("", Endpoint, Token)));
+        Assert.Equal("{\n}", ClientSetup.RemoveOpencodeServer(ClientSetup.MergeOpencodeConfig("{}", Endpoint, Token)));
+    }
+
+    [Theory]
+    [InlineData("opencode v2.4.4", 2)]
+    [InlineData("2.4.3", 2)]
+    [InlineData("1.14.33\n", 1)]
+    [InlineData("opencode 2.5.0-beta.3", 2)]
+    [InlineData("'opencode' is not recognized", null)]
+    public void OpenCode_versions_come_from_its_version_output(string output, int? major) =>
+        Assert.Equal(major, ClientSetup.OpencodeMajorVersion(output));
+
     // ---- Grok Build: ~/.grok/config.toml (Codex's format, with "headers")
 
     [Fact]
