@@ -107,6 +107,66 @@ internal static class JobTools
 
         yield return new McpTool
         {
+            Name = "wait_for_job",
+            Description = "Waits until a background job stops running, then returns it.\n" +
+                          "It returns as soon as the job completes, fails, is cancelled, becomes pending (a step failed and waits for you: " +
+                          "update_job, then resume_job) or is paused, with the job, its current step and the last log lines. A job still " +
+                          "running when max_seconds is up comes back with stillRunning=true. The default and the maximum wait fit your app's " +
+                          "time limit for one call. Use it instead of calling get_job again and again.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "description": "Job id (or name)." },
+                    "max_seconds": { "type": "integer", "description": "Longest wait; the default is the longest your app allows for one call." }
+                  },
+                  "required": ["id"]
+                }
+                """,
+            Handler = async (args, ct) =>
+            {
+                var id = args.String("id") ?? throw new ToolException("'id' is required.");
+                var m = manager();
+                var limit = (int)XivMcp.Guide.ClientApps.Waiting(XivMcp.Guide.ClientApps.FromName(client())).Limit.TotalSeconds;
+                var max = TimeSpan.FromSeconds(args.Int("max_seconds", limit, 1, limit));
+                var started = DateTime.UtcNow;
+                var job = m.Get(id);
+                while (Running(job) && DateTime.UtcNow - started < max)
+                {
+                    // Woken by every change to the jobs; the job is read again outside the manager's lock.
+                    var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    void OnUpdated(ICache _) => changed.TrySetResult();
+                    m.Updated += OnUpdated;
+                    try
+                    {
+                        job = m.Get(id);
+                        if (!Running(job)) break;
+                        await Task.WhenAny(changed.Task, Task.Delay(max - (DateTime.UtcNow - started), ct)).ConfigureAwait(false);
+                    }
+                    finally { m.Updated -= OnUpdated; }
+                    ct.ThrowIfCancellationRequested();
+                    job = m.Get(id);
+                }
+                return new
+                {
+                    asOf = DateTime.UtcNow,
+                    waitedSeconds = Math.Round((DateTime.UtcNow - started).TotalSeconds),
+                    stillRunning = Running(job),
+                    job = JobManager.Describe(job),
+                    log = job.Log.TakeLast(10).ToList(),
+                    next = job.State switch
+                    {
+                        JobManager.JobState.Pending => "A step failed or was stopped: read its error, then update_job (retry, skip or new steps) with resume=true.",
+                        JobManager.JobState.Paused => "Paused: resume_job continues it.",
+                        JobManager.JobState.Queued or JobManager.JobState.Running => "Still running: wait_for_job again while the player waits, or end your turn.",
+                        _ => null,
+                    },
+                };
+            },
+        };
+
+        yield return new McpTool
+        {
             Name = "update_job",
             Description = "Changes a job that is pending or paused: action=retry (run the current step again), skip (move past it), append (add " +
                           "steps at the end, before its finally steps) or replace_remaining (swap all steps that haven't run yet, including a failed or interrupted current step: " +
@@ -185,6 +245,9 @@ internal static class JobTools
             };
         }
     }
+
+    /// <summary>Still to come or under way: wait_for_job waits while this holds.</summary>
+    private static bool Running(JobManager.Job job) => job.State is JobManager.JobState.Queued or JobManager.JobState.Running;
 
     private static List<JobManager.Step> ParseSteps(JsonNode? node)
     {

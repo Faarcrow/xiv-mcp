@@ -190,6 +190,7 @@ public static class ToolSummaries
         // Background jobs
         ["list_jobs"] = "Lists your background jobs and how far they have got.",
         ["get_job"] = "Looks at the steps and log of one background job.",
+        ["wait_for_job"] = "Waits until a background job finishes, stops or needs your assistant, then looks at it.",
         ["start_job"] = "Starts a background job: tasks that run one after another, each following your settings here.",
         ["update_job"] = "Retries, skips or changes the steps of a background job.",
         ["pause_job"] = "Pauses a background job.",

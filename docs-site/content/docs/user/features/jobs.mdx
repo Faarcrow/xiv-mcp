@@ -10,6 +10,7 @@ A job is a queue of tool calls that XIV MCP runs in the game, one after another,
 |---|---|
 | `start_job` | Starts a job with its steps (tool and arguments). Later steps can use earlier results. |
 | `list_jobs` / `get_job` | Jobs with state, progress and the current step; one job's steps, results, errors and log, as they are at the moment of the call (`asOf`); `brief` shows only the current step in full |
+| `wait_for_job` | Waits until a job stops running (done, failed, cancelled, paused, or pending for your assistant), then shows it. How long one call may wait depends on your AI app; Claude Code moves a long wait to the background, so you can keep chatting |
 | `update_job` | For a pending or paused job: retries or skips the current step, adds steps or replaces the remaining ones |
 | `pause_job` / `resume_job` / `cancel_job` | Controls a job. Cancelling still runs its finally steps; cancelling again stops them too |
 | `wait` | A step that waits a number of seconds, or until a time |
