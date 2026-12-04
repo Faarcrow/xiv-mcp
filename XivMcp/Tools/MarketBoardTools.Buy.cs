@@ -178,6 +178,8 @@ internal static partial class MarketBoardTools
             {
                 if (!atStart)
                 {
+                    // Back on the base world with everything bought: no board to visit.
+                    if (lines.All(l => l.Need == 0)) break;
                     await MarketBoardSession.Open(steps, ct).ConfigureAwait(false);
                     await ReadHere(lines, here, known, setup.Own, vanished, ct).ConfigureAwait(false);
                     steps.Add($"Read {lines.Count(l => l.Need > 0)} item(s) on {WorldName(here)}.");
