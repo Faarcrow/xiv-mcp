@@ -15,11 +15,12 @@ internal static class GuideTools
     public static McpTool Create(Func<ToolRegistry> registry, Func<ToolGate> gate) => new()
     {
         Name = "get_guide",
+        // The topic list sits in the parameter's description: search ranks on tool descriptions, and a list of every kind of task
+        // there made this tool match almost any request, ahead of the tools it explains.
         Description = "How to do a kind of task with XIV MCP: which tools, in which order, what to check first, what to do when it fails.\n" +
-                      "Without a topic it lists the topics (items, jobs, quests, travel, buying, market, retainers, crafting and gathering, " +
-                      "fishing, deliveries, duties, gear, fashion, gold-saucer, trading, plugins, game). A topic's text also says which of its tools can't be used right now and why.",
-        InputSchema = """
-            { "type": "object", "properties": { "topic": { "type": "string", "description": "Topic id; leave out to list the topics." } } }
+                      "Without a topic it lists the topics. A topic's text also says which of its tools can't be used right now and why.",
+        InputSchema = $$"""
+            { "type": "object", "properties": { "topic": { "type": "string", "description": "Topic id: {{string.Join(", ", AssistantGuide.Topics.Select(t => t.Id))}}. Leave out to list them with what each is for." } } }
             """,
         Handler = (args, _) =>
         {
