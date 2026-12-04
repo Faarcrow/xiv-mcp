@@ -17,9 +17,6 @@ Which tool:
 - An item, duty unknown: `farm_duty_item` finds a duty that drops it (an online lookup, unless `duty` is given), preferring one
   with NPC allies and the lowest level, and starts its own job. None found: `get_item_sources`; a monster drop out in the world
   is `farm_monster_drops`.
-- Levelling a job: `run_duty` with `leveling` (Support; Trust_Group levels the Trust members evenly; Trust_Solo) and
-  until_level. AutoDuty picks the dungeon before each run; when it doesn't know the Trust levels, XIV MCP has it read them (the
-  Trust window opens for a moment).
 
 A run takes about 20 minutes, so `run_duty` always goes into `start_job`. It runs on a copy of the player's default AutoDuty
 profile (their repair and food settings apply) and puts their profile back afterwards.

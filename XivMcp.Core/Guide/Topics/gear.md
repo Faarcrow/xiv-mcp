@@ -32,7 +32,7 @@ one first (`buy_item`). On a glamoured piece the glamour takes the color.
 - In an inn room (`navigate_to` inn): `retrieve_glamour_item` takes an item out, `store_in_armoire` puts eligible items in,
   `edit_glamour_plate` puts looks and dyes on a plate and applies it to the worn gear. Its other slots are cleared.
   Overwriting a plate in use, or a worn piece losing its look, is asked in game.
-- `restore_outfit` puts back an outfit worn earlier (note `get_equipment` first).
+- `restore_outfit` only runs as a job's last step: the Fashion Report job uses it to put back the outfit worn when it began.
 
 Gear changes don't work in combat. Melding, dyeing, equipping, dresser and armoire need 'Items & retainers' changes;
 `switch_gearset` and `equip_recommended_gear` need 'Game & navigation'.
