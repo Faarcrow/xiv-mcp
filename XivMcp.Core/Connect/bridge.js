@@ -1,9 +1,15 @@
 #!/usr/bin/env node
-// XIV MCP bridge for Claude Desktop: speaks MCP over stdio (one JSON-RPC message per line) and forwards every message to the XIV MCP
-// server running inside Final Fantasy XIV (HTTP on localhost). No dependencies: it runs on the Node.js that ships with Claude Desktop.
+// XIV MCP bridge: speaks MCP over stdio (one JSON-RPC message per line) and forwards every message to the XIV MCP server running
+// inside Final Fantasy XIV (Streamable HTTP on localhost). No dependencies: it runs on the Node.js that ships with Claude Desktop.
 //
-// While the game isn't running, the bridge still answers, with no tools, and checks every few seconds. When the server appears it
-// connects and tells Claude the tool list changed, so the tools show up without restarting Claude.
+// Both protocol eras pass through, chosen per message as the server chooses:
+// - 2025-11-25 and older: initialize opens a session. The bridge replays it when the server comes back (game or plugin restart)
+//   and relays the server's notification stream.
+// - 2026-07-28: every request carries its version and capabilities in params._meta. The bridge adds the headers HTTP needs, passes
+//   answers on as they arrive, aborts a request the app cancels, and keeps the app's subscriptions/listen streams open across game
+//   and plugin restarts.
+// While the game isn't running, the bridge still answers, with no tools, so the app keeps the connection; when the server appears,
+// it tells the app the tool list changed, so the tools show up without restarting the app.
 "use strict";
 const http = require("http");
 const readline = require("readline");
@@ -14,57 +20,97 @@ const OFFLINE = "Final Fantasy XIV isn't running, or the XIV MCP server is switc
 const REFUSED = "XIV MCP refused the access token. It was probably regenerated: install the connector again from /xivmcp → Connect.";
 const RETRY_MS = 5000;
 
-let session = null;        // Mcp-Session-Id from the server
-let online = false;
-let initParams = null;     // the client's initialize request, replayed when the server (re)appears
-let reconnecting = null;
-let stream = null;         // the server -> client notification stream
-let internalId = 0;
-let reason = OFFLINE;      // what to tell the client while the server can't be used
+const MODERN = "2026-07-28";
+const META_VERSION = "io.modelcontextprotocol/protocolVersion";
+const META_SUBSCRIPTION = "io.modelcontextprotocol/subscriptionId";
+const META_SERVER = "io.modelcontextprotocol/serverInfo";
+// What this plugin version's server offers on 2026-07-28; said the same way while the game is away, so the app keeps using it.
+const EXTENSIONS = { "io.modelcontextprotocol/tasks": {}, "io.modelcontextprotocol/skills": {} };
+
+let reason = OFFLINE;      // what to tell the app while the server can't be used
 
 const log = (...a) => process.stderr.write(`[xivmcp-bridge] ${a.join(" ")}\n`);
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
 const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
 const fail = (id, message, code = -32000) => send({ jsonrpc: "2.0", id, error: { code, message } });
 
-function headers(extra) {
-  const h = { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...extra };
-  if (TOKEN) h.Authorization = `Bearer ${TOKEN}`;
-  if (session) h["Mcp-Session-Id"] = session;
-  return h;
+// ------------------------------------------------------------------ HTTP
+
+/** Reads Server-Sent Events as they come: calls onMessage with each JSON-RPC message in a data frame. */
+function sseReader(onMessage) {
+  let buffer = "";
+  return (chunk) => {
+    buffer += chunk;
+    let end;
+    while ((end = buffer.search(/\r?\n\r?\n/)) >= 0) {
+      const frame = buffer.slice(0, end);
+      buffer = buffer.slice(end).replace(/^\r?\n\r?\n/, "");
+      const data = frame.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
+      if (data) try { onMessage(JSON.parse(data)); } catch { /* not JSON: ignore */ }
+    }
+  };
 }
 
-/** POSTs one message. Resolves { status, messages } (the JSON-RPC messages in the reply); rejects when the server can't be reached. */
-function post(msg) {
-  return new Promise((resolve, reject) => {
-    const body = JSON.stringify(msg);
-    const req = http.request(URL_, { method: "POST", headers: headers({ "Content-Length": Buffer.byteLength(body) }) }, (res) => {
-      const id = res.headers["mcp-session-id"];
-      if (id) session = id;
-      let text = "";
+/**
+ * POSTs one message and passes each JSON-RPC message of the answer to onMessage as it arrives (an event stream message by message,
+ * JSON at the end). Returns the request (to abort it) and a promise of { status, headers } once the answer has ended; the promise
+ * rejects when the server can't be reached.
+ */
+function exchange(msg, extraHeaders, onMessage) {
+  const body = JSON.stringify(msg);
+  const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...extraHeaders, "Content-Length": Buffer.byteLength(body) };
+  if (TOKEN) headers.Authorization = `Bearer ${TOKEN}`;
+  let req;
+  const done = new Promise((resolve, reject) => {
+    req = http.request(URL_, { method: "POST", headers }, (res) => {
+      const type = res.headers["content-type"] || "";
+      const finish = () => resolve({ status: res.statusCode, headers: res.headers });
       res.setEncoding("utf8");
-      res.on("data", (c) => (text += c));
-      res.on("end", () => resolve({ status: res.statusCode, messages: parse(text, res.headers["content-type"] || "") }));
+      if (type.includes("text/event-stream")) {
+        res.on("data", sseReader(onMessage));
+      } else {
+        let text = "";
+        res.on("data", (c) => (text += c));
+        res.on("end", () => {
+          // Plain-text answers (a refused token, an unknown session) are judged by their status.
+          if (text.trim() && type.includes("json")) {
+            try { const json = JSON.parse(text); for (const m of Array.isArray(json) ? json : [json]) onMessage(m); }
+            catch (e) { log("unreadable reply:", e.message); }
+          }
+        });
+      }
+      res.on("end", finish);
+      res.on("close", finish); // an aborted or broken stream ends here too
     });
     req.on("error", reject);
     req.end(body);
   });
+  return { req, done };
 }
 
-function parse(text, type) {
-  if (!text.trim() || !/json|event-stream/.test(type)) return []; // plain-text errors (e.g. a refused token) are handled by status
-  try {
-    if (type.includes("text/event-stream"))
-      return text.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.slice(5)));
-    const json = JSON.parse(text);
-    return Array.isArray(json) ? json : [json];
-  } catch (e) {
-    log("unreadable reply:", e.message);
-    return [];
-  }
+// ------------------------------------------------------------------ 2025-11-25 and older: initialize and a session
+
+let session = null;        // Mcp-Session-Id from the server
+let online = false;
+let initParams = null;     // the app's initialize request, replayed when the server (re)appears
+let reconnecting = null;
+let stream = null;         // the server -> app notification stream
+let internalId = 0;
+
+function sessionHeaders(extra = {}) {
+  return session ? { ...extra, "Mcp-Session-Id": session } : extra;
 }
 
-/** Answers while the server can't be reached: an empty but working server, so Claude keeps the connection. */
+/** POSTs one legacy message; resolves { status, messages }. */
+async function post(msg) {
+  const messages = [];
+  const { done } = exchange(msg, sessionHeaders(), (m) => messages.push(m));
+  const { status, headers } = await done;
+  if (headers["mcp-session-id"]) session = headers["mcp-session-id"];
+  return { status, messages };
+}
+
+/** Answers while the server can't be reached: an empty but working server, so the app keeps the connection. */
 function answerOffline(msg) {
   if (msg.id === undefined) return; // notifications: nothing to say
   switch (msg.method) {
@@ -85,7 +131,7 @@ function answerOffline(msg) {
   }
 }
 
-/** Connects (or reconnects) to the server with the client's initialize parameters. Returns the server's initialize reply or null. */
+/** Connects (or reconnects) to the server with the app's initialize parameters. Returns the server's initialize reply or null. */
 async function handshake() {
   session = null;
   const res = await post({ jsonrpc: "2.0", id: `bridge-${++internalId}`, method: "initialize", params: initParams });
@@ -127,20 +173,12 @@ async function retry() {
 /** Listens for server notifications (tool list changes, resource updates) and passes them on. */
 function openStream() {
   if (stream || !session) return;
-  const req = http.request(URL_, { method: "GET", headers: headers({ Accept: "text/event-stream" }) }, (res) => {
+  const headers = sessionHeaders({ Accept: "text/event-stream" });
+  if (TOKEN) headers.Authorization = `Bearer ${TOKEN}`;
+  const req = http.request(URL_, { method: "GET", headers }, (res) => {
     if (res.statusCode !== 200) { res.resume(); stream = null; return; }
-    let buffer = "";
     res.setEncoding("utf8");
-    res.on("data", (chunk) => {
-      buffer += chunk;
-      let end;
-      while ((end = buffer.indexOf("\n\n")) >= 0) {
-        const frame = buffer.slice(0, end);
-        buffer = buffer.slice(end + 2);
-        const data = frame.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).join("\n");
-        if (data) try { send(JSON.parse(data)); } catch { /* not JSON: ignore */ }
-      }
-    });
+    res.on("data", sseReader(send));
     res.on("end", () => { stream = null; if (online) setTimeout(openStream, 3000); });
   });
   req.on("error", () => { stream = null; });
@@ -148,7 +186,7 @@ function openStream() {
   stream = req;
 }
 
-async function handle(msg) {
+async function handleLegacy(msg) {
   if (msg.method === "initialize") initParams = msg.params;
   if (!online && msg.method !== "initialize") return answerOffline(msg);
   try {
@@ -171,14 +209,177 @@ async function handle(msg) {
   }
 }
 
-// Messages are handled in order, one at a time, except tool calls, which may run long and must not hold up pings or cancellations.
+// ------------------------------------------------------------------ 2026-07-28: every request on its own
+
+const inflight = new Map(); // JSON id -> the HTTP request, to abort it when the app cancels
+const listens = new Map();  // JSON id -> a subscriptions/listen stream the bridge keeps for the app
+
+const isModern = (msg) => msg.params?._meta?.[META_VERSION] !== undefined;
+const key = (id) => JSON.stringify(id);
+
+/** The Mcp-Name a method needs: the tool, resource or task it is about. */
+function nameOf(msg) {
+  switch (msg.method) {
+    case "tools/call": case "prompts/get": return msg.params?.name ?? "";
+    case "resources/read": return msg.params?.uri ?? "";
+    case "tasks/get": case "tasks/update": case "tasks/cancel": return msg.params?.taskId ?? "";
+    default: return undefined;
+  }
+}
+
+/** Header values must be plain printable ASCII; anything else goes base64-encoded, as the protocol defines. */
+const headerValue = (v) => {
+  const s = String(v);
+  return /^[\x20-\x7E]*$/.test(s) && s.trim() === s ? s : `=?base64?${Buffer.from(s, "utf8").toString("base64")}?=`;
+};
+
+function modernHeaders(msg) {
+  const h = { "MCP-Protocol-Version": msg.params[`_meta`][META_VERSION], "Mcp-Method": msg.method };
+  const name = nameOf(msg);
+  if (name !== undefined) h["Mcp-Name"] = headerValue(name);
+  return h;
+}
+
+function modernResult(id, result) {
+  reply(id, { resultType: "complete", ...result, _meta: { [META_SERVER]: { name: "xiv-mcp", title: "Final Fantasy XIV (waiting for the game)", version: "bridge" } } });
+}
+
+/** Answers a 2026-07-28 request while the server can't be reached: an empty server that offers what the game's will. */
+function answerOfflineModern(msg) {
+  const cache = { ttlMs: RETRY_MS, cacheScope: "private" };
+  const now = new Date().toISOString();
+  switch (msg.method) {
+    case "server/discover":
+      return modernResult(msg.id, {
+        supportedVersions: [MODERN],
+        capabilities: { tools: { listChanged: true }, resources: { subscribe: true, listChanged: false }, extensions: EXTENSIONS },
+        instructions: reason, ...cache,
+      });
+    case "tools/list": return modernResult(msg.id, { tools: [], ...cache });
+    case "resources/list": return modernResult(msg.id, { resources: [], ...cache });
+    case "resources/templates/list": return modernResult(msg.id, { resourceTemplates: [], ...cache });
+    case "skills/list": return modernResult(msg.id, { skills: [], ...cache });
+    case "tools/call": return modernResult(msg.id, { content: [{ type: "text", text: reason }], isError: true });
+    // Tasks live in the game and outlast its restarts: keep the app waiting instead of losing the task.
+    case "tasks/get":
+      return modernResult(msg.id, { taskId: msg.params?.taskId, status: "working", statusMessage: reason, createdAt: now, lastUpdatedAt: now, ttlMs: null, pollIntervalMs: 30000 });
+    default: return fail(msg.id, reason, -32603);
+  }
+}
+
+async function handleModern(msg) {
+  if (msg.id === undefined) return; // 2026-07-28 has no other app notifications to pass on
+  if (msg.method === "subscriptions/listen") return listen(msg);
+  let answered = false;
+  const { req, done } = exchange(msg, modernHeaders(msg), (m) => {
+    if (m.id !== undefined && key(m.id) === key(msg.id)) answered = true;
+    send(m);
+  });
+  inflight.set(key(msg.id), req);
+  try {
+    const { status } = await done;
+    reason = OFFLINE;
+    if (status === 401) { reason = REFUSED; if (!answered) fail(msg.id, REFUSED, -32603); }
+    else if (!answered && !req.destroyed) fail(msg.id, `XIV MCP answered with HTTP ${status} and no reply.`, -32603);
+    if (status !== 401) wakeListens();
+  } catch {
+    if (!cancelled.has(key(msg.id))) answerOfflineModern(msg); // a cancelled request gets no answer
+  } finally {
+    inflight.delete(key(msg.id));
+    cancelled.delete(key(msg.id));
+  }
+}
+
+const cancelled = new Set();
+
+/** The app cancelled a request: closing its HTTP request is how the server learns it (for a listen, it ends the stream). */
+function cancel(requestId) {
+  const k = key(requestId);
+  const l = listens.get(k);
+  if (l) {
+    l.closed = true;
+    clearTimeout(l.timer);
+    l.upstream?.destroy();
+    listens.delete(k);
+    return true;
+  }
+  const req = inflight.get(k);
+  if (!req) return false;
+  cancelled.add(k);
+  req.destroy();
+  return true;
+}
+
+/**
+ * A subscriptions/listen stream: the bridge keeps the app's side open for as long as the app wants it. Its first acknowledgment goes
+ * to the app; when the server goes away (game closed, plugin reloaded), the bridge listens again every few seconds and, once
+ * back, tells the app the tool list may have changed.
+ */
+function listen(msg) {
+  const l = { msg, upstream: null, timer: null, acked: false, closed: false, down: false, connecting: false };
+  listens.set(key(msg.id), l);
+  connectListen(l);
+}
+
+function connectListen(l) {
+  if (l.closed || l.connecting) return;
+  clearTimeout(l.timer);
+  l.connecting = true;
+  const { req, done } = exchange(l.msg, modernHeaders(l.msg), (m) => {
+    if (m.method === "notifications/subscriptions/acknowledged") {
+      l.connecting = false;
+      if (!l.acked) { l.acked = true; send(m); }
+      else if (l.down && l.msg.params?.notifications?.toolsListChanged)
+        send({ jsonrpc: "2.0", method: "notifications/tools/list_changed", params: { _meta: { [META_SUBSCRIPTION]: l.msg.id } } });
+      l.down = false;
+      return;
+    }
+    if (m.id !== undefined && key(m.id) === key(l.msg.id)) {
+      // Refused (a bad filter): the app hears it and the stream is over. A completion means the server stopped: listen again.
+      if (m.error) { l.closed = true; listens.delete(key(l.msg.id)); send(m); }
+      return;
+    }
+    send(m);
+  });
+  l.upstream = req;
+  done.then(
+    ({ status }) => { if (status === 401) reason = REFUSED; lost(l); },
+    () => lost(l));
+}
+
+function lost(l) {
+  l.connecting = false;
+  if (l.closed) return;
+  l.down = true;
+  if (!l.acked) {
+    // The game is away when the app starts listening: acknowledge here, with what will be honoured once it is back.
+    l.acked = true;
+    const asked = l.msg.params?.notifications ?? {};
+    send({ jsonrpc: "2.0", method: "notifications/subscriptions/acknowledged",
+           params: { _meta: { [META_SUBSCRIPTION]: l.msg.id }, notifications: asked.toolsListChanged ? { toolsListChanged: true } : {} } });
+  }
+  l.timer = setTimeout(() => connectListen(l), RETRY_MS);
+}
+
+/** A request got through: listen streams waiting for the server try again now instead of at their next retry. */
+function wakeListens() {
+  for (const l of listens.values()) if (l.down && !l.closed && !l.connecting) connectListen(l);
+}
+
+// ------------------------------------------------------------------ input
+
+// Legacy messages are handled in order, one at a time, except tool calls, which may run long and must not hold up pings or
+// cancellations. 2026-07-28 requests stand on their own and run side by side.
 let queue = Promise.resolve();
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   if (!line.trim()) return;
   let msg;
   try { msg = JSON.parse(line); } catch { return fail(null, "Parse error", -32700); }
-  if (msg.method === "tools/call") handle(msg);
-  else queue = queue.then(() => handle(msg));
+  if (msg.method === undefined) return; // a response to something the bridge never asked
+  if (msg.method === "notifications/cancelled" && cancel(msg.params?.requestId)) return;
+  if (isModern(msg)) return void handleModern(msg);
+  if (msg.method === "tools/call") handleLegacy(msg);
+  else queue = queue.then(() => handleLegacy(msg));
 }).on("close", () => process.exit(0));
 
 log("started, server", URL_.href);
