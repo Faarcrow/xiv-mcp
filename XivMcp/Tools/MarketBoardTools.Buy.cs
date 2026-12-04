@@ -184,15 +184,29 @@ internal static partial class MarketBoardTools
             {
                 asked = true;
                 var details = lines.Select(l => $"{l.Wanted}x {l.Name}{(l.Hq is { } hq ? hq ? " (HQ)" : " (NQ)" : "")}, at most {l.Max:N0} gil each.").ToList();
-                details.Add(setup.Base.Id == here
-                    ? $"Plans with other worlds go there by World Visit and come back to {WorldName(here)}. Prices on other worlds are from Universalis and are checked on arrival."
-                    : $"The trip ends on {WorldName(setup.Base.Id)}. Prices on other worlds are from Universalis and are checked on arrival.");
-                steps.Add("Waiting for the plan to be picked in game.");
-                var pick = await Consent.Choose($"Buy {lines.Count} item(s) on the market board?", details,
-                    [new Consent.Choice("Which plan?", fitting.Select(o => Describe(o, here, setup.Base.Id, uploaded, WorldName)).ToList())],
-                    ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
-                chosen = fitting[pick[0]];
-                steps.Add($"You picked: {Describe(chosen, here, setup.Base.Id, uploaded, WorldName)}.");
+                if (setup.Base.Id != here)
+                    details.Add($"The trip ends on {WorldName(setup.Base.Id)}. Prices on other worlds are from Universalis and are checked on arrival.");
+                else if (fitting.Any(o => o.ExtraWorlds.Count > 0))
+                    details.Add($"Other worlds are reached by World Visit, and the trip comes back to {WorldName(here)}. Their prices are from Universalis and are checked on arrival.");
+                var title = $"Buy {lines.Count} item(s) on the market board?";
+                if (fitting.Count == 1)
+                {
+                    // One plan: approving is choosing it.
+                    details.Add($"Plan: {Describe(fitting[0], here, setup.Base.Id, uploaded, WorldName)}.");
+                    steps.Add("Waiting for approval in game.");
+                    await Consent.Require(title, details, ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
+                    chosen = fitting[0];
+                    steps.Add($"You approved: {Describe(chosen, here, setup.Base.Id, uploaded, WorldName)}.");
+                }
+                else
+                {
+                    steps.Add("Waiting for the plan to be picked in game.");
+                    var pick = await Consent.Choose(title, details,
+                        [new Consent.Choice("Which plan?", fitting.Select(o => Describe(o, here, setup.Base.Id, uploaded, WorldName)).ToList())],
+                        ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
+                    chosen = fitting[pick[0]];
+                    steps.Add($"You picked: {Describe(chosen, here, setup.Base.Id, uploaded, WorldName)}.");
+                }
             }
             else chosen = fitting[0];
             var approvedWorlds = chosen.ExtraWorlds.ToHashSet();
@@ -344,10 +358,20 @@ internal static partial class MarketBoardTools
                              : "Decline to keep to what you approved: nothing more is bought, and the rest stays missing.";
                     try
                     {
-                        var pick = await Consent.Choose("Change the market board plan?", [reason, keep],
-                            [new Consent.Choice("Which plan?", fits.Select(o => Describe(o, here, baseWorld, uploaded, worldName)).ToList())],
-                            ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
-                        plan = fits[pick[0]];
+                        if (fits.Count == 1)
+                        {
+                            // One plan: approving is choosing it.
+                            await Consent.Require("Change the market board plan?",
+                                [reason, $"New plan: {Describe(fits[0], here, baseWorld, uploaded, worldName)}.", keep], ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
+                            plan = fits[0];
+                        }
+                        else
+                        {
+                            var pick = await Consent.Choose("Change the market board plan?", [reason, keep],
+                                [new Consent.Choice("Which plan?", fits.Select(o => Describe(o, here, baseWorld, uploaded, worldName)).ToList())],
+                                ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
+                            plan = fits[pick[0]];
+                        }
                         approvedWorlds.UnionWith(plan.ExtraWorlds);
                         cap = spent + plan.Gil;
                         replans.Add($"You approved a new plan: {Describe(plan, here, baseWorld, uploaded, worldName)}.");
