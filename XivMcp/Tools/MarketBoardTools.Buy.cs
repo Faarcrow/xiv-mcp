@@ -125,8 +125,9 @@ internal static partial class MarketBoardTools
             // 3. The plans, those that fit the bags, the gil and the approval.
             var (gil, reserve, free) = await Game.Run(() => (Gil(), config.ShopReserves.GetValueOrDefault(1u), Items.FreeBagSlots())).ConfigureAwait(false);
             var needs = Needs(lines);
-            var options = new MarketTrip(needs, All(known), setup.Base.Id, here, new HashSet<uint>(), threshold).Options();
-            if (options.All(o => o.Buys.Count == 0))
+            // A plan that buys nothing is what declining does: not offered.
+            var options = new MarketTrip(needs, All(known), setup.Base.Id, here, new HashSet<uint>(), threshold).Options().Where(o => o.Buys.Count > 0).ToList();
+            if (options.Count == 0)
                 throw new ToolException("Nothing can be bought within your limits. " + string.Join(" ", lines.Select(l => $"{l.Name}: {Cheapest(l, known, WorldName)}.")));
             var fitting = new List<TripOption>();
             string? why = null;
@@ -262,26 +263,27 @@ internal static partial class MarketBoardTools
                 var best = anywhere.Best();
                 var short_ = best.Missing < withinPicked.Missing;
                 var dearer = spent + withinPicked.Gil > cap;
-                if (short_ || dearer)
+                // Only plans that buy something and do better than what was approved; declining keeps to that.
+                var choices = short_ || dearer
+                    ? anywhere.Options().Where(o => o.Buys.Count > 0 && (o.Missing < withinPicked.Missing || o.Gil < withinPicked.Gil)).ToList()
+                    : [];
+                if (choices.Count > 0)
                 {
                     asked = true;
-                    var choices = anywhere.Options().Where(o => o.Missing < withinPicked.Missing || o.Gil < withinPicked.Gil).ToList();
-                    var stay = $"Keep to the worlds you picked: {Describe(withinPicked, here, baseWorld, uploaded, worldName)}";
                     var reason = short_ ? "Listings planned on the worlds you picked are gone, and other worlds have what is missing."
                                         : $"The listings left cost more than you approved ({spent:N0} spent, {cap:N0} approved).";
+                    var keep = withinPicked.Buys.Count > 0
+                        ? $"Decline to keep to what you approved: {Describe(withinPicked, here, baseWorld, uploaded, worldName)}."
+                        : "Decline to keep to what you approved: nothing more is bought, and the rest stays missing.";
                     try
                     {
-                        var pick = await Consent.Choose("Change the market board plan?", [reason, "Declining keeps to what you approved; what does not fit stays missing."],
-                            [new Consent.Choice("Which plan?", new[] { stay }.Concat(choices.Select(o => Describe(o, here, baseWorld, uploaded, worldName))).ToList())],
+                        var pick = await Consent.Choose("Change the market board plan?", [reason, keep],
+                            [new Consent.Choice("Which plan?", choices.Select(o => Describe(o, here, baseWorld, uploaded, worldName)).ToList())],
                             ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
-                        if (pick[0] > 0)
-                        {
-                            plan = choices[pick[0] - 1];
-                            approvedWorlds.UnionWith(plan.ExtraWorlds);
-                            cap = spent + plan.Gil;
-                            replans.Add($"You approved a new plan: {Describe(plan, here, baseWorld, uploaded, worldName)}.");
-                        }
-                        else replans.Add("You kept to the worlds and gil you approved.");
+                        plan = choices[pick[0]];
+                        approvedWorlds.UnionWith(plan.ExtraWorlds);
+                        cap = spent + plan.Gil;
+                        replans.Add($"You approved a new plan: {Describe(plan, here, baseWorld, uploaded, worldName)}.");
                     }
                     catch (ToolException) { replans.Add("The new plan was declined; keeping to what you approved."); }
                 }
