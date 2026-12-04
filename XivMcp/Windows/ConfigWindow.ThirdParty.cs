@@ -43,6 +43,7 @@ internal sealed partial class ConfigWindow
             "market" => () =>
             {
                 window.DrawGilLimit();
+                window.DrawMarketTravel();
                 window.DrawReserves();
                 window.DrawBuybackLimit();
             },

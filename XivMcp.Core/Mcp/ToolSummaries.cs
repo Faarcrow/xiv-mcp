@@ -71,7 +71,7 @@ public static class ToolSummaries
         ["stop_saucy"] = "Stops Triple Triad and travel that are running at the Gold Saucer.",
         ["show_xivmcp_window"] = "Opens the XIV MCP window on a tab, for example to show you a job or a plugin.",
         ["press_xivmcp_control"] = "Presses a button in the XIV MCP window, for testing the plugin while it is developed.",
-        ["buy_from_market_board"] = "Buys an item on the market board, the cheapest offers first, up to your price limit.",
+        ["buy_from_market_board"] = "Buys a list on the market board, on your world or wherever in your region it costs least.",
         ["refresh_market_prices"] = "Reads prices on the live market board of your world or others, which also updates Universalis.",
         ["farm_duty_item"] = "Runs a dungeon that drops an item until you have as many as you want.",
         ["equip_items"] = "Puts on pieces of gear from your bags or armoury chest.",

@@ -81,6 +81,72 @@ internal static class Universalis
         return result;
     }
 
+    /// <summary>A listing for planning a purchase: its world, id, price, quantity, the buyer's tax, and HQ.</summary>
+    public sealed record TradeListing(uint ItemId, uint WorldId, ulong ListingId, uint UnitPrice, uint Quantity, uint Tax, bool Hq, ulong RetainerId);
+
+    /// <summary>Every listing of the items in a world, data center or region, and when each world's listings were last uploaded.</summary>
+    public sealed record Offers(List<TradeListing> Listings, Dictionary<uint, Dictionary<uint, DateTime>> Uploaded);
+
+    /// <summary>
+    /// Every current listing of the items (only the fields a purchase plan needs, so a region's worth of crystals stays small), with the
+    /// time each world's listings were last uploaded per item.
+    /// </summary>
+    public static async Task<Offers> AllListings(IReadOnlyCollection<uint> itemIds, string scope, CancellationToken ct)
+    {
+        var listings = new List<TradeListing>();
+        var uploaded = new Dictionary<uint, Dictionary<uint, DateTime>>();
+        const string Fields = "itemID,worldUploadTimes,listings.pricePerUnit,listings.quantity,listings.tax,listings.hq,listings.worldID,listings.listingID,listings.retainerID";
+        foreach (var chunk in itemIds.Distinct().Chunk(100))
+        {
+            var fields = string.Join(',', Fields.Split(',').Select(f => chunk.Length == 1 ? f : "items." + f));
+            var json = await Fetch($"{Api}/{Uri.EscapeDataString(scope)}/{string.Join(',', chunk)}?entries=0&fields={fields}", ct).ConfigureAwait(false);
+            if (json is null) continue;
+            var items = chunk.Length == 1 ? [json] : (json["items"] as JsonObject)?.Select(kv => kv.Value).ToList() ?? [];
+            foreach (var item in items.OfType<JsonObject>())
+            {
+                var id = (uint)(item["itemID"]?.GetValue<long>() ?? 0);
+                if (id == 0) continue;
+                uploaded[id] = (item["worldUploadTimes"] as JsonObject ?? []).Where(kv => uint.TryParse(kv.Key, out _) && kv.Value is not null)
+                    .ToDictionary(kv => uint.Parse(kv.Key), kv => DateTimeOffset.FromUnixTimeMilliseconds(kv.Value!.GetValue<long>()).UtcDateTime);
+                foreach (var l in (item["listings"] as JsonArray ?? []).OfType<JsonObject>())
+                {
+                    if (l["worldID"] is not { } world || !ulong.TryParse(l["listingID"]?.ToString(), out var listingId)) continue;
+                    listings.Add(new TradeListing(id, (uint)world.GetValue<long>(), listingId, (uint)(l["pricePerUnit"]?.GetValue<long>() ?? 0),
+                                                  (uint)(l["quantity"]?.GetValue<long>() ?? 0), (uint)(l["tax"]?.GetValue<long>() ?? 0), l["hq"]?.GetValue<bool>() ?? false,
+                                                  ulong.TryParse(l["retainerID"]?.ToString(), out var retainer) ? retainer : 0));
+                }
+            }
+        }
+        return new Offers(listings, uploaded);
+    }
+
+    /// <summary>One request, politely one at a time; null for unknown or untradeable items (404).</summary>
+    private static async Task<JsonNode?> Fetch(string url, CancellationToken ct)
+    {
+        await Gate.WaitAsync(ct).ConfigureAwait(false);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(RequestTimeout);
+        try
+        {
+            using var response = await Teamcraft.Http.GetAsync(url, timeout.Token).ConfigureAwait(false);
+            if ((int)response.StatusCode == 404) return null;
+            response.EnsureSuccessStatusCode();
+            return JsonNode.Parse(await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new ToolException($"Universalis did not answer: {ex.Message}");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ToolException($"Universalis did not answer within {RequestTimeout.TotalSeconds:0} seconds.");
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
     private static double? Num(JsonNode? n) => n is JsonValue v && v.TryGetValue<double>(out var d) && d > 0 ? Math.Round(d, 1) : null;
 
     /// <summary>The player's home world name and its data center / region (Universalis scopes). Framework thread.</summary>

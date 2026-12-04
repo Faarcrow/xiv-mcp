@@ -362,6 +362,28 @@ internal sealed partial class ConfigWindow : Window
         ImGui.TextColored(Muted, config.AskAboveGil == 0 ? "0: gil purchases never ask." : $"Gil purchases above {config.AskAboveGil:N0} gil ask first.");
     }
 
+    /// <summary>The saving that makes another world worth a market board trip.</summary>
+    private void DrawMarketTravel()
+    {
+        var config = plugin.Config;
+        ImGui.Spacing();
+        IconText(FontAwesomeIcon.Globe, Muted);
+        ImGui.SameLine();
+        ImGui.TextUnformatted("Travel to another world's market board when it saves at least");
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(Math.Min(100 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        var percent = config.MarketTravelSavingPercent;
+        if (ImGui.InputInt("%##market-travel", ref percent, 1, 5))
+        {
+            config.MarketTravelSavingPercent = Math.Clamp(percent, 0, 100);
+            config.Save();
+        }
+        Tooltip("buy_from_market_board compares each item's total (for the quantity you want, whole stacks, tax included) with your home " +
+                "world. A world is visited only when it saves more than this on at least one item; once it is on the trip, everything " +
+                "cheaper there is bought there too. 0 always takes the cheapest. You still pick the plan in game.");
+        ImGui.TextColored(Muted, config.MarketTravelSavingPercent == 0 ? "0: any saving is worth a trip." : $"Other worlds only for savings above {config.MarketTravelSavingPercent} %.");
+    }
+
     private uint reserveCurrency;
     private int reserveAmount;
     private string reserveFilter = "";

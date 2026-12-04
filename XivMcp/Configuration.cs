@@ -63,6 +63,12 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Optional: gil purchases costing more than this in one buy_item call also ask in game first (0 = gil never asks).</summary>
     public int AskAboveGil { get; set; }
 
+    /// <summary>
+    /// buy_from_market_board visits another world only when it saves more than this percentage on at least one item (its total for the
+    /// wanted quantity); once a world is visited, everything cheaper there is bought there. 0 = always the cheapest.
+    /// </summary>
+    public int MarketTravelSavingPercent { get; set; } = 5;
+
     /// <summary>Currency or item id → how much of it buy_item always leaves the player (set only in /xivmcp; none by default).</summary>
     public System.Collections.Generic.Dictionary<uint, long> ShopReserves { get; set; } = new();
 

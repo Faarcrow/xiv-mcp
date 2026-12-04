@@ -306,13 +306,16 @@ internal static class FashionTools
                 ["until"] = new JsonArray(new JsonObject { ["item"] = p.ItemId.ToString(), ["quantity"] = 1 }),
             }, $"Runs {duty.Name} ({duty.Mode}) until {p.Name} drops");
         }
-        foreach (var p in pieces.Where(p => p.Source == ItemSource.Market))
-            Add("buy_from_market_board", new JsonObject { ["item"] = p.ItemId, ["quantity"] = 1, ["max_unit_price"] = maxMarketPrice },
-                $"Buys {p.Name} on the market board (at most {maxMarketPrice:N0} gil)");
-        foreach (var dyeItem in pieces.Where(p => p.Piece.Dye is not null && !p.HaveDye && !p.AlreadyDyed && p.DyeItem is not null).Select(p => p.DyeItem!).Distinct()
-                                      .Where(d => !vendorDyes.Contains(d)))
-            Add("buy_from_market_board", new JsonObject { ["item"] = dyeItem, ["quantity"] = 1, ["max_unit_price"] = maxMarketPrice },
-                $"Buys {dyeItem} on the market board");
+        // Everything from the market board, pieces and dyes, in one trip.
+        var fromMarket = pieces.Where(p => p.Source == ItemSource.Market).Select(p => (Item: p.ItemId.ToString(), p.Name))
+            .Concat(pieces.Where(p => p.Piece.Dye is not null && !p.HaveDye && !p.AlreadyDyed && p.DyeItem is not null).Select(p => p.DyeItem!).Distinct()
+                          .Where(d => !vendorDyes.Contains(d)).Select(d => (Item: d, Name: d)))
+            .ToList();
+        if (fromMarket.Count > 0)
+            Add("buy_from_market_board", new JsonObject
+            {
+                ["items"] = new JsonArray(fromMarket.Select(m => (JsonNode)new JsonObject { ["item"] = m.Item, ["quantity"] = 1, ["max_unit_price"] = maxMarketPrice }).ToArray()),
+            }, $"Buys {string.Join(", ", fromMarket.Select(m => m.Name))} on the market board (at most {maxMarketPrice:N0} gil each)");
         foreach (var p in pieces.Where(p => p.Piece.Dye is not null && !p.AlreadyDyed))
             Add("dye_item", new JsonObject { ["item"] = p.ItemId, ["dye"] = p.Piece.Dye }, $"Dyes {p.Name} {p.Piece.Dye}");
         // The set's dyes for slots it has no piece for: whatever is worn there takes the color (its glamour, if it has one).

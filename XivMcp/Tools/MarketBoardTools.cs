@@ -22,7 +22,7 @@ namespace XivMcp.Tools;
 /// buying the cheapest fitting listings with the game's purchase request (SetLastPurchasedItem + SendPurchaseRequestPacket); Dalamud
 /// reports each finished purchase. No window clicks needed. One market board tool at a time.
 /// </summary>
-internal static class MarketBoardTools
+internal static partial class MarketBoardTools
 {
     private static readonly TimeSpan ConsentTimeout = TimeSpan.FromMinutes(2);
     private static readonly SemaphoreSlim Gate = new(1, 1);
@@ -67,125 +67,49 @@ internal static class MarketBoardTools
         yield return new McpTool
         {
             Name = "buy_from_market_board",
-            Description = "Buys an item on the market board of the current world: walks to a market board in the current zone (where there is " +
-                          "none, it travels to a town with one), opens it, reads the listings and buys the ones that reach 'quantity' for the least gil " +
-                          "in total, never above 'max_unit_price' gil per item. Listings are bought whole, so it may buy a few more; a small listing " +
-                          "at a higher price beats a big cheap stack when that costs less overall. With an 'approval' it never starts a purchase " +
-                          "that costs more than is left of it. " +
-                          "If fewer are listed within the limit, it buys those and then fails, saying how many are still missing (a job then waits). " +
-                          "Gil purchases above the limit in /xivmcp ask in game first (or use a standing 'approval'). Requires 'Market & " +
-                          "purchases' in /xivmcp.",
+            Description = "Buys a list of items on the market board, on your home world or on any world of your region (World Visit), wherever " +
+                          "they cost least. Per item it takes the whole listings that get 'quantity' (or up to 'own') for the least gil in total, " +
+                          "tax included, pooling every world it visits (a 3-stack on one world and a 2-stack on another make 5); it never pays more " +
+                          "than 'max_unit_price' per item wanted, so it won't buy a big stack for a few. Prices of other worlds come from Universalis " +
+                          "('Online lookups'; without it, only the world you are on), the world you are on is read live. Another world is visited " +
+                          "only when it saves more than the player's percentage (/xivmcp, 5 % by default) on some item. The player picks in game " +
+                          "between plans with fewer or more worlds (a standing gil 'approval' takes the cheapest plan it covers); bags, gil " +
+                          "(less what the player keeps) and the approval are checked for the whole list before anything is bought. On each world it " +
+                          "reads the board, plans the rest again with what it finds and buys that world's share; a listing that is gone means a new " +
+                          "plan (a world not picked, or more gil, asks again). Ends on 'base_world' (home by default), where whatever is still " +
+                          "missing is bought if it is within the limits. Fails at the end if items are still missing, saying which (a job then " +
+                          "waits). A direct call only buys on the world you are on; a plan with other worlds runs as a job step (start_job), as do " +
+                          "more than 10 items. Requires 'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
-                    "item": { "type": ["string", "integer"], "description": "Item name or id." },
-                    "quantity": { "type": "integer", "minimum": 1, "maximum": 9999, "description": "How many (default 1)." },
-                    "max_unit_price": { "type": "integer", "minimum": 1, "description": "Highest gil per item to pay." },
-                    "hq": { "type": "boolean", "description": "Only HQ (true) or only NQ (false) listings; both when left out." },
-                    "approval": { "type": "string", "description": "Id of a standing gil approval (request_spending_approval) to use instead of asking." }
+                    "items": {
+                      "type": "array",
+                      "minItems": 1,
+                      "description": "The shopping list.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "item": { "type": ["string", "integer"], "description": "Item name or id." },
+                          "quantity": { "type": "integer", "minimum": 1, "maximum": 9999, "description": "How many more (default 1)." },
+                          "own": { "type": "integer", "minimum": 1, "maximum": 9999, "description": "Instead of quantity: until you have this many (bags and armoury chest)." },
+                          "max_unit_price": { "type": "integer", "minimum": 1, "description": "Most gil to pay per item wanted, tax not included." },
+                          "hq": { "type": "boolean", "description": "Only HQ (true) or only NQ (false); either when left out." }
+                        },
+                        "required": ["item", "max_unit_price"]
+                      }
+                    },
+                    "base_world": { "type": "string", "description": "Where the trip ends and prices are compared with: \"home\" (default), \"current\", or a world of your region." },
+                    "approval": { "type": "string", "description": "Id of a standing gil approval (request_spending_approval): no question, the cheapest plan it covers, never more than is left of it." },
+                    "dev_vanish_first_listing": { "type": "boolean", "description": "Development builds with Developer tools only: pretends the first listing it is about to buy is gone, to test planning again." }
                   },
-                  "required": ["item", "max_unit_price"]
+                  "required": ["items"]
                 }
                 """,
             ReadOnly = false,
             Handler = (args, ct) => OneAtATime(() => Buy(config, args, ct), ct),
         };
-    }
-
-    private static async Task<object?> Buy(Configuration config, ToolArgs args, CancellationToken ct)
-    {
-        var query = args.Node("item")?.ToString() ?? throw new ToolException("'item' is required.");
-        var quantity = args.Int("quantity", 1, 1, 9999);
-        var maxPrice = args.Int("max_unit_price", 0, 1, int.MaxValue);
-        if (maxPrice == 0) throw new ToolException("'max_unit_price' is required: the most gil to pay per item.");
-        bool? hq = args.Node("hq") is { } h ? h.GetValue<bool>() : null;
-
-        var item = await Game.Run(() => MarketBoardSession.ResolveTradable(query)).ConfigureAwait(false);
-        var name = item.Name.ExtractText();
-        var steps = new List<string>();
-
-        // 1. A market board here, opened.
-        await MarketBoardSession.Open(steps, ct).ConfigureAwait(false);
-
-        // 2. The listings for the item.
-        var listings = (await MarketBoardSession.Read(item.RowId, ct).ConfigureAwait(false)).Listings;
-        // Listings are bought whole: pick the set that reaches the quantity for the least gil in total, not cheapest-first
-        // (for 2 wanted, a pair at 2,000 beats a stack of 96 at 1,897).
-        var fitting = listings.Where(l => l.UnitPrice <= maxPrice && (hq is null || l.Hq == hq)).ToList();
-        var byId = fitting.ToDictionary(l => l.ListingId);
-        var plan = MarketPurchase.Cheapest(fitting.Select(l => new MarketOffer(l.ListingId, l.UnitPrice, l.Quantity, l.Tax)).ToList(), quantity)
-            .Select(o => byId[o.Id]).OrderBy(l => l.UnitPrice).ToList();
-        if (plan.Count == 0)
-        {
-            await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
-            var cheapest = listings.Where(l => hq is null || l.Hq == hq).OrderBy(l => l.UnitPrice).FirstOrDefault();
-            throw new ToolException(cheapest is null
-                ? $"Nobody sells {name}{(hq is null ? "" : hq == true ? " HQ" : " NQ")} on this world right now."
-                : $"The cheapest {name} costs {cheapest.UnitPrice:N0} gil each, above your limit of {maxPrice:N0}.");
-        }
-        var total = plan.Sum(p => (long)p.UnitPrice * p.Quantity + p.Tax);
-        var planned = plan.Sum(p => (long)p.Quantity);
-        // With full bags the game still takes the gil, and the items don't arrive in the bags.
-        var (slotsNeeded, slotsFree) = await Game.Run(() => (Items.SlotsNeeded(item.RowId, (int)Math.Min(planned, 9999)), Items.FreeBagSlots())).ConfigureAwait(false);
-        if (slotsNeeded > slotsFree)
-        {
-            await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
-            throw new ToolException($"{planned} {name} need {slotsNeeded} free bag slot(s); only {slotsFree} are free. Make room first (sell or store items), then buy.");
-        }
-        if (MarketPurchase.TooDear(total, quantity, maxPrice))
-        {
-            await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
-            throw new ToolException($"Under {maxPrice:N0} gil each only bigger stacks are listed: {planned} {name} for {total:N0} gil to get the {quantity} wanted, " +
-                                    $"more than {quantity} at {maxPrice:N0} would cost. Stopped instead of buying the surplus; buy on another world, " +
-                                    "get them another way, or raise max_unit_price to accept it.");
-        }
-
-        // 3. Approval, like buy_item: a standing approval, or ask above the gil limit.
-        Approvals.Approval? approval = null;
-        if (args.String("approval") is { } approvalId)
-        {
-            try { approval = Approvals.Get(approvalId, item.RowId, args.Caller?.ApprovalOwner ?? "assistant"); }
-            catch (ToolException) { await Game.Run(MarketBoardSession.Close).ConfigureAwait(false); throw; }
-            // An approval caps what may be spent: never start a purchase that would go past what is left of it.
-            if (total > approval.Remaining)
-            {
-                await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
-                throw new ToolException($"Buying {plan.Sum(p => p.Quantity)} {name} costs {total:N0} gil, more than the {approval.Remaining:N0} gil left " +
-                                        $"on approval {approval.Id}. Ask for a new approval or buy fewer.");
-            }
-        }
-        if (approval is null && config.AskAboveGil > 0 && total > config.AskAboveGil)
-            await Consent.Require($"Buy {name} on the market board?",
-                [$"{plan.Sum(p => p.Quantity)} × {name} for {total:N0} gil in total ({string.Join(", ", plan.Select(p => $"{p.Quantity} at {p.UnitPrice:N0}"))})."],
-                ConsentTimeout, ct).ConfigureAwait(false);
-
-        // 4. Buy listing by listing; Dalamud reports each finished purchase.
-        var bought = new List<object>();
-        long spent = 0;
-        var got = 0;
-        foreach (var listing in plan)
-        {
-            ct.ThrowIfCancellationRequested();
-            var done = await MarketBoardSession.Buy(item.RowId, listing.ListingId, ct).ConfigureAwait(false);
-            if (!done)
-            {
-                steps.Add($"A listing of {listing.Quantity} at {listing.UnitPrice:N0} was gone or refused.");
-                continue;
-            }
-            var cost = (long)listing.UnitPrice * listing.Quantity + listing.Tax;
-            spent += cost;
-            got += (int)listing.Quantity;
-            bought.Add(new { quantity = listing.Quantity, unitPrice = listing.UnitPrice, hq = listing.Hq, gil = cost });
-            if (approval is not null) Approvals.Spend(approval.Id, cost);
-            await Task.Delay(1500, ct).ConfigureAwait(false);
-        }
-        await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
-        if (bought.Count == 0) throw new ToolException($"No {name} could be bought: the listings changed. Try again.");
-        // Fewer than wanted (the rest above the limit, or gone): fail, so a job doesn't go on as if all were bought.
-        var nextPrice = listings.Where(l => l.UnitPrice > maxPrice && (hq is null || l.Hq == hq)).Select(l => (uint?)l.UnitPrice).Min();
-        if (MarketPurchase.Shortfall(name, quantity, got, spent, nextPrice, maxPrice) is { } shortfall) throw new ToolException(shortfall);
-        return new { item = name, bought, total = bought.Count, gilSpent = spent, steps };
     }
 
     // ---------------------------------------------------------------- refresh
