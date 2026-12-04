@@ -23,6 +23,8 @@ public class StepRetryTests
     [InlineData("The cheapest Snurble Tufts costs 1.740 gil each, above your limit of 210.")]
     [InlineData("No Red Balloon in your bags. Buy some with buy_item.")]
     [InlineData("Questionable made no progress on Throw Some Rings on It after 3 restarts.")]
+    // Part of the list was bought before the board failed on a later world: a retry as it was would buy that part again.
+    [InlineData("Bought 2 Spiny Lobster (105 gil). Still missing: 1 Pink Shrimp. Stopped: The market board did not open.")]
     public void Real_problems_wait_for_the_agent(string error) => Assert.False(StepRetry.ShouldRetry(error, attempts: 1));
 
     [Fact]

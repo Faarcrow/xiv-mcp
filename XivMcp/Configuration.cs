@@ -69,7 +69,10 @@ public sealed class Configuration : IPluginConfiguration
     /// </summary>
     public int MarketTravelSavingGil { get; set; } = 1000;
 
-    /// <summary>Currency or item id → how much of it buy_item always leaves the player (set only in /xivmcp; none by default).</summary>
+    /// <summary>
+    /// Currency or item id → how much of it buy_item always leaves the player (set only in /xivmcp; none by default). The gil amount also
+    /// holds for buy_from_market_board and for MappingTheRealm's teleports.
+    /// </summary>
     public System.Collections.Generic.Dictionary<uint, long> ShopReserves { get; set; } = new();
 
     /// <summary>

@@ -28,7 +28,7 @@ public static class StackCover
         return new StackPick(picked.Select(i => order[i]).OrderBy(i => i).ToList(), units, gil);
     }
 
-    /// <summary>The listings that get at least <paramref name="wanted"/> for the least gil, or all of them when fewer are listed (as indexes).</summary>
+    /// <summary>The listings of the pick <see cref="Solve"/> makes, as indexes into <paramref name="listings"/>.</summary>
     public static List<int> Choose(IReadOnlyList<(long Quantity, long Cost)> listings, int wanted, Func<int, long, bool> allowed)
     {
         long work = 0;

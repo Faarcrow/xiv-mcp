@@ -54,16 +54,19 @@ public sealed class MarketTrip
 
     /// <summary>
     /// The work (<see cref="Work"/>) the search may do before it settles for the best plans found: about a second on a desktop
-    /// (measured 2026-12-04: Europe's 16 worlds with 20 items, crystals included, need 10 to 20 million at most).
+    /// (measured 2026-12-04: Europe's 16 worlds with 20 items, crystals included, need 10 to 20 million at most). Every step counts,
+    /// cached ones included, so the budget holds for the time, not only for the stack programmes.
     /// </summary>
     public const long Budget = 35_000_000;
+
+    private readonly long budget;
 
     /// <summary>False when the search reached <see cref="Budget"/>: the plans are the best found, not proven best.</summary>
     public bool Exact { get; private set; } = true;
 
     private bool OverBudget()
     {
-        if (work <= Budget) return false;
+        if (work <= budget) return false;
         Exact = false;
         return true;
     }
@@ -94,10 +97,12 @@ public sealed class MarketTrip
     /// <param name="excluded">Worlds the trip may not go to (already visited, unreachable).</param>
     /// <param name="worldCost">What an extra world must save, in gil over the whole list, to be worth the trip (0: any saving).</param>
     /// <param name="allowed">Only these extra worlds (null: any).</param>
+    /// <param name="budget">The work the search may do (<see cref="Budget"/>; tests use less).</param>
     public MarketTrip(IReadOnlyList<TripNeed> needs, IReadOnlyList<TripListing> listings, uint baseWorld, uint currentWorld, IReadOnlySet<uint> excluded,
-                      long worldCost, IReadOnlySet<uint>? allowed = null)
+                      long worldCost, IReadOnlySet<uint>? allowed = null, long budget = Budget)
     {
         this.worldCost = Math.Max(0, worldCost);
+        this.budget = budget;
         var free = new HashSet<uint> { baseWorld, currentWorld };
         var byItem = listings.GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.ToList());
         items = needs.Where(n => n.Wanted > 0)
@@ -240,11 +245,16 @@ public sealed class MarketTrip
     }
 
     /// <summary>Keeps the set as the best of all when it is worth less, or as much with fewer worlds.</summary>
+    /// <summary>
+    /// Keeps the set as the best of all when it is worth less, or as much with fewer worlds; with up to <see cref="ExactWorlds"/>
+    /// worlds also as the best of its size, so it is shown when the budget stopped the search for that size.
+    /// </summary>
     private void Consider(ulong set)
     {
         var worth = Worth(set);
         var size = System.Numerics.BitOperations.PopCount(set);
         if (worth < top.Worth || (worth == top.Worth && size < top.Size)) top = (worth, size, set);
+        if (size <= ExactWorlds) Offer(set);
     }
 
     private void Offer(ulong set)
@@ -298,6 +308,7 @@ public sealed class MarketTrip
     /// <summary>What the best purchase over the free worlds and the set comes to: missing units and gil.</summary>
     private Score Total(ulong set)
     {
+        work++;
         if (totals.TryGetValue(set, out var known)) return known;
         Sets++;
         long missing = 0, gil = 0;
@@ -390,8 +401,10 @@ public sealed class MarketTrip
         public (int Units, long Gil) Value(ulong mask, ref long work)
         {
             var key = mask & worldsMask;
+            work++;
             if (values.TryGetValue(key, out var known)) return known;
             var n = Pool(key);
+            work += Usable.Count;
             return values[key] = StackCover.ValueSorted(poolQ, poolC, n, Need.Wanted, Allowed, ref work);
         }
 

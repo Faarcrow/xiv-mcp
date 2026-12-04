@@ -289,13 +289,14 @@ internal static class FashionTools
                 Add("retrieve_glamour_item", new JsonObject { ["item"] = p.ItemId, ["from"] = p.Source == ItemSource.Armoire ? "armoire" : "dresser" },
                     $"Takes {p.Name} out of the {(p.Source == ItemSource.Armoire ? "armoire" : "glamour dresser")}");
         }
-        // Everything vendors sell, pieces and dyes, in one list: one question and the fewest stops.
+        // Everything vendors sell, pieces and dyes, in one list: one question and the fewest stops. 'own' decides what is bought, so a
+        // retry of a step that fell short buys only the rest; 'quantity' is the plan's own count of what it buys.
         var vendorDyes = pieces.Where(p => p.Piece.Dye is not null && !p.HaveDye && !p.AlreadyDyed && p.DyeItem is not null).Select(p => p.DyeItem!).Distinct()
                                .Where(d => SoldByVendor(ResolveItem(d).RowId)).ToList();
         var fromVendors = pieces.Where(p => p.Source == ItemSource.Vendor).Select(p => (Item: (JsonNode)p.ItemId, p.Name))
                                 .Concat(vendorDyes.Select(d => (Item: (JsonNode)d, Name: d))).ToList();
         if (fromVendors.Count > 0)
-            Add("buy_item", new JsonObject { ["items"] = new JsonArray(fromVendors.Select(v => (JsonNode)new JsonObject { ["item"] = v.Item.ToString(), ["quantity"] = 1 }).ToArray()) },
+            Add("buy_item", new JsonObject { ["items"] = new JsonArray(fromVendors.Select(v => (JsonNode)new JsonObject { ["item"] = v.Item.ToString(), ["quantity"] = 1, ["own"] = 1 }).ToArray()) },
                 $"Buys {string.Join(", ", fromVendors.Select(v => v.Name))}");
         foreach (var p in pieces.Where(p => p.Source == ItemSource.Duty))
         {
@@ -314,7 +315,7 @@ internal static class FashionTools
         if (fromMarket.Count > 0)
             Add("buy_from_market_board", new JsonObject
             {
-                ["items"] = new JsonArray(fromMarket.Select(m => (JsonNode)new JsonObject { ["item"] = m.Item, ["quantity"] = 1, ["max_unit_price"] = maxMarketPrice }).ToArray()),
+                ["items"] = new JsonArray(fromMarket.Select(m => (JsonNode)new JsonObject { ["item"] = m.Item, ["quantity"] = 1, ["own"] = 1, ["max_unit_price"] = maxMarketPrice }).ToArray()),
             }, $"Buys {string.Join(", ", fromMarket.Select(m => m.Name))} on the market board (at most {maxMarketPrice:N0} gil each)");
         foreach (var p in pieces.Where(p => p.Piece.Dye is not null && !p.AlreadyDyed))
             Add("dye_item", new JsonObject { ["item"] = p.ItemId, ["dye"] = p.Piece.Dye }, $"Dyes {p.Name} {p.Piece.Dye}");

@@ -655,6 +655,7 @@ internal static class MarketTools
                 await Task.Delay(250, ct).ConfigureAwait(false);
             }
             if (!clicked) throw new ToolException("Could not click \"Compare prices\".");
+            MarketBoardSession.Searched();
             // Nobody selling: the server sends no offerings, the search window just shows no results. Tell that from a throttled search
             // (the game says "Please wait and try your search again").
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);

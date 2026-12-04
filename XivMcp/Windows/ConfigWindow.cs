@@ -399,8 +399,9 @@ internal sealed partial class ConfigWindow : Window
         ImGui.SameLine();
         ImGui.TextUnformatted("Always keep");
         Tooltip("buy_item never spends these below the amount: an item that would is left out of the list. A gil amount also holds for " +
-                "MappingTheRealm's teleports when your assistant travels: it takes a way without them instead (the aethernet, free warps, " +
-                "riding), which can be a long way around. Other purchases (the market board, company credits) do not check it.");
+                "the market board (a plan that would go below it is not offered, and buying stops there) and for MappingTheRealm's " +
+                "teleports when your assistant travels: it takes a way without them instead (the aethernet, free warps, riding), which " +
+                "can be a long way around. Company credit purchases do not check it.");
         // One table for the kept currencies and the row that adds one, so currency, amount and button line up in every row.
         var avail = ImGui.GetContentRegionAvail().X;
         var buttons = Math.Max(ImGui.CalcTextSize("Remove").X, ImGui.CalcTextSize("Keep it").X) + 2 * ImGui.GetStyle().FramePadding.X;

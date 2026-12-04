@@ -43,6 +43,9 @@ internal static class MarketBoardSession
     public static readonly TimeSpan SearchSpacing = TimeSpan.FromSeconds(2.5);
 
     private static DateTime lastSearch = DateTime.MinValue;
+
+    /// <summary>Notes that a search was just sent (when sending it took a while after <see cref="Pace"/>).</summary>
+    public static void Searched() => lastSearch = DateTime.UtcNow;
     private static readonly SemaphoreSlim SearchGate = new(1, 1);
 
     /// <summary>Waits until a market board search may be sent (shared by every search: the board's own and "Compare prices").</summary>
@@ -218,14 +221,16 @@ internal static class MarketBoardSession
 
     /// <summary>
     /// Buys one listing of the item searched last: it must still be on the board (the list can change under us); done when Dalamud
-    /// reports the purchase. False when it was gone or refused.
+    /// reports the purchase. A purchase the server confirms late is still caught: then the items arrive in the bags or armoury. False
+    /// when it was gone or refused.
     /// </summary>
-    public static async Task<bool> Buy(uint itemId, ulong listingId, CancellationToken ct)
+    public static async Task<bool> Buy(uint itemId, ulong listingId, uint quantity, CancellationToken ct)
     {
+        var before = await Game.Run(() => Items.CountReceived(itemId)).ConfigureAwait(false);
         var purchased = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnPurchased(IMarketBoardPurchase p)
         {
-            if (p.CatalogId == itemId) purchased.TrySetResult(true);
+            if (p.CatalogId == itemId && p.ItemQuantity == quantity) purchased.TrySetResult(true);
         }
         Svc.MarketBoard.ItemPurchased += OnPurchased;
         try
@@ -246,7 +251,14 @@ internal static class MarketBoardSession
             }).ConfigureAwait(false);
             if (!sent) return false;
             var done = await Task.WhenAny(purchased.Task, Task.Delay(TimeSpan.FromSeconds(10), ct)).ConfigureAwait(false);
-            return done == purchased.Task;
+            if (done == purchased.Task) return true;
+            // No word from the server: if the purchase went through after all, the items arrive.
+            for (var i = 0; i < 20; i++)
+            {
+                if (await Game.Run(() => Items.CountReceived(itemId)).ConfigureAwait(false) >= before + quantity) return true;
+                await Task.Delay(500, ct).ConfigureAwait(false);
+            }
+            return purchased.Task.IsCompleted;
         }
         finally { Svc.MarketBoard.ItemPurchased -= OnPurchased; }
     }

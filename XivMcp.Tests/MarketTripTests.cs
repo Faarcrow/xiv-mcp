@@ -2,7 +2,7 @@ using XivMcp.Shops;
 
 namespace XivMcp.Tests;
 
-public class MarketTripTests
+public class MarketTripTests(ITestOutputHelper output)
 {
     private const uint Home = 33, Other = 40, Third = 41, Fourth = 42;
     private const uint Fish = 5000, Crystal = 2, Dye = 6000;
@@ -74,13 +74,38 @@ public class MarketTripTests
     }
 
     [Fact]
-    public void Market_purchase_cheapest_still_matches_the_old_cases()
+    public void Stack_cover_matches_an_exact_programme_on_long_lists()
     {
-        // From MarketPurchaseTests, through the new frontier.
-        var offers = new[] { new MarketOffer(1, 1897, 96, 0), new MarketOffer(2, 1998, 35, 0), new MarketOffer(3, 2000, 2, 0), new MarketOffer(4, 2000, 2, 0) };
-        var chosen = MarketPurchase.Cheapest(offers, 2);
-        Assert.Single(chosen);
-        Assert.Equal(2u, chosen[0].Quantity);
+        // Up to 40 listings, so the quick bound's core (more than 20) is checked too; the oracle is the plain 0/1 programme over
+        // units counted up to wanted: the least gil for each count, then the most units the price limit allows.
+        var random = new Random(9001);
+        for (var round = 0; round < 300; round++)
+        {
+            var n = random.Next(1, 41);
+            var wanted = random.Next(1, 400);
+            var limit = random.Next(5, 60);
+            var flat = round % 2 == 0; // crystal-like: nearly the same gil per unit everywhere
+            var listings = Enumerable.Range(0, n).Select(_ =>
+            {
+                var q = (long)random.Next(1, flat ? 200 : 40);
+                return (q, q * (flat ? random.Next(28, 32) : random.Next(1, 70)) + random.Next(0, 5));
+            }).ToArray();
+            bool Allowed(int u, long g) => g <= MarketPurchase.WithTax((long)Math.Min(u, wanted) * limit);
+            var least = Enumerable.Repeat(long.MaxValue, wanted + 1).ToArray();
+            least[0] = 0;
+            foreach (var (q, c) in listings)
+                for (var u = wanted; u >= 0; u--)
+                    if (least[u] != long.MaxValue)
+                    {
+                        var to = (int)Math.Min(wanted, u + q);
+                        least[to] = Math.Min(least[to], least[u] + c);
+                    }
+            var units = Enumerable.Range(0, wanted + 1).Last(u => least[u] != long.MaxValue && Allowed(u, least[u]));
+            long work = 0;
+            var pick = StackCover.Solve(listings, wanted, Allowed, ref work);
+            Assert.Equal((units, least[units]), (pick.Units, pick.Gil));
+            Assert.Equal((units, least[units]), StackCover.Value(listings, wanted, Allowed, ref work));
+        }
     }
 
     // ------------------------------------------------------------------ Real examples
@@ -102,7 +127,7 @@ public class MarketTripTests
     [Fact]
     public void With_a_limit_of_150_home_alone_is_too_dear_and_the_other_world_fits()
     {
-        // 5 at most 150 each: 787 with tax. Home's 1,050 is over it, so home alone buys nothing.
+        // 5 at most 150 each: 788 with tax. Home's 1,050 is over it, so home alone buys nothing.
         var trip = Trip([Need(5, max: 150)], [L(Home, 100, 10), L(Other, 110, 6)]);
         var options = trip.Options();
         Assert.Equal(5, options[0].Missing);
@@ -260,15 +285,28 @@ public class MarketTripTests
     [Fact]
     public void Re_planning_several_times_in_one_trip_never_goes_back()
     {
+        // Other is cheapest and stays cheapest in the data: only 'excluded' keeps the trip from going back there.
         var listings = new List<TripListing> { L(Other, 10, 5), L(Third, 12, 5), L(Fourth, 14, 5), L(Home, 30, 5) };
-        // On Other: its listing vanished. Then on Third: vanished too. Each time the planner only offers worlds still ahead.
-        var first = Trip([Need(5)], listings.Where(l => l.World != Other), current: Other);
-        Assert.Equal([Third], first.Best().ExtraWorlds);
-        var second = Trip([Need(5)], listings.Where(l => l.World is not Other and not Third), current: Third, excluded: [Other]);
+        // On Third, after Other: the planner never offers Other again.
+        var second = Trip([Need(5)], listings.Where(l => l.World != Third), current: Third, excluded: [Other]);
+        Assert.DoesNotContain(second.Options(), o => o.ExtraWorlds.Contains(Other));
         Assert.Equal([Fourth], second.Best().ExtraWorlds);
-        var third = Trip([Need(5)], listings.Where(l => l.World == Home), current: Fourth, excluded: [Other, Third]);
+        // On Fourth, after Other and Third: home is what is left.
+        var third = Trip([Need(5)], listings.Where(l => l.World != Fourth), current: Fourth, excluded: [Other, Third]);
         Assert.Empty(third.Best().ExtraWorlds);
-        Assert.Equal(0, third.Best().Missing);
+        Assert.Equal(Home, third.Best().Buys.Single().World);
+    }
+
+    [Fact]
+    public void A_plan_found_when_the_budget_ran_out_is_still_offered()
+    {
+        // No world alone gets everything; the two together do. With no budget left the search for 2 worlds never runs, but the
+        // plan the best purchase over every world uses (both) is found anyway and must be offered.
+        var trip = new MarketTrip([Need(1, item: Fish), Need(1, item: Dye)], [L(Other, 10, 1, Fish), L(Third, 10, 1, Dye)],
+                                  Home, Home, new HashSet<uint>(), 0, null, budget: 0);
+        Assert.Equal(0, trip.Best().Missing);
+        Assert.Equal([Other, Third], trip.Best().ExtraWorlds);
+        Assert.False(trip.Exact);
     }
 
     [Fact]
@@ -347,6 +385,22 @@ public class MarketTripTests
 
     // ------------------------------------------------------------------ size
 
+    [Fact]
+    public void A_search_of_cheap_steps_still_stops_within_the_budget()
+    {
+        // Each of 22 items is cheaper on its own world by just over the world cost: every set of worlds is worth looking at and
+        // each one is quick (no stack programme to speak of). Found in review: the search went through all 4 million sets.
+        var needs = Enumerable.Range(0, 22).Select(i => Need(1, item: (uint)(9000 + i))).ToList();
+        var listings = needs.SelectMany((n, i) => new[] { L(Home, 2000, 1, n.ItemId), L((uint)(500 + i), 900, 1, n.ItemId) }).ToList();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var trip = Trip(needs, listings, worldCost: 1000);
+        var best = trip.Best();
+        output.WriteLine($"22 one-item worlds: {watch.ElapsedMilliseconds} ms, {trip.Work:N0} work, {trip.Sets:N0} sets, {(trip.Exact ? "exact" : "best found")}");
+        Assert.True(trip.Work < MarketTrip.Budget * 2, $"Work {trip.Work:N0}");
+        // Every world saves 1,155 gil (2,100 - 945) for a 1,000 gil trip: the best plan visits them all.
+        Assert.Equal(22, best.ExtraWorlds.Count);
+    }
+
     /// <summary>
     /// The worst realistic case: every world of a region (16 in Europe, 32 in North America and Japan), 20 items, quantities up to 999 plus crystals at 9,999, 50 listings per
     /// world and item, prices spread so many worlds pay off, crystals at a few gil each (nearly the same gil per unit everywhere, the
@@ -384,13 +438,14 @@ public class MarketTripTests
         var trip = new MarketTrip(needs, listings, worlds[0], worlds[0], new HashSet<uint>(), worldCost);
         var options = trip.Options();
         watch.Stop();
-        File.AppendAllText(Path.Combine(Path.GetTempPath(), "market-trip-timing.txt"),
-            $"{worldCount} worlds, {worldCost} gil: {watch.ElapsedMilliseconds} ms, {trip.Work:N0} work, {trip.Sets:N0} sets, {options.Count} options, best {options[^1].ExtraWorlds.Count} extra, {(trip.Exact ? "exact" : "best found")}\n");
+        output.WriteLine($"{worldCount} worlds, {worldCost} gil: {watch.ElapsedMilliseconds} ms, {trip.Work:N0} work, {trip.Sets:N0} sets, {options.Count} options, best {options[^1].ExtraWorlds.Count} extra, {(trip.Exact ? "exact" : "best found")}");
         Assert.NotEmpty(options);
         Assert.Equal(0, options[^1].Missing);
-        // Europe's 16 worlds are planned exactly within the budget; past it the search stops with the best plans found (one set's work
-        // may run over). Measured 2026-12-04 on the player's desktop: 16 worlds 0.3 to 0.6 s, exact.
+        // Europe's 16 worlds are planned exactly within the budget. Past it the search stops with the best plans found; the first
+        // plan of all (the worlds the best purchase over all of them uses, less those that don't pay) is worked out in full even past
+        // it, as the plans offered rely on it, so the work can run over by that much. Measured 2026-12-04 on the player's desktop:
+        // 16 worlds 0.3 to 0.6 s, exact; 32 worlds about 1.2 s.
         if (worldCount <= 16) Assert.True(trip.Exact, $"Work {trip.Work:N0}");
-        Assert.True(trip.Work < MarketTrip.Budget * 3 / 2, $"Work {trip.Work:N0}");
+        Assert.True(trip.Work < MarketTrip.Budget * 2, $"Work {trip.Work:N0}");
     }
 }

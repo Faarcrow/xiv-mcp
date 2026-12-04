@@ -138,8 +138,8 @@ internal static class Items
         return im == null ? 0 : (int)im->GetEmptySlotsInBag();
     }
 
-    /// <summary>For an item already in the bags: how much more fits into its partly filled stacks. Framework thread.</summary>
-    public static unsafe int RoomInExistingStacks(uint itemId)
+    /// <summary>For an item already in the bags: how much more fits into its partly filled NQ (or HQ) stacks. Framework thread.</summary>
+    public static unsafe int RoomInExistingStacks(uint itemId, bool hq = false)
     {
         var im = InventoryManager.Instance();
         if (im == null) return 0;
@@ -152,19 +152,22 @@ internal static class Items
             for (var i = 0; i < c->Size; i++)
             {
                 var slot = c->GetInventorySlot(i);
-                if (slot != null && slot->ItemId == itemId && !slot->Flags.HasFlag(InventoryItem.ItemFlags.HighQuality))
+                if (slot != null && slot->ItemId == itemId && slot->Flags.HasFlag(InventoryItem.ItemFlags.HighQuality) == hq)
                     room += Math.Max(0, stack - slot->Quantity);
             }
         }
         return room;
     }
 
-    /// <summary>Bag slots needed to receive <paramref name="quantity"/> more of an item (crystals and currencies need none). Framework thread.</summary>
-    public static int SlotsNeeded(uint itemId, int quantity)
+    /// <summary>
+    /// Bag slots needed to receive <paramref name="quantity"/> more of an item, NQ or <paramref name="hq"/> (HQ and NQ never share a
+    /// stack); crystals and currencies need none. Framework thread.
+    /// </summary>
+    public static int SlotsNeeded(uint itemId, int quantity, bool hq = false)
     {
         if (quantity <= 0 || IsCrystal(itemId) || IsCurrency(itemId)) return 0;
         if (Collectables.IsCollectable(itemId)) return quantity; // collectables never stack
-        var rest = quantity - RoomInExistingStacks(itemId);
+        var rest = quantity - RoomInExistingStacks(itemId, hq);
         return rest <= 0 ? 0 : (int)Math.Ceiling(rest / (double)StackSize(itemId));
     }
 

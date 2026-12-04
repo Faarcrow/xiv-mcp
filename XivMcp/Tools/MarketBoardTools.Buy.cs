@@ -49,7 +49,9 @@ internal static partial class MarketBoardTools
         var steps = new List<string>();
         var replans = new List<string>();
         var worldCost = (long)config.MarketTravelSavingGil;
-        var thisWorldOnly = args.Bool("this_world_only", false);
+        // Travelling to other worlds is navigation: with its changes denied, only the world the character is on.
+        var noNavigation = !config.AllowGameNavigation;
+        var thisWorldOnly = args.Bool("this_world_only", false) || noNavigation;
 
         // 1. The list, the worlds, what may be spent.
         var setup = await Game.RunLoggedIn(() =>
@@ -86,7 +88,9 @@ internal static partial class MarketBoardTools
             if (thisWorldOnly)
             {
                 if (args.String("base_world") is not null && baseWorld.Id != current.Id)
-                    throw new ToolException("this_world_only buys on the world you are on, so 'base_world' can't be another world.");
+                    throw new ToolException(noNavigation
+                        ? "Game & navigation is denied in /xivmcp, so XIV MCP can't travel to 'base_world'. The player can allow it there."
+                        : "this_world_only buys on the world you are on, so 'base_world' can't be another world.");
                 baseWorld = current;
             }
             Approvals.Approval? approval = null;
@@ -120,6 +124,7 @@ internal static partial class MarketBoardTools
             steps.Add($"Read the region's listings from Universalis ({offers.Listings.Count} listings).");
         }
         else steps.Add("'Online lookups' is off in /xivmcp, so only this world's market board is used.");
+        if (noNavigation) steps.Add("Game & navigation is denied in /xivmcp, so only this world's market board is used.");
 
         var here = setup.Current.Id;
         var vanished = new HashSet<ulong>();
@@ -136,11 +141,16 @@ internal static partial class MarketBoardTools
             var (gil, reserve, free) = await Game.Run(() => (Gil(), config.ShopReserves.GetValueOrDefault(1u), Items.FreeBagSlots())).ConfigureAwait(false);
             var needs = Needs(lines);
             // A plan that buys nothing is what declining does: not offered.
-            var options = new MarketTrip(needs, All(known), setup.Base.Id, here, new HashSet<uint>(), worldCost, thisWorldOnly ? new HashSet<uint>() : null)
-                .Options().Where(o => o.Buys.Count > 0).ToList();
+            // Planning can take a second: never on the game's thread (an awaited Game.Run may continue there).
+            var everything = All(known);
+            var options = (await Task.Run(() => new MarketTrip(needs, everything, setup.Base.Id, here, new HashSet<uint>(), worldCost,
+                                                               thisWorldOnly ? new HashSet<uint>() : null).Options(), ct).ConfigureAwait(false))
+                .Where(o => o.Buys.Count > 0).ToList();
             if (thisWorldOnly && config.AllowOnlineData)
-                tripWouldSave = TripWouldSave(options.LastOrDefault(), new MarketTrip(needs, All(known), setup.Home.Id, here, new HashSet<uint>(), worldCost).Best(),
-                                              here, setup.Home.Id, uploaded, WorldName);
+            {
+                var trip = await Task.Run(() => new MarketTrip(needs, everything, setup.Home.Id, here, new HashSet<uint>(), worldCost).Best(), ct).ConfigureAwait(false);
+                tripWouldSave = TripWouldSave(options.LastOrDefault(), trip, here, setup.Home.Id, uploaded, WorldName, noNavigation);
+            }
             if (options.Count == 0)
                 throw new ToolException("Nothing can be bought within your limits" + (thisWorldOnly ? $" on {WorldName(here)}" : "") + ". " +
                                         string.Join(" ", lines.Select(l => $"{l.Name}: {Cheapest(l, known, WorldName)}.")) + (tripWouldSave is null ? "" : $" {tripWouldSave}"));
@@ -148,7 +158,7 @@ internal static partial class MarketBoardTools
             string? why = null;
             foreach (var option in options)
             {
-                var slots = await Game.Run(() => option.Buys.GroupBy(b => b.ItemId).Sum(g => Items.SlotsNeeded(g.Key, (int)Math.Min(9999, g.Sum(b => (long)b.Quantity))))).ConfigureAwait(false);
+                var slots = await Game.Run(() => SlotsFor(option)).ConfigureAwait(false);
                 if (slots > free) { why ??= $"it needs {slots} free bag slot(s), {free} are free"; continue; }
                 if (option.Gil > gil - reserve) { why ??= $"it costs {option.Gil:N0} gil and you have {gil:N0}" + (reserve > 0 ? $", keeping {reserve:N0}" : ""); continue; }
                 if (setup.Approval is { } a && option.Gil > a.Remaining) { why ??= $"it costs {option.Gil:N0} gil, more than the {a.Remaining:N0} left on approval {a.Id}"; continue; }
@@ -162,15 +172,17 @@ internal static partial class MarketBoardTools
                                         "longer than a direct call may: run it as a job step (start_job with one buy_from_market_board step and the same arguments), " +
                                         "and the player picks the plan in game; or pass this_world_only to buy only here. Nothing was bought.");
 
-            // 4. Which plan: the player's choice, or the cheapest a standing approval covers.
+            // 4. Which plan: the player's choice (always when the player set this tool to Ask), or the best a standing approval covers.
             TripOption chosen;
-            if (setup.Approval is not null)
+            var asked = false;
+            if (setup.Approval is not null && !args.MustAsk)
             {
                 chosen = fitting[^1];
                 steps.Add($"Standing approval {setup.Approval.Id}: {Describe(chosen, here, setup.Base.Id, uploaded, WorldName)}.");
             }
             else if (fitting.Count > 1 || args.MustAsk || (config.AskAboveGil > 0 && fitting[0].Gil > config.AskAboveGil))
             {
+                asked = true;
                 var details = lines.Select(l => $"{l.Wanted}x {l.Name}{(l.Hq is { } hq ? hq ? " (HQ)" : " (NQ)" : "")}, at most {l.Max:N0} gil each.").ToList();
                 details.Add(setup.Base.Id == here
                     ? $"Plans with other worlds go there by World Visit and come back to {WorldName(here)}. Prices on other worlds are from Universalis and are checked on arrival."
@@ -184,48 +196,76 @@ internal static partial class MarketBoardTools
             }
             else chosen = fitting[0];
             var approvedWorlds = chosen.ExtraWorlds.ToHashSet();
-            var cap = setup.Approval?.Remaining ?? chosen.Gil;
+            // What may be spent: what the player approved in the window; a standing approval's rest; else up to the gil limit (a listing
+            // that turns out dearer than planned is bought without asking while the list stays under it).
+            var cap = setup.Approval is { } standing && !asked ? standing.Remaining
+                    : asked ? chosen.Gil
+                    : config.AskAboveGil > 0 ? Math.Max(config.AskAboveGil, chosen.Gil) : long.MaxValue;
+            var planned = chosen.ExtraWorlds;
 
-            // 5. Stop by stop: this world first, then the picked ones (this data center first), the base world last.
+            // 5. Stop by stop: this world first, then the worlds the plan goes to (this data center first), the base world last.
             var visited = new HashSet<uint>();
             var unreachable = new HashSet<uint>();
             var atStart = true;
-            while (true)
+            try
             {
-                if (!atStart)
+                while (true)
                 {
-                    // Back on the base world with everything bought: no board to visit.
-                    if (lines.All(l => l.Need == 0)) break;
-                    await MarketBoardSession.Open(steps, ct).ConfigureAwait(false);
-                    await ReadHere(lines, here, known, setup.Own, vanished, ct).ConfigureAwait(false);
-                    steps.Add($"Read {lines.Count(l => l.Need > 0)} item(s) on {WorldName(here)}.");
-                }
-                atStart = false;
-                var last = here == setup.Base.Id && approvedWorlds.All(w => visited.Contains(w) || unreachable.Contains(w) || w == here);
-                (cap, spent) = await BuyHere(config, lines, here, setup.Base.Id, last, known, vanished, visited, unreachable, approvedWorlds, cap, spent, reserve,
-                                             setup.Approval, owner, worldCost, thisWorldOnly, uploaded, WorldName, setup.Own, () => { var v = devVanishPending; devVanishPending = false; return v; },
-                                             args, steps, replans, ct).ConfigureAwait(false);
-                visited.Add(here);
-                if (last || lines.All(l => l.Need == 0) && here == setup.Base.Id) break;
+                    if (!atStart)
+                    {
+                        // Back on the base world with everything bought: no board to visit.
+                        if (lines.All(l => l.Need == 0)) break;
+                        await MarketBoardSession.Open(steps, ct).ConfigureAwait(false);
+                        await ReadHere(lines, here, known, setup.Own, vanished, ct).ConfigureAwait(false);
+                        steps.Add($"Read {lines.Count(l => l.Need > 0)} item(s) on {WorldName(here)}.");
+                    }
+                    atStart = false;
+                    var last = here == setup.Base.Id && planned.All(w => visited.Contains(w) || unreachable.Contains(w) || w == here);
+                    (cap, spent, planned) = await BuyHere(config, lines, here, setup.Base.Id, last, known, vanished, visited, unreachable, approvedWorlds, cap, spent,
+                                                          reserve, setup.Approval, owner, worldCost, thisWorldOnly, uploaded, WorldName, setup.Own,
+                                                          () => { var v = devVanishPending; devVanishPending = false; return v; }, args, steps, replans, ct).ConfigureAwait(false);
+                    visited.Add(here);
+                    if (last || lines.All(l => l.Need == 0) && here == setup.Base.Id) break;
 
-                // The next world: a picked one not yet visited, else the base world.
-                var next = approvedWorlds.Where(w => !visited.Contains(w) && !unreachable.Contains(w) && w != setup.Base.Id && lines.Any(l => l.Need > 0))
-                                         .OrderBy(w => worldDc.GetValueOrDefault(w) != worldDc.GetValueOrDefault(here)).ThenBy(WorldName).Cast<uint?>().FirstOrDefault()
-                           ?? setup.Base.Id;
-                if (next == here) break;
-                await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
-                try
-                {
-                    await LoginTools.TravelToWorld(WorldName(next), TravelTimeout, ct).ConfigureAwait(false);
-                    here = next;
-                    steps.Add($"Travelled to {WorldName(next)}.");
+                    // The next world: one the latest plan still goes to, else the base world.
+                    var next = planned.Where(w => !visited.Contains(w) && !unreachable.Contains(w) && w != setup.Base.Id && lines.Any(l => l.Need > 0))
+                                      .OrderBy(w => worldDc.GetValueOrDefault(w) != worldDc.GetValueOrDefault(here)).ThenBy(WorldName).Cast<uint?>().FirstOrDefault()
+                               ?? setup.Base.Id;
+                    if (next == here) break;
+                    await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
+                    try
+                    {
+                        await LoginTools.TravelToWorld(WorldName(next), TravelTimeout, ct).ConfigureAwait(false);
+                        here = next;
+                        steps.Add($"Travelled to {WorldName(next)}.");
+                    }
+                    catch (ToolException e)
+                    {
+                        // The travel plugin may have got there after all, late.
+                        var now = await Game.RunLoggedIn(() => MarketWorlds.Current().Id).ConfigureAwait(false);
+                        if (now == next)
+                        {
+                            here = next;
+                            steps.Add($"Travelled to {WorldName(next)} (late: {e.Message}).");
+                            continue;
+                        }
+                        if (next == setup.Base.Id) throw new ToolException($"Could not get back to {WorldName(next)}: {e.Message}");
+                        unreachable.Add(next);
+                        replans.Add($"{WorldName(next)} could not be reached; planning without it.");
+                    }
                 }
-                catch (ToolException e)
+            }
+            catch (ToolException e) when (spent > 0 || here != setup.Current.Id)
+            {
+                // Part of the list is bought, or the character is elsewhere: say what was bought (first, so a job does not retry it as
+                // it was), and try to end on the base world.
+                if (here != setup.Base.Id)
                 {
-                    if (next == setup.Base.Id) throw new ToolException($"Could not get back to {WorldName(next)}: {e.Message} {Summary(lines)}");
-                    unreachable.Add(next);
-                    replans.Add($"{WorldName(next)} could not be reached ({e.Message}); planning without it.");
+                    await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
+                    try { await LoginTools.TravelToWorld(WorldName(setup.Base.Id), TravelTimeout, ct).ConfigureAwait(false); steps.Add($"Back on {WorldName(setup.Base.Id)}."); }
+                    catch (ToolException back) { steps.Add($"Could not get back to {WorldName(setup.Base.Id)}: {back.Message}"); }
                 }
+                throw new ToolException($"{Summary(lines)} Stopped: {e.Message} Steps: {string.Join(" → ", steps)}");
             }
         }
         finally
@@ -257,50 +297,57 @@ internal static partial class MarketBoardTools
     /// <summary>
     /// Buys this world's share: plans the rest again with what is known now (this world live), takes the listings planned here, and
     /// reads each item once more right before buying (the game keeps only the last item's listings). A listing gone or changed means
-    /// a new plan, at most <see cref="ChangesPerItem"/> times per item here. A plan that needs a world the player did not pick, or more
-    /// gil than approved, asks again (a standing approval only caps the gil); declined, the trip goes on with what was approved.
+    /// a new plan, at most <see cref="ChangesPerItem"/> times per item here. When the plan within what the player approved misses
+    /// items other worlds have, or costs more gil than approved, the player is asked once per world (choices that fit the gil and
+    /// bags only); declined, the trip keeps to what was approved. A standing approval caps only the gil. Returns the gil cap, what was
+    /// spent, and the worlds the latest plan still goes to.
     /// </summary>
-    private static async Task<(long Cap, long Spent)> BuyHere(Configuration config, List<Line> lines, uint here, uint baseWorld, bool last,
+    private static async Task<(long Cap, long Spent, IReadOnlyList<uint> Planned)> BuyHere(Configuration config, List<Line> lines, uint here, uint baseWorld, bool last,
         Dictionary<uint, List<TripListing>> known, HashSet<ulong> vanished, HashSet<uint> visited, HashSet<uint> unreachable, HashSet<uint> approvedWorlds,
         long cap, long spent, long reserve, Approvals.Approval? approval, string owner, long worldCost, bool thisWorldOnly, Dictionary<uint, Dictionary<uint, DateTime>> uploaded,
         Func<uint, string> worldName, HashSet<ulong> own, Func<bool> devVanish, ToolArgs args, List<string> steps, List<string> replans, CancellationToken ct)
     {
         var changes = new Dictionary<uint, int>();
         var asked = false;
+        IReadOnlyList<uint> planned = [];
+        // On the last stop, and with this_world_only, the plan can only use this world.
+        var nowhere = new HashSet<uint>();
         while (lines.Any(l => l.Need > 0))
         {
             var excluded = visited.Concat(unreachable).Where(w => w != here).ToHashSet();
             // Items that changed too often here are left to other worlds.
             var listings = All(known).Where(l => l.World != here || changes.GetValueOrDefault(l.ItemId) < ChangesPerItem).ToList();
             var needs = Needs(lines);
-            // A standing approval caps only the gil, so its plan may go anywhere; this_world_only nowhere.
-            var withinPicked = new MarketTrip(needs, listings, baseWorld, here, excluded, worldCost,
-                                              thisWorldOnly ? new HashSet<uint>() : approval is null ? approvedWorlds : null).Best();
+            var within = thisWorldOnly || last ? nowhere : approval is null ? approvedWorlds.ToHashSet() : null;
+            var withinPicked = await Task.Run(() => new MarketTrip(needs, listings, baseWorld, here, excluded, worldCost, within).Best(), ct).ConfigureAwait(false);
             var plan = withinPicked;
-            if (approval is null && !last && !asked)
+            var dearer = spent + withinPicked.Gil > cap;
+            if (approval is null && !thisWorldOnly && !asked && (dearer || !last))
             {
-                var anywhere = new MarketTrip(needs, listings, baseWorld, here, excluded, worldCost);
-                var best = anywhere.Best();
-                var short_ = best.Missing < withinPicked.Missing;
-                var dearer = spent + withinPicked.Gil > cap;
-                // Only plans that buy something and do better than what was approved; declining keeps to that.
-                var choices = short_ || dearer
-                    ? anywhere.Options().Where(o => o.Buys.Count > 0 && (o.Missing < withinPicked.Missing || o.Gil < withinPicked.Gil)).ToList()
-                    : [];
-                if (choices.Count > 0)
+                var anywhere = await Task.Run(() => new MarketTrip(needs, listings, baseWorld, here, excluded, worldCost, last ? nowhere : null).Options(), ct).ConfigureAwait(false);
+                var short_ = anywhere.Count > 0 && anywhere[^1].Missing < withinPicked.Missing;
+                var (gil, free) = await Game.Run(() => (Gil(), Items.FreeBagSlots())).ConfigureAwait(false);
+                // Better than what was approved: fewer items missing, or as many for less gil. When it costs more than approved, the
+                // approved plan itself is a choice too. Each must fit the gil (less what the player keeps) and the bags.
+                var better = anywhere.Where(o => o.Buys.Count > 0 && (o.Missing < withinPicked.Missing || o.Missing == withinPicked.Missing && o.Gil < withinPicked.Gil));
+                var choices = (dearer && withinPicked.Buys.Count > 0 ? better.Prepend(withinPicked) : short_ ? better : []).ToList();
+                var fits = new List<TripOption>();
+                foreach (var o in choices)
+                    if (o.Gil <= gil - reserve && await Game.Run(() => SlotsFor(o)).ConfigureAwait(false) <= free) fits.Add(o);
+                if (fits.Count > 0)
                 {
                     asked = true;
-                    var reason = short_ ? "Listings planned on the worlds you picked are gone, and other worlds have what is missing."
-                                        : $"The listings left cost more than you approved ({spent:N0} spent, {cap:N0} approved).";
-                    var keep = withinPicked.Buys.Count > 0
-                        ? $"Decline to keep to what you approved: {Describe(withinPicked, here, baseWorld, uploaded, worldName)}."
-                        : "Decline to keep to what you approved: nothing more is bought, and the rest stays missing.";
+                    var reason = dearer ? $"The listings left cost more than you approved ({spent:N0} gil spent, {cap:N0} approved)."
+                                        : "Listings planned on the worlds you picked are gone, and other worlds have what is missing.";
+                    var keep = dearer ? "Decline to keep to the gil you approved: what does not fit stays missing."
+                             : withinPicked.Buys.Count > 0 ? $"Decline to keep to what you approved: {Describe(withinPicked, here, baseWorld, uploaded, worldName)}."
+                             : "Decline to keep to what you approved: nothing more is bought, and the rest stays missing.";
                     try
                     {
                         var pick = await Consent.Choose("Change the market board plan?", [reason, keep],
-                            [new Consent.Choice("Which plan?", choices.Select(o => Describe(o, here, baseWorld, uploaded, worldName)).ToList())],
+                            [new Consent.Choice("Which plan?", fits.Select(o => Describe(o, here, baseWorld, uploaded, worldName)).ToList())],
                             ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
-                        plan = choices[pick[0]];
+                        plan = fits[pick[0]];
                         approvedWorlds.UnionWith(plan.ExtraWorlds);
                         cap = spent + plan.Gil;
                         replans.Add($"You approved a new plan: {Describe(plan, here, baseWorld, uploaded, worldName)}.");
@@ -311,35 +358,36 @@ internal static partial class MarketBoardTools
 
             // A standing approval caps only the gil: the worlds its plan goes to are part of the trip.
             if (approval is not null) approvedWorlds.UnionWith(plan.ExtraWorlds);
+            planned = plan.ExtraWorlds;
             var share = plan.Buys.Where(b => b.World == here).GroupBy(b => b.ItemId).ToList();
-            if (share.Count == 0) return (cap, spent);
+            if (share.Count == 0) return (cap, spent, planned);
             var changed = false;
             foreach (var group in share)
             {
                 var line = lines.First(l => l.ItemId == group.Key);
                 var fresh = await MarketBoardSession.Read(line.ItemId, ct).ConfigureAwait(false);
                 SetLive(known, here, line.ItemId, fresh, own, vanished);
-                foreach (var planned in group.OrderBy(b => b.UnitPrice))
+                foreach (var listing in group.OrderBy(b => b.UnitPrice))
                 {
                     if (line.Need <= 0) break;
-                    var live = fresh.Listings.FirstOrDefault(l => l.ListingId == planned.Id);
+                    var live = fresh.Listings.FirstOrDefault(l => l.ListingId == listing.Id);
                     if (devVanish())
                     {
-                        vanished.Add(planned.Id);
+                        vanished.Add(listing.Id);
                         live = null;
-                        replans.Add($"Development: pretended the listing of {planned.Quantity} {line.Name} at {planned.UnitPrice:N0} on {worldName(here)} was gone.");
+                        replans.Add($"Development: pretended the listing of {listing.Quantity} {line.Name} at {listing.UnitPrice:N0} on {worldName(here)} was gone.");
                     }
-                    if (live is null || live.UnitPrice != planned.UnitPrice || live.Quantity != planned.Quantity)
+                    if (live is null || live.UnitPrice != listing.UnitPrice || live.Quantity != listing.Quantity)
                     {
-                        replans.Add($"{worldName(here)}: the listing of {planned.Quantity} {line.Name} at {planned.UnitPrice:N0} " +
+                        replans.Add($"{worldName(here)}: the listing of {listing.Quantity} {line.Name} at {listing.UnitPrice:N0} " +
                                     (live is null ? "was gone" : $"changed to {live.Quantity} at {live.UnitPrice:N0}") + "; planning again.");
-                        Forget(known, here, planned.Id);
+                        Forget(known, here, listing.Id);
                         changed = true;
                         changes[line.ItemId] = changes.GetValueOrDefault(line.ItemId) + 1;
                         break;
                     }
                     var cost = live.Cost;
-                    var (gil, room) = await Game.Run(() => (Gil(), Items.SlotsNeeded(line.ItemId, (int)live.Quantity) <= Items.FreeBagSlots())).ConfigureAwait(false);
+                    var (gil, room) = await Game.Run(() => (Gil(), Items.SlotsNeeded(line.ItemId, (int)live.Quantity, live.Hq) <= Items.FreeBagSlots())).ConfigureAwait(false);
                     if (spent + cost > cap || gil - reserve < cost || !room)
                     {
                         line.Stopped = !room ? "the bags are full" : gil - reserve < cost ? "not enough gil left" + (reserve > 0 ? $" (you keep {reserve:N0})" : "")
@@ -347,12 +395,20 @@ internal static partial class MarketBoardTools
                         replans.Add($"{line.Name}: stopped, {line.Stopped}.");
                         break;
                     }
-                    if (approval is not null && await Game.Run(() => Approvals.Get(approval.Id, line.ItemId, owner).Remaining).ConfigureAwait(false) < cost)
+                    if (approval is not null)
                     {
-                        line.Stopped = $"approval {approval.Id} has too little left";
-                        break;
+                        // Read again: it may have been revoked, expired, or spent by another job during the trip.
+                        string? problem;
+                        try { problem = await Game.Run(() => Approvals.Get(approval.Id, line.ItemId, owner).Remaining < cost ? $"approval {approval.Id} has too little left" : null).ConfigureAwait(false); }
+                        catch (ToolException e) { problem = e.Message; }
+                        if (problem is not null)
+                        {
+                            line.Stopped = problem;
+                            replans.Add($"{line.Name}: stopped, {problem}");
+                            break;
+                        }
                     }
-                    if (!await MarketBoardSession.Buy(line.ItemId, live.ListingId, ct).ConfigureAwait(false))
+                    if (!await MarketBoardSession.Buy(line.ItemId, live.ListingId, live.Quantity, ct).ConfigureAwait(false))
                     {
                         replans.Add($"{worldName(here)}: the listing of {live.Quantity} {line.Name} at {live.UnitPrice:N0} could not be bought (sold or refused); planning again.");
                         vanished.Add(live.ListingId);
@@ -373,9 +429,16 @@ internal static partial class MarketBoardTools
                 }
                 if (changed) break;
             }
+            // Nothing bought, changed or stopped here this round: the plan has nothing more for this world.
+            if (!changed && share.All(g => lines.First(l => l.ItemId == g.Key) is var l && (l.Need == 0 || l.Stopped is not null))) continue;
+            if (!changed) return (cap, spent, planned);
         }
-        return (cap, spent);
+        return (cap, spent, planned);
     }
+
+    /// <summary>Bag slots a plan needs, per item and NQ/HQ (they never share a stack). Framework thread.</summary>
+    private static int SlotsFor(TripOption o) =>
+        o.Buys.GroupBy(b => (b.ItemId, b.Hq)).Sum(g => Items.SlotsNeeded(g.Key.ItemId, (int)Math.Min(9999, g.Sum(b => (long)b.Quantity)), g.Key.Hq));
 
     /// <summary>Reads every item still needed on this world and replaces what is known of it with the live listings.</summary>
     private static async Task ReadHere(List<Line> lines, uint here, Dictionary<uint, List<TripListing>> known, HashSet<ulong> own, HashSet<ulong> vanished, CancellationToken ct)
@@ -419,7 +482,7 @@ internal static partial class MarketBoardTools
 
     /// <summary>With this_world_only: what the best trip would do better than buying here only, or null when it would not.</summary>
     private static string? TripWouldSave(TripOption? hereOnly, TripOption trip, uint here, uint home, Dictionary<uint, Dictionary<uint, DateTime>> uploaded,
-                                          Func<uint, string> worldName)
+                                          Func<uint, string> worldName, bool noNavigation)
     {
         if (trip.ExtraWorlds.Count == 0 && home == here) return null;
         var hereMissing = hereOnly?.Missing ?? trip.Items.Sum(i => i.Wanted);
@@ -427,7 +490,8 @@ internal static partial class MarketBoardTools
         var gets = hereMissing > trip.Missing ? $"get {hereMissing - trip.Missing} more item(s)" : null;
         var saves = hereMissing == trip.Missing && trip.Gil < hereGil ? $"save {hereGil - trip.Gil:N0} gil" : null;
         if (gets is null && saves is null) return null;
-        return $"A trip would {gets ?? saves} ({Describe(trip, here, home, uploaded, worldName)}): run it without this_world_only as a job step to go.";
+        return $"A trip would {gets ?? saves} ({Describe(trip, here, home, uploaded, worldName)}): " +
+               (noNavigation ? "the player can allow Game & navigation in /xivmcp to go." : "run it without this_world_only as a job step to go.");
     }
 
     private static string Age(TimeSpan t) => t.TotalMinutes < 90 ? $"{Math.Max(1, (int)t.TotalMinutes)} min" : t.TotalHours < 48 ? $"{(int)t.TotalHours} h" : $"{(int)t.TotalDays} days";

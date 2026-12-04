@@ -23,7 +23,8 @@ public static class MarketPurchase
         var listed = offers.Where(o => o.Quantity > 0).ToList();
         if (listed.Count == 0 || wanted <= 0) return [];
         if (listed.Sum(o => (long)o.Quantity) <= wanted) return listed;
-        return StackCover.Choose(listed.Select(o => ((long)o.Quantity, o.Cost)).ToList(), wanted, (units, _) => units >= wanted)
+        // More than wanted is listed, so the most units is every wanted unit: the cheapest way to them.
+        return StackCover.Choose(listed.Select(o => ((long)o.Quantity, o.Cost)).ToList(), wanted, (_, _) => true)
                          .Select(i => listed[i]).ToList();
     }
 

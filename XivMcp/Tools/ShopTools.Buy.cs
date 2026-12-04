@@ -36,6 +36,13 @@ internal static partial class ShopTools
         public string? Left { get; set; }
         public int Bought { get; set; }
         public string? From { get; set; }
+
+        /// <summary>Not needed: already held (with 'own') or already learned. Not an error.</summary>
+        public bool Satisfied { get; set; }
+
+        /// <summary>Left out because the currency did not reach it: with up_to, that is how the list ends, not an error.</summary>
+        public bool RanOut { get; set; }
+
         public bool Active => Left is null && Way is not null;
     }
 
@@ -122,8 +129,8 @@ internal static partial class ShopTools
         }
         var choosing = lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.Choose }).ToList();
         Fit(lines, Keep, upTo);
-        if (single && lines[0].Left is { } why) throw new ToolException($"{lines[0].Name} can't be bought: {why}");
-        if (!lines.Any(l => l.Active) && choosing.Count == 0) return Result(lines, 0, null, steps, workarounds);
+        if (single && lines[0].Left is { } why && !lines[0].Satisfied) throw new ToolException($"{lines[0].Name} can't be bought: {why}");
+        if (!lines.Any(l => l.Active) && choosing.Count == 0) return Finish(lines, 0, null, steps, workarounds, upTo);
 
         // 2. Lists with several stops or many items take longer than a direct call may: a job step has no such limit.
         // A line still to choose counts as sold by any of its vendors: the fewest stops the list can take, counted again after the choice.
@@ -250,7 +257,23 @@ internal static partial class ShopTools
         }
         if (lines.All(l => l.Bought == 0) && lines.Any(l => l.Left is not null && l.Way is not null))
             throw new ToolException("Nothing was bought. " + string.Join(" ", lines.Where(l => l.Left is not null).Select(l => $"{l.Name}: {l.Left}")));
-        return Result(lines, visits.Count, shopLeftOpen, steps, workarounds);
+        return Finish(lines, visits.Count, shopLeftOpen, steps, workarounds, upTo);
+    }
+
+    /// <summary>
+    /// The result, or an error when an item of the list was not bought in full (left out, refused or short), so a job waits instead of
+    /// going on as if it were: what was bought stays bought, and with 'own' a retry buys only the rest. Items already held or learned
+    /// are fine, and so, with up_to, are items the currency did not reach.
+    /// </summary>
+    private static object Finish(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps, Integrations.WorkaroundLog workarounds, bool upTo)
+    {
+        var result = Result(lines, stops, shopLeftOpen, steps, workarounds);
+        var missing = lines.Where(l => !l.Satisfied && !(upTo && l.RanOut) && (l.Left is not null || l.Bought < l.Need)).ToList();
+        if (missing.Count == 0) return result;
+        var bought = lines.Where(l => l.Bought > 0).Select(l => $"{l.Bought} {l.Name}").ToList();
+        throw new ToolException((bought.Count > 0 ? $"Bought {string.Join(", ", bought)}." : "Nothing was bought.") +
+                                $" Not bought in full: {string.Join("; ", missing.Select(l => $"{l.Name} ({l.Bought} of {l.Need}): {l.Left ?? "short"}"))}. Details: " +
+                                System.Text.Json.JsonSerializer.Serialize(result, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
     }
 
     /// <summary>
@@ -269,6 +292,7 @@ internal static partial class ShopTools
         if (ShopUnlocks.AlreadyLearned(Svc.Unlocks.IsItemUnlockable(item), Svc.Unlocks.IsItemUnlocked(item), item.IsUnique))
         {
             line.Left = "It is already learned, so shops will not sell it again (and it is not needed).";
+            line.Satisfied = true;
             return line;
         }
         var held = Items.CountReceived(item.RowId);
@@ -276,6 +300,7 @@ internal static partial class ShopTools
         if (line.Need == 0)
         {
             line.Left = $"You already have {held}.";
+            line.Satisfied = true;
             return line;
         }
         line.Options = ShopOffers.For(item.RowId, data);
@@ -289,7 +314,11 @@ internal static partial class ShopTools
     {
         var (kept, skipped) = ShoppingPlan.Fit(Planned(lines), keep, upTo, Items.Name);
         foreach (var k in kept) lines[k.Index].Need = k.Need;
-        foreach (var s in skipped) lines[s.Index].Left = s.Reason;
+        foreach (var s in skipped)
+        {
+            lines[s.Index].Left = s.Reason;
+            lines[s.Index].RanOut = upTo;
+        }
     }
 
     /// <summary>A direct call has to answer within about a minute: more items or stops than that run as a job step. Nothing is bought yet.</summary>

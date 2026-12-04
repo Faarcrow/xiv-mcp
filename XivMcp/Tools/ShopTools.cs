@@ -122,7 +122,9 @@ internal static partial class ShopTools
                           "picks the scrip exchange's pages or the seal exchange's tabs, buys in batches of up to 99 (gear one at a time), confirms " +
                           "like a player (on the warning that an item can't be equipped it ticks Proceed; an exchange that asks for items gets them " +
                           "in its item request window), and closes the shop. An item the shop refuses is reported and the rest goes on; full bags " +
-                          "stop the list. A direct call answers within about a minute, so a list of more than 6 items or more than one stop runs " +
+                          "stop the list. When an item of the list is not bought in full (left out, refused or short) the call fails at the end, " +
+                          "saying what was bought and what was not, so a job waits; items already held ('own') or learned are fine, and with " +
+                          "up_to so are items the currency did not reach. A direct call answers within about a minute, so a list of more than 6 items or more than one stop runs " +
                           "as a job step (start_job with one buy_item step); a direct call refuses it before asking. An item no shop in the game " +
                           "data sells: the player is asked to open a shop that sells it, and it is bought there. 'workarounds' names what XIV MCP did where " +
                           "MappingTheRealm falls short (picking among several vendors), when it did. Requires 'Market & purchases' in /xivmcp.",

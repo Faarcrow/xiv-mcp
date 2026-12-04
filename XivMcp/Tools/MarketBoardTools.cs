@@ -45,8 +45,9 @@ internal static partial class MarketBoardTools
                           "\"Anonymously upload market board data\" setting, on by default), so get_market_prices shows them afterwards. It walks " +
                           "to a market board, and for other worlds travels there by World Visit (with Lifestream, else it asks the player) and " +
                           "back to the world it started on. Slow by nature: a few seconds per item (the server refuses faster searches) and a " +
-                          "minute or two per world visit, so the whole region takes long. A direct call only reads up to 10 items on the world " +
-                          "you are on; more, or other worlds, run as a job step (start_job). Buys nothing. Requires 'Market & purchases' in /xivmcp.",
+                          "minute per world (the World Visit and the walk to its board), so the whole region takes long. A direct call only reads " +
+                          "up to 10 items on the world you are on; more, or other worlds, run as a job step (start_job). Other worlds also need " +
+                          "'Game & navigation'. Buys nothing. Requires 'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -61,7 +62,7 @@ internal static partial class MarketBoardTools
                 }
                 """,
             ReadOnly = false,
-            Handler = (args, ct) => OneAtATime(() => Refresh(args, ct), ct),
+            Handler = (args, ct) => OneAtATime(() => Refresh(config, args, ct), ct),
         };
 
         yield return new McpTool
@@ -72,8 +73,9 @@ internal static partial class MarketBoardTools
                           "tax included, pooling every world it visits (a 3-stack on one world and a 2-stack on another make 5); it never pays more " +
                           "than 'max_unit_price' per item wanted, so it won't buy a big stack for a few. Prices of other worlds come from Universalis " +
                           "('Online lookups'; without it, only the world you are on), the world you are on is read live. Another world is visited " +
-                          "only when it saves more than the player's gil amount over the whole list (/xivmcp, 1,000 by default). The player picks in game " +
-                          "between plans with fewer or more worlds (a standing gil 'approval' takes the cheapest plan it covers); bags, gil " +
+                          "only when it saves more than the player's gil amount over the whole list (/xivmcp, 1,000 by default), or has items " +
+                          "the trip would otherwise go without; other worlds also need 'Game & navigation'. The player picks in game " +
+                          "between plans with fewer or more worlds (a standing gil 'approval' takes the best plan it covers); bags, gil " +
                           "(less what the player keeps) and the approval are checked for the whole list before anything is bought. On each world it " +
                           "reads the board, plans the rest again with what it finds and buys that world's share; a listing that is gone means a new " +
                           "plan (a world not picked, or more gil, asks again). Ends on 'base_world' (home by default), where whatever is still " +
@@ -103,13 +105,19 @@ internal static partial class MarketBoardTools
                     },
                     "base_world": { "type": "string", "description": "Where the trip ends and prices are compared with: \"home\" (default), \"current\", or a world of your region." },
                     "this_world_only": { "type": "boolean", "description": "Buy only on the world you are on, no travel (default false); the result says what a trip would save." },
-                    "approval": { "type": "string", "description": "Id of a standing gil approval (request_spending_approval): no question, the cheapest plan it covers, never more than is left of it." },
-                    "dev_vanish_first_listing": { "type": "boolean", "description": "Development builds with Developer tools only: pretends the first listing it is about to buy is gone, to test planning again." }
+                    "approval": { "type": "string", "description": "Id of a standing gil approval (request_spending_approval): no question, the best plan it covers, never more than is left of it." }DEV
                   },
                   "required": ["items"]
                 }
-                """,
+                """.Replace("DEV", Svc.PluginInterface.IsDev
+                    ? """
+                    ,
+                                        "dev_vanish_first_listing": { "type": "boolean", "description": "Development builds with Developer tools only: pretends the first listing it is about to buy is gone, to test planning again." }
+                    """.TrimEnd()
+                    : ""),
             ReadOnly = false,
+            // The plan window is the approval: when the player set this tool to Ask, it is asked there, once.
+            AsksInCall = true,
             Handler = (args, ct) => OneAtATime(() => Buy(config, args, ct), ct),
         };
     }
@@ -121,7 +129,7 @@ internal static partial class MarketBoardTools
 
     private static readonly TimeSpan TravelTimeout = TimeSpan.FromMinutes(10);
 
-    private static async Task<object?> Refresh(ToolArgs args, CancellationToken ct)
+    private static async Task<object?> Refresh(Configuration config, ToolArgs args, CancellationToken ct)
     {
         var queries = args.StringList("items");
         if (queries.Count == 0) throw new ToolException("'items' is required: item names or ids.");
@@ -138,56 +146,76 @@ internal static partial class MarketBoardTools
                 }
                 catch (ToolException e) { left.Add(new { item = q, reason = e.Message }); }
             }
-            return (found, left, MarketWorlds.Parse(args.Node("worlds")), MarketWorlds.Current());
+            var current = MarketWorlds.Current();
+            if (MarketWorlds.Region().All(w => w.Id != current.Id))
+                throw new ToolException($"You are on {current.Name}, outside your home world's region: go back to your region first.");
+            return (found, left, MarketWorlds.Parse(args.Node("worlds")), current);
         }).ConfigureAwait(false);
         if (items.Count == 0) throw new ToolException("None of these can be sold on the market board, so there is nothing to read.");
 
         // The world it is on first (no travel), then the others, home data center first.
         var order = worlds.OrderBy(w => w.Id != start.Id).ToList();
         var travels = order.Any(w => w.Id != start.Id);
+        if (travels && !config.AllowGameNavigation)
+            throw new ToolException("Reading other worlds means travelling there, and Game & navigation is denied in /xivmcp (the player can allow it " +
+                                    "there); worlds: \"current\" reads only this one. Nothing was read.");
         if (!args.InJob && (travels || items.Count > RefreshDirectItems))
         {
-            var minutes = Math.Max(1, (int)Math.Ceiling((order.Count * (30 + items.Count * 4) + (travels ? order.Count(w => w.Id != start.Id) * 90 + 90 : 0)) / 60.0));
+            var minutes = Math.Max(1, (int)Math.Ceiling((order.Count * (30 + items.Count * 3) + (travels ? order.Count(w => w.Id != start.Id) * 60 + 60 : 0)) / 60.0));
             throw new ToolException($"Reading {items.Count} items on {order.Count} world(s) takes about {minutes} minutes, longer than a direct call may: run it " +
-                                    "as a job step (start_job with one refresh_market_prices step and the same arguments). Nothing was read.");
+                                    "as a job step (start_job with one refresh_market_prices step and the same arguments)" +
+                                    (travels && order.Any(w => w.Id == start.Id) ? ", or read only this world with worlds: \"current\"" : "") + ". Nothing was read.");
         }
 
         var steps = new List<string>();
         var results = new List<object>();
         var here = start.Id;
-        foreach (var world in order)
+        try
         {
-            if (here != world.Id)
+            foreach (var world in order)
             {
-                await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
-                try
+                if (here != world.Id)
                 {
-                    await LoginTools.TravelToWorld(world.Name, TravelTimeout, ct).ConfigureAwait(false);
-                    here = world.Id;
-                    steps.Add($"Travelled to {world.Name}.");
+                    await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
+                    try
+                    {
+                        await LoginTools.TravelToWorld(world.Name, TravelTimeout, ct).ConfigureAwait(false);
+                        here = world.Id;
+                        steps.Add($"Travelled to {world.Name}.");
+                    }
+                    catch (ToolException e)
+                    {
+                        // The travel plugin may have got there after all, late; else the world is left out.
+                        here = await Game.RunLoggedIn(() => MarketWorlds.Current().Id).ConfigureAwait(false);
+                        if (here != world.Id)
+                        {
+                            results.Add(new { world = world.Name, dataCenter = world.DataCenter, error = $"Could not get there: {e.Message}" });
+                            steps.Add($"Could not get to {world.Name}: {e.Message}");
+                            continue;
+                        }
+                        steps.Add($"Travelled to {world.Name} (late: {e.Message}).");
+                    }
                 }
+                try { await MarketBoardSession.Open(steps, ct).ConfigureAwait(false); }
                 catch (ToolException e)
                 {
-                    results.Add(new { world = world.Name, dataCenter = world.DataCenter, error = $"Could not get there: {e.Message}" });
-                    steps.Add($"Could not get to {world.Name}: {e.Message}");
+                    results.Add(new { world = world.Name, dataCenter = world.DataCenter, error = $"No market board: {e.Message}" });
                     continue;
                 }
+                var read = new List<object>();
+                foreach (var item in items)
+                {
+                    try { read.Add(Describe(item.Name, await MarketBoardSession.Read(item.Id, ct).ConfigureAwait(false))); }
+                    catch (ToolException e) { read.Add(new { item = item.Name, error = e.Message }); }
+                }
+                results.Add(new { world = world.Name, dataCenter = world.DataCenter, items = read });
             }
-            try { await MarketBoardSession.Open(steps, ct).ConfigureAwait(false); }
-            catch (ToolException e)
-            {
-                results.Add(new { world = world.Name, dataCenter = world.DataCenter, error = $"No market board: {e.Message}" });
-                continue;
-            }
-            var read = new List<object>();
-            foreach (var item in items)
-            {
-                try { read.Add(Describe(item.Name, await MarketBoardSession.Read(item.Id, ct).ConfigureAwait(false))); }
-                catch (ToolException e) { read.Add(new { item = item.Name, error = e.Message }); }
-            }
-            results.Add(new { world = world.Name, dataCenter = world.DataCenter, items = read });
         }
-        await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
+        finally
+        {
+            // However it ends (a job cancelled or paused mid-read too): no board left open.
+            await Game.Run(MarketBoardSession.Close).ConfigureAwait(false);
+        }
         if (here != start.Id)
         {
             try
