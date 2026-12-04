@@ -1,0 +1,34 @@
+---
+id: jobs
+title: Background jobs: long work, and how it went
+when: do this for hours, run it in the background, is it done yet, why did it stop, pause it, carry on, cancel it
+tools: start_job, wait_for_job, get_job, update_job
+---
+A job is a queue of tool calls XIV MCP runs in the game, one after another, for as long as they take. It does not need this
+conversation: the player can close the app and the job keeps going.
+
+## When to use a job
+
+- Use `start_job` for anything long or with several steps: gathering or crafting lists, quests, duties, farming, routes,
+  fishing, voyages, waiting for ventures (`wait` as a step). Some tools only run as a job step; their description says so.
+- Call a tool directly when it is quick and you need its answer to decide what comes next (reading state, one purchase, one
+  trip). Mixing works well: look around directly, then start a job for the long stretch.
+- Steps run with the player's settings, each step checked on its own. A string argument `"{{stepId.path}}"` takes a value from
+  an earlier step's result.
+- While a step runs, tools that act in the game are refused; reading tools still work. Pause the job first if you must act.
+
+## Watching a job
+
+- `wait_for_job` returns when the job stops running: completed, failed, cancelled, paused, or pending. Use it instead of
+  calling `get_job` again and again. If it comes back with `stillRunning`, the job is fine and still going.
+- If your app keeps the conversation free while a tool runs, wait right away and keep talking with the player. If it doesn't,
+  wait only while the player waits for the result too; otherwise end your turn and tell the player you will look when they ask.
+- `get_job` shows every step with its result or error and the log; `brief` keeps it short. `list_jobs` shows all jobs.
+
+## When a job stops
+
+- Pending: a step failed or was stopped, and the job waits for you. Read the step's error in `get_job`, then `update_job`
+  with retry, skip, or new steps (append, replace_remaining), and resume it.
+- Paused: by the player, by you (`pause_job`), or by a plugin reload. `resume_job` continues it; the paused step starts over.
+- Stopped by the player in the game (Esc, their own stop): ask before resuming.
+- `cancel_job` ends it for good. Jobs from earlier sessions are still there: check `list_jobs` before starting a duplicate.

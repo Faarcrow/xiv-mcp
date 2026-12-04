@@ -14,6 +14,7 @@ public static class ToolSummaries
     {
         // Game data
         ["get_game_status"] = "Checks whether you are logged in, where you are and what you are doing.",
+        ["get_guide"] = "Looks up how to do a kind of task with XIV MCP: which tools, in which order, what to check first.",
         ["get_character"] = "Looks at your character: job, level, stats, position and status effects.",
         ["get_class_jobs"] = "Lists the levels and experience of all your classes and jobs.",
         ["get_inventory"] = "Looks at your bags, armoury, saddlebags, crystals and other containers.",

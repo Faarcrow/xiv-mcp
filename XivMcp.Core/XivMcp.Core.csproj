@@ -14,5 +14,8 @@
   <ItemGroup>
     <!-- The stdio bridge packed into the Claude Desktop extension (ClientSetup.WriteMcpb). -->
     <EmbeddedResource Include="Connect/bridge.js" />
+    <!-- The assistant's guide (Guide.cs): server instructions, get_guide and the skill files are built from these. -->
+    <EmbeddedResource Include="Guide/instructions.md" LogicalName="guide/instructions.md" />
+    <EmbeddedResource Include="Guide/Topics/*.md" LogicalName="guide/topics/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

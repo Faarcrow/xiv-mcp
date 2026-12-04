@@ -386,22 +386,9 @@ public sealed partial class McpServer : IDisposable
                 ["resources"] = new JsonObject { ["subscribe"] = true, ["listChanged"] = false },
             },
             ["serverInfo"] = new JsonObject { ["name"] = ServerName, ["title"] = "Final Fantasy XIV (Dalamud)", ["version"] = version },
-            ["instructions"] =
-                "Live, read-only access to the Final Fantasy XIV character that is currently logged in, via a Dalamud plugin. " +
-                "In addition, the plugin tools (list_plugins, set_plugin_enabled, reload_plugin, get/set_plugin_config) manage other Dalamud plugins " +
-                "when the user has allowed it in the settings; always read a config before changing it and tell the user what you changed. " +
-                "sort_inventory and move_items change the inventory (also only when allowed); read the inventory first, prefer sort_inventory " +
-                "over many single moves, and confirm larger rearrangements with the user before starting them. " +
-                "Start with get_game_status to see whether a character is logged in. Use the typed tools (character, jobs, inventory, " +
-                "gear, currencies, quests, unlocks, party, objects, fates, retainers, submersibles) for live state, and search_game_data / get_game_data_row " +
-                "to look up static game data (items, quests, achievements, ...) from the client's Excel sheets. " +
-                "Before suggesting to discard, sell or desynthesize an item, check get_item_uses: old event currencies and materials often still trade. " +
-                "Some data is only available after the matching in-game window was opened once this session " +
-                "(achievements, titles, saddlebag); tools report this when it applies. " +
-                "Submersibles and retainers (list + every retainer's inventory) come from snapshot caches that refresh only at the FC workshop / " +
-                "summoning bell: results carry a 'cache' block with age, stale flag and a refresh suggestion — relay stale data's age and the " +
-                "suggestion to the user. get_cache_status shows all caches; wait_for_cache_refresh waits for the user to refresh one; the caches " +
-                "are also subscribable resources (xiv://cache/<id>).",
+            // Built per session from the guide: it names only the tools this session lists, and its advice on waiting fits the app.
+            ["instructions"] = XivMcp.Guide.ServerInstructions.Build(
+                n => tools.TryGet(n, out var t) && t.IsAvailable && gate.IsListed(t), XivMcp.Guide.ClientApps.FromName(clientName)),
         };
     }
 

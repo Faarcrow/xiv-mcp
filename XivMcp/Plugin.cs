@@ -156,6 +156,7 @@ public sealed class Plugin : IDalamudPlugin
         foreach (var e in AuditFile.ReadRecent(500)) audit.AddRestored(e);
         gate = new XivMcp.Permissions.ToolGate(policyStore, new ConsentApprovalGate(), probe, audit, notifier);
         Consent.Gate = gate; // questions during a call keep their session answers with the gate's, cleared with them
+        registry.AddOrReplace(GuideTools.Create(() => registry, () => gate));
         Buyback.Start(Config);
         MappingTheRealmBridge.GilReserve = () => Config.ShopReserves.TryGetValue(1, out var gil) && gil > 0 ? (int)Math.Min(gil, int.MaxValue) : null;
 
