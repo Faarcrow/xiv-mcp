@@ -453,7 +453,11 @@ public sealed partial class McpServer : IDisposable
             isError = true;
         }
 
-        Activity.End(activity, isError, DateTime.UtcNow);
+        var ended = DateTime.UtcNow;
+        Activity.End(activity, isError, ended);
+        // One line per call, so how assistants use the tools can be measured from dalamud.log (which tool, how slow, how big).
+        Svc.Log.Information($"[MCP] Tool call: {name} by {client ?? "unknown client"}, {(ended - started).TotalMilliseconds:0} ms, " +
+                            $"{text.Length} chars{(images.Count > 0 ? $", {images.Count} image(s)" : "")}{(isError ? ", error" : "")}");
         var content = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text });
         foreach (var image in images)
         {
