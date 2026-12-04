@@ -254,7 +254,7 @@ internal static class RetainerTools
                         var (open, said) = await RetainerUi.WaitForList(() =>
                         {
                             compat.AcquireBell();
-                            InteractionTools.Interact(bell, lineOfSight: false);
+                            InteractionTools.Interact(bell);
                             return true;
                         }, ct).ConfigureAwait(false);
                         if (!open)
@@ -326,7 +326,7 @@ internal static class RetainerTools
             .FirstOrDefault() ?? throw new ToolException("No summoning bell nearby.");
         var distance = System.Numerics.Vector3.Distance(bell.Position, self.Position);
         if (distance > 8) throw new ToolException($"The nearest summoning bell is {distance:0.#} yalms away; walk within ~8 yalms (3 is safe).");
-        InteractionTools.Interact(bell.Address, lineOfSight: true);
+        InteractionTools.Interact(bell.Address);
         return bell.Address;
     }
 

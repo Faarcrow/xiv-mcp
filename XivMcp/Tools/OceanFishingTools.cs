@@ -367,7 +367,7 @@ internal static class OceanFishingTools
                   ?? throw new ToolException("Dryskthota is not nearby.");
         var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
         TargetSystem.Instance()->SetHardTarget(native, false, false, 0);
-        TargetSystem.Instance()->InteractWithObject(native, true);
+        TargetSystem.Instance()->InteractWithObject(native, InteractionTools.NoLineOfSightCheck);
     }
 
     private static unsafe void FireIn(string window, int value)

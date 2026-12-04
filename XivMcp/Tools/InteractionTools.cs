@@ -199,7 +199,7 @@ internal static class InteractionTools
                     if (isBell) compat.AcquireBell();
                     var before = VisibleAddons();
                     var conditionsBefore = Svc.Condition.AsReadOnlySet().ToHashSet();
-                    var result = Interact(obj.Address, lineOfSight: true);
+                    var result = Interact(obj.Address);
                     return (Name: obj.Name.TextValue, Distance: distance, IsBell: isBell, Before: before, ConditionsBefore: conditionsBefore, Result: result,
                             Address: obj.Address, Position: obj.Position);
                 }).ConfigureAwait(false);
@@ -207,16 +207,16 @@ internal static class InteractionTools
                 // Report what the interaction opened.
                 bool Reacted() => VisibleAddons().Except(target.Before).Any() || !Svc.Condition.AsReadOnlySet().SetEquals(target.ConditionsBefore);
                 var reacted = await WaitFor(Reacted, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
-                // Furniture and counters can block the game's line-of-sight check although the object is in reach: try without it,
-                // then from right next to the object.
+                // No answer (the game can drop an interaction, e.g. while the character settles after moving): once more, then from right
+                // next to the object.
                 if (!reacted)
                 {
-                    await Game.Run(() => { if (target.IsBell) compat.AcquireBell(); return Interact(target.Address, lineOfSight: false); }).ConfigureAwait(false);
+                    await Game.Run(() => { if (target.IsBell) compat.AcquireBell(); return Interact(target.Address); }).ConfigureAwait(false);
                     reacted = await WaitFor(Reacted, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
                 }
                 if (!reacted && await NavigationTools.StepUpTo(target.Address, 1.2f, ct).ConfigureAwait(false))
                 {
-                    await Game.Run(() => { if (target.IsBell) compat.AcquireBell(); return Interact(target.Address, lineOfSight: false); }).ConfigureAwait(false);
+                    await Game.Run(() => { if (target.IsBell) compat.AcquireBell(); return Interact(target.Address); }).ConfigureAwait(false);
                     reacted = await WaitFor(Reacted, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
                 }
                 await Task.Delay(300, ct).ConfigureAwait(false);
@@ -228,7 +228,7 @@ internal static class InteractionTools
                     bellSaid = (await RetainerUi.WaitForList(null, ct).ConfigureAwait(false)).Said;
                 if (!reacted)
                     throw new ToolException($"The game did not react to interacting with {target.Name} ({target.Distance:0.#} yalms away, result {target.Result}). " +
-                                            "It is most likely out of interaction range or line of sight; move closer (within ~3 yalms is safe) and retry.");
+                                            "It is most likely out of interaction range; move closer (within ~3 yalms is safe) and retry.");
                 return await Svc.Framework.RunOnFrameworkThread(() => (object?)new
                 {
                     interactedWith = target.Name,
@@ -281,13 +281,13 @@ internal static class InteractionTools
                     var distance = Game.DistanceToPlayer(obj.Position) ?? float.MaxValue;
                     if (distance > MaxInteractDistance) throw new ToolException($"The nearest summoning bell is {distance:0.#} yalms away; navigate_to summoning_bell first.");
                     compat.HandBellToAutoRetainer();
-                    Interact(obj.Address, lineOfSight: true);
+                    Interact(obj.Address);
                     return (Name: obj.Name.TextValue, obj.Address);
                 }).ConfigureAwait(false);
-                // Like interact_with_object: furniture can fail the line-of-sight check although the bell is in reach.
+                // Like interact_with_object: no answer, once more.
                 bool BellAnswered() => Svc.Condition[ConditionFlag.OccupiedSummoningBell] || RetainerUi.Ready("Talk") || compat.AutoRetainerBusy;
                 if (!await WaitFor(BellAnswered, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
-                    await Game.Run(() => Interact(bell.Address, lineOfSight: false)).ConfigureAwait(false);
+                    await Game.Run(() => Interact(bell.Address)).ConfigureAwait(false);
 
                 // AutoRetainer starts once the retainer list is open. The bell can show dialogue first (a venture report, an inn
                 // bell's greeting): click it through like a player instead of taking it for "nothing to do". A message that never
@@ -566,13 +566,25 @@ internal static class InteractionTools
     /// <summary>The town and inn summoning bells' event object ids (furniture bells in houses are not among them).</summary>
     public static uint[] BellObjectIds => [.. BellIds.Value];
 
-    /// <summary>Targets an object and interacts with it like a click. Returns the game's result (0: refused). Framework thread.</summary>
-    internal static unsafe ulong Interact(nint address, bool lineOfSight)
+    /// <summary>
+    /// Targets an object and interacts with it like a click. Returns the game's result (0: refused). Framework thread.
+    /// <para>Without the game's line-of-sight check (<see cref="NoLineOfSightCheck"/>).</para>
+    /// </summary>
+    internal static unsafe ulong Interact(nint address)
     {
         var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address;
         TargetSystem.Instance()->SetHardTarget(native, false, false, 0);
-        return TargetSystem.Instance()->InteractWithObject(native, lineOfSight);
+        return TargetSystem.Instance()->InteractWithObject(native, NoLineOfSightCheck);
     }
+
+    /// <summary>
+    /// The value every interaction passes as InteractWithObject's checkLineOfSight: false. That check is a ray from the camera, not
+    /// from the character: a stall's roof or a counter between the camera and the object fails it although the character is in reach
+    /// ("Unable to execute action from this location."; every market board in Limsa and Ul'dah, 2026-12-04), and a player can only
+    /// click what the camera shows. Questionable, Lifestream, ECommons, Saucy, AutoDuty and BossMod all pass false; XIV MCP checks the
+    /// distance itself before interacting, and the server checks the range.
+    /// </summary>
+    internal const bool NoLineOfSightCheck = false;
 
     /// <summary>A summoning bell: the town and inn bells (event objects), or a bell placed as furniture in a house or apartment.</summary>
     public static bool IsSummoningBell(IGameObject obj) =>

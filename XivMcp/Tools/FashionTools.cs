@@ -895,7 +895,7 @@ internal static class FashionTools
                   ?? throw new ToolException("It is not nearby any more.");
         var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
         TargetSystem.Instance()->SetHardTarget(native, false, false, 0);
-        TargetSystem.Instance()->InteractWithObject(native, true);
+        TargetSystem.Instance()->InteractWithObject(native, InteractionTools.NoLineOfSightCheck);
         return true;
     }
 

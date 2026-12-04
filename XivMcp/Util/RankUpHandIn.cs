@@ -54,7 +54,7 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
                 RetainerUi.SelectMenuIndex(step.Index);
                 return Next.Wait;
             case HandOverAction.TalkToClient:
-                if (Client() is { } npc) InteractionTools.Interact(npc.Address, lineOfSight: true);
+                if (Client() is { } npc) InteractionTools.Interact(npc.Address);
                 return Next.Wait;
             case HandOverAction.Failed:
                 return Fail(step.Problem!);

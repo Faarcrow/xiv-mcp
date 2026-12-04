@@ -11,7 +11,7 @@ public enum BellStep
     /// <summary>A dialogue box is in front of the list: advance it like a click.</summary>
     AdvanceTalk,
 
-    /// <summary>The bell didn't answer at all: use it again (without the line-of-sight check).</summary>
+    /// <summary>The bell didn't answer at all: use it again.</summary>
     InteractAgain,
 
     Wait,

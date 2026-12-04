@@ -153,7 +153,7 @@ internal static class CreditShopTools
             {
                 var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)npc.Address;
                 FFXIVClientStructs.FFXIV.Client.Game.Control.TargetSystem.Instance()->SetHardTarget(native, false, false, 0);
-                FFXIVClientStructs.FFXIV.Client.Game.Control.TargetSystem.Instance()->InteractWithObject(native, true);
+                FFXIVClientStructs.FFXIV.Client.Game.Control.TargetSystem.Instance()->InteractWithObject(native, InteractionTools.NoLineOfSightCheck);
             }
             return true;
         }).ConfigureAwait(false);

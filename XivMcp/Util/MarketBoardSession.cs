@@ -73,10 +73,10 @@ internal static class MarketBoardSession
         var board = await Game.Run(() =>
         {
             var obj = Svc.Objects.Where(o => ids.Contains(o.BaseId)).OrderBy(o => Game.DistanceToPlayer(o.Position) ?? float.MaxValue).First();
-            InteractionTools.Interact(obj.Address, lineOfSight: true);
+            InteractionTools.Interact(obj.Address);
             return obj.Address;
         }).ConfigureAwait(false);
-        // Arches and stalls can fail the line-of-sight check although the board is in reach: then without it, as a click does.
+        // No answer within a few seconds: once more.
         bool Answered() => Svc.Condition[ConditionFlag.OccupiedInEvent] || IsOpen();
         var answered = false;
         for (var i = 0; i < 12 && !answered; i++)
@@ -84,7 +84,7 @@ internal static class MarketBoardSession
             await Task.Delay(250, ct).ConfigureAwait(false);
             answered = await Game.Run(Answered).ConfigureAwait(false);
         }
-        if (!answered) await Game.Run(() => InteractionTools.Interact(board, lineOfSight: false)).ConfigureAwait(false);
+        if (!answered) await Game.Run(() => InteractionTools.Interact(board)).ConfigureAwait(false);
         // A busy server takes more than 10 seconds to open it.
         var deadline = DateTime.UtcNow.AddSeconds(25);
         while (DateTime.UtcNow < deadline)

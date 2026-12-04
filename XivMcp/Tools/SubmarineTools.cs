@@ -550,7 +550,7 @@ internal static class SubmarineTools
             .OrderBy(o => Game.DistanceToPlayer(o.Position)).FirstOrDefault();
         if (panel is null || Game.DistanceToPlayer(panel.Position) > 6)
             throw new ToolException("You are not at the voyage control panel. Go there first (navigate_to destination workshop).");
-        TargetSystem.Instance()->InteractWithObject((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)panel.Address, true);
+        TargetSystem.Instance()->InteractWithObject((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)panel.Address, InteractionTools.NoLineOfSightCheck);
         return true;
     }
 

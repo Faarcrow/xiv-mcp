@@ -109,13 +109,12 @@ internal static class ShopVisit
         {
             var o = Svc.Objects.Where(o => o.BaseId == access.Npc && o.IsTargetable).OrderBy(o => Game.DistanceToPlayer(o.Position)).FirstOrDefault()
                     ?? throw new ToolException($"{npcName} is not nearby.");
-            InteractionTools.Interact(o.Address, lineOfSight: true);
+            InteractionTools.Interact(o.Address);
             return o.Address;
         }).ConfigureAwait(false);
         steps.Add($"Talking to {npcName}.");
 
-        // Like interact_with_object: counters and furniture can fail the game's line-of-sight check ("Unable to execute action
-        // from this location.") although the vendor is in reach. Then talk again without the check, then from right next to them.
+        // Like interact_with_object: when the vendor does not answer, talk again, then from right next to them.
         var attempts = 1;
         var reacted = false;
         var entryPicked = false;
@@ -168,12 +167,12 @@ internal static class ShopVisit
                     attempts++;
                     if (attempts == 2)
                     {
-                        await Game.Run(() => InteractionTools.Interact(npc, lineOfSight: false)).ConfigureAwait(false);
-                        steps.Add($"No answer; talking to {npcName} again without the line-of-sight check.");
+                        await Game.Run(() => InteractionTools.Interact(npc)).ConfigureAwait(false);
+                        steps.Add($"No answer; talking to {npcName} again.");
                     }
                     else if (await NavigationTools.StepUpTo(npc, 1.2f, ct).ConfigureAwait(false))
                     {
-                        await Game.Run(() => InteractionTools.Interact(npc, lineOfSight: false)).ConfigureAwait(false);
+                        await Game.Run(() => InteractionTools.Interact(npc)).ConfigureAwait(false);
                         steps.Add($"Stepped up to {npcName} and talked again.");
                     }
                     else attempts = 3;
