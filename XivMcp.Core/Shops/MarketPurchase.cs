@@ -23,43 +23,8 @@ public static class MarketPurchase
         var listed = offers.Where(o => o.Quantity > 0).ToList();
         if (listed.Count == 0 || wanted <= 0) return [];
         if (listed.Sum(o => (long)o.Quantity) <= wanted) return listed;
-
-        // 0/1 knapsack over the covered quantity, capped at 'wanted': best[i, q] = least gil to have at least q from the first i listings.
-        var n = listed.Count;
-        var best = new long[n + 1, wanted + 1];
-        for (var q = 1; q <= wanted; q++) best[0, q] = long.MaxValue;
-        for (var i = 1; i <= n; i++)
-        {
-            var offer = listed[i - 1];
-            for (var q = 0; q <= wanted; q++) best[i, q] = best[i - 1, q];
-            for (var q = 0; q <= wanted; q++)
-            {
-                if (best[i - 1, q] == long.MaxValue) continue;
-                var to = (int)Math.Min(wanted, q + (long)offer.Quantity);
-                var cost = best[i - 1, q] + offer.Cost;
-                if (cost < best[i, to]) best[i, to] = cost;
-            }
-        }
-
-        // Walk back from 'wanted': a listing was taken where the cost differs from leaving it out.
-        var chosen = new List<MarketOffer>();
-        var left = wanted;
-        for (var i = n; i >= 1 && left > 0; i--)
-        {
-            if (best[i, left] == best[i - 1, left]) continue;
-            var offer = listed[i - 1];
-            chosen.Add(offer);
-            // The state before this listing: the q it was added to (q + quantity capped at wanted reaches 'left').
-            var from = -1;
-            for (var q = 0; q <= wanted; q++)
-            {
-                if (best[i - 1, q] == long.MaxValue) continue;
-                if ((int)Math.Min(wanted, q + (long)offer.Quantity) == left && best[i - 1, q] + offer.Cost == best[i, left]) { from = q; break; }
-            }
-            left = Math.Max(0, from);
-        }
-        chosen.Reverse();
-        return chosen;
+        return StackCover.Choose(listed.Select(o => ((long)o.Quantity, o.Cost)).ToList(), wanted, (units, _) => units >= wanted)
+                         .Select(i => listed[i]).ToList();
     }
 
     /// <summary>Market board tax on purchases (5 %), rounded up like the game.</summary>
