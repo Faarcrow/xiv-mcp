@@ -1,0 +1,49 @@
+---
+title: OpenCode
+description: Add XIV MCP to OpenCode 2, in the terminal or the desktop app, for all your projects.
+---
+
+OpenCode is an open-source AI assistant for the terminal, with a desktop app. It works with the AI provider you sign in to: one of the plans in [Costs](/docs/user/costs), an API key, or OpenCode's own models.
+
+## One click
+
+In `/xivmcp` → **Connect**, choose **OpenCode** and click the button. XIV MCP adds itself to OpenCode's settings for all your projects: `opencode.json` (or `opencode.jsonc`) in `%USERPROFILE%\.config\opencode`.
+
+- Only the XIV MCP entry is added. The rest of the file stays as you wrote it, comments included.
+- The previous file is saved as `opencode.json.xivmcp-backup`.
+- OpenCode picks up the change by itself, also in a session that is already open.
+- The how-to skill goes into `.agents\skills\xiv-mcp` in your user folder. See [The how-to skill](/docs/user/connect#the-how-to-skill).
+
+## OpenCode 2 only
+
+The button sets up OpenCode 2. OpenCode 1 reads the same settings file, but not the entry OpenCode 2 uses, and stops starting over it ("Configuration is invalid"). So when the `opencode` command on your PC is OpenCode 1, XIV MCP leaves the file alone and says so.
+
+To check which one you have, run `opencode --version` in a terminal. To move to OpenCode 2, install it from [opencode.ai](https://opencode.ai/download) or with `winget install Anomaly.OpenCode`, and uninstall OpenCode 1. An OpenCode 1 from winget is `winget uninstall SST.opencode`.
+
+## By hand
+
+Add this to `opencode.json` in `%USERPROFILE%\.config\opencode`, next to anything already in it:
+
+```jsonc title="~/.config/opencode/opencode.json"
+{
+  "mcp": {
+    "servers": {
+      "ffxiv": {
+        "type": "remote",
+        "url": "http://localhost:37521/mcp",
+        "headers": { "Authorization": "Bearer <token>" }
+      }
+    }
+  }
+}
+```
+
+Replace `<token>` with the token from `/xivmcp` → **Connect**.
+
+## Waiting for jobs
+
+OpenCode keeps the chat busy while a tool runs. So your assistant only waits for a [background job](/docs/user/features/jobs) when you are waiting for the result too, less than a minute at a time. You can ask it how a job is going at any time.
+
+## Removing it
+
+See [Removing XIV MCP from an app](/docs/user/connect/removing#opencode).

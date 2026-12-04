@@ -30,6 +30,7 @@ The AI model itself usually runs in the cloud and only sees what the app sends i
   <Card title="Claude Desktop" href="/docs/user/connect/claude-desktop" description="Installs as a Claude Desktop extension. Paid plan." />
   <Card title="LM Studio" href="/docs/user/connect/lm-studio" description="Runs a model on your own PC. Free." />
   <Card title="Claude Code" href="/docs/user/connect/claude-code" description="In the terminal or your editor. Paid plan." />
+  <Card title="OpenCode" href="/docs/user/connect/opencode" description="In the terminal or its desktop app, with the AI provider you choose." />
   <Card title="VS Code" href="/docs/user/connect/vs-code" description="With GitHub Copilot. Paid plan." />
   <Card title="Other apps" href="/docs/user/connect/other-apps" description="Any app that reaches MCP servers over HTTP." />
 </Cards>
@@ -69,7 +70,7 @@ tells your assistant how to do each kind of task: which tools to start with, in 
 without asking again and again.
 
 - **Every app** gets a short version when it connects, and the full text through the `get_guide` tool.
-- **Claude Code, ChatGPT (Codex), GitHub Copilot, Cursor and Grok** also read it as a skill: setting XIV MCP up on the Connect tab
+- **Claude Code, ChatGPT (Codex), OpenCode, GitHub Copilot, Cursor and Grok** also read it as a skill: setting XIV MCP up on the Connect tab
   puts an `xiv-mcp` folder into the app's skills folder (`.claude\skills` for Claude Code, `.agents\skills` for the others, in your
   user folder). XIV MCP keeps it up to date when the plugin updates, and removes it when you take XIV MCP out of the last of these
   apps. A folder named `xiv-mcp` that XIV MCP did not make is never touched.
