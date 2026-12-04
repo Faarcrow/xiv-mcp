@@ -79,18 +79,29 @@ public sealed class McpTool
         }
     }
 
-    public JsonObject ToListEntry() => new()
+    /// <summary>
+    /// Tools apps should keep loaded although they search the rest: how to start, the guide, and starting and waiting for a job.
+    /// Claude Code reads _meta["anthropic/alwaysLoad"]; other apps ignore it.
+    /// </summary>
+    public static IReadOnlySet<string> AlwaysLoaded { get; } = new HashSet<string> { "get_game_status", "get_guide", "start_job", "wait_for_job" };
+
+    public JsonObject ToListEntry()
     {
-        ["name"] = Name,
-        ["description"] = UntrustedText.Description(Provider, Description),
-        ["inputSchema"] = ParsedSchema(),
-        ["annotations"] = new JsonObject
+        var entry = new JsonObject
         {
-            ["readOnlyHint"] = ReadOnly,
-            ["destructiveHint"] = Destructive,
-            ["openWorldHint"] = false,
-        },
-    };
+            ["name"] = Name,
+            ["description"] = UntrustedText.Description(Provider, Description),
+            ["inputSchema"] = ParsedSchema(),
+            ["annotations"] = new JsonObject
+            {
+                ["readOnlyHint"] = ReadOnly,
+                ["destructiveHint"] = Destructive,
+                ["openWorldHint"] = false,
+            },
+        };
+        if (Provider.Trust == ProviderTrust.Core && AlwaysLoaded.Contains(Name)) entry["_meta"] = new JsonObject { ["anthropic/alwaysLoad"] = true };
+        return entry;
+    }
 }
 
 /// <summary>A PNG returned as an MCP image content block, optionally preceded by a caption text block.</summary>
