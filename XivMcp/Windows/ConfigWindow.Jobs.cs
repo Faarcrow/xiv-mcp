@@ -256,8 +256,9 @@ internal sealed partial class ConfigWindow
         {
             ImGui.TextColored(headerHovered ? new Vector4(1, 1, 1, 1) : new Vector4(0.92f, 0.93f, 0.95f, 1), job.Name);
             ImGui.SameLine();
-            StateBadge(JobStateText(job.State), color);
-            Tooltip(JobStateTip(job.State));
+            var cancelling = job.Cancelling && !job.Finished;
+            StateBadge(cancelling ? "CANCELLING" : JobStateText(job.State), color);
+            Tooltip(cancelling ? $"Cancelled: its finally steps run, then it ends. {JobStateTip(job.State)}" : JobStateTip(job.State));
             var by = string.IsNullOrWhiteSpace(job.Client) ? "" : $"by {job.Client} · ";
             ImGui.TextColored(Muted, $"{by}started {job.CreatedUtc.ToLocalTime():t}");
         }
@@ -426,6 +427,8 @@ internal sealed partial class ConfigWindow
 
     private enum JobAction { Pause, Resume, Retry, Skip, Cancel }
 
+    private const string ReallyCancel = "Really cancel?";
+
     private IEnumerable<(JobAction Action, FontAwesomeIcon Icon, string Label, Vector4 Color, string Tip)> JobButtons(JobManager.Job job)
     {
         var failed = job.Current?.State == StepState.Failed;
@@ -440,8 +443,12 @@ internal sealed partial class ConfigWindow
             yield return (JobAction.Resume, FontAwesomeIcon.Play, "Resume", Green, "Continues the job with its current step.");
 
         var armed = cancelArmed.TryGetValue(job.Id, out var at) && DateTime.UtcNow - at < CancelConfirmWindow;
-        yield return (JobAction.Cancel, FontAwesomeIcon.Stop, armed ? "Really cancel?" : "Cancel", Red,
-                      armed ? "Click again to cancel the job. Its remaining steps will not run." : "Cancels the job: its remaining steps will not run. Asks once more.");
+        var cleansUp = !job.Cancelling && job.Steps.Any(s => s.Finally && s.State is not (StepState.Done or StepState.Skipped));
+        var what = job.Cancelling ? "Stops the job now, without the rest of its finally steps."
+            : cleansUp ? "Its remaining steps will not run, but its finally steps still do: they put back what the job changed."
+            : "Its remaining steps will not run.";
+        yield return (JobAction.Cancel, FontAwesomeIcon.Stop, armed ? ReallyCancel : job.Cancelling ? "Stop now" : "Cancel", Red,
+                      armed ? $"Click again to cancel the job. {what}" : $"Cancels the job. {what} Asks once more.");
     }
 
     private void DrawJobControls(JobManager manager, JobManager.Job job)
@@ -452,7 +459,7 @@ internal sealed partial class ConfigWindow
             if (!first) ImGui.SameLine();
             first = false;
             bool clicked;
-            using (ImRaii.PushColor(ImGuiCol.Button, color with { W = action == JobAction.Cancel && label != "Cancel" ? 0.55f : 0.16f })
+            using (ImRaii.PushColor(ImGuiCol.Button, color with { W = action == JobAction.Cancel && label == ReallyCancel ? 0.55f : 0.16f })
                          .Push(ImGuiCol.ButtonHovered, color with { W = 0.4f })
                          .Push(ImGuiCol.ButtonActive, color with { W = 0.6f })
                          .Push(ImGuiCol.Text, action == JobAction.Skip ? new Vector4(0.9f, 0.9f, 0.92f, 1) : color with { W = 1 }))
@@ -468,7 +475,7 @@ internal sealed partial class ConfigWindow
                     case JobAction.Retry: manager.Update(job.Id, "retry", null, resume: true); break;
                     case JobAction.Skip: manager.Update(job.Id, "skip", null, resume: true); break;
                     case JobAction.Cancel:
-                        if (label == "Cancel") cancelArmed[job.Id] = DateTime.UtcNow;
+                        if (label != ReallyCancel) cancelArmed[job.Id] = DateTime.UtcNow;
                         else
                         {
                             cancelArmed.Remove(job.Id);
@@ -535,6 +542,12 @@ internal sealed partial class ConfigWindow
                     ImGui.TextColored(step.State == StepState.Queued ? new Vector4(0.8f, 0.81f, 0.85f, 1) : isCurrent ? StepColor(step.State) : new Vector4(0.92f, 0.93f, 0.95f, 1), step.Tool);
                 ImGui.SameLine();
                 ImGui.TextColored(StepColor(step.State) with { W = step.State == StepState.Queued ? 0.7f : 1 }, StepStateText(step.State));
+                if (step.Finally)
+                {
+                    ImGui.SameLine();
+                    ImGui.TextColored(Muted, "· finally");
+                    if (ImGui.IsItemHovered()) ImGui.SetTooltip("Runs last, also when the job is cancelled.");
+                }
                 if (step.Attempts > 1)
                 {
                     ImGui.SameLine();

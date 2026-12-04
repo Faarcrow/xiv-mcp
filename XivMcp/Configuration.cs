@@ -94,6 +94,9 @@ public sealed class Configuration : IPluginConfiguration
 
     public int FashionReportDiscardMaxValue { get; set; } = 5000;
 
+    /// <summary>The glamour plate (1-20) XIV MCP may write looks to; 0 = an empty one (the last, counting down from 20), or the one it wrote before.</summary>
+    public int GlamourPlateForXivMcp { get; set; }
+
     /// <summary>
     /// When a task needs a plugin that is installed but turned off, XIV MCP turns it on for the task and off again afterwards (only
     /// while Plugin management isn't denied).

@@ -62,8 +62,8 @@ internal static class ActionMacroTools
                 var onlyUnlocked = args.Bool("only_unlocked", false);
                 var level = Svc.PlayerState.GetClassJobLevel(job);
                 var transient = Svc.Data.GetExcelSheet<ActionTransient>();
-                var abbreviations = new[] { job.Abbreviation.ExtractText(), job.ClassJobParent.ValueNullable?.Abbreviation.ExtractText() }
-                    .Where(a => !string.IsNullOrEmpty(a)).OfType<string>().Distinct().ToArray();
+                var abbreviations = new[] { JobCategories.Column(job.RowId), job.ClassJobParent.ValueNullable is { } parent ? JobCategories.Column(parent.RowId) : null }
+                    .OfType<string>().Distinct().ToArray();
 
                 var actions = Svc.Data.GetExcelSheet<Action>()
                     .Where(a => a.IsPlayerAction && !a.IsPvP && a.ClassJobLevel > 0 && !a.Name.IsEmpty)
@@ -299,7 +299,7 @@ internal static class ActionMacroTools
         return new { unlockLink = link };
     }
 
-    /// <summary>ClassJobCategory has one boolean column per class/job abbreviation (GLA, PLD, ...).</summary>
+    /// <summary>ClassJobCategory has one boolean column per class/job, named by its English abbreviation (see <see cref="JobCategories"/>).</summary>
     private static bool CategoryIncludes(ClassJobCategory? category, string[] abbreviations)
     {
         if (category is not { } c) return false;

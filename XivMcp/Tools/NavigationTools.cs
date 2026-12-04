@@ -46,7 +46,7 @@ internal static partial class NavigationTools
                           "and waits: it puts the flag on the map and asks them to go there, or to enter the inn room or house. Tell the player " +
                           "when that happens. Destinations: summoning_bell (a bell loaded nearby, else the current zone's without teleporting, else the nearest by travel cost; with " +
                           "bell=preferred, or without MappingTheRealm, the bell location the player set in /xivmcp, falling back to the inn), company_chest (FC house, or its workshop if the chest stands there), workshop (FC workshop, the voyage " +
-                          "control panel), inn, home, fc_house, apartment, object (by name in the current zone: a loaded one, else one the zone's " +
+                          "control panel), inn (stays put when already in an inn room), home, fc_house, apartment, object (by name in the current zone: a loaded one, else one the zone's " +
                           "layout places, or its aetheryte or aethernet shards by place name, \"aetheryte\" or \"aethernet shard\"), npc (an NPC " +
                           "anywhere in the world by name or id: placed by the game data, or found by MappingTheRealm; when several NPCs share an " +
                           "unplaced name it refuses unless one is loaded nearby, and names their ids), place (map coordinates x/y as the in-game " +
@@ -461,6 +461,12 @@ internal static partial class NavigationTools
     /// </summary>
     private static async Task TravelTo(string where, List<string> steps, CancellationToken ct)
     {
+        // Lifestream's inn shortcut has no check for being in an inn room: it would teleport out to the city's aetheryte and walk back in.
+        if (where == "inn" && await Game.Run(() => CurrentIntendedUse() == XivMcp.Maps.PlayerGuidance.InnUse).ConfigureAwait(false))
+        {
+            steps.Add("Already in an inn room.");
+            return;
+        }
         if (!LifestreamLoaded)
         {
             await GuidePlace(where, steps, ct).ConfigureAwait(false);

@@ -480,6 +480,7 @@ internal sealed class PluginApi : IDisposable
             Tool = s["tool"]?.ToString() ?? throw new ToolException("Each step needs 'tool'."),
             Args = s["args"] as JsonObject is { } a ? (JsonObject)a.DeepClone() : [],
             Note = s["note"]?.ToString(),
+            Finally = XivMcp.Tools.JobTools.Finally(s),
         }).ToList();
         // Refuse up front what the job could never run: XIV MCP's tools that no plugin may use. (Each step is also checked against
         // the plugin's permissions when it runs.)

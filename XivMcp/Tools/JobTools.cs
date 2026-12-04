@@ -14,10 +14,13 @@ internal static class JobTools
     private const string StepsSchema = """
         "steps": {
           "type": "array",
-          "description": "Tool calls in order: [{ \"id\": optional step id, \"tool\": tool name, \"args\": { ... }, \"note\": optional }]. A string argument \"{{stepId.path}}\" is replaced by that value from the result of an earlier step (e.g. \"{{plan.list.id}}\").",
+          "description": "Tool calls in order: [{ \"id\": optional step id, \"tool\": tool name, \"args\": { ... }, \"note\": optional, \"finally\": optional }]. A string argument \"{{stepId.path}}\" is replaced by that value from the result of an earlier step (e.g. \"{{plan.list.id}}\").",
           "items": {
             "type": "object",
-            "properties": { "id": { "type": "string" }, "tool": { "type": "string" }, "args": { "type": "object" }, "note": { "type": "string" } },
+            "properties": {
+              "id": { "type": "string" }, "tool": { "type": "string" }, "args": { "type": "object" }, "note": { "type": "string" },
+              "finally": { "type": "boolean", "description": "Run it after the other steps, and also when the job is cancelled, like a finally block: to put back what the job changed (default false)." }
+            },
             "required": ["tool"]
           }
         }
@@ -31,7 +34,8 @@ internal static class JobTools
             Description = "Starts a background job: a queue of tool calls XIV MCP runs one after another inside the game, however long they take " +
                           "(e.g. gather_until for hours, then prepare_craft_plan, then run_crafting_list), independent of this conversation or " +
                           "connection. Poll it with get_job. If a step fails or is stopped, the job becomes 'pending' and waits: fix it with " +
-                          "update_job (retry, skip, append or replace the remaining steps) and resume_job. While a step runs, other state-changing " +
+                          "update_job (retry, skip, append or replace the remaining steps) and resume_job. Steps marked 'finally' run last, and also " +
+                          "when the job is cancelled, to put back what it changed (a gear set, say). While a step runs, other state-changing " +
                           "tool calls are refused so they can't collide with the job (reading is fine). Each step still needs its own permission.",
             InputSchema = $$"""
                 {
@@ -83,10 +87,11 @@ internal static class JobTools
                     asOf = DateTime.UtcNow,
                     job = JobManager.Describe(job),
                     steps = job.Steps.Select(s => brief && s != current
-                        ? (object)new { s.Id, s.Tool, state = s.State.ToString().ToLowerInvariant() }
+                        ? (object)new { s.Id, s.Tool, @finally = s.Finally ? true : (bool?)null, state = s.State.ToString().ToLowerInvariant() }
                         : new
                         {
                             s.Id, s.Tool, s.Note,
+                            @finally = s.Finally ? true : (bool?)null,
                             state = s.State.ToString().ToLowerInvariant(),
                             args = s.Args,
                             result = s.Result,
@@ -104,8 +109,9 @@ internal static class JobTools
         {
             Name = "update_job",
             Description = "Changes a job that is pending or paused: action=retry (run the current step again), skip (move past it), append (add " +
-                          "steps at the end) or replace_remaining (swap all steps that haven't run yet, including a failed or interrupted current step: " +
-                          "the first new step becomes the current one, so don't skip afterwards). resume=true continues right away.",
+                          "steps at the end, before its finally steps) or replace_remaining (swap all steps that haven't run yet, including a failed or interrupted current step: " +
+                          "the first new step becomes the current one, so don't skip afterwards; its finally steps stay unless new finally steps are given). " +
+                          "Finally steps always run last. resume=true continues right away.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -154,7 +160,8 @@ internal static class JobTools
                  {
                      ("pause_job", "pause", "Pauses a job: the running step is stopped (it runs again on resume) and nothing else starts."),
                      ("resume_job", "resume", "Continues a paused or pending job (after update_job for a failed step)."),
-                     ("cancel_job", "cancel", "Cancels a job for good; the running step is stopped."),
+                     ("cancel_job", "cancel", "Cancels a job for good; the running step is stopped. Its finally steps still run first (the job shows " +
+                                              "'cancelling'); cancelling again stops them too."),
                  })
         {
             yield return new McpTool
@@ -188,6 +195,11 @@ internal static class JobTools
             Tool = s["tool"]?.ToString() ?? throw new ToolException("Each step needs 'tool'."),
             Args = s["args"] as JsonObject is { } a ? (JsonObject)a.DeepClone() : [],
             Note = s["note"]?.ToString(),
+            Finally = Finally(s),
         }).ToList();
     }
+
+    /// <summary>A step's "finally" flag (true or "true"); anything else is not one.</summary>
+    internal static bool Finally(JsonObject step) =>
+        step["finally"] is JsonValue v && (v.TryGetValue<bool>(out var b) ? b : v.TryGetValue<string>(out var t) && bool.TryParse(t, out var p) && p);
 }

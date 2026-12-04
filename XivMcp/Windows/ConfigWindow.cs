@@ -598,6 +598,30 @@ internal sealed partial class ConfigWindow : Window
         ImGui.TextColored(Muted, $"Drag or Ctrl+click to type exact values ({Configuration.MoveDelayLimitMin}-{Configuration.MoveDelayLimitMax} ms).");
     }
 
+    /// <summary>The glamour plate XIV MCP may write looks to (edit_glamour_plate).</summary>
+    private void DrawGlamourPlateChoice()
+    {
+        var config = plugin.Config;
+        static string Label(int plate) => plate == 0 ? "An empty one" : $"Plate {plate}";
+        ImGui.TextUnformatted("Glamour plate XIV MCP may use");
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(Math.Min(160 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        using (var combo = ImRaii.Combo("##glamour-plate", Label(config.GlamourPlateForXivMcp)))
+        {
+            if (combo)
+                for (var plate = 0; plate <= XivMcp.Fashion.GlamourPlates.Count; plate++)
+                    if (ImGui.Selectable(Label(plate), plate == config.GlamourPlateForXivMcp))
+                    {
+                        config.GlamourPlateForXivMcp = plate;
+                        config.Save();
+                    }
+        }
+        Tooltip("Where XIV MCP puts looks from your glamour dresser or armoire (edit_glamour_plate), for example for the Fashion Report. " +
+                "\"An empty one\" takes the plate XIV MCP wrote before while it still holds what XIV MCP put there, else the last empty plate, " +
+                "counting down from 20. When no plate is empty, XIV MCP asks you in game before it overwrites plate 20. A plate you choose here " +
+                "is written without asking.");
+    }
+
     private static void CompatRow(string name, string state)
     {
         IconText(FontAwesomeIcon.Check, Green);
