@@ -369,19 +369,20 @@ internal sealed partial class ConfigWindow : Window
         ImGui.Spacing();
         IconText(FontAwesomeIcon.Globe, Muted);
         ImGui.SameLine();
-        ImGui.TextUnformatted("Travel to another world's market board when it saves at least");
+        ImGui.TextUnformatted("Travel to another world's market board when it saves more than");
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(Math.Min(100 * Ui.Scale, ImGui.GetContentRegionAvail().X));
-        var percent = config.MarketTravelSavingPercent;
-        if (ImGui.InputInt("%##market-travel", ref percent, 1, 5))
+        ImGui.SetNextItemWidth(Math.Min(140 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        var gil = config.MarketTravelSavingGil;
+        if (ImGui.InputInt("gil##market-travel", ref gil, 100, 1000))
         {
-            config.MarketTravelSavingPercent = Math.Clamp(percent, 0, 100);
+            config.MarketTravelSavingGil = Math.Clamp(gil, 0, 999_999_999);
             config.Save();
         }
-        Tooltip("buy_from_market_board compares each item's total (for the quantity you want, whole stacks, tax included) with your home " +
-                "world. A world is visited only when it saves more than this on at least one item; once it is on the trip, everything " +
-                "cheaper there is bought there too. 0 always takes the cheapest. You still pick the plan in game.");
-        ImGui.TextColored(Muted, config.MarketTravelSavingPercent == 0 ? "0: any saving is worth a trip." : $"Other worlds only for savings above {config.MarketTravelSavingPercent} %.");
+        Tooltip("buy_from_market_board adds a world to the trip only when buying there saves more than this, over the whole list (whole " +
+                "stacks, tax included), compared with the same trip without it. Once a world is on the trip, everything cheaper there is " +
+                "bought there. 0 always takes the cheapest. When there are several plans you still pick one in game.");
+        ImGui.TextColored(Muted, config.MarketTravelSavingGil == 0 ? "0: any saving is worth a trip."
+                                                                   : $"Another world only when it saves more than {config.MarketTravelSavingGil:N0} gil.");
     }
 
     private uint reserveCurrency;

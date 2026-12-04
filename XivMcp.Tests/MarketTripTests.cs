@@ -11,9 +11,10 @@ public class MarketTripTests
     private static TripListing L(uint world, uint price, uint quantity, uint item = Fish, bool hq = false) =>
         new(item, world, nextId++, price, quantity, (uint)(price * quantity * 5 / 100), hq);
 
-    private static MarketTrip Trip(IEnumerable<TripNeed> needs, IEnumerable<TripListing> listings, double threshold = 0.05,
+    /// <summary>A trip; by default any saving is worth a world (worldCost 0), so the structure tests don't depend on the amount.</summary>
+    private static MarketTrip Trip(IEnumerable<TripNeed> needs, IEnumerable<TripListing> listings, long worldCost = 0,
                                    uint baseWorld = Home, uint current = Home, IEnumerable<uint>? excluded = null, IEnumerable<uint>? allowed = null) =>
-        new(needs.ToList(), listings.ToList(), baseWorld, current, (excluded ?? []).ToHashSet(), threshold, allowed?.ToHashSet());
+        new(needs.ToList(), listings.ToList(), baseWorld, current, (excluded ?? []).ToHashSet(), worldCost, allowed?.ToHashSet());
 
     private static TripNeed Need(int wanted, int max = 1_000_000, uint item = Fish, bool? hq = null) => new(item, wanted, max, hq);
 
@@ -112,7 +113,7 @@ public class MarketTripTests
     public void Stacks_from_two_worlds_make_the_cheapest_five()
     {
         // World A: 3 at 20, 5 at 100. World B: 2 at 10, 3 at 50. Home: nothing.
-        var trip = Trip([Need(5)], [L(Other, 20, 3), L(Other, 100, 5), L(Third, 10, 2), L(Third, 50, 3)], threshold: 0.05);
+        var trip = Trip([Need(5)], [L(Other, 20, 3), L(Other, 100, 5), L(Third, 10, 2), L(Third, 50, 3)]);
         var best = trip.Best();
         Assert.Equal([Other, Third], best.ExtraWorlds);
         Assert.Equal(0, best.Missing);
@@ -130,31 +131,50 @@ public class MarketTripTests
         Assert.Equal(0, best.Missing);
     }
 
-    // ------------------------------------------------------------------ the threshold
+    // ------------------------------------------------------------------ the gil a world must save
 
     [Fact]
-    public void A_world_saving_less_than_the_threshold_is_not_visited()
+    public void A_world_saving_less_than_the_world_cost_is_not_visited()
     {
-        // 4% cheaper elsewhere, threshold 5%: home only.
-        var trip = Trip([Need(10)], [L(Home, 100, 10), L(Other, 96, 10)]);
+        // 10 at 100 at home (1,050), at 96 elsewhere (1,008): 42 gil saved, the player wants 1,000.
+        var trip = Trip([Need(10)], [L(Home, 100, 10), L(Other, 96, 10)], worldCost: 1000);
         var options = trip.Options();
         Assert.Single(options);
         Assert.Empty(options[0].ExtraWorlds);
     }
 
     [Fact]
-    public void At_zero_threshold_any_saving_is_worth_it()
+    public void A_world_saving_more_than_the_world_cost_is_visited()
     {
-        var trip = Trip([Need(10)], [L(Home, 100, 10), L(Other, 99, 10)], threshold: 0);
+        // 10,500 at home, 8,400 elsewhere: 2,100 saved.
+        var trip = Trip([Need(10)], [L(Home, 1000, 10), L(Other, 800, 10)], worldCost: 1000);
+        Assert.Equal([Other], trip.Best().ExtraWorlds);
+    }
+
+    [Fact]
+    public void Savings_on_several_items_add_up()
+    {
+        // Five items, each 300 gil cheaper on Other (1,500 in all): worth a 1,000 gil trip though no item alone is.
+        var needs = Enumerable.Range(0, 5).Select(i => Need(1, item: (uint)(8000 + i))).ToList();
+        var listings = needs.SelectMany(n => new[] { L(Home, 1000, 1, n.ItemId), L(Other, 700, 1, n.ItemId) }).ToList();
+        var best = Trip(needs, listings, worldCost: 1000).Best();
+        Assert.Equal([Other], best.ExtraWorlds);
+        Assert.All(best.Buys, b => Assert.Equal(Other, b.World));
+    }
+
+    [Fact]
+    public void At_zero_any_saving_is_worth_it()
+    {
+        var trip = Trip([Need(10)], [L(Home, 100, 10), L(Other, 99, 10)], worldCost: 0);
         Assert.Equal([Other], trip.Best().ExtraWorlds);
     }
 
     [Fact]
     public void Once_a_world_is_visited_items_with_a_small_saving_are_bought_there_too()
     {
-        // Item A is 20% cheaper on Other (worth it); item B only 2% cheaper there, but the trip goes anyway.
+        // The fish saves 210 on Other (worth a 100 gil trip); the dye only 21, but the trip goes there anyway.
         var trip = Trip([Need(10, item: Fish), Need(10, item: Dye)],
-                        [L(Home, 100, 10, Fish), L(Other, 80, 10, Fish), L(Home, 100, 10, Dye), L(Other, 98, 10, Dye)]);
+                        [L(Home, 100, 10, Fish), L(Other, 80, 10, Fish), L(Home, 100, 10, Dye), L(Other, 98, 10, Dye)], worldCost: 100);
         var best = trip.Best();
         Assert.Equal([Other], best.ExtraWorlds);
         Assert.All(best.Buys, b => Assert.Equal(Other, b.World));
@@ -163,17 +183,20 @@ public class MarketTripTests
     [Fact]
     public void A_world_that_only_adds_a_small_saving_to_a_trip_is_left_out()
     {
-        // Other saves 20% on the fish; Third would save 1% more on it. With threshold 5%, Third is not worth it.
-        var trip = Trip([Need(10)], [L(Home, 100, 10), L(Other, 80, 10), L(Third, 79, 10)], threshold: 0.05);
+        // Other saves 2,100 on the fish; Third would save 52 more on the dye: not worth another 100 gil world.
+        var trip = Trip([Need(10, item: Fish), Need(10, item: Dye)],
+                        [L(Home, 1000, 10, Fish), L(Other, 800, 10, Fish), L(Home, 100, 10, Dye), L(Other, 100, 10, Dye), L(Third, 95, 10, Dye)],
+                        worldCost: 100);
         var options = trip.Options();
-        Assert.Equal([Third], options[^1].ExtraWorlds); // Third alone is cheapest and worth it vs home
+        Assert.Equal([Other], options[^1].ExtraWorlds);
         Assert.DoesNotContain(options, o => o.ExtraWorlds.Count == 2);
     }
 
     [Fact]
     public void An_item_home_cannot_sell_makes_a_world_that_can_worth_it()
     {
-        var trip = Trip([Need(3)], [L(Other, 1000, 3)], threshold: 0.5);
+        // Missing units outweigh any amount of gil.
+        var trip = Trip([Need(3)], [L(Other, 10, 3)], worldCost: 1_000_000);
         Assert.Equal([Other], trip.Best().ExtraWorlds);
         Assert.Equal(0, trip.Best().Missing);
     }
@@ -262,57 +285,63 @@ public class MarketTripTests
     public void The_options_match_trying_every_set_of_worlds()
     {
         var random = new Random(77);
-        for (var round = 0; round < 60; round++)
+        for (var round = 0; round < 80; round++)
         {
-            var worlds = new uint[] { Home, Other, Third, Fourth, 43, 44 };
-            var threshold = round % 3 == 0 ? 0.0 : 0.05;
+            var worlds = new uint[] { Home, Other, Third, Fourth, 43, 44, 45 };
+            var worldCost = new long[] { 0, 30, 150, 1000 }[round % 4];
             var needs = Enumerable.Range(0, random.Next(1, 4)).Select(i => Need(random.Next(1, 25), max: 60, item: (uint)(7000 + i))).ToList();
             var listings = new List<TripListing>();
             foreach (var need in needs)
                 foreach (var w in worlds)
                     for (var n = random.Next(0, 4); n > 0; n--)
                         listings.Add(L(w, (uint)random.Next(10, 70), (uint)random.Next(1, 15), need.ItemId));
-            var trip = Trip(needs, listings, threshold: threshold);
+            var trip = Trip(needs, listings, worldCost: worldCost);
             var options = trip.Options();
+            Assert.True(trip.Exact);
 
-            // Brute force over every set of the other worlds: what it comes to, and whether every world in it is worth it.
+            // Brute force: every set of the other worlds, worth = (missing units, gil + the world cost per world).
             var others = worlds.Skip(1).ToArray();
-            (int Missing, long Gil) Come(IEnumerable<uint> set, TripNeed need)
+            (long Missing, long Gil) Come(IEnumerable<uint> set)
             {
-                var pool = listings.Where(l => l.ItemId == need.ItemId && (l.World == Home || set.Contains(l.World)) && l.UnitPrice <= need.MaxUnitPrice).ToList();
-                long work = 0;
-                var pick = StackCover.Solve(pool.Select(l => ((long)l.Quantity, l.Cost)).ToList(), need.Wanted,
-                                            (u, g) => g <= MarketPurchase.WithTax((long)Math.Min(u, need.Wanted) * need.MaxUnitPrice), ref work);
-                return (need.Wanted - pick.Units, pick.Gil);
+                long missing = 0, gil = 0;
+                foreach (var need in needs)
+                {
+                    var pool = listings.Where(l => l.ItemId == need.ItemId && (l.World == Home || set.Contains(l.World)) && l.UnitPrice <= need.MaxUnitPrice).ToList();
+                    long work = 0;
+                    var pick = StackCover.Solve(pool.Select(l => ((long)l.Quantity, l.Cost)).ToList(), need.Wanted,
+                                                (u, g) => g <= MarketPurchase.WithTax((long)Math.Min(u, need.Wanted) * need.MaxUnitPrice), ref work);
+                    missing += need.Wanted - pick.Units;
+                    gil += pick.Gil;
+                }
+                return (missing, gil);
             }
-            long Total(IEnumerable<uint> set) => needs.Sum(n => { var (m, g) = Come(set, n); return m * 10_000_000_000_000L + g; });
-            bool Worth(uint[] set) => set.All(w => needs.Any(n =>
+            var sets = Enumerable.Range(0, 1 << others.Length).Select(m => others.Where((_, i) => (m & (1 << i)) != 0).ToArray())
+                                 .Select(s => (Size: s.Length, Come: Come(s))).ToList();
+            (long, long) Worth((int Size, (long Missing, long Gil) Come) s) => (s.Come.Missing, s.Come.Gil + worldCost * s.Size);
+            // The plans: the best with 0 to 3 extra worlds, and the best of all (fewest worlds on a tie).
+            var plans = sets.Where(s => s.Size <= MarketTrip.ExactWorlds).GroupBy(s => s.Size).Select(g => g.MinBy(s => s.Come)).ToList();
+            var bestOfAll = sets.OrderBy(Worth).ThenBy(s => s.Size).First();
+            if (bestOfAll.Size > MarketTrip.ExactWorlds) plans.Add(bestOfAll);
+            var expected = new List<(int Size, (long, long) Worth)>();
+            (long, long) shown = (long.MaxValue, long.MaxValue);
+            foreach (var plan in plans.OrderBy(p => p.Size))
             {
-                var with = Come(set, n);
-                var without = Come(set.Where(o => o != w), n);
-                return with.Missing < without.Missing || (with.Missing == without.Missing && without.Gil > 0 && with.Gil < (1 - threshold) * without.Gil);
-            }));
-            var sets = Enumerable.Range(0, 1 << others.Length).Select(m => others.Where((_, i) => (m & (1 << i)) != 0).ToArray()).Where(Worth).ToList();
-            var bestPerSize = sets.GroupBy(s => s.Length).ToDictionary(g => g.Key, g => g.Min(Total));
-
-            // Each option is the best of its size, and cheaper than every set with fewer worlds.
-            foreach (var option in options)
-            {
-                var total = option.Missing * 10_000_000_000_000L + option.Gil;
-                Assert.Equal(Total(option.ExtraWorlds), total);
-                Assert.True(Worth([.. option.ExtraWorlds]), $"round {round}: {string.Join(",", option.ExtraWorlds)} is not worth it");
-                if (option.ExtraWorlds.Count <= MarketTrip.ExactWorlds) Assert.Equal(bestPerSize[option.ExtraWorlds.Count], total);
+                if (Worth(plan).CompareTo(shown) >= 0) continue;
+                shown = Worth(plan);
+                expected.Add((plan.Size, plan.Come));
             }
-            // No size up to three is missing that would have been cheaper than all fewer.
-            var shownBest = long.MaxValue;
-            for (var k = 0; k <= MarketTrip.ExactWorlds; k++)
+            Assert.Equal(expected.Select(e => e.Size), options.Select(o => o.ExtraWorlds.Count));
+            Assert.Equal(expected.Select(e => e.Worth), options.Select(o => ((long)o.Missing, o.Gil)));
+            // Each shown plan is what it says, and each of its extra worlds pays its cost: without it the plan does worse.
+            foreach (var o in options)
             {
-                if (!bestPerSize.TryGetValue(k, out var b) || b >= shownBest) continue;
-                Assert.Contains(options, o => o.ExtraWorlds.Count == k);
-                shownBest = b;
+                Assert.Equal(((long)o.Missing, o.Gil), Come(o.ExtraWorlds));
+                foreach (var w in o.ExtraWorlds)
+                {
+                    var (m0, g0) = Come(o.ExtraWorlds.Where(x => x != w));
+                    Assert.True(m0 > o.Missing || (m0 == o.Missing && g0 - o.Gil > worldCost), $"round {round}: {w} does not pay its {worldCost} in {string.Join(",", o.ExtraWorlds)}");
+                }
             }
-            // With any saving counting, the last option is the cheapest of all.
-            if (threshold == 0) Assert.Equal(bestPerSize.Values.Min(), options[^1].Missing * 10_000_000_000_000L + options[^1].Gil);
         }
     }
 
@@ -324,11 +353,11 @@ public class MarketTripTests
     /// hardest case for the stack programme). CI bounds the work, not the time (machines differ).
     /// </summary>
     [Theory]
-    [InlineData(16, 0.0)]
-    [InlineData(16, 0.05)]
-    [InlineData(32, 0.0)]
-    [InlineData(32, 0.05)]
-    public void A_whole_region_with_a_long_list_stays_within_bounds(int worldCount, double threshold)
+    [InlineData(16, 1000)]
+    [InlineData(16, 0)]
+    [InlineData(32, 1000)]
+    [InlineData(32, 0)]
+    public void A_whole_region_with_a_long_list_stays_within_bounds(int worldCount, long worldCost)
     {
         var random = new Random(20261203);
         var worlds = Enumerable.Range(0, worldCount).Select(i => (uint)(400 + i)).ToArray();
@@ -351,11 +380,17 @@ public class MarketTripTests
                 }
             }
         }
-        var trip = new MarketTrip(needs, listings, worlds[0], worlds[0], new HashSet<uint>(), threshold);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var trip = new MarketTrip(needs, listings, worlds[0], worlds[0], new HashSet<uint>(), worldCost);
         var options = trip.Options();
+        watch.Stop();
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "market-trip-timing.txt"),
+            $"{worldCount} worlds, {worldCost} gil: {watch.ElapsedMilliseconds} ms, {trip.Work:N0} work, {trip.Sets:N0} sets, {options.Count} options, best {options[^1].ExtraWorlds.Count} extra, {(trip.Exact ? "exact" : "best found")}\n");
         Assert.NotEmpty(options);
         Assert.Equal(0, options[^1].Missing);
-        // Measured 2026-12-04: 4.6 to 47.5 million points (16 worlds: 145 to 240 ms, 32 worlds: 0.9 to 1.3 s on the player's desktop).
-        Assert.True(trip.Work < 150_000_000, $"Work {trip.Work:N0}");
+        // Europe's 16 worlds are planned exactly within the budget; past it the search stops with the best plans found (one set's work
+        // may run over). Measured 2026-12-04 on the player's desktop: 16 worlds 0.3 to 0.6 s, exact.
+        if (worldCount <= 16) Assert.True(trip.Exact, $"Work {trip.Work:N0}");
+        Assert.True(trip.Work < MarketTrip.Budget * 3 / 2, $"Work {trip.Work:N0}");
     }
 }

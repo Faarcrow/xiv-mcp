@@ -31,35 +31,53 @@ public sealed record TripOption(IReadOnlyList<uint> ExtraWorlds, IReadOnlyList<T
 
 /// <summary>
 /// Plans buying a list on the market boards of several worlds. The world the character is on and the base world (where the trip ends)
-/// are always part of it; other worlds are added only where they are worth the trip.
+/// are always part of it; every other world visited costs <c>worldCost</c> gil, the player's "travel when it saves more than" amount.
 /// <list type="bullet">
 /// <item>Per item, the listings of every world on the trip are pooled and the cheapest whole listings that get the wanted units are
 /// taken (<see cref="StackCover"/>): a 3-stack on one world and a 2-stack on another make 5 when that is cheapest.</item>
 /// <item>The price limit is per wanted item: no listing above it, and no purchase costing more than the units it gets at the limit,
 /// tax included (<see cref="MarketPurchase.TooDear"/>), so a big stack is not bought for a few.</item>
-/// <item>More units always beat less gil; then less gil.</item>
-/// <item>An extra world is worth it only when, for at least one item, it gets more units, or saves more than the threshold, compared
-/// with the same trip without it. Once on the trip, every item is bought wherever is cheapest, however small the saving.</item>
+/// <item>A plan is judged by its missing units first, then by its gil plus the world cost for each extra world: an extra world is worth
+/// it when it gets more units, or saves more than the world cost over the whole list. Once on the trip, every item is bought wherever
+/// is cheapest, however small the saving.</item>
 /// </list>
-/// The options: no extra world; the best with exactly 1, 2 and 3 extra worlds, every such set judged whole (two worlds that only pay
-/// off together are found), cheapest bound first so few are worked out in full; and the cheapest of all: every world that could help,
-/// cut down to the ones that are worth it (exact when any saving counts; with a threshold, the world that matters least goes first).
-/// Listings that can never be part of a cheapest purchase are dropped first. Worlds already visited and worlds that can't be reached
-/// are left out: a trip never goes back.
+/// This is the internet shopping optimization problem (Błażewicz et al. 2010) with a fixed cost per shop. The options: no extra world,
+/// the best with exactly 1, 2 and 3 extra worlds (every set judged, cheapest estimate first), and the best plan of all (branch and
+/// bound over the worlds: a branch is bounded by the exact purchase with every undecided world on the trip, since more worlds never
+/// cost more, plus the cost of the worlds already in). Each is shown when it beats every plan with fewer worlds, so every extra world
+/// in a shown plan pays its cost. Worlds already visited and worlds that can't be reached are left out: a trip never goes back.
 /// </summary>
 public sealed class MarketTrip
 {
-    /// <summary>Sets up to this many extra worlds are all judged; more worlds only for the cheapest plan of all.</summary>
+    /// <summary>The options list the best plan for each number of extra worlds up to this, then the best of all.</summary>
     public const int ExactWorlds = 3;
 
-    /// <summary>A missing unit outweighs any amount of gil.</summary>
-    private const long MissingUnit = 10_000_000_000_000L;
+    /// <summary>
+    /// The work (<see cref="Work"/>) the search may do before it settles for the best plans found: about a second on a desktop
+    /// (measured 2026-12-04: Europe's 16 worlds with 20 items, crystals included, need 10 to 20 million at most).
+    /// </summary>
+    public const long Budget = 35_000_000;
 
-    private readonly double threshold;
+    /// <summary>False when the search reached <see cref="Budget"/>: the plans are the best found, not proven best.</summary>
+    public bool Exact { get; private set; } = true;
+
+    private bool OverBudget()
+    {
+        if (work <= Budget) return false;
+        Exact = false;
+        return true;
+    }
+
+    private readonly long worldCost;
     private readonly ItemData[] items;
     private readonly uint[] candidates;
     private readonly Dictionary<uint, int> bit = [];
-    private readonly Dictionary<ulong, List<int>> bestOf = [];
+    private readonly Dictionary<ulong, Score> totals = [];
+    private Score[] best = [];
+    private ulong[] bestMask = [];
+    private int[] order = [];
+    private ulong[] rest = [];
+    private (Score Worth, int Size, ulong Set) top;
     private IReadOnlyList<TripOption>? options;
     private long work;
 
@@ -74,12 +92,12 @@ public sealed class MarketTrip
     /// <param name="baseWorld">Where the trip ends: always part of it.</param>
     /// <param name="currentWorld">Where the character is: always part of it.</param>
     /// <param name="excluded">Worlds the trip may not go to (already visited, unreachable).</param>
-    /// <param name="threshold">The saving an extra world must bring on at least one item, as a fraction (0.05 = 5 %).</param>
+    /// <param name="worldCost">What an extra world must save, in gil over the whole list, to be worth the trip (0: any saving).</param>
     /// <param name="allowed">Only these extra worlds (null: any).</param>
     public MarketTrip(IReadOnlyList<TripNeed> needs, IReadOnlyList<TripListing> listings, uint baseWorld, uint currentWorld, IReadOnlySet<uint> excluded,
-                      double threshold, IReadOnlySet<uint>? allowed = null)
+                      long worldCost, IReadOnlySet<uint>? allowed = null)
     {
-        this.threshold = Math.Clamp(threshold, 0, 1);
+        this.worldCost = Math.Max(0, worldCost);
         var free = new HashSet<uint> { baseWorld, currentWorld };
         var byItem = listings.GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.ToList());
         items = needs.Where(n => n.Wanted > 0)
@@ -94,127 +112,172 @@ public sealed class MarketTrip
     public IReadOnlyList<uint> Candidates => candidates;
 
     /// <summary>
-    /// The plans to choose from, from fewest extra worlds to most, each cheaper than every plan with fewer: no extra world first, the
-    /// cheapest of all last.
+    /// The plans to choose from, from fewest extra worlds to most: the best with none, 1, 2 and 3 extra worlds and the best of all, each
+    /// when it beats every plan before it (missing units first, then gil plus the world cost per extra world). The last is the best.
     /// </summary>
     public IReadOnlyList<TripOption> Options() => options ??= Search();
 
-    /// <summary>The cheapest plan (the last of <see cref="Options"/>).</summary>
+    /// <summary>The best plan (the last of <see cref="Options"/>).</summary>
     public TripOption Best() => Options()[^1];
 
     // ------------------------------------------------------------------ search
 
+    /// <summary>A plan's worth: missing units first (any of them outweighs any gil), then gil.</summary>
+    private readonly record struct Score(long Missing, long Gil) : IComparable<Score>
+    {
+        public static readonly Score Max = new(long.MaxValue, long.MaxValue);
+        public int CompareTo(Score other) => Missing != other.Missing ? Missing.CompareTo(other.Missing) : Gil.CompareTo(other.Gil);
+        public static bool operator <(Score a, Score b) => a.CompareTo(b) < 0;
+        public static bool operator >(Score a, Score b) => a.CompareTo(b) > 0;
+        public Score Plus(long gil) => this == Max ? Max : this with { Gil = Gil + gil };
+    }
+
     private IReadOnlyList<TripOption> Search()
     {
-        var found = new List<(ulong Mask, long Total)> { (0, Total(0, long.MaxValue)) };
+        var m = candidates.Length;
+        best = Enumerable.Repeat(Score.Max, m + 1).ToArray();
+        bestMask = new ulong[m + 1];
+        top = (Score.Max, int.MaxValue, 0);
+        Offer(0);
+        Exactly(1);
 
-        // Exactly 1..3 extra worlds: every set, cheapest bound first; worked out in full until the bound can't beat the best found.
-        for (var k = 1; k <= Math.Min(ExactWorlds, candidates.Length); k++)
+        // The best plan of all first, as it is the one a standing approval takes: the worlds the best purchase over all of them
+        // uses, less those that don't pay their cost, the one whose loss costs least first. Not stopped by the budget: it is what
+        // makes every world of that plan pay.
+        for (var k = 0; k <= Math.Min(1, m); k++)
+            if (best[k] != Score.Max) Consider(bestMask[k]);
+        if (m > 1)
         {
-            var sets = Combinations(candidates.Length, k).Select(m => (Mask: m, Bound: Bound(m))).OrderBy(s => s.Bound).ToList();
-            var bestK = long.MaxValue;
-            ulong bestMask = 0;
-            foreach (var (mask, bound) in sets)
-            {
-                if (bound >= bestK) break;
-                var total = Total(mask, bestK);
-                if (total < bestK && Contributions(mask).All(c => c.Value.Pays)) { bestK = total; bestMask = mask; }
-            }
-            if (bestK != long.MaxValue) found.Add((bestMask, bestK));
-        }
-
-        // The cheapest of all: the worlds the best purchase over every world uses, then those not worth it left out, the one whose loss
-        // costs least first (worlds no item buys from all at once).
-        if (candidates.Length > ExactWorlds)
-        {
-            var all = candidates.Length == 64 ? ulong.MaxValue : (1UL << candidates.Length) - 1;
-            var mask = Used(all);
+            var used = Used(m == 64 ? ulong.MaxValue : (1UL << m) - 1);
             while (true)
             {
-                var notWorth = Contributions(mask).Where(c => !c.Value.Pays).ToList();
-                if (notWorth.Count == 0) break;
-                var unused = notWorth.Where(c => !c.Value.Used).Aggregate(0UL, (m, c) => m | (1UL << c.Key));
-                mask &= ~(unused != 0 ? unused : 1UL << notWorth.OrderBy(c => c.Value.Loss).First().Key);
+                Consider(used);
+                var drop = Worlds(used).Select(w => used & ~(1UL << w)).Where(s => !(Worth(used) < Worth(s))).OrderBy(s => Worth(s)).Cast<ulong?>().FirstOrDefault();
+                if (drop is not { } smaller) break;
+                used = smaller;
             }
-            found.Add((mask, Total(mask, long.MaxValue)));
         }
 
-        // From fewest worlds up, each kept only when cheaper than every plan with fewer.
-        var shown = new List<TripOption>();
-        var cheapest = long.MaxValue;
-        foreach (var (mask, total) in found.OrderBy(f => Count(f.Mask)).ThenBy(f => f.Total))
+        // 2 and 3 extra worlds.
+        for (var k = 2; k <= Math.Min(ExactWorlds, m); k++) Exactly(k);
+        for (var k = 2; k <= Math.Min(ExactWorlds, m); k++)
+            if (best[k] != Score.Max) Consider(bestMask[k]);
+
+        if (m > ExactWorlds)
         {
-            if (total >= cheapest) continue;
-            cheapest = total;
-            shown.Add(Build(mask));
+            // Worlds added while one pays its cost, then the search, most helpful world alone first.
+            var greedy = 0UL;
+            while (!OverBudget())
+            {
+                var pick = -1;
+                var pickWorth = Worth(greedy);
+                for (var c = 0; c < m; c++)
+                    if ((greedy & (1UL << c)) == 0 && Worth(greedy | (1UL << c)) is var w && w < pickWorth) { pick = c; pickWorth = w; }
+                if (pick < 0) break;
+                greedy |= 1UL << pick;
+            }
+            Consider(greedy);
+            order = Enumerable.Range(0, m).OrderBy(c => Total(1UL << c)).ThenBy(c => candidates[c]).ToArray();
+            rest = new ulong[m + 1];
+            for (var i = m - 1; i >= 0; i--) rest[i] = rest[i + 1] | (1UL << order[i]);
+            BestOfAll(0, 0);
+            // Stopped by the budget, the best plan found may hold a world that doesn't pay its cost: left out, so it does.
+            var tidy = top.Set;
+            while (Worlds(tidy).Select(w => tidy & ~(1UL << w)).Where(s => !(Worth(tidy) < Worth(s))).OrderBy(s => Worth(s)).Cast<ulong?>().FirstOrDefault() is { } fewerWorlds)
+                tidy = fewerWorlds;
+            Consider(tidy);
+        }
+
+        var plans = Enumerable.Range(0, Math.Min(ExactWorlds, m) + 1).Where(k => best[k] != Score.Max).Select(k => (Size: k, Set: bestMask[k], Worth: Worth(k))).ToList();
+        if (top.Size > ExactWorlds && top.Size != int.MaxValue) plans.Add((top.Size, top.Set, top.Worth));
+        var shown = new List<TripOption>();
+        var bestSoFar = Score.Max;
+        foreach (var plan in plans.OrderBy(p => p.Size))
+        {
+            if (!(plan.Worth < bestSoFar)) continue;
+            bestSoFar = plan.Worth;
+            shown.Add(Build(plan.Set));
         }
         return shown;
     }
 
-    /// <summary>
-    /// For each extra world of the set: whether an item's best purchase buys there; whether it pays off (one of those items gets
-    /// more units, or saves more than the threshold, than without the world: an item that doesn't buy there gets nothing from it);
-    /// and what leaving it out would cost.
-    /// </summary>
-    private Dictionary<int, (bool Used, bool Pays, long Loss)> Contributions(ulong mask)
+    /// <summary>The best set of exactly <paramref name="k"/> extra worlds: every set, cheapest estimate first, until none left could be shown.</summary>
+    private void Exactly(int k)
     {
-        var result = Worlds(mask).ToDictionary(w => w, _ => (Used: false, Pays: false, Loss: 0L));
-        foreach (var item in items)
+        if (k > candidates.Length) return;
+        var fewer = Fewer(k);
+        foreach (var (set, estimate) in Combinations(candidates.Length, k).Select(s => (s, Estimate(s))).OrderBy(s => s.Item2).ToList())
         {
-            var best = item.Best(mask, ref work, this);
-            foreach (var w in best.Worlds)
-            {
-                var with = item.Value(mask, ref work);
-                var without = item.Value(mask & ~(1UL << w), ref work);
-                var pays = with.Units > without.Units || (with.Units == without.Units && without.Gil > 0 && with.Gil < (1 - threshold) * without.Gil);
-                var r = result[w];
-                result[w] = (true, r.Pays || pays, r.Loss + without.Value - with.Value);
-            }
+            if (!(estimate < best[k]) || !(estimate.Plus(worldCost * k) < fewer) || OverBudget()) break;
+            Offer(set);
         }
-        return result;
     }
 
-    /// <summary>The worlds the best purchase over the set uses.</summary>
-    private ulong Used(ulong mask)
+    /// <summary>A set's missing units, then its gil plus the world cost for each of its worlds.</summary>
+    private Score Worth(ulong set) => Total(set).Plus(worldCost * System.Numerics.BitOperations.PopCount(set));
+
+    /// <summary>The best plan with exactly <paramref name="k"/> extra worlds found so far, with their cost.</summary>
+    private Score Worth(int k) => best[k].Plus(worldCost * k);
+
+    /// <summary>The best of the plans with fewer than <paramref name="k"/> extra worlds.</summary>
+    private Score Fewer(int k)
     {
-        ulong used = 0;
+        var fewer = Score.Max;
+        for (var j = 0; j < k; j++) if (Worth(j) < fewer) fewer = Worth(j);
+        return fewer;
+    }
+
+    /// <summary>Branch and bound for the best plan of all: with the world <c>order[i]</c>, then without it.</summary>
+    private void BestOfAll(int i, ulong set)
+    {
+        if (i == candidates.Length || OverBudget()) return;
+        var bound = Total(set | rest[i]).Plus(worldCost * System.Numerics.BitOperations.PopCount(set));
+        if (!(bound < top.Worth)) return;
+        var with = set | (1UL << order[i]);
+        Consider(with);
+        BestOfAll(i + 1, with);
+        BestOfAll(i + 1, set);
+    }
+
+    /// <summary>Keeps the set as the best of all when it is worth less, or as much with fewer worlds.</summary>
+    private void Consider(ulong set)
+    {
+        var worth = Worth(set);
+        var size = System.Numerics.BitOperations.PopCount(set);
+        if (worth < top.Worth || (worth == top.Worth && size < top.Size)) top = (worth, size, set);
+    }
+
+    private void Offer(ulong set)
+    {
+        var k = System.Numerics.BitOperations.PopCount(set);
+        var t = Total(set);
+        if (!(t < best[k])) return;
+        best[k] = t;
+        bestMask[k] = set;
+    }
+
+    /// <summary>The extra worlds the best purchase over the set buys on.</summary>
+    private ulong Used(ulong set)
+    {
+        var used = 0UL;
         foreach (var item in items)
-            foreach (var w in item.Best(mask, ref work, this).Worlds) used |= 1UL << w;
+            foreach (var l in item.Best(set, ref work).Buys)
+                if (bit.TryGetValue(l.World, out var b)) used |= 1UL << b;
         return used;
     }
 
-    /// <summary>What the set comes to; <see cref="long.MaxValue"/> as soon as it can't come below <paramref name="cutoff"/> (the items not yet worked out at their bound).</summary>
-    private long Total(ulong mask, long cutoff)
+    /// <summary>No plan over the set is worth less: per item, listings taken fractionally, cheapest gil per unit first.</summary>
+    private Score Estimate(ulong set)
     {
-        Sets++;
-        long rest = 0;
-        if (cutoff != long.MaxValue)
-            foreach (var item in items) rest += item.Bound(mask);
-        long sum = 0;
+        long missing = 0, gil = 0;
         foreach (var item in items)
         {
-            if (cutoff != long.MaxValue) rest -= item.Bound(mask);
-            sum += item.Value(mask, ref work).Value;
-            if (cutoff != long.MaxValue && sum + rest >= cutoff) return long.MaxValue;
+            var (left, g) = item.Fractional(set);
+            missing += left;
+            gil += g;
         }
-        return sum;
+        return new Score(missing, gil);
     }
-
-    /// <summary>No plan over the set is worth less: per item, listings taken fractionally, cheapest gil per unit first.</summary>
-    private long Bound(ulong mask)
-    {
-        long sum = 0;
-        foreach (var item in items) sum += item.Bound(mask);
-        return sum;
-    }
-
-    private static IEnumerable<int> Worlds(ulong mask)
-    {
-        for (var w = 0; w < 64; w++)
-            if ((mask & (1UL << w)) != 0) yield return w;
-    }
-
-    private static int Count(ulong mask) => System.Numerics.BitOperations.PopCount(mask);
 
     private static IEnumerable<ulong> Combinations(int n, int k)
     {
@@ -232,13 +295,34 @@ public sealed class MarketTrip
         }
     }
 
+    /// <summary>What the best purchase over the free worlds and the set comes to: missing units and gil.</summary>
+    private Score Total(ulong set)
+    {
+        if (totals.TryGetValue(set, out var known)) return known;
+        Sets++;
+        long missing = 0, gil = 0;
+        foreach (var item in items)
+        {
+            var (units, g) = item.Value(set, ref work);
+            missing += item.Need.Wanted - units;
+            gil += g;
+        }
+        return totals[set] = new Score(missing, gil);
+    }
+
+    private static IEnumerable<int> Worlds(ulong mask)
+    {
+        for (var w = 0; w < 64; w++)
+            if ((mask & (1UL << w)) != 0) yield return w;
+    }
+
     private TripOption Build(ulong mask)
     {
         var buys = new List<TripListing>();
         var outcomes = new List<TripItemOutcome>();
         foreach (var item in items)
         {
-            var best = item.Best(mask, ref work, this);
+            var best = item.Best(mask, ref work);
             buys.AddRange(best.Buys);
             outcomes.Add(new TripItemOutcome(item.Need.ItemId, item.Need.Wanted, best.Units, best.Gil));
         }
@@ -247,11 +331,8 @@ public sealed class MarketTrip
 
     // ------------------------------------------------------------------ per item
 
-    /// <summary>An item's best purchase over a set of worlds: the pick, the listings it buys, the candidate worlds it buys on.</summary>
-    private sealed record ItemBest(List<TripListing> Buys, int Units, long Gil, HashSet<int> Worlds, long Value);
-
-    /// <summary>An item's best units and gil over a set of worlds (no listings: cheap to work out and keep).</summary>
-    private readonly record struct ItemValue(int Units, long Gil, long Value);
+    /// <summary>An item's best purchase over a set of worlds: the listings it buys, the units it gets and their gil.</summary>
+    private sealed record ItemBest(List<TripListing> Buys, int Units, long Gil);
 
     private sealed class ItemData
     {
@@ -278,7 +359,7 @@ public sealed class MarketTrip
 
         private readonly IReadOnlySet<uint> free;
         private readonly Dictionary<ulong, ItemBest> cache = [];
-        private readonly Dictionary<ulong, ItemValue> values = [];
+        private readonly Dictionary<ulong, (int Units, long Gil)> values = [];
         private int[] bits = [];
         private ulong worldsMask;
 
@@ -305,31 +386,25 @@ public sealed class MarketTrip
 
         private bool In(int i, ulong mask) => bits[i] < 0 || (mask & (1UL << bits[i])) != 0;
 
-        /// <summary>Whether the item has listings on candidate world <paramref name="w"/>.</summary>
-        public bool Uses(int w) => (worldsMask & (1UL << w)) != 0;
-
         /// <summary>The exact best units and gil over the free worlds and the set; worked out once per set of this item's worlds.</summary>
-        public ItemValue Value(ulong mask, ref long work)
+        public (int Units, long Gil) Value(ulong mask, ref long work)
         {
             var key = mask & worldsMask;
             if (values.TryGetValue(key, out var known)) return known;
             var n = Pool(key);
-            var (units, gil) = StackCover.ValueSorted(poolQ, poolC, n, Need.Wanted, Allowed, ref work);
-            return values[key] = new ItemValue(units, gil, MissingUnit * (Need.Wanted - units) + gil);
+            return values[key] = StackCover.ValueSorted(poolQ, poolC, n, Need.Wanted, Allowed, ref work);
         }
 
         /// <summary>The exact best purchase over the free worlds and the set, with its listings; worked out once per set of this item's worlds.</summary>
-        public ItemBest Best(ulong mask, ref long work, MarketTrip trip)
+        public ItemBest Best(ulong mask, ref long work)
         {
             var key = mask & worldsMask;
             if (cache.TryGetValue(key, out var known)) return known;
             var n = Pool(key);
             var (picked, units, gil) = StackCover.SolveSorted(poolQ, poolC, n, Need.Wanted, Allowed, ref work);
-            var chosen = picked.Select(i => Usable[poolAt[i]]).ToList();
-            var worlds = chosen.Where(l => !free.Contains(l.World)).Select(l => trip.bit[l.World]).ToHashSet();
-            var best = new ItemBest(chosen, units, gil, worlds, MissingUnit * (Need.Wanted - units) + gil);
+            var best = new ItemBest(picked.Select(i => Usable[poolAt[i]]).ToList(), units, gil);
             cache[key] = best;
-            values.TryAdd(key, new ItemValue(units, gil, best.Value));
+            values.TryAdd(key, (units, gil));
             return best;
         }
 
@@ -353,22 +428,21 @@ public sealed class MarketTrip
         }
 
         /// <summary>
-        /// No purchase over the set is worth less: listings taken fractionally, cheapest gil per unit first. Whole listings and the
-        /// price limit can only get fewer units or cost more.
+        /// Less than any purchase over the set: the wanted units still missing and the gil, with listings taken fractionally, cheapest
+        /// gil per counted unit first. Whole listings and the price limit can only get fewer units or cost more.
         /// </summary>
-        public long Bound(ulong mask)
+        public (long Missing, long Gil) Fractional(ulong mask)
         {
             var left = (long)Need.Wanted;
             double gil = 0;
             for (var i = 0; i < Usable.Count && left > 0; i++)
             {
                 if (!In(i, mask)) continue;
-                var l = Usable[i];
-                var take = Math.Min(left, Counted(l));
-                gil += (double)l.Cost * take / Counted(l);
+                var take = Math.Min(left, counted[i]);
+                gil += (double)Usable[i].Cost * take / counted[i];
                 left -= take;
             }
-            return MissingUnit * left + (long)Math.Floor(gil);
+            return (left, (long)Math.Floor(gil));
         }
 
         /// <summary>

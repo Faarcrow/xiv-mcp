@@ -72,14 +72,15 @@ internal static partial class MarketBoardTools
                           "tax included, pooling every world it visits (a 3-stack on one world and a 2-stack on another make 5); it never pays more " +
                           "than 'max_unit_price' per item wanted, so it won't buy a big stack for a few. Prices of other worlds come from Universalis " +
                           "('Online lookups'; without it, only the world you are on), the world you are on is read live. Another world is visited " +
-                          "only when it saves more than the player's percentage (/xivmcp, 5 % by default) on some item. The player picks in game " +
+                          "only when it saves more than the player's gil amount over the whole list (/xivmcp, 1,000 by default). The player picks in game " +
                           "between plans with fewer or more worlds (a standing gil 'approval' takes the cheapest plan it covers); bags, gil " +
                           "(less what the player keeps) and the approval are checked for the whole list before anything is bought. On each world it " +
                           "reads the board, plans the rest again with what it finds and buys that world's share; a listing that is gone means a new " +
                           "plan (a world not picked, or more gil, asks again). Ends on 'base_world' (home by default), where whatever is still " +
                           "missing is bought if it is within the limits. Fails at the end if items are still missing, saying which (a job then " +
-                          "waits). A direct call only buys on the world you are on; a plan with other worlds runs as a job step (start_job), as do " +
-                          "more than 10 items. Requires 'Market & purchases' in /xivmcp.",
+                          "waits). A direct call whose plans visit other worlds is refused before buying: run it as a job step (start_job), or " +
+                          "pass this_world_only to buy only on the world you are on and hear what a trip would save. More than 10 items also run " +
+                          "as a job step. Requires 'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -101,6 +102,7 @@ internal static partial class MarketBoardTools
                       }
                     },
                     "base_world": { "type": "string", "description": "Where the trip ends and prices are compared with: \"home\" (default), \"current\", or a world of your region." },
+                    "this_world_only": { "type": "boolean", "description": "Buy only on the world you are on, no travel (default false); the result says what a trip would save." },
                     "approval": { "type": "string", "description": "Id of a standing gil approval (request_spending_approval): no question, the cheapest plan it covers, never more than is left of it." },
                     "dev_vanish_first_listing": { "type": "boolean", "description": "Development builds with Developer tools only: pretends the first listing it is about to buy is gone, to test planning again." }
                   },

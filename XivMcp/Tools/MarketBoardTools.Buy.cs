@@ -48,7 +48,8 @@ internal static partial class MarketBoardTools
         var owner = args.Caller?.ApprovalOwner ?? "assistant";
         var steps = new List<string>();
         var replans = new List<string>();
-        var threshold = config.MarketTravelSavingPercent / 100.0;
+        var worldCost = (long)config.MarketTravelSavingGil;
+        var thisWorldOnly = args.Bool("this_world_only", false);
 
         // 1. The list, the worlds, what may be spent.
         var setup = await Game.RunLoggedIn(() =>
@@ -77,9 +78,17 @@ internal static partial class MarketBoardTools
             var current = MarketWorlds.Current();
             if (region.All(w => w.Id != current.Id))
                 throw new ToolException($"You are on {current.Name}, outside your home world's region: go back to your region first.");
+            var home = MarketWorlds.Home();
             var baseWorld = args.String("base_world") is { } b && !b.Equals("home", StringComparison.OrdinalIgnoreCase)
                 ? MarketWorlds.Parse(JsonValue.Create(b)) is [var one] ? one : throw new ToolException("'base_world' is one world: \"home\", \"current\" or a world name.")
-                : MarketWorlds.Home();
+                : home;
+            // Only this world: nothing to travel to, and nothing to end on but here.
+            if (thisWorldOnly)
+            {
+                if (args.String("base_world") is not null && baseWorld.Id != current.Id)
+                    throw new ToolException("this_world_only buys on the world you are on, so 'base_world' can't be another world.");
+                baseWorld = current;
+            }
             Approvals.Approval? approval = null;
             if (args.String("approval") is { } approvalId)
             {
@@ -87,7 +96,7 @@ internal static partial class MarketBoardTools
                 if (approval.CurrencyId != 1) throw new ToolException($"Approval {approval.Id} is for {Items.Name(approval.CurrencyId)}, not gil.");
                 if (lines.FirstOrDefault(l => !approval.Covers(l.ItemId)) is { } uncovered) throw new ToolException($"Approval {approval.Id} doesn't cover {uncovered.Name}.");
             }
-            return (Lines: lines, Have: have, Region: region, Current: current, Base: baseWorld, Approval: approval,
+            return (Lines: lines, Have: have, Region: region, Current: current, Home: home, Base: baseWorld, Approval: approval,
                     Scope: Universalis.HomeScopes().Region, Own: MarketTools.OwnRetainerIds());
         }).ConfigureAwait(false);
         var lines = setup.Lines;
@@ -116,6 +125,7 @@ internal static partial class MarketBoardTools
         var vanished = new HashSet<ulong>();
         var devVanishPending = vanishFirst;
         long spent = 0;
+        string? tripWouldSave = null;
         try
         {
             await MarketBoardSession.Open(steps, ct).ConfigureAwait(false);
@@ -126,9 +136,14 @@ internal static partial class MarketBoardTools
             var (gil, reserve, free) = await Game.Run(() => (Gil(), config.ShopReserves.GetValueOrDefault(1u), Items.FreeBagSlots())).ConfigureAwait(false);
             var needs = Needs(lines);
             // A plan that buys nothing is what declining does: not offered.
-            var options = new MarketTrip(needs, All(known), setup.Base.Id, here, new HashSet<uint>(), threshold).Options().Where(o => o.Buys.Count > 0).ToList();
+            var options = new MarketTrip(needs, All(known), setup.Base.Id, here, new HashSet<uint>(), worldCost, thisWorldOnly ? new HashSet<uint>() : null)
+                .Options().Where(o => o.Buys.Count > 0).ToList();
+            if (thisWorldOnly && config.AllowOnlineData)
+                tripWouldSave = TripWouldSave(options.LastOrDefault(), new MarketTrip(needs, All(known), setup.Home.Id, here, new HashSet<uint>(), worldCost).Best(),
+                                              here, setup.Home.Id, uploaded, WorldName);
             if (options.Count == 0)
-                throw new ToolException("Nothing can be bought within your limits. " + string.Join(" ", lines.Select(l => $"{l.Name}: {Cheapest(l, known, WorldName)}.")));
+                throw new ToolException("Nothing can be bought within your limits" + (thisWorldOnly ? $" on {WorldName(here)}" : "") + ". " +
+                                        string.Join(" ", lines.Select(l => $"{l.Name}: {Cheapest(l, known, WorldName)}.")) + (tripWouldSave is null ? "" : $" {tripWouldSave}"));
             var fitting = new List<TripOption>();
             string? why = null;
             foreach (var option in options)
@@ -145,7 +160,7 @@ internal static partial class MarketBoardTools
             if (!args.InJob && leaves)
                 throw new ToolException($"Plans with other worlds: {string.Join("; ", fitting.Select(o => Describe(o, here, setup.Base.Id, uploaded, WorldName)))}. Travelling takes " +
                                         "longer than a direct call may: run it as a job step (start_job with one buy_from_market_board step and the same arguments), " +
-                                        "and the player picks the plan in game. Nothing was bought.");
+                                        "and the player picks the plan in game; or pass this_world_only to buy only here. Nothing was bought.");
 
             // 4. Which plan: the player's choice, or the cheapest a standing approval covers.
             TripOption chosen;
@@ -188,7 +203,7 @@ internal static partial class MarketBoardTools
                 atStart = false;
                 var last = here == setup.Base.Id && approvedWorlds.All(w => visited.Contains(w) || unreachable.Contains(w) || w == here);
                 (cap, spent) = await BuyHere(config, lines, here, setup.Base.Id, last, known, vanished, visited, unreachable, approvedWorlds, cap, spent, reserve,
-                                             setup.Approval, owner, threshold, uploaded, WorldName, setup.Own, () => { var v = devVanishPending; devVanishPending = false; return v; },
+                                             setup.Approval, owner, worldCost, thisWorldOnly, uploaded, WorldName, setup.Own, () => { var v = devVanishPending; devVanishPending = false; return v; },
                                              args, steps, replans, ct).ConfigureAwait(false);
                 visited.Add(here);
                 if (last || lines.All(l => l.Need == 0) && here == setup.Base.Id) break;
@@ -228,6 +243,7 @@ internal static partial class MarketBoardTools
             }).ToList(),
             gilSpent = spent,
             notNeeded = setup.Have.Count > 0 ? setup.Have : null,
+            tripWouldSave,
             replans = replans.Count > 0 ? replans : null,
             steps,
         };
@@ -244,7 +260,7 @@ internal static partial class MarketBoardTools
     /// </summary>
     private static async Task<(long Cap, long Spent)> BuyHere(Configuration config, List<Line> lines, uint here, uint baseWorld, bool last,
         Dictionary<uint, List<TripListing>> known, HashSet<ulong> vanished, HashSet<uint> visited, HashSet<uint> unreachable, HashSet<uint> approvedWorlds,
-        long cap, long spent, long reserve, Approvals.Approval? approval, string owner, double threshold, Dictionary<uint, Dictionary<uint, DateTime>> uploaded,
+        long cap, long spent, long reserve, Approvals.Approval? approval, string owner, long worldCost, bool thisWorldOnly, Dictionary<uint, Dictionary<uint, DateTime>> uploaded,
         Func<uint, string> worldName, HashSet<ulong> own, Func<bool> devVanish, ToolArgs args, List<string> steps, List<string> replans, CancellationToken ct)
     {
         var changes = new Dictionary<uint, int>();
@@ -255,11 +271,13 @@ internal static partial class MarketBoardTools
             // Items that changed too often here are left to other worlds.
             var listings = All(known).Where(l => l.World != here || changes.GetValueOrDefault(l.ItemId) < ChangesPerItem).ToList();
             var needs = Needs(lines);
-            var withinPicked = new MarketTrip(needs, listings, baseWorld, here, excluded, threshold, approval is null ? approvedWorlds : null).Best();
+            // A standing approval caps only the gil, so its plan may go anywhere; this_world_only nowhere.
+            var withinPicked = new MarketTrip(needs, listings, baseWorld, here, excluded, worldCost,
+                                              thisWorldOnly ? new HashSet<uint>() : approval is null ? approvedWorlds : null).Best();
             var plan = withinPicked;
             if (approval is null && !last && !asked)
             {
-                var anywhere = new MarketTrip(needs, listings, baseWorld, here, excluded, threshold);
+                var anywhere = new MarketTrip(needs, listings, baseWorld, here, excluded, worldCost);
                 var best = anywhere.Best();
                 var short_ = best.Missing < withinPicked.Missing;
                 var dearer = spent + withinPicked.Gil > cap;
@@ -395,6 +413,19 @@ internal static partial class MarketBoardTools
             }));
         var missing = o.Missing > 0 ? $", {o.Missing} still missing" : "";
         return $"{where}: {o.Gil:N0} gil{missing}";
+    }
+
+    /// <summary>With this_world_only: what the best trip would do better than buying here only, or null when it would not.</summary>
+    private static string? TripWouldSave(TripOption? hereOnly, TripOption trip, uint here, uint home, Dictionary<uint, Dictionary<uint, DateTime>> uploaded,
+                                          Func<uint, string> worldName)
+    {
+        if (trip.ExtraWorlds.Count == 0 && home == here) return null;
+        var hereMissing = hereOnly?.Missing ?? trip.Items.Sum(i => i.Wanted);
+        var hereGil = hereOnly?.Gil ?? 0;
+        var gets = hereMissing > trip.Missing ? $"get {hereMissing - trip.Missing} more item(s)" : null;
+        var saves = hereMissing == trip.Missing && trip.Gil < hereGil ? $"save {hereGil - trip.Gil:N0} gil" : null;
+        if (gets is null && saves is null) return null;
+        return $"A trip would {gets ?? saves} ({Describe(trip, here, home, uploaded, worldName)}): run it without this_world_only as a job step to go.";
     }
 
     private static string Age(TimeSpan t) => t.TotalMinutes < 90 ? $"{Math.Max(1, (int)t.TotalMinutes)} min" : t.TotalHours < 48 ? $"{(int)t.TotalHours} h" : $"{(int)t.TotalDays} days";
