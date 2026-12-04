@@ -59,8 +59,11 @@ A new tool of XIV MCP's own touches these places:
 | `XivMcp.Core/Integrations/ToolRequirements.cs` | If a core tool uses another plugin: which one, whether it is needed or only improves the tool, and what for. New plugins also go into `PluginCatalog.cs`, with the repository they are installed from. |
 | `XivMcp.Core/Integrations/Workarounds.cs` | If an integration tool steps in where its plugin falls short (a step it hangs on, a prompt it leaves open): the workaround in its integration's `Workarounds`, with what it does, what the plugin does on its own, and the plugin version you checked the gap in, plus a comment saying where in the plugin the gap is. The tool calls `WorkaroundLog.Used` after it and returns the log's `Report()`. When you check a workaround again or change it, update its version. |
 | `docs-site/content/docs/user/features/*.mdx` | The tool table of its area, on the page players read. |
+| `XivMcp.Core/Guide/Topics/*.md` | The guide topic of its area, for the assistant: when to use the tool and what comes before or after. A tool a kind of task starts with also goes into the topic's `tools` list (at most 4), which the server instructions name. |
 
-The tests check that every tool has a summary written in the player style, and that every tool in the catalog maps to an existing module.
+The tests check that every tool has a summary written in the player style, that every tool in the catalog maps to an existing module, that every tool the guide names exists, and that descriptions keep the shape below.
+
+Before adding a tool, check whether it is a new option of an existing one: an action of the same kind, in the same module and with the same access (reading or changing), is a parameter, not a new tool. Every tool makes the assistant's tool search a little less precise. A separate tool is right when the module or the access differs, because players allow and deny each tool on its own. Name it verb first, with the words a player would use (`get_item_uses`, `buy_item`): the name weighs most in tool search, and it never changes once released, since saved per-tool settings are keyed by it.
 
 A shortened version of `get_position` from `XivMcp/Tools/MapTools.cs`. `Game.Run` reads the game on the framework thread, and a `ToolException` reaches the assistant as its message:
 
@@ -68,8 +71,8 @@ A shortened version of `get_position` from `XivMcp/Tools/MapTools.cs`. `Game.Run
 yield return new McpTool
 {
     Name = "get_position",
-    Description = "Where the player is: the zone's territory id " +
-                  "and the world position.",
+    Description = "Shows where the character is: the zone and the position.\n" +
+                  "The zone's territory id and the world position.",
     Handler = (_, _) => Game.RunLoggedIn<object?>(() =>
     {
         var me = Svc.Objects.LocalPlayer
@@ -84,7 +87,9 @@ yield return new McpTool
 };
 ```
 
-Tools that change something set `ReadOnly = false`. Tools that wait are `async` and pass `ct` on, so stopping a job stops them too. The app giving up on a call does not cancel it: a direct call should answer within about a minute, and longer work belongs in a job step.
+Tools that change something set `ReadOnly = false`. Tools that wait are `async` and pass `ct` on, so stopping a job stops them too. The app giving up on a call does not cancel it: a direct call should answer within the calling app's limit for one call (`ClientApps.Waiting`: 25 seconds for GitHub Copilot, about 50 for most apps), and longer work belongs in a job step. A tool that starts a job returns `next = $"wait_for_job id={job.Id}"`.
+
+Long results are paged (a limit and an offset, with the total and how many were left out), so nothing is cut silently. Keep a result well under 25,000 tokens: Claude Code warns above 10,000 and saves text over 50,000 characters to a file. An error says what to do next.
 
 ## Writing for players
 
@@ -96,7 +101,16 @@ Text the player reads, in the plugin and on this site, follows a few rules:
 - **No other plugins' names in core tool texts.** Players should not be pointed to plugins they do not use. Integrations may name their own plugin.
 - **Tool summaries** are one sentence (two when the second names a cost or safety behaviour), 100 characters at most. Reading tools start with "Looks at", "Checks", "Lists", "Finds" or "Waits".
 
-Descriptions for the assistant are different: they cover arguments, preconditions and edge cases, and name the tools that come before or after.
+## Writing for the assistant
+
+AI apps no longer show the assistant every tool. Most show the tool names and at most the first line of each description, and search the rest by keyword when the assistant needs a tool. A long description ranks lower in that search. So a description is written in this shape (tested in `ToolDescriptionTests`):
+
+- **The first line says what the tool does,** in the words a player would use, in one sentence of at most 120 characters. Then a line break (`\n`) and the details.
+- **The details** cover arguments the schema does not explain, limits, refusals, costs, what the game asks the player, and the module the tool needs in `/xivmcp`.
+- **What to call before or after belongs in the guide topic,** not in the description. A tool that starts a job only says "Watch it with wait_for_job."
+- **At most 1,500 characters,** and no em dashes.
+
+The guide (`XivMcp.Core/Guide/Topics/*.md` and `Guide/instructions.md`) becomes the server instructions, the `get_guide` tool and the skill the Connect tab installs. In a topic, only tool names go in backticks (parameters go in 'quotes'): a test reads every backticked name as a tool.
 
 ## Security
 
