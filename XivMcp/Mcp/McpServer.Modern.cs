@@ -65,7 +65,7 @@ public sealed partial class McpServer
                 "resources/templates/list" => ModernProtocol.Complete(new JsonObject { ["resourceTemplates"] = new JsonArray() }, ServerInfo, 3_600_000, "public"),
                 "resources/read" when SkillUri(request.Params) is { } uri => ModernProtocol.Complete(ReadSkillFile(uri, request), ServerInfo, 3_600_000, "public"),
                 "resources/read" => ModernProtocol.Complete(ReadResourceModern(request.Params), ServerInfo, 0, "private"),
-                "skills/list" => ModernProtocol.Complete(new JsonObject { ["skills"] = new JsonArray(XivMcp.Guide.SkillCatalog.Current.Skill()) }, ServerInfo, 3_600_000, "public"),
+                "skills/list" => ModernProtocol.Complete(ListSkills(request), ServerInfo, 3_600_000, "public"),
                 "skills/get" => ModernProtocol.Complete(GetSkill(request), ServerInfo, 3_600_000, "public"),
                 _ => throw new RpcException(ModernProtocol.MethodNotFound, $"Method not found: {request.Method}"),
             };
@@ -111,6 +111,13 @@ public sealed partial class McpServer
     private static string? SkillUri(JsonObject p) =>
         p["uri"]?.GetValueKind() == System.Text.Json.JsonValueKind.String && p["uri"]!.GetValue<string>() is { } u && u.StartsWith(XivMcp.Guide.SkillCatalog.Scheme, StringComparison.Ordinal) ? u : null;
 
+    /// <summary>skills/list: the one skill XIV MCP serves. An app listing it shows it to the model (Claude Code as /ffxiv:xiv-mcp).</summary>
+    private JsonObject ListSkills(ModernProtocol.Request request)
+    {
+        SkillRead(request);
+        return new JsonObject { ["skills"] = new JsonArray(XivMcp.Guide.SkillCatalog.Current.Skill()) };
+    }
+
     /// <summary>skills/get: the one skill XIV MCP serves.</summary>
     private JsonObject GetSkill(ModernProtocol.Request request)
     {
@@ -127,7 +134,7 @@ public sealed partial class McpServer
         return new JsonObject { ["contents"] = new JsonArray(entry) };
     }
 
-    /// <summary>An app read the skill over MCP: Claude Code then needs no copy in its skills folder (it would list the skill twice).</summary>
+    /// <summary>An app got the skill over MCP: Claude Code then needs no copy in its skills folder (it would list the skill twice).</summary>
     private void SkillRead(ModernProtocol.Request request)
     {
         if (XivMcp.Guide.ClientApps.FromName(request.ClientName) == XivMcp.Guide.ClientApp.ClaudeCode && !config.SkillAppsOverMcp.Contains("claude"))
