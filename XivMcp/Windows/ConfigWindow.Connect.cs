@@ -336,7 +336,8 @@ internal sealed partial class ConfigWindow
                 "file stays as you wrote it, comments included, and the old file is backed up.");
         ResultLine("opencode");
         Steps(["Start OpenCode, or keep using it if it is open: it picks up the change by itself.", "Ask about your character."]);
-        Hint("Needs OpenCode 2. OpenCode 1, which winget still installs, cannot read the entry, so XIV MCP leaves its settings alone.");
+        Hint("Needs OpenCode 2. OpenCode 1 reads the same settings but cannot read this entry, so if the opencode command is OpenCode 1, " +
+             "XIV MCP leaves them alone and says so.");
     }
 
     private void DrawCodex(string endpoint, string? token, bool? installed)
