@@ -44,7 +44,7 @@ public class GuideTests
         foreach (var app in Enum.GetValues<ClientApp>())
         {
             var text = ServerInstructions.Build(Known.Contains, app);
-            Assert.True(text.Length <= 3200, $"{app}: {text.Length} chars (Claude Code cuts at {ServerInstructions.Limit})");
+            Assert.True(text.Length <= 3600, $"{app}: {text.Length} chars (Claude Code cuts at {ServerInstructions.Limit})");
             var firstLine = text.Split('\n')[0];
             Assert.True(firstLine.Length <= ServerInstructions.FirstLineLimit, $"first line {firstLine.Length} chars");
             Assert.DoesNotContain("{", text);

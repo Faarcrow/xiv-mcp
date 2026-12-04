@@ -17,13 +17,10 @@ public static class ServerInstructions
     /// <summary>Codex shows only the first line, cut here, before the model searches.</summary>
     public const int FirstLineLimit = 250;
 
-    /// <summary>Tools named per topic; the topic itself names the rest.</summary>
-    private const int RoutedTools = 3;
-
     public static string Build(Func<string, bool> listed, ClientApp app)
     {
         var routing = AssistantGuide.Topics
-            .Select(t => (Topic: t, Tools: t.Tools.Where(listed).Take(RoutedTools).ToList()))
+            .Select(t => (Topic: t, Tools: t.Tools.Where(listed).ToList()))
             .Where(x => x.Tools.Count > 0)
             .Select(x => $"- {x.Topic.Title} [{x.Topic.Id}]: {string.Join(", ", x.Tools.Select(n => $"`{n}`"))}");
         var text = AssistantGuide.InstructionsTemplate.Replace("\r\n", "\n")
