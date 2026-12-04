@@ -248,7 +248,9 @@ internal static partial class MarketBoardTools
             steps,
         };
         // Fewer than wanted: fail, so a job doesn't go on as if all were bought (with 'own', a retry only buys the rest).
-        if (lines.Any(l => l.Missing > 0)) throw new ToolException($"{Summary(lines)} Details: {System.Text.Json.JsonSerializer.Serialize(result)}");
+        if (lines.Any(l => l.Missing > 0))
+            throw new ToolException($"{Summary(lines)}{(tripWouldSave is null ? "" : $" {tripWouldSave}")} Details: " +
+                                    System.Text.Json.JsonSerializer.Serialize(result, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
         return result;
     }
 
