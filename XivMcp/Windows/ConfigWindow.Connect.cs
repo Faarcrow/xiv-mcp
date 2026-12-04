@@ -46,6 +46,9 @@ internal sealed partial class ConfigWindow
 
     /// <summary>Per app: XIV MCP is set up in it (its config lists the server), refreshed with <see cref="detected"/>.</summary>
     private bool[] connected = new bool[Clients.Length];
+
+    /// <summary>Per app: the how-to skill in the app's skills folder, refreshed with <see cref="detected"/> (file reads).</summary>
+    private SkillInstaller.State[] skills = new SkillInstaller.State[Clients.Length];
     private DateTime nextDetect = DateTime.MinValue;
 
     /// <summary>The outcome of the last button press, per app id.</summary>
@@ -64,6 +67,7 @@ internal sealed partial class ConfigWindow
         {
             detected = Clients.Select(c => c.Detect()).ToArray();
             connected = Clients.Select(c => ClientInstaller.IsConnected(c.Id, endpoint)).ToArray();
+            skills = Clients.Select(c => SkillInstaller.StateOf(c.Id)).ToArray();
             nextDetect = DateTime.UtcNow.AddSeconds(5);
         }
         var chosen = Array.FindIndex(Clients, c => c.Id == config.ConnectClient && !c.Untested);
@@ -134,7 +138,9 @@ internal sealed partial class ConfigWindow
         else
             Status(FontAwesomeIcon.Hourglass, Muted, "Not connected yet. Once it's set up, ask your assistant something about your character.");
 
-        // 4. Taking it out again, and what using an AI app costs.
+        // 4. The how-to skill, taking it out again, and what using an AI app costs.
+        Gap(10);
+        using (ImRaii.PushId(app.Id)) DrawSkill(app);
         Gap(10);
         // Only for apps XIV MCP is set up in: there is nothing to remove otherwise.
         if (connected[chosen])
@@ -275,7 +281,7 @@ internal sealed partial class ConfigWindow
                 results.TryRemove("claude", out _);
                 _ = System.Threading.Tasks.Task.Run(async () =>
                 {
-                    try { results["claude"] = await ClientInstaller.AddToClaudeCodeAsync(endpoint, token); }
+                    try { results["claude"] = WithSkill("claude", await ClientInstaller.AddToClaudeCodeAsync(endpoint, token)); }
                     finally { busy.TryRemove("claude", out _); }
                 });
             }
@@ -296,7 +302,7 @@ internal sealed partial class ConfigWindow
         if (installed == false) NotInstalled("ChatGPT", "https://chatgpt.com/download");
         var added = ClientInstaller.CodexHasEntry();
         if (PrimaryButton(FontAwesomeIcon.Plus, added ? "Update in ChatGPT" : "Add to ChatGPT"))
-            results["codex"] = ClientInstaller.AddToCodex(endpoint, token);
+            results["codex"] = WithSkill("codex", ClientInstaller.AddToCodex(endpoint, token));
         Tooltip($"Writes the entry to {ClientInstaller.CodexConfigPath}, Codex's configuration. Everything else in the file is kept, and the old file is backed up.");
         if (added && !results.ContainsKey("codex"))
         {
@@ -341,7 +347,7 @@ internal sealed partial class ConfigWindow
         var app = Clients[Index(appId)];
         Paragraph(what);
         if (installed == false) NotInstalled(app.Name, download);
-        if (PrimaryButton(FontAwesomeIcon.Plus, connected[Index(appId)] ? button.Replace("Add to", "Update in") : button)) results[appId] = add();
+        if (PrimaryButton(FontAwesomeIcon.Plus, connected[Index(appId)] ? button.Replace("Add to", "Update in") : button)) results[appId] = WithSkill(appId, add());
         Tooltip($"Writes the entry to {file}. Everything else in the file is kept, and the old file is backed up.");
         ResultLine(appId);
         Steps(steps);
@@ -353,7 +359,7 @@ internal sealed partial class ConfigWindow
         if (installed == false) NotInstalled(app.Name, download);
         var appName = app.Name.Split(' ')[0];
         if (PrimaryButton(FontAwesomeIcon.ExternalLinkAlt, $"Open in {appName}"))
-            results[app.Id] = ClientInstaller.OpenLink(link, appName);
+            results[app.Id] = WithSkill(app.Id, ClientInstaller.OpenLink(link, appName));
         ImGui.SameLine();
         if (SecondaryButton(FontAwesomeIcon.Copy, "Copy link")) ImGui.SetClipboardText(link);
         Tooltip("The install link, with your token. Paste it into a browser if the button does nothing.");
@@ -382,7 +388,7 @@ internal sealed partial class ConfigWindow
                         results.TryRemove("claude-remove", out _);
                         _ = System.Threading.Tasks.Task.Run(async () =>
                         {
-                            try { results["claude-remove"] = await ClientInstaller.RemoveFromClaudeCodeAsync(); }
+                            try { results["claude-remove"] = WithoutSkill("claude", await ClientInstaller.RemoveFromClaudeCodeAsync()); }
                             finally { busy.TryRemove("claude-remove", out _); }
                         });
                     }
@@ -391,7 +397,7 @@ internal sealed partial class ConfigWindow
                 break;
             }
             case "codex":
-                if (SecondaryButton(FontAwesomeIcon.Trash, "Remove from ChatGPT")) results["codex-remove"] = ClientInstaller.RemoveFromCodex();
+                if (SecondaryButton(FontAwesomeIcon.Trash, "Remove from ChatGPT")) results["codex-remove"] = WithoutSkill("codex", ClientInstaller.RemoveFromCodex());
                 Tooltip($"Deletes the XIV MCP entry from {ClientInstaller.CodexConfigPath}. Everything else in the file is kept, and the old file is backed up.");
                 ResultLine("codex-remove");
                 break;
@@ -402,12 +408,12 @@ internal sealed partial class ConfigWindow
                 RemovalSteps(["Open ~/.cursor/mcp.json in your user folder. Cursor's settings also list it under MCP.", "Delete the ffxiv entry and save the file."]);
                 break;
             case "copilot":
-                if (SecondaryButton(FontAwesomeIcon.Trash, "Remove from GitHub Copilot")) results["copilot-remove"] = ClientInstaller.RemoveFromCopilot();
+                if (SecondaryButton(FontAwesomeIcon.Trash, "Remove from GitHub Copilot")) results["copilot-remove"] = WithoutSkill("copilot", ClientInstaller.RemoveFromCopilot());
                 Tooltip($"Deletes the XIV MCP entry from {ClientInstaller.CopilotConfigPath}. Everything else in the file is kept, and the old file is backed up.");
                 ResultLine("copilot-remove");
                 break;
             case "grok":
-                if (SecondaryButton(FontAwesomeIcon.Trash, "Remove from Grok Build")) results["grok-remove"] = ClientInstaller.RemoveFromGrok();
+                if (SecondaryButton(FontAwesomeIcon.Trash, "Remove from Grok Build")) results["grok-remove"] = WithoutSkill("grok", ClientInstaller.RemoveFromGrok());
                 Tooltip($"Deletes the XIV MCP entry from {ClientInstaller.GrokConfigPath}. Everything else in the file is kept, and the old file is backed up.");
                 ResultLine("grok-remove");
                 break;
@@ -423,6 +429,81 @@ internal sealed partial class ConfigWindow
         Gap(6);
         Hint("To cut off every app at once, switch off the server (top right) or generate a new access token below.");
         ImGui.TreePop();
+    }
+
+    /// <summary>After an app was set up: adds the how-to skill to its skills folder, and says so under the button.</summary>
+    private ClientInstaller.Result WithSkill(string appId, ClientInstaller.Result setUp)
+    {
+        if (!setUp.Ok || SkillInstaller.Root(appId) is null) return setUp;
+        var skill = SkillInstaller.Install(appId, plugin.Config);
+        nextDetect = DateTime.MinValue;
+        return skill.Ok ? setUp with { Message = $"{setUp.Message} {skill.Message}" } : setUp with { Message = $"{setUp.Message} ({skill.Message})" };
+    }
+
+    /// <summary>After XIV MCP was taken out of an app: removes the how-to skill unless another app set up here reads the same folder.</summary>
+    private ClientInstaller.Result WithoutSkill(string appId, ClientInstaller.Result removed)
+    {
+        if (!removed.Ok) return removed;
+        var skill = SkillInstaller.Remove(appId, plugin.Config);
+        nextDetect = DateTime.MinValue;
+        return skill.Message.Length == 0 ? removed : removed with { Message = $"{removed.Message} {skill.Message}" };
+    }
+
+    /// <summary>
+    /// The how-to skill: the guide (which tools to use for a task, how to watch a job) in the app's skills folder. Apps that read skills
+    /// from a folder get it with the setup; Claude Desktop's chat takes an uploaded ZIP; other apps get the folder to copy.
+    /// </summary>
+    private void DrawSkill(ClientApp app)
+    {
+        if (app.Id == "lmstudio") return;
+        Status(FontAwesomeIcon.BookOpen, Accent, "How-to skill");
+        Gap(2);
+        using var indent = ImRaii.PushIndent(ImGui.GetFrameHeight(), false);
+        if (app.Id == "claude-desktop")
+        {
+            Hint("Claude Desktop's chat doesn't read the tips XIV MCP sends when it connects. A short skill tells Claude to look up how " +
+                 "to do a task (get_guide) before it starts.");
+            if (SecondaryButton(FontAwesomeIcon.FileArchive, "Save the skill")) results["skill"] = SkillInstaller.SaveDesktopZip();
+            ResultLine("skill");
+            Steps(["In Claude Desktop, open Settings → Capabilities and turn on code execution if it is off (skills need it).",
+                   "Under Skills, upload xiv-mcp-skill.zip from the folder that opens."]);
+            return;
+        }
+        if (SkillInstaller.Root(app.Id) is null)
+        {
+            Hint("If your app reads Agent Skills (SKILL.md files), this folder tells your assistant which tools to use for a task.");
+            if (SecondaryButton(FontAwesomeIcon.FolderOpen, "Save the skill folder")) results["skill"] = SkillInstaller.SaveFolder();
+            ResultLine("skill");
+            return;
+        }
+        var state = skills[Index(app.Id)];
+        Hint(state switch
+        {
+            SkillInstaller.State.Current => $"Installed and up to date: {app.Name} knows which tools to use for a task. XIV MCP keeps it current.",
+            SkillInstaller.State.Outdated => "Installed from an older XIV MCP. It is updated the next time the plugin starts, or now with the button.",
+            SkillInstaller.State.NotOurs => "A skill folder named xiv-mcp exists that XIV MCP did not make, so it is left alone.",
+            _ => $"Tells {app.Name} which tools to use for a task and how to watch long jobs. Added when you set up XIV MCP above.",
+        });
+        if (state != SkillInstaller.State.NotOurs)
+        {
+            if (SecondaryButton(FontAwesomeIcon.BookOpen, state == SkillInstaller.State.None ? "Add the skill" : "Update the skill"))
+            {
+                results["skill"] = SkillInstaller.Install(app.Id, plugin.Config);
+                nextDetect = DateTime.MinValue;
+            }
+            if (state != SkillInstaller.State.None)
+            {
+                ImGui.SameLine();
+                if (SecondaryButton(FontAwesomeIcon.Trash, "Remove the skill"))
+                {
+                    var removed = SkillInstaller.Remove(app.Id, plugin.Config);
+                    results["skill"] = removed.Message.Length == 0 ? removed with { Message = "Removed." } : removed;
+                    nextDetect = DateTime.MinValue;
+                }
+            }
+            Tooltip($"The skill lives in {SkillInstaller.Root(app.Id)}\\xiv-mcp.");
+        }
+        ResultLine("skill");
     }
 
     private void RemovalSteps(string[] steps)

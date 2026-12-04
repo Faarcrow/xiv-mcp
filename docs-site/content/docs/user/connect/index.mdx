@@ -62,6 +62,21 @@ The **Server & access token** section at the bottom of the **Connect** tab holds
   The token gives full access to everything you allowed. Do not post it, and do not commit config files that contain it.
 </Callout>
 
+## The how-to skill
+
+XIV MCP has close to 200 tools, and most apps only show your assistant a few lines about them until it searches. So XIV MCP also
+tells your assistant how to do each kind of task: which tools to start with, in which order, and how to wait for a long job
+without asking again and again.
+
+- **Every app** gets a short version when it connects, and the full text through the `get_guide` tool.
+- **Claude Code, ChatGPT (Codex), GitHub Copilot, Cursor and Grok** also read it as a skill: setting XIV MCP up on the Connect tab
+  puts an `xiv-mcp` folder into the app's skills folder (`.claude\skills` for Claude Code, `.agents\skills` for the others, in your
+  user folder). XIV MCP keeps it up to date when the plugin updates, and removes it when you take XIV MCP out of the last of these
+  apps. A folder named `xiv-mcp` that XIV MCP did not make is never touched.
+- **Claude Desktop** doesn't read what XIV MCP sends when it connects. Save the small skill from the Connect tab and upload it in
+  Claude Desktop's skills settings: it tells Claude to look the guide up before it starts a task.
+- **Other apps** that read Agent Skills: save the folder from the Connect tab and copy it into the app's skills folder.
+
 ## After connecting
 
 Start a new chat in your app and ask something simple, such as "What job am I on in Final Fantasy XIV?". The app should call `get_character` and answer with your current job. If it does not, see [Troubleshooting](/docs/user/troubleshooting).

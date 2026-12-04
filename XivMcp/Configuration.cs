@@ -23,6 +23,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>The assistant chosen in the Connect tab: "claude", "codex" or "other".</summary>
     public string ConnectClient { get; set; } = "claude-desktop";
 
+    /// <summary>Apps set up on the Connect tab that read the how-to skill XIV MCP wrote (SkillInstaller): its folder goes with the last.</summary>
+    public System.Collections.Generic.HashSet<string> SkillApps { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Allow / Ask / Deny per permission group (core areas and maintained integrations) and access (read / write) for XIV MCP's own
     /// tools. Enforced by the permission gate before a tool runs; unset entries use the group's defaults.
