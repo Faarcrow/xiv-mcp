@@ -74,6 +74,10 @@ description ranks lower. Claude Desktop's chat ignores the instructions, so `get
 - Results: page long lists (limit, offset, total, how many left out), keep them well under 25k tokens (Claude Code warns at
   10k, saves text over 50,000 characters to a file), and let errors say what to do next.
 - `McpTool.AlwaysLoaded` (tools Claude Code keeps loaded instead of searching): 1-5, tested; each one costs every request.
+- The server speaks MCP 2025-11-25 (initialize, sessions) and 2026-07-28 (stateless, `McpServer.Modern.cs`) on one address,
+  chosen per request by the modern `_meta`, never from initialize. A new method answers on both paths; 2026 results carry
+  `resultType` and, for lists and reads, `ttlMs`/`cacheScope`. Long waits become MCP tasks only for apps that declare the
+  tasks extension on that request (`ToolArgs.AsTask`); everyone else gets the plain answer. `bridge.js` carries both.
 - Summaries (tested): at most 100 chars, one sentence ending in ".", no contractions, no snake_case names, no names of the
   plugins doing the work.
 
