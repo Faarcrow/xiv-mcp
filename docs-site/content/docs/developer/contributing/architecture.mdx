@@ -20,7 +20,7 @@ icon: Network
   H -. third-party .-> E["SideEffects<br/>and audit log"]`}
 />
 
-1. **`McpServer`** (`XivMcp/Mcp`) implements MCP's Streamable HTTP transport with JSON responses, directly on `HttpListener`, because Dalamud does not ship ASP.NET Core. It only listens on localhost, checks the bearer token, and refuses browser requests from other origins.
+1. **`McpServer`** (`XivMcp/Mcp`) implements MCP's Streamable HTTP transport with JSON responses, directly on `HttpListener`, because Dalamud does not ship ASP.NET Core. It only listens on localhost, checks the bearer token, and refuses browser requests from other origins. It speaks two protocol revisions on the same address and picks one per request: a request carrying the 2026-07-28 `_meta` (protocol version and client capabilities) is answered on its own (`McpServer.Modern.cs`, checks in `XivMcp.Core/Mcp/ModernProtocol.cs`); everything else uses 2025-11-25's `initialize` and sessions. It never decides from `initialize`, because some apps announce 2026 features there.
 2. **`ToolRegistry`** (`XivMcp.Core/Mcp`) holds every tool: the core ones, the maintained integrations and those third-party plugins register at runtime. It is thread-safe and raises `Changed` when tools come or go, which becomes `notifications/tools/list_changed` for the apps.
 3. **`ToolGate`** (`XivMcp.Core/Permissions`) decides each call from the tool's provider and the player's settings: *Allow*, *Ask* (an approval window in the game) or *Deny*.
 4. **The handler** runs. Game memory is only read on the framework thread; static data sheet lookups run on a background thread.
@@ -54,7 +54,15 @@ While XIV MCP drives game windows, it pauses YesAlready and TextAdvance by addin
 
 ## Caches as resources
 
-Each cache (see [Caches](/docs/user/caches)) is also an MCP **resource** (`xiv://cache/<id>`) that apps can subscribe to with `resources/subscribe`. Apps that open the event stream (`GET /mcp` with their `Mcp-Session-Id`) receive `notifications/resources/updated` when a cache changes.
+Each cache (see [Caches](/docs/user/caches)) is also an MCP **resource** (`xiv://cache/<id>`) that apps can subscribe to with `resources/subscribe`. Apps that open the event stream (`GET /mcp` with their `Mcp-Session-Id`) receive `notifications/resources/updated` when a cache changes. On 2026-07-28, apps ask for the same notifications with `subscriptions/listen`, one long request answered by an event stream.
+
+## 2026-07-28 extensions
+
+- **Tasks** (`io.modelcontextprotocol/tasks`): when an app declares it on a `wait_for_job` call, the call answers at once as a task, and the app polls `tasks/get` until the job stops (`McpServer.Tasks.cs`, `XivMcp.Core/Mcp/JobTasks.cs`). Claude Code then waits in the background and wakes the assistant when the job ends. Task records are saved, so a task still answers after a plugin reload. Cancelling a task ends the wait, not the job.
+- **Skills** (`io.modelcontextprotocol/skills`): the how-to skill built from the guide is served as `skill://xiv-mcp/SKILL.md` with its reference files (`XivMcp.Core/Guide/SkillCatalog.cs`).
+- Closing a request does not cancel the tool call it made, on either revision: `HttpListener` does not report the app hanging up, and a call that acts in the game is not stopped halfway.
+
+The stdio bridge (`XivMcp.Core/Connect/bridge.js`, used by the Claude Desktop extension) carries both revisions. For 2026-07-28 it adds the headers HTTP needs, passes answers on as they arrive, and keeps the app's `subscriptions/listen` streams open while the game or the plugin restarts.
 
 ## Where things live
 

@@ -30,6 +30,13 @@ Replace `<token>` with the token from `/xivmcp` → **Connect**. `MCP_TOOL_TIMEO
 
 If a tool fails with "The operation timed out." after about a minute, your entry has no timeout: it was added before XIV MCP 0.3.0.6, or by a project. Click **Update in Claude Code**, or add `"timeout": 1800000` to the `ffxiv` entry in `~/.claude.json`, and start a new session.
 
+## Long jobs and the how-to skill
+
+Claude Code 2.1.331 or later connects to XIV MCP on MCP's 2026-07-28 revision. Two things change there:
+
+- **Waiting for a job runs in the background.** When your assistant waits for a background job with `wait_for_job`, Claude Code moves the wait to its task list (`/tasks`) and you can keep talking. When the job ends, Claude picks the result up by itself.
+- **The how-to skill comes from XIV MCP.** It shows up as `/ffxiv:xiv-mcp` in `/skills`, and XIV MCP removes the copy it put in your `.claude\skills` folder, so it is not listed twice. Skills from MCP servers are in beta in Claude Code.
+
 ## Removing it
 
 See [Removing XIV MCP from an app](/docs/user/connect/removing#claude-code).
