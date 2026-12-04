@@ -26,9 +26,9 @@ internal static class XivMcpWindowTools
         yield return new McpTool
         {
             Name = "show_xivmcp_window",
-            Description = "Opens XIV MCP's own settings window in game (the one /xivmcp opens) on a tab, so the player can see something there: " +
-                          "a background job (tab 'jobs', with 'job' to open and scroll to it), a third-party plugin's permissions (tab " +
-                          "'third_party', with 'plugin'), the plugins XIV MCP drives and what each needs (tab 'plugins', for setting them up), the modules, the connection settings, the overlay settings or the info tab. Use 'close' to close the window. " +
+            Description = "Opens XIV MCP's settings window (/xivmcp) in game on a tab, to show the player a job, a plugin or a setting.\n" +
+                          "Tabs: 'jobs' (with 'job' to unfold and scroll to it), 'third_party' (with 'plugin': its permissions), 'plugins' (the " +
+                          "plugins XIV MCP drives and what each needs, for setting them up), modules, connect, overlay, info. 'close' closes it. " +
                           "It only shows the window; nothing in it is changed. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
@@ -70,10 +70,9 @@ internal static class XivMcpWindowTools
         yield return new McpTool
         {
             Name = "take_screenshot",
-            Description = "Takes a screenshot of the game, with plugin windows on it, and returns it as an image: the whole game window " +
-                          "(area 'game', the default), only XIV MCP's own window (area 'xivmcp', which must be open; see show_xivmcp_window), or " +
-                          "only the activity overlay (area 'overlay', shown while a tool call or job runs). " +
-                          "Use it to see what the player sees, or to check XIV MCP's window. The screen can show chat, tells and other players' " +
+            Description = "Takes a screenshot of the game screen, plugin windows included, and returns it as an image.\n" +
+                          "area: 'game' (the whole game window, default), 'xivmcp' (only XIV MCP's own window, which must be open) or 'overlay' " +
+                          "(only the activity overlay, shown while a tool call or job runs). The screen can show chat, tells and other players' " +
                           "names, so only describe what the player asked about. Large screenshots are scaled down to 'max_width' pixels across. " +
                           "Follows the 'Screen' setting in /xivmcp, which asks the player by default.",
             InputSchema = """
@@ -128,11 +127,11 @@ internal static class XivMcpWindowTools
         {
             Available = () => devEnabled?.Invoke() ?? false,
             Name = "capture_ui_events",
-            Description = "Development builds only: records what game windows send — callbacks with their values and component events, from " +
-                          "the player or any plugin — optionally only for some windows (addon names, e.g. [\"ColorantColoring\", \"ContextMenu\", " +
-                          "\"SelectYesno\"]). mode 'timed' (default) records for 'seconds' and returns it: ask the player to do the action by hand " +
-                          "meanwhile. mode 'start' starts recording and returns at once, 'stop' ends it and returns everything since (for watching " +
-                          "a job: start, run the job, stop; a recording left running stops itself after 10 minutes).",
+            Description = "Development builds only: records the callbacks (with values) and component events that game windows send.\n" +
+                          "From the player or any plugin; optionally only some windows (addon names, e.g. [\"ColorantColoring\", \"ContextMenu\", " +
+                          "\"SelectYesno\"]). mode 'timed' (default) records for 'seconds' and returns them: ask the player to do the action by " +
+                          "hand meanwhile. 'start' starts recording and returns at once, 'stop' ends it and returns everything since (to watch a " +
+                          "job: start, run the job, stop). A recording left running stops itself after 10 minutes.",
             InputSchema = """
                 {
                   "type": "object",
@@ -180,12 +179,12 @@ internal static class XivMcpWindowTools
         {
             Available = () => devEnabled?.Invoke() ?? false,
             Name = "press_xivmcp_control",
-            Description = "Development builds only: presses a control in XIV MCP's own window as if it were clicked, running the same code " +
-                          "as a click, to test the window. Without 'control', lists the controls that can be pressed right now. Ids: " +
-                          "'tab:<Connect|Modules|Third-party|Jobs|Overlay|Info>'; on the Jobs tab 'job:<id>:<pause|resume|retry|skip|cancel|fold|" +
-                          "show-earlier|hide-earlier>'; on the Overlay tab 'overlay:preview', 'overlay:reset-position', 'overlay:layout:<minimal|full>'; " +
-                          "on the overlay itself 'overlay:job:<id>:<pause|resume|retry|cancel|expand|open>'. Cancel asks for a second press within 4 seconds, " +
-                          "like a click. The approval window and the permission settings can't be pressed. Only controls on screen can be pressed.",
+            Description = "Development builds only: presses a control in XIV MCP's own window as if it were clicked, to test the window.\n" +
+                          "It runs the same code as a click. Without 'control' it lists the controls on screen now, by id: 'tab:<name>' (e.g. " +
+                          "'tab:Plugins'), 'job:<id>:<pause|resume|retry|skip|cancel|fold|show-earlier|hide-earlier>', 'overlay:preview', " +
+                          "'overlay:reset-position', 'overlay:layout:<minimal|full>', 'overlay:job:<id>:<pause|resume|retry|cancel|expand|open>'. " +
+                          "Cancel asks for a second press within 4 seconds, like a click. The approval window and the permission settings can't be " +
+                          "pressed. Only controls on screen can be pressed.",
             InputSchema = """
                 {
                   "type": "object",

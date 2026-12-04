@@ -46,16 +46,15 @@ internal static partial class FashionTools
     private static McpTool EditPlateTool(Configuration config, GlamourTracker glamour) => new()
     {
         Name = "edit_glamour_plate",
-        Description = "Puts looks from the glamour dresser or the armoire on a glamour plate, with dyes, saves it and applies it to the gear worn " +
-                      "now, as the plate editor at a glamour dresser does. Needs the player in an inn room (navigate_to inn first): XIV MCP walks " +
-                      "to the dresser and opens it. The plate's other slots are cleared, so applying it only changes the slots given. Which " +
-                      "plate: 'plate', else the one chosen in /xivmcp (Items & retainers), else the plate XIV MCP wrote before while it still " +
-                      "holds what XIV MCP put there, else the last empty one, counting down from 20. A plate in use is only overwritten after " +
-                      "the player approves in game, unless it is the one chosen in /xivmcp. Dyes come from the bags and are used up when the " +
-                      "plate is saved, like dyeing; a channel left out or given as \"\" keeps the color the look has. Applying puts each look " +
-                      "on the piece worn in that slot (since patch 7.4 any piece of the slot takes it, a weapon only one of its job), and the " +
-                      "look stays on that piece; when a worn piece shows another look, which it would lose, the player is asked first. " +
-                      "Requires 'Items & retainers' in /xivmcp.",
+        Description = "Puts glamour dresser or armoire looks, with dyes, on a glamour plate, saves it and applies it to the worn gear.\n" +
+                      "As the plate editor does, in an inn room: XIV MCP walks to the dresser and opens it. The plate's other slots are " +
+                      "cleared, so applying changes only the slots given. Which plate: 'plate', else the one chosen in /xivmcp (Items & " +
+                      "retainers), else the one XIV MCP wrote before while it still holds what it put there, else the last empty one, " +
+                      "counting down from 20. A plate in use is overwritten only after the player approves in game, unless it's the one " +
+                      "chosen in /xivmcp. Dyes come from the bags and are used up when the plate is saved; a channel left out or \"\" keeps " +
+                      "the look's color. Applying puts each look on the piece worn in that slot (since patch 7.4 any piece of the slot, a " +
+                      "weapon only one of its job), and it stays on that piece; if a worn piece would lose another look, the player is " +
+                      "asked first. Requires 'Items & retainers' in /xivmcp.",
         InputSchema = """
             {
               "type": "object",

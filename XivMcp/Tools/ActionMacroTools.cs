@@ -39,9 +39,10 @@ internal static class ActionMacroTools
         yield return new McpTool
         {
             Name = "get_job_actions",
-            Description = "The actions of a job (default: the current one), sorted by level: name, level, whether it is unlocked, type " +
-                          "(spell / weaponskill / ability), GCD or oGCD, cast and recast time, charges, range, description — and for the current job the " +
-                          "live cooldown remaining and charges available. Includes the base class's actions (e.g. GLA for PLD); role actions optional.",
+            Description = "Lists a job's actions (skills) by level: which are unlocked, GCD or oGCD, cast and recast times, charges, range.\n" +
+                          "Default: the current job, which also gets each action's live cooldown and charges left. Also the type (spell / " +
+                          "weaponskill / ability) and, optionally, the tooltip. Includes the base class's actions (e.g. GLA for PLD); role " +
+                          "actions optional.",
             InputSchema = """
                 {
                   "type": "object",
@@ -116,8 +117,8 @@ internal static class ActionMacroTools
         yield return new McpTool
         {
             Name = "get_hotbars",
-            Description = "What is on the character's hotbars (1-10) and cross hotbars (1-8): per slot the type (action, macro, item, emote, mount, " +
-                          "gear set, ...) and its name. Empty slots are omitted; empty bars are skipped.",
+            Description = "Shows what is on the character's hotbars (1-10) and cross hotbars (1-8): actions, macros, items, emotes, mounts.\n" +
+                          "Per slot its type and name; empty slots and bars are left out.",
             InputSchema = """
                 { "type": "object", "properties": { "include_cross_hotbars": { "type": "boolean", "description": "Include cross hotbars (default false)." } } }
                 """,
@@ -139,8 +140,8 @@ internal static class ActionMacroTools
         yield return new McpTool
         {
             Name = "get_macros",
-            Description = "The character's macros: individual (this character) and/or shared (all characters), 100 each. Per macro its number, " +
-                          "name, icon and lines. Empty macros are omitted unless include_empty=true.",
+            Description = "Lists the character's macros, individual and shared (100 each): number, name, icon and lines.\n" +
+                          "Shared macros are on every character. Empty macros are left out unless include_empty=true.",
             InputSchema = """
                 {
                   "type": "object",
@@ -177,10 +178,10 @@ internal static class ActionMacroTools
         yield return new McpTool
         {
             Name = "set_macro",
-            Description = $"Creates or edits a macro (like the in-game macro editor): name (max {MaxNameLength} characters), icon and up to {MacroLines} lines " +
-                          $"(max {MaxLineLength} characters each). Omitted fields keep their current value; giving 'lines' replaces all lines. " +
-                          "Returns the previous content, which is also backed up. Use dry_run to preview. Refuses while the in-game macro window is open " +
-                          "(it would overwrite the change). Requires 'UI editing' in /xivmcp.",
+            Description = "Creates or edits a macro, like the in-game macro editor: its name, icon and lines.\n" +
+                          $"Name up to {MaxNameLength} characters; up to {MacroLines} lines of up to {MaxLineLength} characters. Omitted fields keep " +
+                          "their value; 'lines' replaces all lines. Returns the previous content, also backed up. dry_run previews. Refused while " +
+                          "the in-game macro window is open (it would overwrite the change). Requires 'UI editing' in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -240,8 +241,8 @@ internal static class ActionMacroTools
         yield return new McpTool
         {
             Name = "clear_macro",
-            Description = "Empties a macro slot (name, icon and all lines), like deleting it in the macro editor. The previous content is returned and " +
-                          "backed up. Refuses while the in-game macro window is open. Requires 'UI editing' in /xivmcp.",
+            Description = "Deletes a macro, emptying its slot (name, icon and lines) like the in-game macro editor.\n" +
+                          "The previous content is returned and backed up. Refused while the macro window is open. Requires 'UI editing' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

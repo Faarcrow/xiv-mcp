@@ -39,15 +39,14 @@ internal static partial class MarketBoardTools
         yield return new McpTool
         {
             Name = "refresh_market_prices",
-            Description = "Reads items on the live market board, as opening each item there does, on your home world (default) or other worlds " +
-                          "of your region, and returns per world and item: the number of listings and units, the lowest NQ and HQ price, the " +
-                          "cheapest listings and the last sales. Use it to get current prices; Dalamud also uploads each read to Universalis (its " +
-                          "\"Anonymously upload market board data\" setting, on by default), so get_market_prices shows them afterwards. It walks " +
-                          "to a market board, and for other worlds travels there by World Visit (with Lifestream, else it asks the player) and " +
-                          "back to the world it started on. Slow by nature: a few seconds per item (the server refuses faster searches) and a " +
-                          "minute per world (the World Visit and the walk to its board), so the whole region takes long. A direct call only reads " +
-                          "up to 10 items on the world you are on; more, or other worlds, run as a job step (start_job). Other worlds also need " +
-                          "'Game & navigation'. Buys nothing. Requires 'Market & purchases' in /xivmcp.",
+            Description = "Reads current prices on the live market board, on your home world or other worlds of your region.\n" +
+                          "As opening each item there does. Per world and item: listings and units, the lowest NQ and HQ price, the " +
+                          "cheapest listings and the last sales. Dalamud also uploads each read to Universalis (its \"Anonymously upload " +
+                          "market board data\" setting, on by default), so get_market_prices shows them afterwards. Walks to a market " +
+                          "board; other worlds are reached by World Visit (Lifestream, else the player is asked), then back to the world it " +
+                          "started on. Slow: a few seconds per item (the server refuses faster searches) and about a minute per world. A " +
+                          "direct call reads at most 10 items on the world you are on; more, or other worlds, only as a job step. Other " +
+                          "worlds also need 'Game & navigation'. Buys nothing. Requires 'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -68,21 +67,19 @@ internal static partial class MarketBoardTools
         yield return new McpTool
         {
             Name = "buy_from_market_board",
-            Description = "Buys a list of items on the market board, on your home world or on any world of your region (World Visit), wherever " +
-                          "they cost least. Per item it takes the whole listings that get 'quantity' (or up to 'own') for the least gil in total, " +
-                          "tax included, pooling every world it visits (a 3-stack on one world and a 2-stack on another make 5); it never pays more " +
-                          "than 'max_unit_price' per item wanted, so it won't buy a big stack for a few. Prices of other worlds come from Universalis " +
-                          "('Online lookups'; without it, only the world you are on), the world you are on is read live. Another world is visited " +
-                          "only when it saves more than the player's gil amount over the whole list (/xivmcp, 1,000 by default), or has items " +
-                          "the trip would otherwise go without; other worlds also need 'Game & navigation'. The player picks in game " +
+            Description = "Buys items on the market board, on your world or wherever in your region they cost least (World Visit).\n" +
+                          "Per item it takes the whole listings that make 'quantity' (or up to 'own') for the least gil, tax included, " +
+                          "pooling the worlds it visits; never more than 'max_unit_price' per item wanted, so no big stack for a few. Other " +
+                          "worlds' prices come from Universalis ('Online lookups'; without it, only this world), this world's are read live. " +
+                          "Another world is visited only when it saves more than the player's gil amount over the whole list (/xivmcp, 1,000 " +
+                          "by default) or has items otherwise missing; other worlds also need 'Game & navigation'. The player picks in game " +
                           "between plans with fewer or more worlds (a standing gil 'approval' takes the best plan it covers); bags, gil " +
-                          "(less what the player keeps) and the approval are checked for the whole list before anything is bought. On each world it " +
-                          "reads the board, plans the rest again with what it finds and buys that world's share; a listing that is gone means a new " +
-                          "plan (a world not picked, or more gil, asks again). Ends on 'base_world' (home by default), where whatever is still " +
-                          "missing is bought if it is within the limits. Fails at the end if items are still missing, saying which (a job then " +
-                          "waits). A direct call whose plans visit other worlds is refused before buying: run it as a job step (start_job), or " +
-                          "pass this_world_only to buy only on the world you are on and hear what a trip would save. More than 10 items also run " +
-                          "as a job step. Requires 'Market & purchases' in /xivmcp.",
+                          "(less what the player keeps) and the approval are checked before anything is bought. Each world's board is read " +
+                          "and the rest planned again; a listing gone means a new plan (a world not picked, or more gil, asks again). Ends " +
+                          "on 'base_world' (home by default), buying what is still missing there within the limits. Fails at the end naming " +
+                          "what is still missing. A direct call is refused with more than 10 items (run it as a job step), or when its " +
+                          "plans visit other worlds (a job step, or this_world_only, which says what a trip would save). Requires 'Market & " +
+                          "purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

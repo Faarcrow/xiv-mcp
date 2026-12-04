@@ -23,22 +23,19 @@ internal static class CustomDeliveryTools
         yield return new McpTool
         {
             Name = "get_custom_deliveries",
-            Description = "This week's custom deliveries, from Satisfier: the deliveries left this week (for all clients together), and per " +
-                          "client whether you unlocked them, their rank and satisfaction, the deliveries left, and their three requests (to " +
-                          "craft, to gather, to fish) with the item, whether it carries the bonus, how many it still takes and how many you " +
-                          "carry. 'stillTakes' is the client's deliveries left this week, or fewer when the client ranks up first; it is not " +
-                          "the way to the next rank: a client below the top rank has 'satisfactionPerDelivery' (the same for all three " +
-                          "requests, bonus or not) and 'deliveriesToRankUp', which can be more than this week allows (a rank-up brings new " +
-                          "requests). Per request also its 'level' (the recipe's for the crafter Satisfier uses, the lowest gathering point " +
-                          "that has it for the gatherer, the fish's or its spot's for Fisher), that 'job' and its 'jobLevel', and 'levelOk': " +
-                          "the job can make it (a crafter starts recipes up to 5 levels above its own, a gatherer finds points up to 4 above " +
-                          "its own), or enough are in the bags at the collectability Satisfier counts. Crafting and gathering with levelOk " +
-                          "false are refused. Whether the items reach the collectability the client asks for depends on gear as much as on " +
-                          "level, so it is not judged. Fishing levels are only shown, never enforced: no " +
-                          "margin is known, so levelOk is null for fishing. The level fields are null when Satisfier's settings cannot be " +
-                          "read (then nothing is checked). The refusal counts what Satisfier makes: all the request still takes less what " +
-                          "is in the bags, whatever the scrip cap. Also which kinds can be " +
-                          "delivered automatically: crafting needs Artisan, gathering Gather & Chill, fishing WahTools.",
+            Description = "Shows this week's custom deliveries: deliveries left, and each client's rank, satisfaction and three requests.\n" +
+                          "From Satisfier. The deliveries left this week are shared by all clients. Per client: unlocked or not, deliveries left, " +
+                          "and the requests (craft, gather, fish) with the item, bonus, how many it still takes and how many you carry. " +
+                          "'stillTakes' is the client's deliveries left this week, or fewer when it ranks up first; it is not the way to the next " +
+                          "rank: below the top rank a client has 'satisfactionPerDelivery' (the same for all three requests, bonus or not) and " +
+                          "'deliveriesToRankUp', which can be more than this week allows (a rank-up brings new requests). " +
+                          "Per request also its 'level' (the recipe's for Satisfier's crafter, the lowest gathering point that has it, the fish's " +
+                          "or its spot's), that 'job', its 'jobLevel', and 'levelOk': the job can make it (a crafter starts recipes up to 5 levels " +
+                          "above its own, a gatherer finds points up to 4 above), or the bags already hold all the request still takes at the " +
+                          "collectability Satisfier counts, whatever the scrip cap. Crafting and gathering with levelOk false are refused. The " +
+                          "collectability reached depends on gear as much as level, so it is not judged. For fishing levelOk is null: levels are " +
+                          "only shown, no margin is known. The level fields are null when Satisfier's settings can't be read (nothing is checked " +
+                          "then). Also which kinds can be delivered: crafting needs Artisan, gathering Gather & Chill, fishing WahTools.",
             InputSchema = """{ "type": "object", "properties": {} }""",
             ReadOnly = true,
             Handler = async (_, ct) =>
@@ -51,17 +48,16 @@ internal static class CustomDeliveryTools
         yield return new McpTool
         {
             Name = "deliver_custom_delivery",
-            Description = "Delivers one client's request with Satisfier and waits until it is done. 'kind' craft: buys the ingredient from " +
-                          "the client's vendor, crafts with Artisan and turns in; gather: gathers with Gather & Chill and turns in; fish: turns " +
-                          "in the fish you carry (catch them first: do_custom_deliveries does both, or catch_fish). Without 'kind': the bonus " +
-                          "request, else crafting, else gathering (Miner or Botanist); fishing only when the player asks for it. Delivers only as many as fit under " +
-                          "the reward scrips' cap (get_custom_deliveries shows fitUnderScripCap), and refuses when none fit: spend the scrips " +
-                          "first. Satisfier crafts and gathers with the job its 'Job choice' setting picks, without looking at the request's " +
-                          "level: a crafting or gathering request that job cannot make (levelOk false in get_custom_deliveries) is refused " +
-                          "before anything is bought, and without 'kind' the next kind is chosen. With 'player_ranks_up' the client's rank-up " +
-                          "story is left to the player: the delivery that ranks the client up is handed in without Satisfier, and the tool " +
-                          "waits until the player is out of the story: run it as a job step (start_job, or do_custom_deliveries with the " +
-                          "same argument). The result's 'workarounds' names Satisfier's version and where XIV MCP stepped in for it. Requires 'Custom Deliveries' in /xivmcp.",
+            Description = "Delivers one client's custom delivery request with Satisfier (craft, gather or fish) and waits until it is turned in.\n" +
+                          "kind craft: buys the ingredient from the client's vendor, crafts with Artisan and turns in; gather: gathers with " +
+                          "Gather & Chill and turns in; fish: turns in the fish you carry (it catches none). Without 'kind': the bonus request, " +
+                          "else crafting, else gathering (Miner or Botanist); fishing only when the player asks for it. Delivers only as many as " +
+                          "fit under the reward scrips' cap (fitUnderScripCap in get_custom_deliveries), and refuses when none fit. Satisfier " +
+                          "crafts and gathers with the job its 'Job choice' setting picks, whatever the request's level: a crafting or gathering " +
+                          "request that job can't make (levelOk false) is refused before anything is bought, and without 'kind' the next kind is " +
+                          "chosen. With 'player_ranks_up' the delivery that ranks the client up is handed in without Satisfier and the tool waits " +
+                          "until the player is out of the rank-up story. The result's 'workarounds' names Satisfier's version and where XIV MCP " +
+                          "stepped in for it. Requires 'Custom Deliveries' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -81,20 +77,19 @@ internal static class CustomDeliveryTools
         yield return new McpTool
         {
             Name = "do_custom_deliveries",
-            Description = "Starts a background job for this week's custom deliveries: plans every client's remaining deliveries within the " +
-                          "weekly allowance (clients below their top rank first; clients whose 'The Customer Is " +
-                          "Always Right' achievements are done last; then clients with a bonus request, then those needing the most deliveries; per client the bonus request first, then " +
-                          "crafting as far as the scrip cap allows, gathering with Miner or Botanist for the rest; never fishing unless " +
-                          "asked for; only kinds a plugin can do; not crafting or gathering a request the job Satisfier picks cannot make: " +
-                          "'leftOutForLevel' names those the plan would otherwise have delivered), then " +
-                          "delivers them one client after another with deliver_custom_delivery. Fishing requests are caught first with " +
-                          "WahTools (fish_until, at the top collectability tier), only with kind 'fish'. Optional 'kind' for everyone and 'clients' to limit it. " +
-                          "The plan shows per run 'rankUpDelivery': which of its deliveries ranks the client up, if one does. With " +
-                          "'player_ranks_up' each client's rank-up story is left to the player (see deliver_custom_delivery), and the job's " +
-                          "deliveries stop at the first one, followed by a do_custom_deliveries step that plans the rest again, as the client " +
-                          "has new requests then. With player_ranks_up as a job step it puts its steps into that job right after itself " +
-                          "(the job's later steps stay) instead of starting another job. " +
-                          "Follow it with get_job. Requires 'Custom Deliveries' in /xivmcp; each step follows its own module.",
+            Description = "Does this week's custom deliveries in a background job: plans every client's, then delivers them one by one.\n" +
+                          "The plan stays within the weekly allowance: clients below their top rank first, clients whose 'The Customer Is Always " +
+                          "Right' achievements are done last, then those with a bonus request, then those needing the most deliveries. Per client " +
+                          "the bonus request first, then crafting as far as the scrip cap allows, gathering (Miner or Botanist) for the rest; " +
+                          "never fishing unless asked for; only kinds a plugin can do; no crafting or gathering request the job Satisfier picks " +
+                          "can't make ('leftOutForLevel' names those the plan would otherwise have delivered). Each delivery is a " +
+                          "deliver_custom_delivery step. Fishing requests (kind 'fish' only) are caught first with WahTools (fish_until, at the " +
+                          "top collectability tier). 'kind' applies to every client, 'clients' limits it. The plan shows per run its " +
+                          "'rankUpDelivery', if one of its deliveries ranks the client up. With 'player_ranks_up' each rank-up story is left to " +
+                          "the player (see deliver_custom_delivery): the deliveries stop at the first rank-up, followed by a do_custom_deliveries " +
+                          "step that plans the rest again (the client has new requests then). As a job step with player_ranks_up it puts its " +
+                          "steps into that job right after itself (the job's later steps stay) instead of starting another job. Watch it with " +
+                          "wait_for_job. Requires 'Custom Deliveries' in /xivmcp; each step follows its own module.",
             InputSchema = """
                 {
                   "type": "object",
@@ -187,7 +182,7 @@ internal static class CustomDeliveryTools
         yield return new McpTool
         {
             Name = "stop_custom_delivery",
-            Description = "Stops the custom delivery Satisfier is doing. Requires 'Custom Deliveries' in /xivmcp.",
+            Description = "Stops the custom delivery Satisfier is doing.\nRequires 'Custom Deliveries' in /xivmcp.",
             InputSchema = """{ "type": "object", "properties": {} }""",
             ReadOnly = false,
             Handler = (_, ct) => Game.Run(() =>

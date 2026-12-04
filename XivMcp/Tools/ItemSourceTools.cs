@@ -22,11 +22,12 @@ internal static class ItemSourceTools
         yield return new McpTool
         {
             Name = "get_item_sources",
-            Description = "Where an item can be obtained, from FFXIV Teamcraft's item data: crafted by (job, level, ingredients), gil vendors (NPC, zone, " +
-                          "map coordinates, price), currency exchanges (what they cost — tomestones, scrips, seals, other items), gathering nodes, " +
-                          "timed nodes, fishing, monster drops, duties, FATEs, retainer ventures, voyages, desynthesis, reduction, treasure coffers, quests " +
-                          "and more. include_wiki=true also returns the item's ffxiv.consolegameswiki.com entry (acquisition notes). The Teamcraft data " +
-                          "(~30 MB) is downloaded once and refreshed when Teamcraft updates it. Requires 'Online lookups' in /xivmcp.",
+            Description = "Shows where to get an item: crafting, vendors, exchanges, gathering, fishing, drops, duties, ventures, quests.\n" +
+                          "From FFXIV Teamcraft's item data: crafted by (job, level, ingredients), gil vendors (NPC, zone, map coordinates, " +
+                          "price), currency exchanges (cost in tomestones, scrips, seals or items), timed nodes, FATEs, voyages, " +
+                          "desynthesis, reduction, treasure coffers and more. include_wiki=true adds its ffxiv.consolegameswiki.com entry " +
+                          "(acquisition notes). The Teamcraft data (~30 MB) downloads once and refreshes when Teamcraft updates it. " +
+                          "Requires 'Online lookups' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

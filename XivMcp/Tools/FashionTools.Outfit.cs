@@ -48,14 +48,14 @@ internal static partial class FashionTools
     private static McpTool RestoreOutfitTool() => new()
     {
         Name = "restore_outfit",
-        Description = "Puts back an outfit worn earlier: each piece of 'outfit' into its slot, the very copy (quality, glamour and dyes) where " +
-                      "the player still has it, otherwise another copy, the weapon first so the class comes back too; a slot that was empty is " +
-                      "emptied. A piece worn in its slot that only lost its dye or glamour stays. Then, with 'held_before' (how many of each item " +
-                      "the armoury chest and the worn gear held), the copies the armoury chest holds beyond that go to the bags: pieces worn " +
-                      "in between that came from the bags, a retainer, the glamour dresser, the armoire or a purchase. complete_fashion_report " +
-                      "ends its jobs with it as a finally step, with the outfit worn when the job began. Only as a job step, and only with such a " +
-                      "snapshot: the weapon, and every worn item counted in 'held_before'. Fails, after doing what it can, when " +
-                      "a piece is nowhere to be found. Not in combat. Requires 'Items & retainers' in /xivmcp.",
+        Description = "Puts back the outfit worn when a job began, as that job's finally step; direct calls are refused.\n" +
+                      "Only with the job's snapshot (complete_fashion_report adds the step): the weapon, and every worn item counted in " +
+                      "'held_before'. Each piece of 'outfit' goes into its slot, the very copy (quality, glamour, dyes) where the player " +
+                      "still has it, else another copy, the weapon first so the class comes back too; a slot that was empty is emptied. A " +
+                      "piece in its slot that only lost its dye or glamour stays. With 'held_before' (how many of each item the armoury " +
+                      "chest and the worn gear held), the armoury chest's copies beyond that go to the bags: pieces worn in between from the " +
+                      "bags, a retainer, the glamour dresser, the armoire or a purchase. Fails, after doing what it can, when a piece is " +
+                      "nowhere to be found. Not in combat. Requires 'Items & retainers' in /xivmcp.",
         InputSchema = """
             {
               "type": "object",

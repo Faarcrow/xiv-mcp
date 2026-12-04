@@ -46,8 +46,8 @@ internal static class InteractionTools
         yield return new McpTool
         {
             Name = "list_windows",
-            Description = "Lists the game windows open_window can open (the main menu commands: Achievements, Armoury Chest, Character, " +
-                          "Chocobo Saddlebag, Currency, Mount Guide, Orchestrion List, Timers, ...), with whether each is unlocked and currently open.",
+            Description = "Lists the main menu windows open_window can open (Armoury Chest, Chocobo Saddlebag, Currency, Timers, ...).\n" +
+                          "Also Achievements, Character, Mount Guide, Titles and more, each with whether it is unlocked and open now.",
             Handler = (_, _) => Game.Run<object?>(() => Commands().Select(c => (object)new
             {
                 id = c.RowId,
@@ -60,9 +60,8 @@ internal static class InteractionTools
         yield return new McpTool
         {
             Name = "open_window",
-            Description = "Opens a game window like clicking it in the main menu, e.g. \"Achievements\" (needed once per session before achievement " +
-                          "progress can be read), \"Chocobo Saddlebag\", \"Armoury Chest\", \"Currency\", \"Timers\". Use list_windows for names. " +
-                          "Does nothing if the window is already open. Use close_window to close it again. Requires 'Game & navigation' in /xivmcp.",
+            Description = "Opens a game window like clicking it in the main menu: Chocobo Saddlebag, Armoury Chest, Currency, Timers, Titles...\n" +
+                          "Does nothing if the window is already open. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 { "type": "object", "properties": { "window": { "type": "string", "description": "Window name (or main command id) from list_windows." } }, "required": ["window"] }
                 """,
@@ -97,9 +96,9 @@ internal static class InteractionTools
         yield return new McpTool
         {
             Name = "close_window",
-            Description = "Closes a game window: a main menu window (see list_windows), or a window that interact_with_object reported in " +
-                          "openedWindows (e.g. FreeCompanyChest, SelectString). Closing a merchant's shop whose buyback holds items sold with sell_to_vendor " +
-                          "may ask the player first (see sell_to_vendor). Requires 'Game & navigation' in /xivmcp.",
+            Description = "Closes an open game window: a main menu window, the company chest, a shop, or a menu left open after talking.\n" +
+                          "Closing a merchant's shop whose buyback holds items sold with sell_to_vendor may ask the player in game first. " +
+                          "Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 { "type": "object", "properties": { "window": { "type": "string", "description": "Window name / main command id from list_windows, or a window name from openedWindows." } }, "required": ["window"] }
                 """,
@@ -144,12 +143,13 @@ internal static class InteractionTools
         yield return new McpTool
         {
             Name = "recover_game_state",
-            Description = "Gets the character free again when a conversation, menu, turn-in or shop window was left open, or the game still " +
-                          "holds the character in a conversation whose window vanished (interacting then fails with \"did not react\"). Clicks " +
-                          "through dialogue, answers No, leaves menus, closes those windows (only shown ones: acting on a hidden delivery window " +
-                          "crashed the game) and, as a last resort, presses Escape a few times. Never acts in combat, cutscenes or while loading. Job steps that fail or are stopped run this " +
-                          "on their own. A merchant's shop holding valuable items sold with sell_to_vendor in its buyback is only closed after the player approves it in game. " +
-                          "Returns what it did and whether the character is free. Requires 'Game & navigation' in /xivmcp.",
+            Description = "Frees a stuck character: closes a conversation, menu, shop or turn-in window left open that holds it in place.\n" +
+                          "Also when the game holds the character in a conversation whose window vanished (interacting fails with \"did not " +
+                          "react\"). Clicks through dialogue, answers No, leaves menus, closes shown windows (never hidden ones: a hidden delivery " +
+                          "window crashed the game) and, as a last resort, presses Escape a few times. Never acts in combat, cutscenes or while " +
+                          "loading. Failed or stopped job steps run it on their own. A shop whose buyback holds valuable items sold with " +
+                          "sell_to_vendor is only closed after the player approves in game. Returns what it did and whether the character is " +
+                          "free. Requires 'Game & navigation' in /xivmcp.",
             ReadOnly = false,
             Handler = async (args, ct) =>
             {
@@ -163,14 +163,12 @@ internal static class InteractionTools
         yield return new McpTool
         {
             Name = "interact_with_object",
-            Description = "Targets and interacts with a nearby object, exactly like clicking it: summoning bell, company chest, voyage control panel, " +
-                          "NPCs, aetherytes, ... Choose by name (nearest match) or gameObjectId from get_nearby_objects. The character does not move: " +
-                          $"the object must be within about {MaxInteractDistance} yalms. Summoning bell: retainer automation and dialogue-skipping plugins, " +
-                          "if running, are paused while XIV MCP uses the bell (so they don't start processing ventures) and resume when the bell is closed; " +
-                          "dialogue boxes the bell shows before the retainer list are advanced (summoningBell.dialogueAdvanced has their text). " +
-                          "name 'summoning_bell' picks the nearest summoning bell, whatever the client's language. When a summoning bell is already " +
-                          "open, nothing is clicked and the result says so (alreadyOpen). " +
-                          "Returns which windows opened. Requires 'Game & navigation' in /xivmcp.",
+            Description = "Talks to or uses a nearby NPC or object like clicking it: summoning bell, company chest, voyage control panel.\n" +
+                          "By name (nearest match; summoning_bell = the nearest bell in any client language) or gameObjectId from " +
+                          $"get_nearby_objects. The character doesn't move: the object must be within about {MaxInteractDistance} yalms. Returns " +
+                          "the windows that opened. Summoning bell: retainer automation and dialogue-skipping plugins are paused while XIV MCP " +
+                          "uses it (so they don't start on ventures) and resume when it closes; dialogue before the retainer list is advanced " +
+                          "(summoningBell.dialogueAdvanced has it); an already open bell isn't clicked (alreadyOpen). Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -268,11 +266,10 @@ internal static class InteractionTools
         yield return new McpTool
         {
             Name = "run_autoretainer",
-            Description = "Lets AutoRetainer handle the retainers: opens the summoning bell next to the character the way a player does, without " +
-                          "holding AutoRetainer back, so AutoRetainer collects and resends ventures (and does whatever else it is set up to do) " +
-                          "with its own settings. XIV MCP doesn't touch the retainers itself. Waits up to 'wait_seconds' for AutoRetainer to " +
-                          "finish and reports whether it is done (get_automation_status shows it later). Get to a bell first (navigate_to " +
-                          "summoning_bell). Refused while AutoRetainer is busy or in multi mode. Requires 'Game & navigation' in /xivmcp.",
+            Description = "Runs AutoRetainer at the summoning bell next to the character to collect and resend retainer ventures.\n" +
+                          "Opens the bell like a player without holding AutoRetainer back, so it does whatever it is set up to do with its own " +
+                          "settings; XIV MCP doesn't touch the retainers. Waits up to wait_seconds and reports whether AutoRetainer is done. " +
+                          "Needs a bell within reach; refused while AutoRetainer is busy or in multi mode. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 { "type": "object", "properties": { "wait_seconds": { "type": "integer", "minimum": 5, "maximum": 1800, "description": "How long to wait for AutoRetainer to finish (default 45; in a job, longer)." } } }
                 """,
@@ -366,9 +363,8 @@ internal static class InteractionTools
         yield return new McpTool
         {
             Name = "get_menu",
-            Description = "Shows the choice menu the game currently displays after an interaction (e.g. the voyage control panel's " +
-                          "\"Submersible management\" / \"Airship management\", or an NPC's options), the question of an open Yes/No " +
-                          "prompt, and whether a dialogue text box is waiting for a click.",
+            Description = "Shows the menu choices, Yes/No question or waiting dialogue the game displays after talking to an NPC or object.\n" +
+                          "Menu entries come with their index (e.g. the voyage control panel's \"Submersible management\"); also the open windows.",
             Handler = (_, _) => Game.RunLoggedIn<object?>(() => new
             {
                 menu = Shopping.ShopUi.MenuEntries(out _)?.Select((text, index) => new { index, text }).ToList(),
@@ -381,9 +377,8 @@ internal static class InteractionTools
         yield return new McpTool
         {
             Name = "select_menu_option",
-            Description = "Selects an entry of the currently open choice menu (see get_menu) by its text or index, like clicking it, " +
-                          "answers an open Yes/No prompt (option \"Yes\" or \"No\"), or advances a waiting dialogue text box " +
-                          "(advance_dialogue=true). Requires 'Game & navigation' in /xivmcp.",
+            Description = "Picks an option in an NPC's or object's menu, answers a Yes/No prompt, or advances waiting dialogue, like a click.\n" +
+                          "option \"Yes\" or \"No\" answers the prompt; advance_dialogue=true clicks the text box on. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -449,9 +444,9 @@ internal static class InteractionTools
         yield return new McpTool
         {
             Name = "load_game_data",
-            Description = "Asks the game to load data that is normally only sent after opening its window, without opening anything: " +
-                          "\"achievements\" (completed achievements) or \"titles\" (unlocked titles). Waits until the data arrived; the progress cache " +
-                          "then captures it. Requires 'Game & navigation' in /xivmcp.",
+            Description = "Loads the player's completed achievements or unlocked titles without opening their window, so they can be checked.\n" +
+                          "The game normally sends them only when the window opens. Waits until they arrived; the progress cache then keeps a " +
+                          "snapshot. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 { "type": "object", "properties": { "data": { "type": "string", "enum": ["achievements", "titles"] } }, "required": ["data"] }
                 """,
@@ -491,9 +486,8 @@ internal static class InteractionTools
         yield return new McpTool
         {
             Name = "get_automation_status",
-            Description = "Shows how XIV MCP cooperates with the automation plugins the player has installed (retainer automation, dialogue " +
-                          "skipping): which of them are loaded, whether they are busy, and what XIV MCP currently pauses. Plugins that aren't installed " +
-                          "aren't listed.",
+            Description = "Shows which of AutoRetainer, YesAlready, TextAdvance and FCCH are loaded or busy, and what XIV MCP pauses now.\n" +
+                          "Plugins that aren't installed aren't listed.",
             Handler = (_, _) => Game.Run<object?>(compat.Status),
         };
     }

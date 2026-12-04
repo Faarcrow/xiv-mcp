@@ -47,11 +47,11 @@ internal static class InventoryActionTools
         yield return new McpTool
         {
             Name = "sort_inventory",
-            Description = "Sorts inventory containers with the game's own /itemsort command (the same as typing it): sets the given sort conditions " +
-                          "and executes the sort. Categories: inventory (main bags), armoury (whole armory chest) or a single armory slot " +
-                          "(mh, oh, head, body, hands, legs, feet, neck, ears, wrists, rings, soul), saddlebag, rightsaddlebag (premium), retainer. " +
-                          "Saddlebag and retainer need their window open in game. Use category \"armoury_slots\" to sort every armory slot with the same conditions. " +
-                          "Conditions are applied in order (first = primary). Requires 'Items & retainers' in /xivmcp.",
+            Description = "Sorts the bags, armoury chest, saddlebag or a retainer's inventory with the game's /itemsort command.\n" +
+                          "Same as typing it, with the conditions given, applied in order (first = primary). Categories: inventory (main " +
+                          "bags), armoury (whole armoury chest) or one armoury slot (mh, oh, head, body, hands, legs, feet, neck, ears, " +
+                          "wrists, rings, soul), armoury_slots (every slot, same conditions), saddlebag, rightsaddlebag (premium), retainer. " +
+                          "Saddlebag and retainer need their window open in game. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -142,20 +142,18 @@ internal static class InventoryActionTools
         yield return new McpTool
         {
             Name = "move_items",
-            Description = "Moves items between slots and containers exactly like dragging them in the inventory window: rearrange bag slots, bags <-> armory chest, " +
-                          "bags <-> saddlebag, bags <-> retainer. Dropping onto an occupied slot swaps the items (or merges stacks of the same item). " +
-                          "Each move is sent separately, the plugin waits until the server confirmed it, then pauses before the next one (by default a random 500-800 ms, configurable in /xivmcp). " +
-                          "Give the source either as from_container+from_slot or as item_id (first matching stack, optionally limited to from_container); " +
-                          "omit to_slot to use the first empty slot of to_container. Container names come from get_inventory (Inventory1-4, ArmoryHead, ..., " +
-                          "SaddleBag1/2, PremiumSaddleBag1/2, RetainerPage1-7, FreeCompanyPage1-5, and for crystals Crystals, RetainerCrystals and " +
-                          "FreeCompanyCrystals). Saddlebag/retainer/company chest windows must be open; the chest's item tabs a move needs are selected " +
-                          "automatically (the game only sends a tab once it is selected). 'quantity' moves part of a stack: it is split off " +
-                          "first (needs an empty slot in the source container). Crystals move between crystal containers only, into the " +
-                          "slot of their kind; a slot holds at most 9,999, so only what fits moves (the result says how many). Part of a crystal " +
-                          "stack (a 'quantity', or what fits) moves between your crystals and a retainer's through the crystal's Entrust to " +
-                          "Retainer / Retrieve from Retainer menu; the company chest takes whole stacks. " +
-                          "Armory containers only accept matching gear. " +
-                          "Stops at the first failed move unless continue_on_error=true. Requires 'Items & retainers' in /xivmcp.",
+            Description = "Moves items between bag slots, armoury chest, saddlebag, retainer and FC chest, like dragging them in game.\n" +
+                          "Dropping onto an occupied slot swaps the items (or merges stacks of the same item). Moves go one at a time, each " +
+                          "confirmed by the server, with a pause between (default a random 500-800 ms, set in /xivmcp). Source: " +
+                          "from_container+from_slot, or item_id (first matching stack, optionally in from_container); without to_slot, the " +
+                          "first empty slot of to_container. Containers as get_inventory names them: Inventory1-4, ArmoryHead, ..., " +
+                          "SaddleBag1/2, PremiumSaddleBag1/2, RetainerPage1-7, FreeCompanyPage1-5, and Crystals, RetainerCrystals, " +
+                          "FreeCompanyCrystals. Saddlebag, retainer and FC chest windows must be open; the chest tabs a move needs are " +
+                          "selected automatically. 'quantity' splits the stack first (needs an empty slot in the source container). " +
+                          "Crystals go only between crystal containers, into their kind's slot, at most 9,999 per slot (the result says how " +
+                          "many moved); part of a stack goes to or from a retainer through Entrust/Retrieve, the FC chest takes whole " +
+                          "stacks. Armoury containers take only matching gear. Stops at the first failed move unless continue_on_error=true. " +
+                          "Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -233,10 +231,10 @@ internal static class InventoryActionTools
         yield return new McpTool
         {
             Name = "use_item",
-            Description = "Uses an item from the bags like from a hotbar or its context menu's Use: reads a recipe book, folklore tome or orchestrion " +
-                          "roll, uses a manual, food, potion or a mount/minion item. A Yes/No question the game asks about it is answered Yes. " +
-                          "Uses one at a time ('quantity' for several) and only counts it when one left the bags. Out of combat, not while crafting " +
-                          "or gathering. Requires 'Items & retainers' in /xivmcp.",
+            Description = "Uses an item from the bags: food, potion, manual, recipe book, folklore tome, orchestrion roll, mount or minion.\n" +
+                          "Like a hotbar or its context menu's Use. A Yes/No the game asks about it is answered Yes. Uses one at a time " +
+                          "('quantity' for several) and counts only what left the bags. Out of combat, not while crafting or gathering. " +
+                          "Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

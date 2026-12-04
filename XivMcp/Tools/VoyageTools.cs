@@ -31,12 +31,12 @@ internal static class VoyageTools
         yield return new McpTool
         {
             Name = "get_submersibles",
-            Description = "Free company submersibles (and airships) of the logged-in character: name, rank, EXP to next rank, parts and build code " +
-                          "(hull-stern-bow-bridge, e.g. SSUC), part condition in percent, surveillance/retrieval/speed/range/favor (base + bonus), current voyage route with " +
-                          "sector names, return time / time remaining / ready state, loot of the last voyage, and unlocked/explored sectors per sea. " +
-                          "The game only provides this data inside the FC workshop; the plugin snapshots it each time you are there, so the result " +
-                          "may be from an earlier visit — the 'cache' block gives its age, a stale flag and how to refresh it " +
-                          "(use wait_for_cache_refresh with cache=\"submersibles\" to wait for the next refresh). Voyage return times stay accurate regardless.",
+            Description = "Shows the FC submersibles and airships: voyage return times, routes, rank, parts, condition and last loot.\n" +
+                          "Per vessel: name, rank and EXP to the next, parts and build code (hull-stern-bow-bridge, e.g. SSUC), part " +
+                          "condition in percent, surveillance/retrieval/speed/range/favor (base + bonus), the route with sector names, " +
+                          "return time / time left / ready, the last voyage's loot, and unlocked/explored sectors per sea. The game sends " +
+                          "this only inside the FC workshop, so it is a snapshot from the last visit: the 'cache' block gives its age, a " +
+                          "stale flag and how to refresh it (cache \"submersibles\"). Return times stay accurate regardless.",
             InputSchema = """
                 {
                   "type": "object",

@@ -40,25 +40,20 @@ internal static partial class NavigationTools
         yield return new McpTool
         {
             Name = "navigate_to",
-            Description = "Gets the character to a destination. Every trip is a MappingTheRealm route when it is installed: it plans the way " +
-                          "across and inside zones (aetherytes, the aethernet, zone doors, lifts) and mounts and flies by its own settings. Going " +
-                          "into the inn room, a house, the apartment or the workshop uses Lifestream. Without them, XIV MCP shows the player the way " +
-                          "and waits: it puts the flag on the map and asks them to go there, or to enter the inn room or house. Tell the player " +
-                          "when that happens. Destinations: summoning_bell (a bell loaded nearby, else the current zone's without teleporting, else the nearest by travel cost; with " +
-                          "bell=preferred, or without MappingTheRealm, the bell location the player set in /xivmcp, falling back to the inn), company_chest (FC house, or its workshop if the chest stands there), workshop (FC workshop, the voyage " +
-                          "control panel), inn (stays put when already in an inn room), home, fc_house, apartment, object (by name in the current zone: a loaded one, else one the zone's " +
-                          "layout places, or its aetheryte or aethernet shards by place name, \"aetheryte\" or \"aethernet shard\"), npc (an NPC " +
-                          "anywhere in the world by name or id: placed by the game data, or found by MappingTheRealm; when several NPCs share an " +
-                          "unplaced name it refuses unless one is loaded nearby, and names their ids), place (map coordinates x/y as the in-game " +
-                          "map shows them, in 'zone' or the zone the player is in, to ground within 'radius', default 10 yalms; or a fishing spot " +
-                          "by 'name' or id, as find_fish names it, to the ground near it: fish_until fishes), flag (the map flag), zone (into " +
-                          "'zone', anywhere in it), or plot (a housing plot's placard: 'zone' is the district, Mist, The Lavender Beds, The Goblet, " +
-                          "Shirogane or Empyreum, with 'ward' 1-30 and 'plot' 1-60, 31-60 being the subdivision; on the player's world, so visit_world " +
-                          "first for another; needs MappingTheRealm). 'ward' also takes npc and object to that ward of a housing district. Waits until arrived and returns the steps taken; then use " +
-                          "interact_with_object. Fails with the reason (MappingTheRealm's, when its route fails) and the steps so far when it cannot " +
-                          "get there or times out (a job then waits). stop_navigation aborts. Teleports cost gil as usual; MappingTheRealm's never go below " +
-                          "the gil the player keeps in /xivmcp (Lifestream's trips into the inn room or a house do not check it). 'workarounds' names what XIV MCP did where MappingTheRealm falls short, when it did. Requires 'Game & " +
-                          "navigation' in /xivmcp.",
+            Description = "Travels to an NPC, summoning bell, inn, house, FC chest or workshop, map spot, zone or housing plot.\n" +
+                          "With MappingTheRealm every trip is its route (aetherytes, aethernet, zone doors, lifts, mount, flying); " +
+                          "Lifestream enters the inn room, a house, the apartment or the workshop. Without them XIV MCP flags the " +
+                          "map or asks in game and waits for the player. Destinations: summoning_bell (a bell loaded nearby, else this " +
+                          "zone's without teleporting, else the nearest by travel cost; bell=preferred, or no MappingTheRealm: the spot set " +
+                          "in /xivmcp, else the inn), company_chest (FC house, or the workshop if the chest stands there), workshop (voyage " +
+                          "control panel), inn (stays put in an inn room), home, fc_house, apartment, object (by name in this zone, also " +
+                          "unloaded ones its layout places, its aetherytes and aethernet shards), npc (anywhere, by name or id; when " +
+                          "several unplaced NPCs share the name, one must be loaded nearby), place (map x/y, or a fishing spot by " +
+                          "'name' or id), flag (the map flag), zone (anywhere in it), plot (a placard: 'zone' is the district, with 'ward' " +
+                          "and 'plot'; this world only; needs MappingTheRealm). 'ward' also takes npc and object to that ward. Returns on " +
+                          "arrival with the steps; a failure or timeout gives the reason (MappingTheRealm's for a failed route) and " +
+                          "the steps so far. Teleports cost gil; MappingTheRealm's never go below the gil the player keeps in /xivmcp " +
+                          "(Lifestream's entries don't check). Requires 'Game & navigation' in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -136,9 +131,9 @@ internal static partial class NavigationTools
         yield return new McpTool
         {
             Name = "get_navigation_status",
-            Description = "Whether travel (MappingTheRealm) and entering homes (Lifestream) are automatic or done by the player following XIV " +
-                          "MCP's directions, whether something is moving the character right now, and the phase of a running navigate_to (for " +
-                          "example \"waiting for you to walk to Summoning Bell\"). Only the navigation plugins the player has installed are listed.",
+            Description = "Shows whether travel is automatic (MappingTheRealm, Lifestream) or done by the player, and what a trip waits for.\n" +
+                          "Also whether something moves the character right now, the phase of a running navigate_to (e.g. \"waiting for " +
+                          "you to walk to Summoning Bell\") and the preferred bell location. Lists only the navigation plugins installed.",
             Handler = (_, _) => Game.Run<object?>(() =>
             {
                 // Plugins that aren't installed are left out, so the assistant doesn't learn about (and suggest) them.
@@ -161,7 +156,7 @@ internal static partial class NavigationTools
         yield return new McpTool
         {
             Name = "stop_navigation",
-            Description = "Stops a running navigate_to, and any walking or travel the navigation plugins are doing, immediately.",
+            Description = "Stops travel at once: a running navigate_to and any walking or flying the navigation plugins do.",
             ReadOnly = false,
             Handler = (_, _) =>
             {

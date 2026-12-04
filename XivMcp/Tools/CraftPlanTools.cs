@@ -31,13 +31,13 @@ internal static class CraftPlanTools
         yield return new McpTool
         {
             Name = "plan_craft",
-            Description = "Plans a crafting project without changing anything: resolves the full recipe tree, picks recipes your jobs can craft, " +
-                          "orders the crafts (intermediates first), nets materials against your bags and cached retainer inventories, and lists what " +
-                          "is still missing with where to get it (gathering, gil vendors, retainer ventures, and — with 'Online lookups' — exchanges, " +
-                          "drops and more). It simulates bag space through the whole project and splits it into batches when it would not fit. With a " +
-                          "crafting automation plugin installed it also shows, per recipe, the stats it will craft with (gearset + food + potion) and " +
-                          "whether a solver solution is already cached for exactly those stats. Recipes with an equipment item as an ingredient " +
-                          "are flagged per step (craftByHand): Artisan can't select equipment ingredients, so they must be crafted by hand.",
+            Description = "Plans crafting items without changing anything: recipe tree, craft order, missing materials and where to get them.\n" +
+                          "Picks recipes your jobs can craft, puts intermediates first, nets materials against your bags and cached " +
+                          "retainer inventories, and lists what is missing with sources (gathering, gil vendors, retainer ventures; with " +
+                          "'Online lookups' also exchanges, drops and more). Simulates bag space through the project and splits it into " +
+                          "batches when it wouldn't fit. With Artisan loaded it also shows per recipe the stats it will craft with (gear " +
+                          "set, food, potion) and whether a solver solution is cached for exactly those. Recipes with an equipment " +
+                          "ingredient are flagged craftByHand: Artisan can't select those, so they're crafted by hand.",
             InputSchema = $$"""{ "type": "object", "properties": { {{ItemsSchema}} }, "required": ["items"] }""",
             Handler = async (args, ct) =>
             {
@@ -51,14 +51,15 @@ internal static class CraftPlanTools
         yield return new McpTool
         {
             Name = "prepare_craft_plan",
-            Description = "Prepares a planned project (same arguments as plan_craft, plus the batch to prepare) in Artisan: creates an Artisan crafting " +
-                          "list with the crafts in the right order, switches those recipes to Artisan's Raphael solver and builds the Raphael solution " +
-                          "for each recipe ahead of time — with exactly the stats Artisan will craft with (the job's gearset + the recipe's food and " +
-                          "potion settings), so the craft starts with a cached optimal macro instead of solving (and possibly timing out) mid-list. " +
-                          "Solutions already cached are reused; calling again continues unfinished ones. Missing materials are reported, not obtained — " +
-                          "get them first (buy_item, gathering lists, assign_venture, retainer withdrawals), then crafting_control start_list. Recipes " +
-                          "that use an equipment item as an ingredient are marked \"craft by hand\" and warned about: Artisan can't select such " +
-                          "ingredients and its list stalls on them. Requires Artisan and 'Crafting & gathering'.",
+            Description = "Prepares a crafting plan in Artisan: writes the crafting list in order and builds Raphael solutions ahead of time.\n" +
+                          "Same arguments as plan_craft, plus the batch to prepare. Switches the list's recipes to Artisan's Raphael solver " +
+                          "and builds each solution with exactly the stats Artisan will craft with (the job's gear set, the recipe's food " +
+                          "and potion settings), so crafts start from a cached macro instead of solving (and maybe timing out) mid-list. " +
+                          "Cached solutions are reused; calling again continues unfinished ones. Missing materials are reported, not " +
+                          "obtained. Refuses, with the list written, when a solution wouldn't finish a craft or reach the lowest collectable " +
+                          "tier. Recipes with an equipment ingredient are marked \"craft by hand\": Artisan's list stalls on them. " +
+                          "run_crafting_list in a job crafts the list (crafting_control start_list doesn't follow it). Requires Artisan and " +
+                          "its module in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -77,7 +78,7 @@ internal static class CraftPlanTools
             Handler = async (args, ct) =>
             {
                 if (!config.AllowCraftingGathering)
-                    throw new ToolException("Crafting & gathering automation is disabled. Enable it in the XIV MCP settings window (/xivmcp) in game.");
+                    throw new ToolException("Crafting and gathering are denied. The player can allow the 'Artisan' or 'Gather & Chill' module in the XIV MCP settings window (/xivmcp) in game.");
                 var (targets, options) = await ParseArgs(args, retainers).ConfigureAwait(false);
                 var batchIndex = args.Int("batch", 1, 1, 50);
                 var useRaphael = args.Bool("raphael", true);
@@ -181,8 +182,8 @@ internal static class CraftPlanTools
                     warnings,
                     backup,
                     next = missing.Count > 0 || withdraw.Count > 0
-                        ? "Get the missing materials into your bags first (see plan_craft for sources), then crafting_control action=start_list list=" + listId
-                        : "Ready: crafting_control action=start_list list=" + listId,
+                        ? "Get the missing materials into your bags first (see plan_craft for sources), then start_job with a run_crafting_list step, list=" + listId
+                        : "Ready: start_job with a run_crafting_list step, list=" + listId + " (it follows the list, reports per recipe and resumes).",
                 };
             },
         };

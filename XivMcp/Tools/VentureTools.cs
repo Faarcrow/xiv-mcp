@@ -42,10 +42,10 @@ internal static class VentureTools
         yield return new McpTool
         {
             Name = "find_ventures",
-            Description = "Retainer ventures that bring an item (hunting for monster parts, mining, botany, fishing): the venture, required retainer " +
-                          "class and level, venture token cost, duration, quantity (and the gathering/perception or item level needed for bigger hauls, " +
-                          "when 'Online lookups' is on), plus which of your retainers can take it right now (class, level, current venture). " +
-                          "Without 'item': each retainer's current venture.",
+            Description = "Finds retainer ventures that bring an item, and which of your retainers can take one now.\n" +
+                          "Hunting (monster parts), mining, botany, fishing. Per venture: retainer class and level, venture token cost, " +
+                          "duration and quantity (with 'Online lookups' on, also the gathering/perception or item level for bigger hauls); per " +
+                          "retainer: class, level, current venture. Without 'item': each retainer's current venture.",
             InputSchema = """
                 { "type": "object", "properties": { "item": { "type": "string", "description": "Item name or id." } } }
                 """,
@@ -96,13 +96,13 @@ internal static class VentureTools
         yield return new McpTool
         {
             Name = "assign_venture",
-            Description = "Sends a retainer on a specific venture (by item it should bring, or venture id from find_ventures; venture_id 395 = quick " +
-                          "exploration), to the named retainer or — without retainer — a free one that can take it. The retainer list must be open (interact " +
-                          "with a summoning bell). A finished report is collected first (its items go to the retainer, as usual). Running ventures are " +
-                          "never interrupted: if all suitable retainers are busy it says so and suggests which venture to recall (quick ones first, then " +
-                          "the long 18-24 hour ones) — recalling is a separate step (recall_venture) that the player must approve in game. " +
-                          "Costs venture tokens like assigning by hand. A retainer automation plugin, if one is running, is paused meanwhile; its own " +
-                          "venture settings apply again the next time it processes this retainer. Requires 'Items & retainers' in /xivmcp.",
+            Description = "Sends a retainer on a venture, by the item it should bring or venture id (venture_id 395 = quick exploration).\n" +
+                          "To the named retainer, or else a free one that can take it. The retainer list must be open (at a summoning bell). A " +
+                          "finished report is collected first (its items go to the retainer, as usual). Running ventures are never interrupted: " +
+                          "when all suitable retainers are busy it says so and suggests which venture to recall (quick ones first, then the long " +
+                          "18-24 hour ones); recalling is recall_venture, which the player must approve in game. Costs venture tokens like " +
+                          "assigning by hand. A running retainer automation plugin is paused meanwhile; its own venture settings apply again the " +
+                          "next time it processes this retainer. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -166,10 +166,10 @@ internal static class VentureTools
     public static McpTool RecallTool(Configuration config, PluginCompat compat) => new()
     {
         Name = "recall_venture",
-        Description = "Recalls a retainer from a running venture (the game's \"Recall\" in the venture report), so it can take another one. The " +
-                      "venture's progress is lost. Never done on the assistant's own: every recall shows an approval popup in game and only " +
-                      "happens when the player clicks Approve. Prefer recalling quick ventures before long 18-24 hour ones (assign_venture " +
-                      "suggests an order). The retainer list must be open. Requires 'Retainer ventures' in /xivmcp.",
+        Description = "Recalls a retainer from a running venture early (the venture report's \"Recall\"), losing the venture's progress.\n" +
+                      "Then it can take another one. Never done on the assistant's own: every recall shows an approval popup in game and only " +
+                      "happens when the player clicks Approve. Prefer recalling quick ventures over long 18-24 hour ones. The retainer list must be " +
+                      "open. Requires 'Items & retainers' in /xivmcp.",
         InputSchema = """
             { "type": "object", "properties": { "retainer": { "type": "string", "description": "Retainer name." } }, "required": ["retainer"] }
             """,

@@ -34,9 +34,9 @@ internal static class OceanFishingTools
         yield return new McpTool
         {
             Name = "get_ocean_fishing_schedule",
-            Description = "The next ocean fishing voyages from Limsa Lominsa's ferry docks (boarding opens at every even UTC hour for 15 " +
-                          "minutes): when boarding opens, whether it is open now, and the route (Indigo, and Ruby once unlocked) with its three " +
-                          "stops and their time of day.",
+            Description = "Shows the next ocean fishing voyages from Limsa Lominsa: boarding times, routes and each stop's time of day.\n" +
+                          "Boarding opens every even UTC hour for 15 minutes; it says whether it is open now. Routes: Indigo, and Ruby once " +
+                          "unlocked, each with three stops.",
             InputSchema = """
                 {
                   "type": "object",
@@ -53,9 +53,9 @@ internal static class OceanFishingTools
         yield return new McpTool
         {
             Name = "get_ocean_fishing_status",
-            Description = "The ocean fishing voyage the player is on: the route, the stop (1-3) and its time of day, the seconds left at the " +
-                          "stop, whether a spectral current is on, the voyage missions and their progress, the fish caught with their points, " +
-                          "and the results once the voyage is over. Not on a boat: whether boarding is open and when the next voyage leaves.",
+            Description = "Shows the ocean fishing voyage you're on: route, stop, time left, spectral current, missions, fish and points.\n" +
+                          "The stop (1-3) with its time of day and seconds left, mission progress, the fish caught with their points, and the " +
+                          "results once the voyage is over. Not on a boat: whether boarding is open and when the next voyage leaves.",
             InputSchema = """{ "type": "object", "properties": {} }""",
             ReadOnly = true,
             Handler = (_, ct) => Game.Run(Status),
@@ -64,10 +64,10 @@ internal static class OceanFishingTools
         yield return new McpTool
         {
             Name = "board_ocean_fishing",
-            Description = "Boards the ocean fishing voyage that is boarding now (every even UTC hour, for 15 minutes): travels to Dryskthota " +
-                          "at Limsa Lominsa's ferry docks, registers, picks the route (Ruby only once unlocked), confirms and accepts the " +
-                          "duty. Returns once on the boat; the fishing is yours (go_ocean_fishing has WahTools fish). Needs ocean fishing " +
-                          "unlocked. Requires 'Fishing and hunting' in /xivmcp.",
+            Description = "Boards the ocean fishing boat boarding now at Limsa Lominsa's ferry docks; the fishing is left to the player.\n" +
+                          "Boarding opens every even UTC hour for 15 minutes. It travels to Dryskthota, registers, picks the route (Ruby only " +
+                          "once unlocked), confirms and accepts the duty, and returns once on the boat. Needs ocean fishing unlocked. " +
+                          "Requires 'Fishing and hunting' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -97,10 +97,10 @@ internal static class OceanFishingTools
         yield return new McpTool
         {
             Name = "go_ocean_fishing",
-            Description = "Starts a background job that has WahTools fish ocean voyages until a target: a number of voyages, a points total, " +
-                          "or a fish (with 'max_voyages' as a cap); without a target, one voyage. WahTools switches to Fisher, restocks the " +
-                          "ocean baits, waits for each boarding window (every 2 hours), boards, fishes every stop and leaves the boat; XIV MCP " +
-                          "counts the voyages, points and fish. Follow it with get_job. Requires 'Fishing and hunting' in /xivmcp.",
+            Description = "Goes ocean fishing in a background job: WahTools fishes voyages until a number of voyages, points or a fish.\n" +
+                          "Without a target, one voyage; 'max_voyages' caps a fish or points target. WahTools switches to Fisher, restocks " +
+                          "ocean baits, waits for each boarding window (every 2 hours), boards, fishes every stop and leaves the boat; XIV " +
+                          "MCP counts the voyages, points and fish. Watch it with wait_for_job. Requires 'Fishing and hunting' in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -125,9 +125,10 @@ internal static class OceanFishingTools
         yield return new McpTool
         {
             Name = "fish_ocean_voyages",
-            Description = "Has WahTools fish ocean voyages one after another until a target (a step of go_ocean_fishing's job; it can take many " +
-                          "hours): WahTools waits for each boarding window, boards, fishes and leaves the boat; XIV MCP records each voyage's " +
-                          "points and fish, and has WahTools stop once the target is reached. Requires 'Fishing and hunting' in /xivmcp.",
+            Description = "Has WahTools fish ocean voyages one after another until a target, as go_ocean_fishing's job step.\n" +
+                          "It can take many hours: WahTools waits for each boarding window, boards, fishes and leaves the boat; XIV MCP " +
+                          "records each voyage's points and fish and has WahTools stop once the target is reached. Requires 'Fishing and " +
+                          "hunting' in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",

@@ -36,11 +36,12 @@ internal static class DyeTools
         yield return new McpTool
         {
             Name = "dye_item",
-            Description = "Dyes a piece of gear the player has (equipped, in the bags or the armoury chest) with a color, like the Dye entry of " +
-                          "its context menu, or the piece worn in a 'slot' (head, body, hands, legs, feet, ears, neck, wrists, ring; a glamoured piece's " +
-                          "glamour takes the color): 'dye' is the color's name as the game calls it, in the client's language or in English (e.g. \"Soot Black\", \"Snow White\", \"Metallic Silver\"), " +
-                          "'channel' 1 or 2 for gear with two dye channels. Uses one dye item from the bags: for most colors \"Standard Spectrum " +
-                          "Dye\" (the result names it); fails if it is missing. Out of combat only. Requires 'Items & retainers' in /xivmcp.",
+            Description = "Dyes a piece of gear a color with a dye from the bags, like the Dye entry of its context menu.\n" +
+                          "Gear equipped, in the bags or the armoury chest, or the piece worn in a 'slot' (head, body, hands, legs, feet, " +
+                          "ears, neck, wrists, ring); a glamoured piece's glamour takes the color. 'dye' is the color's name as the game " +
+                          "calls it, in the client's language or English (e.g. \"Soot Black\", \"Snow White\", \"Metallic Silver\"); " +
+                          "'channel' 1 or 2 for gear with two dye channels. Uses one dye item: for most colors \"Standard Spectrum Dye\" " +
+                          "(the result names it); fails if it is missing. Out of combat only. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

@@ -34,10 +34,10 @@ internal static class RetainerTools
         yield return new McpTool
         {
             Name = "get_retainer_inventories",
-            Description = "Inventories of the character's retainers — items, equipped gear, crystals and market listings (with prices) — from the retainer cache. " +
-                          "The game only sends a retainer's inventory while that retainer is open, so every retainer has its own snapshot age; " +
-                          "each result carries a 'cache' block (age, stale flag, how to refresh). Filter by retainer name and/or item name. " +
-                          "Use wait_for_cache_refresh(cache=\"retainers\") to wait for the user to open a retainer.",
+            Description = "Shows what your retainers hold: items, gear, crystals and market listings with prices, from the retainer cache.\n" +
+                          "The game sends a retainer's inventory only while that retainer is open, so each retainer has its own snapshot " +
+                          "age; each result's 'cache' block gives the age, a stale flag and how to refresh. Filter by retainer and/or item " +
+                          "name.",
             InputSchema = """
                 {
                   "type": "object",
@@ -84,9 +84,10 @@ internal static class RetainerTools
         yield return new McpTool
         {
             Name = "open_retainer",
-            Description = "Opens a retainer's inventory at the summoning bell (selects it in the retainer list, clicks through the greeting and chooses " +
-                          "\"Entrust or withdraw items\"). The retainer list must already be open (interact with a summoning bell), or another retainer — " +
-                          "which is closed first. Opening refreshes that retainer's cached inventory. Requires 'Items & retainers' in /xivmcp.",
+            Description = "Opens a retainer's inventory at a summoning bell, from the retainer list.\n" +
+                          "Selects it, clicks through the greeting and chooses \"Entrust or withdraw items\". The retainer list must be open, " +
+                          "or another retainer (closed first). Opening refreshes that retainer's cached inventory. Requires 'Items & " +
+                          "retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -119,10 +120,11 @@ internal static class RetainerTools
         yield return new McpTool
         {
             Name = "close_retainer",
-            Description = "Closes the currently open retainer (inventory window, then \"Quit\" in the retainer menu) and returns to the retainer list. " +
-                          "With close_list=true the retainer list is closed as well, ending the summoning bell session (a paused retainer automation " +
-                          "plugin resumes then). A retainer that sold items to a vendor for you (sell_to_vendor) can buy them back only until it is " +
-                          "dismissed: the player is asked in game first, and if they decline, the retainer stays open. Requires 'Items & retainers' in /xivmcp.",
+            Description = "Closes the open retainer, back to the retainer list; close_list=true also leaves the summoning bell.\n" +
+                          "Closes the inventory window, then \"Quit\" in the retainer menu. Leaving the bell resumes a paused retainer " +
+                          "automation plugin. A retainer that sold items to a vendor for you (sell_to_vendor) can buy them back only until " +
+                          "it is dismissed: the player is asked in game first, and if they decline, the retainer stays open. Requires " +
+                          "'Items & retainers' in /xivmcp.",
             InputSchema = """
                 { "type": "object", "properties": { "close_list": { "type": "boolean", "description": "Also close the retainer list / leave the bell (default false)." } } }
                 """,
@@ -146,11 +148,11 @@ internal static class RetainerTools
         yield return new McpTool
         {
             Name = "transfer_retainer_items",
-            Description = "Moves whole item stacks between retainers, or between a retainer and the player's bags, at a summoning bell. " +
-                          "Each transfer is { item_id, from, to, stacks?, hq? } where from/to is a retainer name or \"player\". " +
-                          "Retainer-to-retainer goes through the player's bags (the game has no direct transfer): open source retainer → withdraw " +
-                          "→ close → open target retainer → entrust. Needs enough free bag slots for the stacks in flight and the retainer list open " +
-                          "at a summoning bell. Every move is confirmed by the server before the next one. Requires 'Items & retainers' in /xivmcp.",
+            Description = "Moves whole item stacks between retainers, or between a retainer and your bags, at a summoning bell.\n" +
+                          "Each transfer is { item_id, from, to, stacks?, hq? }; from/to is a retainer name or \"player\". Retainer to " +
+                          "retainer goes through the bags (the game has no direct transfer), so it needs free bag slots for the stacks in " +
+                          "flight. The retainer list must be open. Each move is confirmed by the server before the next. Requires 'Items & " +
+                          "retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -213,11 +215,12 @@ internal static class RetainerTools
         yield return new McpTool
         {
             Name = "refresh_retainer_inventories",
-            Description = "Refreshes the cached inventories of the character's retainers by opening each retainer's inventory once at a summoning bell " +
-                          "(the game only sends a retainer's inventory when it is opened — automation plugins usually don't). Opens the nearest bell " +
-                          "itself if the retainer list isn't open (stand within ~8 yalms). Only opens and closes windows, never moves items. " +
-                          "Choose retainers by name, or only those whose snapshot is older than older_than_hours. Retainer automation and " +
-                          "dialogue-skipping plugins, if running, are paused while it runs. Requires 'Game & navigation' in /xivmcp.",
+            Description = "Refreshes the cached retainer inventories by opening each retainer once at a summoning bell.\n" +
+                          "The game only sends a retainer's inventory when it is opened (automation plugins usually don't open it). Opens the " +
+                          "nearest bell itself if the retainer list isn't open (stand within ~8 yalms). Only opens and closes windows, never " +
+                          "moves items. Pick retainers by name, or those whose snapshot is older than older_than_hours. Retainer automation " +
+                          "and dialogue-skipping plugins are paused while it runs. Requires 'Items & retainers' and 'Game & navigation' in " +
+                          "/xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

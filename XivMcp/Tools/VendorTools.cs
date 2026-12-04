@@ -61,20 +61,19 @@ internal static class VendorTools
         yield return new McpTool
         {
             Name = "sell_to_vendor",
-            Description = "Sells items from the bags and the armoury chest for gil, as their context menu does: 'Sell' while a " +
-                          "merchant's shop is open (talk to a merchant, open its shop), or 'Have Retainer Sell Items' while a retainer's " +
-                          "inventory is open at a summoning bell (open_retainer), which saves walking to a merchant. Whole stacks, smallest " +
-                          "first: all of an item, at most 'quantity', or all but 'keep'. Vendors pay little (often 1 to 10 gil each), so " +
-                          "check the market board first (get_market_prices). Items a vendor does not buy, and items a gear set uses (every " +
-                          "copy), are reported and left alone. The game does not sell from the saddlebag: copies there are reported with how " +
-                          "to move them to the bags, which at a shop means closing it first (the game does not open the saddlebag then). " +
-                          "Untradable items " +
-                          "are only sold after the player approves them in game (one question for all of them in the call); declined ones " +
-                          "are left alone. A stack the player moved or changed meanwhile is left alone and reported under 'skipped'. Sold items can be bought back: from a merchant's buyback tab until the shop is closed, or from " +
-                          "the retainer's \"Item buyback\" until it is dismissed. Before XIV MCP itself closes that shop or dismisses that " +
-                          "retainer, the player is asked in game when what was sold there is worth more than their limit on the market " +
-                          "board (default 15,000 gil) or its value is unknown; if they decline, it stays open and the closing tool fails. " +
-                          "Requires 'Market & purchases' in /xivmcp.",
+            Description = "Sells items from the bags or armoury chest for gil to an NPC merchant, or through a retainer at a bell.\n" +
+                          "As the item's context menu does: 'Sell' while a merchant's shop is open, or 'Have Retainer Sell Items' while a " +
+                          "retainer's inventory is open at a summoning bell (open_retainer), which saves walking to a merchant. Whole " +
+                          "stacks, smallest first: all of an item, at most 'quantity', or all but 'keep'. Vendors pay little (often 1 to 10 " +
+                          "gil each). Items a vendor doesn't buy, and items a gear set uses (every copy), are reported and left alone. The " +
+                          "game doesn't sell from the saddlebag: copies there are reported with how to move them to the bags (at a shop, " +
+                          "close it first: the saddlebag won't open then). Untradable items are sold only after the player approves them in " +
+                          "game (one question per call); declined ones stay. A stack moved or changed meanwhile is left alone and reported " +
+                          "under 'skipped'. Sold items can be bought back from a merchant's buyback tab until the shop closes, or the " +
+                          "retainer's \"Item buyback\" until it is dismissed. Before XIV MCP closes that shop or dismisses that retainer, " +
+                          "the player is asked in game when what was sold there is worth more than their market board limit (default " +
+                          "15,000 gil) or its value is unknown; if they decline, it stays open and the closing tool fails. Requires " +
+                          "'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

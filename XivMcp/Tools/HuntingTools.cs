@@ -21,11 +21,11 @@ internal static class HuntingTools
     public static McpTool FarmMonsterDropsTool(Configuration config) => new()
     {
         Name = "farm_monster_drops",
-        Description = "Kills monsters until the bags hold 'quantity' of an item they drop: Teamcraft's drop data names the monster ('monster' " +
-                      "picks one when several drop it), and WahTools' Hunter travels to where it lives and kills it, at most 'max_kills' " +
-                      "times, fighting with the job and combat plugin set in WahTools. Stops the hunt once enough are in the bags and the " +
-                      "fight going on then is over. Fails " +
-                      "with WahTools' reason when the hunt ends short, and at the timeout. Meant as a job step. Requires 'Online lookups'.",
+        Description = "Kills monsters with WahTools until the bags hold 'quantity' of an item they drop (a job step).\n" +
+                      "Teamcraft's drops name the monster ('monster' picks one of several); WahTools' Hunter travels there and " +
+                      "kills it, at most 'max_kills' times, with the job and combat plugin set in WahTools. Stops once enough are in " +
+                      "the bags and the current fight is over. Fails with WahTools' reason when the hunt ends short, and at the " +
+                      "timeout. Requires 'Online lookups' and the 'Fishing and hunting' module in /xivmcp.",
         InputSchema = """
             {
               "type": "object",

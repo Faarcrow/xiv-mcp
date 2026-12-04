@@ -37,21 +37,19 @@ internal static partial class QuestionableTools
         yield return new McpTool
         {
             Name = "get_questing_status",
-            Description = "What Questionable is doing: whether it runs, the task it is on and the ones queued after it, its current quest, its priority list, the next main scenario quest, " +
-                          "the allied society (beast tribe) allowances left today, and the reputation with each allied society.",
+            Description = "Shows what Questionable is doing: running or not, its task and queued tasks, current quest and priority list.\n" +
+                          "Also why it last stopped, the next main scenario quest, allied society (beast tribe) allowances left today and " +
+                          "reputation with each society.",
             Handler = (_, _) => Game.RunLoggedIn<object?>(Status),
         };
 
         yield return new McpTool
         {
             Name = "find_quests",
-            Description = "Finds quests by what the game data says of them, to hand to complete_quest: text in the name, the kind as the journal " +
-                          "sorts them (main_scenario, chronicles, sidequests, allied_society, class_job, other), the expansion, the area or the " +
-                          "giver's zone, the level, the character's state (not_complete, accepted, complete, or available: Questionable says it " +
-                          "can be accepted now), what it unlocks (any; duty, action, emote, general_action, class_job, other; or text in the " +
-                          "unlock's name, such as a duty's), what it rewards (gil, or text in an item's name), and whether Questionable has a " +
-                          "path for it (has_path). Every filter given has to match. Each quest comes with its id, kind, expansion, level, " +
-                          "area, giver, state, unlocks and rewards.",
+            Description = "Finds quests by name, kind, expansion, zone, level, state, or what they unlock or reward, e.g. a duty or an emote.\n" +
+                          "Kind as the journal sorts them; state: not_complete, accepted, complete, or available (Questionable says it can be " +
+                          "accepted now); has_path: whether Questionable has a path for it. Every filter given has to match. Each quest comes " +
+                          "with its id, kind, expansion, level, area, giver, state, unlocks and rewards.",
             InputSchema = """
                 {
                   "type": "object",
@@ -77,18 +75,16 @@ internal static partial class QuestionableTools
         yield return new McpTool
         {
             Name = "complete_quest",
-            Description = "Starts a background job that completes quests with Questionable: one, or a list in the player's order, each with " +
-                          "the quests it needs first in front of it: XIV MCP works out the chains from the game data, leaves out what is " +
-                          "complete, checks that Questionable has a path for each quest, and lets Questionable do them in order (accepting, " +
-                          "walking, talking, fighting with its combat module); quests from one giver that are ready together are accepted in " +
-                          "one visit. Returns the plan: the quests in order (watched or not, accepted or ready, the reason Questionable gives " +
-                          "for one it cannot accept yet, quests it has no path for), the quests that share a giver, duties, level warnings. " +
-                          "With dry_run only the plan. Stops when the quests are complete. Follow it with get_job; stop_questing or " +
-                          "cancel_job stops it (after a fight). Questionable's own priority list is put back afterwards. When Questionable " +
-                          "reaches a step it leaves to the player (a duty it cannot run, a quest battle, something by hand), the job fails and " +
-                          "names the step; when the player stops Questionable, the job is paused; when Questionable stops on its own, the job " +
-                          "fails with Questionable's reason. With 'watch', the story of the quests named or of those kinds is left to the " +
-                          "player (see do_quests). find_quests finds quests by kind, zone, level, state or what they unlock.",
+            Description = "Completes quests with Questionable in a background job, along with every earlier quest each one needs.\n" +
+                          "One quest, or a list in the player's order. XIV MCP works out the chains from the game data, leaves out what is " +
+                          "complete, checks that Questionable has a path for each, and lets Questionable do them in order (accepting, walking, " +
+                          "talking, fighting with its combat module); quests from one giver that are ready together are accepted in one visit. " +
+                          "Returns the plan: quests in order (watched or not, accepted or ready, Questionable's reason for one it can't accept " +
+                          "yet, those without a path), quests sharing a giver, duties, level warnings. dry_run: only the plan. Questionable's " +
+                          "own priority list is put back afterwards. The job fails, naming the step, where Questionable leaves a step to the " +
+                          "player (a duty it can't run, a quest battle, something by hand), or with Questionable's reason when it stops on its " +
+                          "own. It pauses when the player stops Questionable; stop_questing pauses it too (after a fight). 'watch': the talk, " +
+                          "cutscenes and choices of those quests or kinds are left to the player. Watch it with wait_for_job.",
             InputSchema = """
                 {
                   "type": "object",
@@ -108,17 +104,15 @@ internal static partial class QuestionableTools
         yield return new McpTool
         {
             Name = "do_tribe_dailies",
-            Description = "Starts a background job that does today's allied society (beast tribe) quests with Questionable's Do dailies, for " +
-                          "one or several societies: the unlock, rank-up and story quests that are open first (a rank-up reached on the way " +
-                          "too), then the day's dailies, each society's accepted in one visit and handed in together, the allowances spread " +
-                          "over the societies in the order given. Returns Do dailies' own preview: the story quests, the dailies it would " +
-                          "take, the ones it will not accept and why, and societies it leaves out. A society that offers a choice between " +
-                          "story quests that shut each other out (such as the Qitari stelae) gets it from the player first. With " +
-                          "dry_run only the preview. Follow the job with get_job; stop_questing or cancel_job stops it (after a fight), and " +
-                          "when the player stops Questionable the job is paused; resume_job carries on. Its result adds up every run: the " +
-                          "quests done, the ones left and why, and each society's reputation before and after. When the daily reset (15:00 " +
-                          "UTC) comes during the job, the society quests already accepted are finished, no new ones are taken, and the job " +
-                          "ends. Needs Questionable 16 or newer.",
+            Description = "Does today's allied society (beast tribe) daily quests with Questionable's Do dailies, in a background job.\n" +
+                          "For one or several societies: open unlock, rank-up and story quests first (also a rank-up reached on the way), then " +
+                          "the day's dailies, each society's accepted in one visit and handed in together, allowances spread over the societies " +
+                          "in the order given. Returns Do dailies' preview: story quests, the dailies it would take, those it won't accept and " +
+                          "why, societies it leaves out; dry_run: only the preview. A choice between story quests that shut each other out " +
+                          "(such as the Qitari stelae) is the player's. The job pauses when the player stops Questionable; stop_questing pauses " +
+                          "it too (after a fight). The result adds up every run: quests done, those left and why, each society's reputation " +
+                          "before and after. If the daily reset (15:00 UTC) comes during the job, quests already accepted are finished, no new " +
+                          "ones taken, and the job ends. Needs Questionable 16 or newer. Watch it with wait_for_job.",
             InputSchema = """
                 {
                   "type": "object",
@@ -137,21 +131,20 @@ internal static partial class QuestionableTools
         yield return new McpTool
         {
             Name = "do_quests",
-            Description = "Does quests with Questionable until they are done: with 'quests' (or 'quest'), those quests in order, each with the quests it needs first; with " +
-                          "'tribes' (or 'tribe'), the day's allied society quests with Questionable's Do dailies (see do_tribe_dailies). A quest counts as completed only when " +
-                          "the game's quest state shows it turned in (out of the journal, completed) on two checks in a row. Looks again after each quest. Gives " +
-                          "Questionable the quests as its priority list (its own list is put back afterwards), has it accept several quests that " +
-                          "are ready at once before doing them, and stops it when done, after a fight; on the last quest it turns on Questionable's " +
-                          "stop-after-this-quest, so Questionable stops as that quest is done instead of going on to a quest of its own. Pauses " +
-                          "the job when the player stops Questionable. Fails when Questionable stops on its own (with its reason), waits for the " +
-                          "player (a duty, a quest battle, a step by hand) or turns to another quest; when the character stands still for 2 " +
-                          "minutes, the job's log says so and names Questionable's task. Where Questionable falls short (a step already done, a " +
-                          "window left open) it steps in; the result's 'workarounds' names Questionable's version and the workarounds used. With " +
-                          "'watch', Questionable runs on a watched quest with XIV MCP's own settings profile (written from the player's active " +
-                          "one, removed after the job; the player's own settings and profiles are not changed), so its talk, cutscenes and dialogue " +
-                          "choices are the player's; the time the player spends in such a story does not count towards the timeout. A choice " +
-                          "between story quests that shut each other out is always the player's: XIV MCP takes them to each giver in turn. Needs " +
-                          "Questionable 16 or newer. Meant as a job step; complete_quest and do_tribe_dailies start it.",
+            Description = "Does quests or the day's allied society quests with Questionable until done, as a job step.\n" +
+                          "complete_quest and do_tribe_dailies start it. 'quests': those in order, each after the quests it needs; 'tribes': " +
+                          "the day's allied society quests via Questionable's Do dailies. A quest counts as completed only when the game shows " +
+                          "it turned in on two checks in a row; it plans again after each. Gives Questionable the quests " +
+                          "as its priority list (its own is put back afterwards), has it accept quests that are ready together first, and stops " +
+                          "it when done, after a fight; on the last quest it sets Questionable's stop-after-this-quest, so it doesn't go on to a " +
+                          "quest of its own. Pauses when the player stops Questionable. Fails when Questionable stops on its own (with its " +
+                          "reason), waits for the player (a duty, a quest battle, a step by hand) or turns to another quest; standing still for " +
+                          "2 minutes is logged with Questionable's task. It steps in where Questionable falls short (a step already done, a " +
+                          "window left open); the result's 'workarounds' lists those with Questionable's version. 'watch': a " +
+                          "watched quest runs on XIV MCP's own Questionable settings profile (copied from the player's active one, removed " +
+                          "after; theirs are untouched), so its talk, cutscenes and choices are the player's, and that time doesn't count toward " +
+                          "the timeout. A choice between story quests that shut each other out is the player's: XIV MCP takes them to each " +
+                          "giver in turn. Needs Questionable 16 or newer.",
             InputSchema = """
                 {
                   "type": "object",
@@ -200,9 +193,9 @@ internal static partial class QuestionableTools
         yield return new McpTool
         {
             Name = "start_main_scenario",
-            Description = "Starts Questionable on the main scenario: it does the next main scenario quest and carries on with the ones after " +
-                          "it (and the quests on its priority list first) until it is stopped with stop_questing, or until it cannot go on " +
-                          "(a duty, a level it does not have). To stop at a certain main scenario quest, use complete_quest with that quest.",
+            Description = "Starts Questionable on the main story (MSQ): the next main scenario quest and the ones after it, with no end set.\n" +
+                          "Quests on its priority list go first. Runs until stop_questing, or until it can't go on (a duty, a level it lacks). " +
+                          "No job; to stop at a certain main scenario quest, use complete_quest with it.",
             ReadOnly = false,
             Handler = async (_, ct) =>
             {
@@ -224,8 +217,8 @@ internal static partial class QuestionableTools
         yield return new McpTool
         {
             Name = "stop_questing",
-            Description = "Stops Questionable, but never mid-fight: it keeps fighting until the character is out of combat, then stops. A " +
-                          "running complete_quest or do_tribe_dailies job is paused (resume_job carries on).",
+            Description = "Stops Questionable questing, but never mid-fight: it finishes the fight first.\n" +
+                          "A running complete_quest or do_tribe_dailies job is paused. Allowed while a job step runs.",
             ReadOnly = false,
             Handler = async (_, ct) =>
             {

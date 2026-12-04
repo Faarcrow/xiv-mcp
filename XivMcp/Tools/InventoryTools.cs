@@ -43,10 +43,10 @@ internal static class InventoryTools
         yield return new McpTool
         {
             Name = "get_inventory",
-            Description = "Lists the items in one or more inventory containers of the logged-in character (default: the four main bags), " +
-                          "with item names, quantities, HQ/collectable flags, spiritbond, condition, materia and dyes. Also reports free bag slots. " +
-                          "Saddlebag requires the saddlebag to have been opened once this session; retainer containers only reflect the retainer that was last opened. " +
-                          ContainerHelp,
+            Description = "Lists the items in the character's bags or other inventory containers, with the free bag slots.\n" +
+                          "Default: the four main bags. Per item its name, quantity, HQ/collectable flags; include_details adds spiritbond, " +
+                          "condition, materia and dyes. The saddlebag needs to have been opened once this session; retainer containers only " +
+                          "show the retainer opened last. " + ContainerHelp,
             InputSchema = """
                 {
                   "type": "object",
@@ -82,9 +82,9 @@ internal static class InventoryTools
         yield return new McpTool
         {
             Name = "search_inventory",
-            Description = "Finds items by (partial) name or item id across the character's containers — by default bags, equipped gear, armory chest, " +
-                          "currency (gil, ventures, tomestones), crystals, key items and saddlebag (live) plus every retainer (from the retainer cache, each with its snapshot age) — " +
-                          "and reports where each stack is and the total count. " + ContainerHelp,
+            Description = "Finds an item by name or id in the bags, gear, armoury, saddlebag, FC chest and retainers: where and how many.\n" +
+                          "Also currency (gil, ventures, tomestones), crystals and key items. Saddlebag and FC chest are live when loaded, else " +
+                          "their last snapshot; retainers come from their cache. Snapshot hits give their age. " + ContainerHelp,
             InputSchema = """
                 {
                   "type": "object",
@@ -201,8 +201,8 @@ internal static class InventoryTools
         yield return new McpTool
         {
             Name = "get_equipment",
-            Description = "The gear currently equipped by the logged-in character, per slot, with item level, equip level, materia, dyes, glamour and " +
-                          "spiritbond/condition, plus the average item level.",
+            Description = "Shows the gear the character is wearing, per slot, with item level, materia, dyes, glamour and average item level.\n" +
+                          "Also each piece's equip level and spiritbond/condition.",
             Handler = (_, _) => Game.RunLoggedIn<object?>(() =>
             {
                 var items = Svc.Inventory.GetInventoryItems(GameInventoryType.EquippedItems).ToArray();
@@ -230,9 +230,9 @@ internal static class InventoryTools
         yield return new McpTool
         {
             Name = "get_currencies",
-            Description = "All currencies of the logged-in character: gil, MGP, Wolf Marks, Allied Seals, Grand Company seals (with cap), " +
-                          "every allagan tomestone type, the weekly tomestone cap progress, retainer gil, scrips and other special currencies " +
-                          "(live amount, right after a turn-in or purchase, with their cap), plus the raw contents of the currency container.",
+            Description = "Shows the character's currencies: gil, tomestones, scrips, seals, MGP, Wolf Marks and others, with their caps.\n" +
+                          "Grand Company seals (with cap), every allagan tomestone and the weekly cap progress, Allied Seals, retainer gil, scrips " +
+                          "and other special currencies (live, right after a turn-in or purchase), plus the raw currency container.",
             Handler = (_, _) => Game.RunLoggedIn<object?>(() =>
             {
                 unsafe

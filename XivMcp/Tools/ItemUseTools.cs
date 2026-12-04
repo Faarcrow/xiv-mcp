@@ -20,16 +20,16 @@ internal static class ItemUseTools
         yield return new McpTool
         {
             Name = "get_item_uses",
-            Description = "What an item can be used for, from the game's own data (works without a character logged in, except that " +
-                          "which scrip an exchange takes is only known once a character has logged in this session): exchanges that take it as payment (tomestone, " +
-                          "scrip, seal and irregular tomestone shops, item-for-item trades), the Grand Company seal exchange, recipes it is an " +
-                          "ingredient of, Free Company workshop projects, collectable turn-ins, crafting leves, custom deliveries, Skybuilders' " +
-                          "deliveries, Grand Company supply and provisioning missions, aquariums and quest hand-ins (read from the quests' scripts: " +
-                          "best effort). With 'Online lookups' also what it desynthesizes or reduces into (FFXIV Teamcraft's data). Also the " +
-                          "item's facts: vendor price, tradable, market board, desynthesis, reduction, discardable, and for an unlock item whether " +
-                          "it is learned. Uses are grouped by kind, each with its total; 'more' counts what a later page (offset) holds. " +
-                          "'notChecked' lists what the answer did not look at: no uses here does not mean the item is useless. Use before " +
-                          "suggesting to discard, sell or desynthesize something. Kinds: " + string.Join(", ", ItemUsePages.AllNames) + ".",
+            Description = "Shows what an item is for (exchanges, recipes, turn-ins, quests) and if it can be sold, traded or discarded.\n" +
+                          "From the game's own data, also logged out (except which scrip an exchange takes, known once a character logged " +
+                          "in this session): exchanges that take it as payment (tomestone, scrip, seal and irregular tomestone shops, " +
+                          "item-for-item trades), the Grand Company seal exchange, recipes it goes into, Free Company workshop projects, " +
+                          "collectable turn-ins, crafting leves, custom deliveries, Skybuilders' deliveries, Grand Company supply and " +
+                          "provisioning missions, aquariums and quest hand-ins (read from quest scripts: best effort). With 'Online lookups' " +
+                          "also what it desynthesizes or reduces into (Teamcraft). Also its facts: vendor price, tradable, market board, " +
+                          "desynthesis, reduction, discardable, and for an unlock item whether it is learned. Uses are grouped by kind with " +
+                          "totals; 'more' counts what a later page (offset) holds. 'notChecked' lists what wasn't looked at: no uses here " +
+                          "doesn't mean useless. Kinds: " + string.Join(", ", ItemUsePages.AllNames) + ".",
             InputSchema = """
                 {
                   "type": "object",

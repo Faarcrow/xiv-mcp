@@ -26,11 +26,9 @@ internal static class SaucyTools
         yield return new McpTool
         {
             Name = "list_triad_npcs",
-            Description = "Lists Triple Triad opponents (NPCs): where they stand (zone and map coordinates), their rules, match fee in MGP, the " +
-                          "cards they can give with which ones the player has, whether the player has beaten them, and whether they can be " +
-                          "challenged: some need an unlock quest first, some only play at certain Eorzea hours. Filter by name, zone, only " +
-                          "opponents with cards still missing, or only those available now. Use the name (or id) with play_triple_triad, " +
-                          "farm_triad_cards or build_triad_deck.",
+            Description = "Lists Triple Triad NPC opponents: where they stand, rules, MGP fee, the cards they give and which the player has.\n" +
+                          "Also whether the player beat them and whether they can be challenged (some need an unlock quest, some play only " +
+                          "at certain Eorzea hours). Filter by name, zone, opponents with missing cards, or those available now.",
             InputSchema = """
                 {
                   "type": "object",
@@ -81,10 +79,9 @@ internal static class SaucyTools
         yield return new McpTool
         {
             Name = "list_triad_cards",
-            Description = "Lists Triple Triad cards: stars, type, the numbers on each side, whether the player has the card (or has it in their bags " +
-                          "waiting to be registered), and which opponents give it. Filter by owned / missing, part of a name, or an opponent; " +
-                          "source=npc keeps only cards an opponent gives, with a summary of how many are missing from how many opponents and " +
-                          "where. To collect those, use farm_triad_cards without an npc.",
+            Description = "Lists Triple Triad cards: stars, type, side numbers, whether the player owns each, and which NPCs drop it.\n" +
+                          "A card waiting in the bags to be registered shows as inBags. Filter by owned / missing, name or opponent; " +
+                          "source=npc keeps only cards opponents give, with a summary of how many are missing, from how many opponents and where.",
             InputSchema = """
                 {
                   "type": "object",
@@ -148,7 +145,8 @@ internal static class SaucyTools
         yield return new McpTool
         {
             Name = "get_triad_decks",
-            Description = "The player's five saved Triple Triad decks: name and cards (with stars and sides). Saucy's optimized deck (build_triad_deck) is deck 5.",
+            Description = "Shows the player's five saved Triple Triad decks: name and cards with stars and sides.\n" +
+                          "build_triad_deck saves into deck 5.",
             Handler = async (_, _) =>
             {
                 var db = await Task.Run(TriadData.Get).ConfigureAwait(false);
@@ -167,9 +165,9 @@ internal static class SaucyTools
         yield return new McpTool
         {
             Name = "set_triad_deck",
-            Description = "Saves five Triple Triad cards as one of the player's decks (1-5), replacing what is there, optionally with a name. " +
-                          "The deck must follow the game's rules: 5 different cards the player has, at most one 5-star card and at most two of " +
-                          "4-star or more. Cards by name or id (see list_triad_cards with filter owned).",
+            Description = "Saves five Triple Triad cards as one of the player's decks (1-5), replacing it, optionally renamed.\n" +
+                          "The game's rules apply: 5 different cards the player has, at most one 5-star card and at most two of 4 stars or more. " +
+                          "Cards by name or id.",
             InputSchema = """
                 {
                   "type": "object",
@@ -210,9 +208,9 @@ internal static class SaucyTools
         yield return new McpTool
         {
             Name = "build_triad_deck",
-            Description = "Builds the best deck against a Triple Triad opponent with Saucy's deck optimizer and saves it as deck 5 (named after " +
-                          "the opponent). XIV MCP goes to the opponent and targets them, which starts the optimizer; it simulates many matches " +
-                          "with the player's cards and the opponent's rules, for up to 'timeout_minutes'. Takes a while; best as a job step.",
+            Description = "Builds the best Triple Triad deck against an NPC opponent with Saucy's optimizer and saves it as deck 5.\n" +
+                          "XIV MCP goes to the opponent and targets them, which starts the optimizer; it simulates matches with the player's " +
+                          "cards and the opponent's rules for up to timeout_minutes and names the deck after them. Takes minutes: best as a job step.",
             InputSchema = """
                 {
                   "type": "object",
@@ -263,11 +261,10 @@ internal static class SaucyTools
         yield return new McpTool
         {
             Name = "play_triple_triad",
-            Description = "Plays Triple Triad against an opponent with Saucy: XIV MCP goes to the NPC (with MappingTheRealm, or " +
-                          "showing the way) and starts the match; Saucy picks the deck, plays and rematches. Stops after 'matches' " +
-                          "matches, or 'until' a card drops ('any_card'), the player has a given 'card', or all of the opponent's cards. A card in " +
-                          "the bags waiting to be registered counts as had. Long-running: start it as a job step (farm_triad_cards does that). " +
-                          "Match fees cost MGP.",
+            Description = "Plays Triple Triad matches against an NPC with Saucy, for a number of matches or until a card drops.\n" +
+                          "XIV MCP goes to the NPC (with MappingTheRealm, or showing the way) and starts the match; Saucy picks the deck, plays " +
+                          "and rematches. Stops after 'matches' matches, or 'until' any card drops, the player has 'card', or all the opponent's " +
+                          "cards. A card in the bags waiting to be registered counts as had. Long-running: run it as a job step. Match fees cost MGP.",
             InputSchema = """
                 {
                   "type": "object",
@@ -289,13 +286,12 @@ internal static class SaucyTools
         yield return new McpTool
         {
             Name = "farm_triad_cards",
-            Description = "Starts a background job that collects Triple Triad cards with Saucy. With 'npc': keeps playing that opponent until the " +
-                          "player has a given 'card', or all of the opponent's cards. Without 'npc': collects every missing card opponents give, " +
-                          "going from opponent to opponent (the current zone first, then zone by zone, nearest next), optionally only in one " +
-                          "'zone' and for at most 'max_npcs' opponents. Opponents locked behind a quest are left out; with skip_unavailable " +
-                          "(default true) also those outside their hours right now. Each step goes to the opponent, plays (Saucy rematches " +
-                          "until every card still missing from that opponent has dropped) and checks the cards when Saucy stops. Follow it with get_job; skip a step or cancel with update_job / " +
-                          "cancel_job. Dropped cards arrive in the bags and still need to be registered (used) to join the collection.",
+            Description = "Farms missing Triple Triad cards from NPCs with Saucy in a background job: one opponent, or all in turn.\n" +
+                          "With 'npc': plays that opponent until the player has 'card', or all their cards. Without: collects every missing card " +
+                          "opponents give, opponent to opponent (current zone first, then zone by zone, nearest next), optionally in one 'zone' " +
+                          "and for at most 'max_npcs'. Opponents locked behind a quest are left out; with skip_unavailable (default true) also " +
+                          "those outside their hours now. Each step plays one opponent until every card still missing from them dropped. " +
+                          "Dropped cards land in the bags and join the collection only once used (registered). Watch it with wait_for_job.",
             InputSchema = """
                 {
                   "type": "object",
@@ -331,7 +327,7 @@ internal static class SaucyTools
                 return new
                 {
                     started = JobManager.Describe(job), npc = npc.Name, npc.Zone,
-                    missing = missing.Select(c => db.Cards[c].Name).ToList(), poll = $"get_job id={job.Id}",
+                    missing = missing.Select(c => db.Cards[c].Name).ToList(), next = $"wait_for_job id={job.Id}",
                 };
             },
         };
@@ -339,8 +335,8 @@ internal static class SaucyTools
         yield return new McpTool
         {
             Name = "get_saucy_stats",
-            Description = "Saucy's Triple Triad statistics: matches played, won, lost and drawn with Saucy, MGP won, cards dropped (with names), and " +
-                          "whether Saucy is playing right now.",
+            Description = "Shows Saucy's Triple Triad stats: matches played, won, lost and drawn, MGP won and cards dropped.\n" +
+                          "Also whether Saucy is playing or building a deck now.",
             Handler = async (_, _) =>
             {
                 var db = await Task.Run(TriadData.Get).ConfigureAwait(false);
@@ -359,8 +355,8 @@ internal static class SaucyTools
         yield return new McpTool
         {
             Name = "stop_saucy",
-            Description = "Stops Saucy's Triple Triad automation and the travel it started (\"/saucy stop\"). A running play_triple_triad job step " +
-                          "ends with what was played so far; cancel_job stops the job itself.",
+            Description = "Stops Saucy playing Triple Triad and the travel it started (\"/saucy stop\").\n" +
+                          "Refused while a job step runs: pausing or cancelling the job stops Saucy instead.",
             ReadOnly = false,
             Handler = async (_, _) =>
             {
@@ -372,8 +368,8 @@ internal static class SaucyTools
         yield return new McpTool
         {
             Name = "play_mini_cactpot",
-            Description = "Plays today's Mini Cactpot tickets (up to 3 a day, 10 MGP each) at the Gold Saucer: XIV MCP goes to the Mini Cactpot " +
-                          "Broker and talks to them once per ticket; Saucy scratches the best spots. Ends when no ticket is left today.",
+            Description = "Plays today's Mini Cactpot tickets at the Gold Saucer (up to 3 a day, 10 MGP each); Saucy picks the best spots.\n" +
+                          "XIV MCP goes to the Mini Cactpot Broker and talks to them once per ticket. Ends when no ticket is left today.",
             InputSchema = """
                 {
                   "type": "object",
@@ -420,11 +416,12 @@ internal static class SaucyTools
         yield return new McpTool
         {
             Name = "play_jumbo_cactpot",
-            Description = "The weekly Jumbo Cactpot at the Gold Saucer, done by Saucy: XIV MCP goes to the Jumbo Cactpot Cashier and talks to them; " +
-                          "Saucy collects last week's prizes, walks to the Jumbo Cactpot Broker (with vnavmesh) and buys this week's tickets " +
-                          "(up to 3 a week: 100, 150 and 200 MGP) with the 'numbers' (four digits each) or random ones. Without vnavmesh Saucy stops after the " +
-                          "cashier; then talk to the broker yourself. Right before talking to the cashier it uses a Gold Saucer VIP Card (more MGP from " +
-                          "the prizes) unless its bonus is already active, if the setting in /xivmcp says so (on by default) or 'use_vip_card' is true.",
+            Description = "Plays the weekly Jumbo Cactpot at the Gold Saucer with Saucy: collects last week's prizes, buys new tickets.\n" +
+                          "XIV MCP goes to the Jumbo Cactpot Cashier and talks to them; Saucy collects the prizes, walks to the Jumbo Cactpot " +
+                          "Broker (with vnavmesh) and buys up to 3 tickets a week (100, 150 and 200 MGP) with the 'numbers' (four digits each) or " +
+                          "random ones. Without vnavmesh Saucy stops after the cashier and the player talks to the broker. Right before the " +
+                          "cashier it uses a Gold Saucer VIP Card (more MGP from prizes) unless its bonus is active, per use_vip_card, else " +
+                          "the /xivmcp setting (on by default).",
             InputSchema = """
                 {
                   "type": "object",
@@ -687,7 +684,7 @@ internal static class SaucyTools
             route = route.Select(s => new { npc = s.Name, s.Zone, cards = s.Missing.Select(c => db.Cards[c].Name).ToList() }).ToList(),
             skipped = skipped.Count > 0 ? skipped : null,
             notInThisJob = left > 0 ? $"{left} more missing card(s) from opponents beyond max_npcs; start another job once this one is done." : null,
-            poll = $"get_job id={job.Id}",
+            next = $"wait_for_job id={job.Id}",
         };
     }
 

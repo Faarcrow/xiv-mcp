@@ -17,7 +17,7 @@ internal static class WorldTools
         yield return new McpTool
         {
             Name = "get_party",
-            Description = "Members of the current party (or alliance): name, world, job, level, HP/MP, zone, position, distance and status effects, plus who the leader is.",
+            Description = "Shows the party or alliance members: name, world, job, level, HP/MP, zone, position, distance, statuses, leader.",
             Handler = (_, _) => Game.RunLoggedIn<object?>(() => new
             {
                 size = Svc.Party.Length,
@@ -45,7 +45,7 @@ internal static class WorldTools
         yield return new McpTool
         {
             Name = "get_targets",
-            Description = "The logged-in character's current target, focus target, soft target, mouse-over target and the target's target, with HP, cast bar and status effects.",
+            Description = "Shows the character's current, focus, soft, mouse-over and previous targets, with HP, cast bar and status effects.",
             Handler = (_, _) => Game.RunLoggedIn<object?>(() =>
             {
                 var t = Svc.Targets;
@@ -63,8 +63,8 @@ internal static class WorldTools
         yield return new McpTool
         {
             Name = "get_nearby_objects",
-            Description = "Lists game objects around the character (players, NPCs, enemies, treasure, gathering points, aetherytes, event objects, ...) " +
-                          "sorted by distance. Filter by kind, name and maximum distance.",
+            Description = "Lists objects near the character, nearest first: players, NPCs, enemies, treasure, gathering points, aetherytes...\n" +
+                          "Also event objects. Filter by kind, name and maximum distance.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -109,7 +109,7 @@ internal static class WorldTools
         yield return new McpTool
         {
             Name = "get_fates",
-            Description = "Active FATEs in the current zone with name, level, state, progress, remaining time, bonus flag, position and distance.",
+            Description = "Lists active FATEs in the current zone: name, level, state, progress, time left, bonus, position and distance.",
             Handler = (_, _) => Game.RunLoggedIn<object?>(() =>
                 Svc.Fates.Where(f => f is not null).Select(f => new
                 {
@@ -133,7 +133,7 @@ internal static class WorldTools
         yield return new McpTool
         {
             Name = "get_aetherytes",
-            Description = "Aetherytes the character has attuned to (the teleport list) with zone, teleport gil cost, favourite flags and housing info.",
+            Description = "Lists the aetherytes the character is attuned to (teleport list): zone, teleport gil cost, favourites, housing.",
             Handler = (_, _) => Game.RunLoggedIn<object?>(() =>
                 Svc.Aetherytes.Select(a => new
                 {
@@ -149,7 +149,7 @@ internal static class WorldTools
         yield return new McpTool
         {
             Name = "get_companions",
-            Description = "The character's chocobo companion, pet (summoner/scholar pet) and battle buddies (trusts / duty support), with HP.",
+            Description = "Shows the character's chocobo companion, pet (summoner/scholar) and battle buddies (Trust, duty support), with HP.",
             Handler = (_, _) => Game.RunLoggedIn<object?>(() =>
             {
                 var b = Svc.Buddies;
@@ -170,9 +170,9 @@ internal static class WorldTools
         yield return new McpTool
         {
             Name = "get_retainers",
-            Description = "The character's retainers: name, class/job, level, gil, item and market listing counts, city, current venture and when it completes. " +
-                          "Comes from the retainer cache (refreshed while at a summoning bell); the 'cache' block gives its age and how to refresh it. " +
-                          "Venture completion times stay accurate between refreshes. For retainer inventories use get_retainer_inventories.",
+            Description = "Lists the character's retainers: job, level, gil, item and market listing counts, city, venture and when it's done.\n" +
+                          "From the retainer cache (refreshed at a summoning bell); its 'cache' block gives the age and how to refresh it. " +
+                          "Venture end times stay accurate between refreshes. Their items: get_retainer_inventories.",
             InputSchema = """
                 { "type": "object", "properties": { "all_characters": { "type": "boolean", "description": "Include all characters seen by the plugin (default false)." } } }
                 """,

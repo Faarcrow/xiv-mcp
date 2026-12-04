@@ -38,25 +38,24 @@ internal static class TradeTools
         yield return new McpTool
         {
             Name = "get_trade",
-            Description = "The trade window, if one is open: the other player, what each side offers (items and gil), and whether each side " +
-                          "has pressed Trade.",
+            Description = "Shows the open trade window with another player: who, what each side offers (items and gil), who pressed Trade.",
             Handler = (_, _) => Game.Run<object?>(() => Describe(Read())),
         };
 
         yield return new McpTool
         {
             Name = "trade_with_player",
-            Description = "Trades items and gil with a player standing nearby: sends the trade request, waits for them to accept, puts " +
-                          "'give' into the trade window, waits until they have put in their side and pressed Trade, then asks the player " +
-                          "in game to approve the trade with exactly what both sides hold, and completes it. With 'receive', the trade is " +
-                          "stopped unless the other side holds at least that. The window is checked again right before the final " +
-                          "confirmation; anything that changed stops the trade. Every trade asks in game; that cannot be turned off. " +
-                          "At most 5 stacks and 1,000,000 gil per side. Requires 'Trading' in /xivmcp.",
+            Description = "Trades items or gil with another player nearby: sends the request, puts in your side and completes the trade.\n" +
+                          "The player approves every trade in game with what both sides hold (can't be turned off). 'give' comes from " +
+                          "the bags only (not the armoury chest); untradable items are refused. At most 5 stacks and 1,000,000 gil per " +
+                          "side; only one side may put in gil. With 'receive' it stops unless the other side holds at least that; without " +
+                          "it, a gift: your side is locked first. Any change before the final confirmation stops it. A trade window " +
+                          "already open with them is used. Requires 'Trading' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
-                    "player": { "type": "string", "description": "The other player's name, as shown over their head; they must be within a few yalms." },
+                    "player": { "type": "string", "description": "The other player's name, as shown over their head. They must be loaded nearby: XIV MCP walks up to them with MappingTheRealm, else they must already be within a few yalms." },
                     "give": { "$ref": "#/$defs/offer" },
                     "receive": { "$ref": "#/$defs/offer", "description": "What you expect in return (at least). Leave out for a gift." },
                     "timeout_seconds": { "type": "integer", "minimum": 30, "maximum": 600, "description": "How long to wait for the other player at each step (default 120)." }
@@ -91,7 +90,7 @@ internal static class TradeTools
         yield return new McpTool
         {
             Name = "cancel_trade",
-            Description = "Cancels the open trade window or trade request. Nothing changes hands.",
+            Description = "Cancels the open trade window or trade request.\nNothing changes hands.",
             ReadOnly = false,
             Handler = async (_, _) =>
             {

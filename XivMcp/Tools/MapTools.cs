@@ -34,8 +34,8 @@ internal static class MapTools
         yield return new McpTool
         {
             Name = "get_position",
-            Description = "Where the player is: zone (territory), region, area and sub-area names, the current map, map coordinates as the in-game " +
-                          "map shows them (X/Y), the world position (yalms), and the map flag if one is set (its zone, coordinates and distance).",
+            Description = "Shows where the character is: zone, area, map X/Y coordinates as the in-game map shows them, and the map flag.\n" +
+                          "Also the region, sub-area, current map and world position (yalms); a set flag comes with its zone, coordinates and distance.",
             Handler = (_, _) => Game.RunLoggedIn<object?>(() =>
             {
                 var cs = Svc.ClientState;
@@ -62,9 +62,8 @@ internal static class MapTools
         yield return new McpTool
         {
             Name = "set_map_flag",
-            Description = "Places the flag on the player's map (the same flag as right-clicking the map) at map coordinates in any zone, and opens " +
-                          "the map at it by default. Only marks the spot: nothing moves. Use wait_until_arrived to wait for the player to get there, " +
-                          "or start_route for several stops.",
+            Description = "Places the flag (map marker) at map coordinates in any zone, like right-clicking the map, and opens the map at it.\n" +
+                          "Only marks the spot: nothing moves.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -124,9 +123,9 @@ internal static class MapTools
         yield return new McpTool
         {
             Name = "wait_until_arrived",
-            Description = "Waits until the player is in a zone and within a radius of map coordinates there (on the ground, ignoring height), then " +
-                          "returns. Without coordinates it waits for the map flag. Does not move the character: the player (or another tool) does. " +
-                          "Fails after the timeout, which leaves a job pending so it can be retried. Meant as a job step; start_route uses it.",
+            Description = "Waits until the player reaches a spot: within a radius of map coordinates in a zone, or of the map flag.\n" +
+                          "Distance is on the ground, ignoring height. Does not move the character: the player (or another tool) does. Fails " +
+                          "after the timeout, which leaves a job pending so the step can be retried. Meant as a job step.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -161,9 +160,9 @@ internal static class MapTools
         yield return new McpTool
         {
             Name = "start_route",
-            Description = "Starts a route as a background job: it flags the first stop on the player's map, waits until the player gets there, then " +
-                          "flags the next, and clears the flag after the last. The player travels (walking, mounting, teleporting) however they like; " +
-                          "XIV MCP only marks the way. Zones can change between stops. Follow it with get_job; change it with update_job like any job.",
+            Description = "Starts a route of map stops: flags each stop on the map in turn, once the player has reached the one before.\n" +
+                          "Runs as a background job and clears the flag after the last stop. The player travels (walking, mounting, teleporting) " +
+                          "however they like; XIV MCP only marks the way. Zones can change between stops. Watch it with wait_for_job.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -209,7 +208,7 @@ internal static class MapTools
                 var name = args.String("name") ?? $"Route ({waypoints.Count} stops)";
                 var steps = plan.Select(s => new JobManager.Step { Id = s.Id, Tool = s.Tool, Args = s.Args, Note = s.Note }).ToList();
                 var job = jobs().Start(name, steps, client());
-                return new { started = JobManager.Describe(job), stops = waypoints.Count, zones, poll = $"get_job id={job.Id}" };
+                return new { started = JobManager.Describe(job), stops = waypoints.Count, zones, next = $"wait_for_job id={job.Id}" };
             },
         };
     }

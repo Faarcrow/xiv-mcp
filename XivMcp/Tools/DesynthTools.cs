@@ -51,15 +51,14 @@ internal static class DesynthTools
         yield return new McpTool
         {
             Name = "desynthesize_items",
-            Description = "Desynthesizes items from the bags, like the Desynthesis entry of their context menu: all of an item, at most 'quantity', " +
-                          "or all but 'keep' ('hq' for only HQ or only NQ stacks). Small stacks go first. A stack used up whole goes in one run " +
-                          "with the game's \"Desynthesize entire stack\", about 3 seconds an item; a stack used only partly goes one item at a " +
-                          "time, about 5 seconds each (for many items run it as a job step, start_job). The player approves the whole list in " +
-                          "game first, every time: desynthesis can't be undone. Items the game would ask an extra tick for (unique, untradable, " +
-                          "collectable, with materia melded), glamoured gear and gear a gearset uses are left alone and reported. Returns how many of each item " +
-                          "were desynthesized and what came into the bags. Desynthesis must be unlocked; out of combat, not mounted, with free " +
-                          "bag slots for the results. Compare the vendor and market value of the item with what it gives first. Requires " +
-                          "'Items & retainers' in /xivmcp.",
+            Description = "Desynthesizes items from the bags into materials and crystals, like their context menu's Desynthesis.\n" +
+                          "All of an item, at most 'quantity', or all but 'keep' ('hq' for only HQ or only NQ stacks); small stacks first. " +
+                          "A stack used up whole goes in one run (the game's \"Desynthesize entire stack\"), about 3 seconds an item; part " +
+                          "of a stack goes one item at a time, about 5 seconds each. The player approves the whole list in game first, " +
+                          "every time: desynthesis can't be undone. Items the game would ask an extra tick for (unique, untradable, " +
+                          "collectable, with materia melded), glamoured gear and gear a gear set uses are left alone and reported. Returns " +
+                          "how many of each were desynthesized and what came into the bags. Desynthesis must be unlocked; out of combat, " +
+                          "not mounted, with free bag slots for the results. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

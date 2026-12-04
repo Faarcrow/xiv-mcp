@@ -17,9 +17,9 @@ internal static class WindowInspectTools
         yield return new McpTool
         {
             Name = "inspect_window",
-            Description = "Read-only: without 'name', lists every game window (addon) that is currently visible. With 'name', returns that window's " +
-                          "values (AtkValues: index, type, value) and the texts it displays (text nodes) — useful to read windows no other tool " +
-                          "covers, such as a retainer's sale history.",
+            Description = "Reads what a game window (addon) shows; without 'name', lists the windows visible now.\n" +
+                          "Read-only. With 'name': that window's values (AtkValues: index, type, value) and the texts it displays (text " +
+                          "nodes), for windows no other tool covers.",
             InputSchema = """
                 {
                   "type": "object",

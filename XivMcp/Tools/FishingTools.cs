@@ -24,12 +24,12 @@ internal static class FishingTools
         yield return new McpTool
         {
             Name = "find_fish",
-            Description = "How to catch a fish: where it bites (fishing spot, zone, map coordinates, level), the bait and any fish to mooch " +
-                          "with on the way, the tug (! / !! / !!!) and hookset of each cast, how many seconds after casting it bites, " +
-                          "the Eorzean time and the weather it needs (and the weather before), its next windows in real time, Fisher's " +
-                          "Intuition, folklore, lures and snagging, other fish that bite at the spot with the same bait, and step-by-step " +
-                          "advice with the abilities to use and a counting macro when timing tells the bites apart. Bait is bought with " +
-                          "buy_item; get_weather_forecast shows a zone's weather. Requires 'Online lookups' in /xivmcp.",
+            Description = "Shows how to catch a fish: spot, bait and mooches, tug and hookset, bite time, its time and weather windows.\n" +
+                          "Where it bites (fishing spot, zone, map coordinates, level), the bait and any fish to mooch on the way, each " +
+                          "cast's tug (! / !! / !!!) and hookset, how many seconds after casting it bites, the Eorzean time and weather it " +
+                          "needs (and the weather before), its next windows in real time, Fisher's Intuition, folklore, lures and snagging, " +
+                          "other fish at the spot with the same bait, and step-by-step advice with the abilities to use and a counting macro " +
+                          "when timing tells the bites apart. Requires 'Online lookups' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -60,11 +60,11 @@ internal static class FishingTools
         yield return new McpTool
         {
             Name = "get_weather_forecast",
-            Description = "The weather forecast of a zone (default: the current one), from the game's own forecast (what the Skywatcher NPCs " +
-                          "show), worked out from the game's data when the game cannot answer: the current Eorzean time, the weather on " +
-                          "screen when you are in that zone, and the next weather periods (each lasts 8 Eorzean hours, about 23 real minutes) with " +
-                          "their real start time and the weather before. With 'weather', also when that weather comes next. For a fish's " +
-                          "windows (time and weather together), use find_fish.",
+            Description = "Shows a zone's weather forecast: the weather now, the next weather periods in real time, the Eorzean time.\n" +
+                          "Default zone: the current one. From the game's own forecast (what the Skywatcher NPCs show), worked out from " +
+                          "game data when the game can't answer; in that zone, also the weather on screen. Each period lasts 8 " +
+                          "Eorzean hours (about 23 real minutes) and comes with its real start time and the weather before. With " +
+                          "'weather', also when that weather comes next.",
             InputSchema = """
                 {
                   "type": "object",

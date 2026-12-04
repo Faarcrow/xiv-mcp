@@ -15,8 +15,9 @@ internal static class GameDataTools
         yield return new McpTool
         {
             Name = "list_game_sheets",
-            Description = "Lists the names of the game's Excel data sheets that search_game_data / get_game_data_row can read " +
-                          "(e.g. Item, Quest, Achievement, Mount, ContentFinderCondition, Recipe, ClassJob, TerritoryType, Status, Action). Optional name filter.",
+            Description = "Lists the game's data sheets: Item, Quest, Achievement, Mount, Recipe, ClassJob, Status, Action, ...\n" +
+                          "Excel sheets for search_game_data and get_game_data_row; also ContentFinderCondition (duties), TerritoryType " +
+                          "(zones). Name filter.",
             InputSchema = """
                 { "type": "object", "properties": { "query": { "type": "string", "description": "Case-insensitive part of the sheet name." } } }
                 """,
@@ -30,8 +31,8 @@ internal static class GameDataTools
         yield return new McpTool
         {
             Name = "search_game_data",
-            Description = "Searches a game data sheet by row name (Name/Singular/Text/...) and returns matching row ids and names. " +
-                          "Use get_game_data_row for all columns of a row. Works without being logged in.",
+            Description = "Searches game data (items, quests, achievements, mounts, duties...) by name for row ids and names.\n" +
+                          "One sheet per call, by its name column (Name/Singular/Text/...). Works logged out.",
             InputSchema = """
                 {
                   "type": "object",
@@ -75,9 +76,9 @@ internal static class GameDataTools
         yield return new McpTool
         {
             Name = "get_game_data_row",
-            Description = "Returns all columns of one or more rows of a game data sheet by row id, resolving references to other sheets to { id, sheet, name }. " +
-                          "Lists inside lists (e.g. a SpecialShop's costs and rewards) only show as \"[...]\" at the default depth: raise depth to see them. " +
-                          "Works without being logged in.",
+            Description = "Reads every column of game data rows (an item, quest, shop, ...) by sheet and row id.\n" +
+                          "References to other sheets show as { id, sheet, name }. Lists inside lists (e.g. a SpecialShop's costs and " +
+                          "rewards) show as \"[...]\" at the default depth: raise depth to see them. Works logged out.",
             InputSchema = """
                 {
                   "type": "object",

@@ -33,11 +33,11 @@ internal static unsafe class GrandCompanyTools
         yield return new McpTool
         {
             Name = "deliver_to_grand_company",
-            Description = "Grand Company expert delivery with AutoRetainer's delivery feature: walks to your Personnel Officer and lets " +
-                          "AutoRetainer hand in the eligible gear from your bags for seals and buy what its exchange plan lists (Venture " +
-                          "coins, say), also when the seals would cap. Only runs when AutoRetainer's delivery setting for the character is " +
-                          "\"Hide Armoury Chest Items\", so nothing from the armoury chest or a gear set is handed in. Waits until AutoRetainer " +
-                          "is done and reports the items that left the bags, seals and Ventures. Requires AutoRetainer, and 'Items & " +
+            Description = "Hands in gear for Grand Company seals (expert delivery) with AutoRetainer, which also spends the seals.\n" +
+                          "Travels to your Personnel Officer (a MappingTheRealm route: it may teleport, for gil), then AutoRetainer hands " +
+                          "in eligible gear from the bags and buys what its exchange plan lists (Ventures, say), also when seals would cap. " +
+                          "Needs AutoRetainer idle, out of multi mode, with the character's delivery setting on \"Hide Armoury Chest " +
+                          "Items\" (so no armoury or gear set pieces go). Reports items handed in, seals and Ventures. Requires 'Items & " +
                           "retainers' in /xivmcp.",
             InputSchema = """
                 { "type": "object", "properties": { "wait_seconds": { "type": "integer", "minimum": 30, "maximum": 3600, "description": "How long to wait for AutoRetainer to finish (default 900)." } } }

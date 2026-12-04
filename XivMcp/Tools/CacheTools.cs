@@ -13,11 +13,10 @@ internal static class CacheTools
         yield return new McpTool
         {
             Name = "get_cache_status",
-            Description = "Lists the plugin's snapshot caches (data the game only sends at certain times: submersibles, retainers, glamour dresser, " +
-                          "achievements & titles, saddlebag and FC chest). Each entry is either live (the game has it loaded right now) or a snapshot " +
-                          "with its age, a stale flag " +
-                          "and exactly what the player has to do in game to refresh it. Each cache is also an MCP resource (xiv://cache/<id>) " +
-                          "that clients can subscribe to for update notifications.",
+            Description = "Shows how old each snapshot is (retainers, submersibles, FC chest, saddlebag, glamour dresser) and how to refresh it.\n" +
+                          "Data the game only sends at certain times; also achievements and titles, and background jobs. Each entry is live " +
+                          "(the game has it loaded now) or a snapshot with its age, a stale flag and what the player does in game to " +
+                          "refresh it. Each cache is also an MCP resource (xiv://cache/<id>) clients can subscribe to for updates.",
             Handler = (_, _) => Game.Run<object?>(() => new
             {
                 staleAfterHours = CacheFreshness.StaleAfter.TotalHours,
@@ -28,16 +27,16 @@ internal static class CacheTools
         yield return new McpTool
         {
             Name = "wait_for_cache_refresh",
-            Description = "Waits until a snapshot cache is refreshed (e.g. after asking the user to open a retainer or enter the FC workshop), " +
-                          "then returns. Pass the 'version' from a previous call or get_cache_status to wait for the next refresh after it; " +
-                          "without it, waits for the next refresh from now. Times out after timeout_seconds (default 120, max 600).",
+            Description = "Waits until the player refreshes a snapshot in game, such as opening a retainer or entering the FC workshop.\n" +
+                          "since_version (a 'version' from get_cache_status or an earlier call): return at the first refresh after it; " +
+                          "else at the next refresh from now. Default timeout: the longest one call may take in your app (120 s in a job).",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
-                    "cache": { "type": "string", "description": "Cache id (submersibles, retainers) or resource URI (xiv://cache/<id>)." },
+                    "cache": { "type": "string", "description": "Cache id: retainers, submersibles, storage (saddlebag, FC chest), glamour (dresser), progress (achievements, titles), jobs; or resource URI (xiv://cache/<id>)." },
                     "since_version": { "type": "integer", "description": "Return as soon as the cache version is greater than this." },
-                    "timeout_seconds": { "type": "integer", "description": "How long to wait (default 120, max 600)." }
+                    "timeout_seconds": { "type": "integer", "description": "How long to wait (default: the longest your app allows for one call, 120 in a job; max 600)." }
                   },
                   "required": ["cache"]
                 }
@@ -46,7 +45,9 @@ internal static class CacheTools
             {
                 var cache = caches.Get(args.String("cache") ?? throw new ToolException("'cache' is required."));
                 var since = args.Node("since_version") is not null ? (long)args.Int("since_version", 0, 0) : cache.Version;
-                var timeout = TimeSpan.FromSeconds(args.Int("timeout_seconds", 120, 1, 600));
+                // A direct call holds the conversation: the default stays under the app's limit for one call (about 50 s in most apps).
+                var fits = args.InJob ? 120 : (int)Math.Min(600, XivMcp.Guide.ClientApps.Waiting(XivMcp.Guide.ClientApps.FromName(args.Caller?.Client)).Limit.TotalSeconds);
+                var timeout = TimeSpan.FromSeconds(args.Int("timeout_seconds", fits, 1, 600));
                 var started = DateTime.UtcNow;
                 var refreshed = await CacheRegistry.WaitForUpdate(cache, since, timeout, ct).ConfigureAwait(false);
                 return new

@@ -140,9 +140,9 @@ internal static class SelfTest
     public static McpTool Tool() => new()
     {
         Name = "run_self_test",
-        Description = "Runs XIV MCP's live self-test (the same as /xivmcp selftest): tool schemas, integrations versus loaded plugins, game " +
-                      "reads, the side-effect snapshot, the plugin API over IPC, the audit log, and each third-party plugin. Only reads. " +
-                      "Use it when tools behave oddly or after installing a plugin.",
+        Description = "Runs XIV MCP's self-test to check its setup, the plugins it drives and game access.\n" +
+                      "The same as /xivmcp selftest: tool schemas, integrations versus loaded plugins, game reads, the side-effect " +
+                      "snapshot, the plugin API over IPC, the audit log, and each third-party plugin. Only reads.",
         Handler = async (_, ct) =>
         {
             var plugin = Plugin.Instance ?? throw new ToolException("XIV MCP is not initialised.");

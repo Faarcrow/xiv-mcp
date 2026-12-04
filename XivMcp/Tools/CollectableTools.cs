@@ -30,11 +30,11 @@ internal static class CollectableTools
         yield return new McpTool
         {
             Name = "turn_in_collectables",
-            Description = "Turns in collectables from your bags at a Collectable Appraiser for scrips, one by one, like clicking Trade. Goes to an " +
-                          "appraiser first if none is nearby (needs a vendor-location plugin for the NPC's position, and 'Game & navigation'). " +
-                          "Stops before the scrip cap: when the game warns that a trade would overcap a currency, it answers No and stops — " +
-                          "nothing is lost. Without 'items' it turns in every collectable the appraiser accepts. Reports scrips before/after and " +
-                          "what is left. Requires 'Items & retainers' in /xivmcp.",
+            Description = "Turns in collectables from the bags to a Collectable Appraiser for scrips, going to one if none is near.\n" +
+                          "Without 'items', every collectable the appraiser accepts. Getting there needs 'Game & navigation': a " +
+                          "MappingTheRealm route, else the player is shown the way or asked to go. Stops before the scrip cap (answers the " +
+                          "overcap warning No: nothing lost) and at a trade that doesn't go through (collectability too low). Reports " +
+                          "scrips before and after and what is left. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

@@ -70,10 +70,10 @@ internal static partial class ShopTools
         yield return new McpTool
         {
             Name = "find_vendors",
-            Description = "Every way to buy an item from NPCs, from the game data: gil shops, exchanges (tomestones, scrips, seals, items) and your " +
-                          "Grand Company's seal exchange, each with what one trade costs, how much of it you hold, the NPCs that sell it that " +
-                          "way (with their zone where the game data places them, and cannotReach when MappingTheRealm finds no way there) and why a way can't be used yet (a quest, achievement " +
-                          "or rank). Needs a logged-in character.",
+            Description = "Finds which NPC vendors sell an item and for what: gil shops, tomestone, scrip, seal and item exchanges.\n" +
+                          "From the game data, your Grand Company's seal exchange included. Each way gives the cost of one trade, how much you " +
+                          "hold, the NPCs (zone where the game data places them; cannotReach when MappingTheRealm finds no way there) and why it " +
+                          "can't be used yet (a quest, achievement or rank). Needs a logged-in character.",
             InputSchema = """
                 { "type": "object", "properties": { "item": { "type": "string", "description": "Item name or id." } }, "required": ["item"] }
                 """,
@@ -110,24 +110,20 @@ internal static partial class ShopTools
         yield return new McpTool
         {
             Name = "buy_item",
-            Description = "Buys items from NPC vendors, given as a shopping list ('items'; one entry for a single item). From the game " +
-                          "data it works out every way to buy each item (gil shops first; exchanges paid with tomestones, scrips, seals or items such " +
-                          "as irregular tomestones; your Grand Company's seal exchange) with what you hold, and the fewest stops that sell the whole " +
-                          "list. Before travelling it asks the player once in game for the whole list: the cost of each item, and how to pay where " +
-                          "an item can be bought several ways (pay_with narrows it; a standing approval's currency decides by itself). Gil-only " +
-                          "lists ask only above the gil limit, or when the player set buy_item to Ask. Items that are already learned, can't be " +
-                          "bought yet (a quest, achievement or rank, or no way to any NPC that sells it: a zone not unlocked, an aetheryte not attuned), can't be afforded, or would spend below the amounts the player keeps " +
-                          "in /xivmcp are left out and said why. Then, nearest stop first, it travels with MappingTheRealm (needs 'Game & navigation'), " +
-                          "opens each shop once through the NPC's menus (the game's own choice of handler, so every client language works), " +
-                          "picks the scrip exchange's pages or the seal exchange's tabs, buys in batches of up to 99 (gear one at a time), confirms " +
-                          "like a player (on the warning that an item can't be equipped it ticks Proceed; an exchange that asks for items gets them " +
-                          "in its item request window), and closes the shop. An item the shop refuses is reported and the rest goes on; full bags " +
-                          "stop the list. When an item of the list is not bought in full (left out, refused or short) the call fails at the end, " +
-                          "saying what was bought and what was not, so a job waits; items already held ('own') or learned are fine, and with " +
-                          "up_to so are items the currency did not reach. A direct call answers within about a minute, so a list of more than 6 items or more than one stop runs " +
-                          "as a job step (start_job with one buy_item step); a direct call refuses it before asking. An item no shop in the game " +
-                          "data sells: the player is asked to open a shop that sells it, and it is bought there. 'workarounds' names what XIV MCP did where " +
-                          "MappingTheRealm falls short (picking among several vendors), when it did. Requires 'Market & purchases' in /xivmcp.",
+            Description = "Buys a shopping list from NPC vendors and exchanges (gil, tomestones, scrips, seals), travelling to them.\n" +
+                          "From the game data it finds every way to buy each item with what you hold (gil shops first; your Grand Company's " +
+                          "seal exchange) and the fewest stops for the list. Before travelling it asks the player once in game: each item's " +
+                          "cost, and how to pay where there are several ways (pay_with narrows it; a standing approval's currency decides). " +
+                          "Gil-only lists ask only above the gil limit, or when the player set buy_item to Ask. Left out, saying why: items " +
+                          "already learned, locked (quest, achievement, rank; a zone not unlocked or aetheryte not attuned), unaffordable, or " +
+                          "that would spend below what the player keeps in /xivmcp. Nearest stop first, it travels with MappingTheRealm (needs " +
+                          "'Game & navigation'), opens each shop through the NPC's menus and buys in batches of up to 99 (gear one at a time). " +
+                          "A refused item is reported and the rest goes on; full bags stop the list. Any item not bought in full (left out, " +
+                          "refused, short) fails the call at the end, saying what was and wasn't bought; held ('own') or learned items are " +
+                          "fine, and with up_to so are items the currency didn't reach. A direct call with more than 6 items or more than one " +
+                          "stop is refused before asking: it runs as a job step. An item no shop in the game data sells: the player is asked " +
+                          "to open a shop that sells it. 'workarounds' says where XIV MCP made up for MappingTheRealm. Requires 'Market & " +
+                          "purchases' in /xivmcp.",
             InputSchema = BuySchema,
             ReadOnly = false,
             AsksInCall = true,
@@ -146,10 +142,10 @@ internal static partial class ShopTools
         {
             Available = () => config.EnableDevTools,
             Name = "rehearse_buy_item",
-            Description = "Development builds only: buy_item with the same arguments, up to the moment it would buy. It plans the list, always asks " +
-                          "in game (the window says it is a rehearsal), travels, opens each shop through the NPC's menus, shows the item's page or " +
-                          "tab and checks the live row and price, then closes the shop: nothing is bought (teleports cost gil as usual). For testing buy_item on real " +
-                          "shops without spending. Same limits: more than 6 items or more than one stop runs as a job step.",
+            Description = "Rehearses buy_item on real NPC shops up to the moment it would buy, buying nothing (development builds only).\n" +
+                          "Same arguments. It plans the list, always asks in game (the window says it is a rehearsal), travels, opens each shop " +
+                          "through the NPC's menus, checks the item's live row and price, then closes the shop. Teleports cost gil as usual. " +
+                          "Same limits: more than 6 items or more than one stop runs as a job step.",
             InputSchema = BuySchema,
             ReadOnly = false,
             AsksInCall = true,
@@ -169,12 +165,12 @@ internal static partial class ShopTools
         yield return new McpTool
         {
             Name = "request_spending_approval",
-            Description = "Asks the player once, in game, to approve spending up to an amount of a currency (e.g. 4,000 Orange Crafters' Scrip), " +
-                          "optionally only on given items, for a while (default 24 h) — a standing approval for a job that buys repeatedly. Returns " +
-                          "within 20 seconds: approved, declined, or still waiting (the question stays up in game for 5 minutes; list_approvals " +
-                          "shows the answer later). Pass the id of an approved one as 'approval' to buy_item: purchases then don't ask again but " +
-                          "never spend more than approved (each purchase's real cost is counted). The player can revoke it in /xivmcp → Jobs. " +
-                          "Requires 'Market & purchases'.",
+            Description = "Asks the player in game to approve spending up to an amount of a currency, for a job that buys repeatedly.\n" +
+                          "E.g. 4,000 Orange Crafters' Scrip, optionally only on given items, for a while (default 24 h). Returns within 20 " +
+                          "seconds: approved, declined, or still waiting (the question stays up in game for 5 minutes; list_approvals shows the " +
+                          "answer later). An approved id passed as 'approval' to buy_item or buy_from_market_board buys without asking again, " +
+                          "never past the approved amount (real costs are counted). The player can revoke it in /xivmcp → Jobs. Requires " +
+                          "'Market & purchases'.",
             InputSchema = """
                 {
                   "type": "object",
@@ -236,7 +232,8 @@ internal static partial class ShopTools
         yield return new McpTool
         {
             Name = "list_approvals",
-            Description = "Standing spending approvals: currency, approved and spent amount, items, expiry and state (active, used up, expired, revoked).",
+            Description = "Lists standing spending approvals: currency, approved and spent, items, expiry, state.\n" +
+                          "Active, used up, expired or revoked.",
             Handler = (_, _) => Task.FromResult<object?>(Approvals.All().Select(Approvals.Describe).ToList()),
         };
 

@@ -46,9 +46,9 @@ internal static class MarketTools
         yield return new McpTool
         {
             Name = "get_market_prices",
-            Description = "Market prices from universalis.app for items: current lowest listings (NQ/HQ, retainer, world), recent sales, average " +
-                          "price and sales per day, for your home world (default), data center or region. Universalis data is crowd-sourced and " +
-                          "may lag behind the live market board. Requires 'Online lookups' in /xivmcp.",
+            Description = "Looks up items' market board prices on Universalis: cheapest listings, recent sales, average price, sales per day.\n" +
+                          "Listings give NQ/HQ, retainer, world. Home world (default), data center or region. Crowd-sourced, so it can lag " +
+                          "behind the live board. Requires 'Online lookups' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -79,9 +79,9 @@ internal static class MarketTools
         yield return new McpTool
         {
             Name = "get_market_listings",
-            Description = "Your retainers' current market listings (item, quantity, price per unit, HQ) from the retainer cache, with when each " +
-                          "retainer was last seen. compare=true adds Universalis' lowest competing price per item (needs 'Online lookups') and flags " +
-                          "listings that have been undercut. To check live prices and reprice, use reprice_listings at a summoning bell.",
+            Description = "Shows what your retainers have listed on the market board: item, quantity, price per unit, HQ.\n" +
+                          "From the retainer cache, with when each retainer was last seen. compare=true adds Universalis' lowest competing " +
+                          "price per item and flags listings that were undercut (needs 'Online lookups').",
             InputSchema = """
                 { "type": "object", "properties": { "retainer": { "type": "string" }, "compare": { "type": "boolean", "description": "Compare with Universalis (default false)." } } }
                 """,
@@ -126,9 +126,8 @@ internal static class MarketTools
         yield return new McpTool
         {
             Name = "get_sales",
-            Description = "Items that sold: the game's retainer sale notices recorded while XIV MCP was running (item, quantity, gil after fees, " +
-                          "time — including the notices shown at login), plus listings that disappeared since a retainer was last seen. For the full " +
-                          "per-retainer record (buyer, date, price) use get_sale_history at a summoning bell.",
+            Description = "Lists what your retainers sold on the market board: item, quantity, gil after fees and time.\n" +
+                          "From the game's retainer sale notices seen while XIV MCP was running, including the ones shown at login.",
             InputSchema = """
                 { "type": "object", "properties": { "since_hours": { "type": "integer", "description": "Only notices from the last N hours (default 168)." } } }
                 """,
@@ -148,7 +147,7 @@ internal static class MarketTools
         yield return new McpTool
         {
             Name = "get_sale_history",
-            Description = "Reads a retainer's sale history window (the last 20 sales: item, quantity, total price, buyer, date) at the summoning bell. " +
+            Description = "Reads a retainer's market sale history at a summoning bell: the last 20 sales, with item, price, buyer, date.\n" +
                           "The retainer list must be open. Requires 'Market & purchases' in /xivmcp.",
             InputSchema = """
                 { "type": "object", "properties": { "retainer": { "type": "string" } }, "required": ["retainer"] }
@@ -187,11 +186,11 @@ internal static class MarketTools
         yield return new McpTool
         {
             Name = "sell_item",
-            Description = "Puts an item up for sale on the market board through a retainer, from your bags or that retainer's inventory, crystals " +
-                          "included (one stack = one listing, at most 9,999). Without 'price' it checks the live market board (\"Compare prices\") and undercuts the cheapest competing " +
-                          "listing — never your own retainers — using Penny Pincher's settings if installed (undercut amount, rounding, minimum), " +
-                          "else 1 gil. Refuses a price far below the item's recent Universalis average unless allowed. The retainer list must be " +
-                          "open. Requires 'Market & purchases' in /xivmcp.",
+            Description = "Sells an item on the market board through a retainer, from your bags or that retainer's inventory.\n" +
+                          "Crystals included; one stack = one listing (at most 9,999), 20 listings per retainer. Without 'price' it reads the " +
+                          "live board (\"Compare prices\") and undercuts the cheapest offer by Penny Pincher's settings if installed (amount, " +
+                          "rounding, minimum, own retainers), else 1 gil below other players. Refuses under half the recent Universalis average unless allow_low_price. The retainer list must be open. Requires " +
+                          "'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -259,12 +258,11 @@ internal static class MarketTools
         yield return new McpTool
         {
             Name = "reprice_listings",
-            Description = "Checks your retainers' listings against the live market board and undercuts competing offers: for each listing it opens " +
-                          "\"Adjust price\", runs \"Compare prices\" and, if someone else is cheaper, sets your price just below them (Penny Pincher's " +
-                          "settings if installed, else 1 gil; your own retainers are never undercut). Listings that are already cheapest are left " +
-                          "alone. A cut of more than max_drop_percent (default 30) is skipped and reported instead, so a single dumped listing can't " +
-                          "crash your price. mode=set sets an exact price for one item. dry_run=true only reports. The retainer list must be open. " +
-                          "Requires 'Market & purchases' in /xivmcp.",
+            Description = "Undercuts your retainers' market board listings where someone sells cheaper, checking the live board.\n" +
+                          "Per listing it opens \"Adjust price\" and \"Compare prices\" and sets your price just below the cheapest offer " +
+                          "(Penny Pincher's settings if installed, else 1 gil below other players); listings already cheapest stay. A cut over " +
+                          "max_drop_percent (default 30) is skipped and reported, so one dumped listing can't crash your price. mode=set sets one " +
+                          "item's exact price. dry_run=true only reports. The retainer list must be open. Requires 'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -347,11 +345,10 @@ internal static class MarketTools
     private static McpTool RetrieveListingTool(System.Action RequireMarket, PluginCompat compat) => new()
     {
         Name = "retrieve_listing",
-        Description = "Takes market listings of an item back from a retainer, as the listing's \"Return Items to Inventory\" (or \"Return to " +
-                      "Retainer\") does: to=inventory puts them in your bags (crystals into your crystals), to=retainer into the retainer's " +
-                      "inventory. Listings go one at a time, smallest first, while they fit (a crystal slot holds at most 9,999), up to " +
-                      "'max_quantity' in total. Use it to combine small listings into full stacks: take them back, then sell_item the stack. " +
-                      "The retainer list must be open. Requires 'Market & purchases' in /xivmcp.",
+        Description = "Takes an item's market board listings back from a retainer, into your bags or the retainer's inventory.\n" +
+                      "As the listing's \"Return Items to Inventory\" (or \"Return to Retainer\") does; crystals go to your crystals. " +
+                      "Listings go one at a time, smallest first, while they fit (a crystal slot holds at most 9,999), up to 'max_quantity' " +
+                      "in total. The retainer list must be open. Requires 'Market & purchases' in /xivmcp.",
         InputSchema = """
             {
               "type": "object",

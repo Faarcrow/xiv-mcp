@@ -20,11 +20,11 @@ internal static class FeeshTools
         yield return new McpTool
         {
             Name = "fish_until",
-            Description = "Has WahTools catch 'quantity' more of a fish and waits until it is done: WahTools switches to Fisher, buys missing " +
-                          "bait (if its setting allows), travels to a spot, waits for the fish's time and weather window and fishes. With " +
-                          "'collectability', only collectables at or above it count (lower ones stay in the bags as plain fish). Fails with " +
-                          "WahTools' reason when it ends short, and at the timeout. Not for ocean fish (go_ocean_fishing). Meant as a job step; " +
-                          "catch_fish starts the job.",
+            Description = "Catches 'quantity' more of a fish with WahTools as a job step, waiting until it is done.\n" +
+                          "WahTools switches to Fisher, buys missing bait (if its setting allows), travels to a spot, waits for the fish's " +
+                          "time and weather window and fishes. With 'collectability', only collectables at or above it count (lower ones " +
+                          "stay as plain fish). Fails with WahTools' reason when it ends short, and at the timeout. Not for ocean fish. " +
+                          "Requires the 'Fishing and hunting' module in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -44,8 +44,8 @@ internal static class FeeshTools
         yield return new McpTool
         {
             Name = "catch_fish",
-            Description = "Starts a background job that has WahTools catch a fish (fish_until): Fisher, bait, travel, the window and the " +
-                          "fishing are WahTools'. Returns the job; follow it with get_job. Use find_fish for where and how it bites.",
+            Description = "Catches a fish for you with WahTools in a background job: Fisher, bait, travel, its window and the fishing.\n" +
+                          "Starts a job with one fish_until step and returns it. Watch it with wait_for_job.",
             InputSchema = """
                 {
                   "type": "object",
@@ -73,8 +73,8 @@ internal static class FeeshTools
         yield return new McpTool
         {
             Name = "stop_fishing",
-            Description = "Stops WahTools' fishing (a catch or an ocean voyage trip) and lets it discard the fish it kept for XIV MCP again. A " +
-                          "running fish_until step stops too when its job is paused or cancelled.",
+            Description = "Stops WahTools' fishing (a catch or ocean fishing trip) and lets it discard fish kept for XIV MCP again.\n" +
+                          "Refused while a job step runs: pause or cancel the job instead.",
             ReadOnly = false,
             Handler = (_, _) => Game.Run<object?>(() =>
             {

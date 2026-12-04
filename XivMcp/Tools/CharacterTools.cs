@@ -15,8 +15,9 @@ internal static class CharacterTools
         yield return new McpTool
         {
             Name = "get_game_status",
-            Description = "Overall client state: whether a character is logged in, character name/world, current zone, map, instance, " +
-                          "active duty, PvP/GPose state, client language and all active condition flags (in combat, mounted, crafting, bound by duty, ...).",
+            Description = "Checks whether a character is logged in, where it is and what it is doing.\n" +
+                          "Character and world, zone, map, instance, duty, PvP/GPose, client language, isClientIdle, eorzeaTime and every " +
+                          "active condition flag (combat, mounted, crafting, bound by duty, ...). How to do tasks with XIV MCP: get_guide.",
             Handler = (_, _) => Game.Run<object?>(() =>
             {
                 var cs = Svc.ClientState;
@@ -57,9 +58,10 @@ internal static class CharacterTools
         yield return new McpTool
         {
             Name = "get_character",
-            Description = "Detailed profile of the logged-in character: name, worlds, race/clan/gender, nameday, guardian, starting city, grand company and rank, " +
-                          "current job and level, HP/MP/GP/CP, position, online status, mount/minion, active status effects, home & favourite aetherytes, " +
-                          "mentor/novice/returner flags, commendations, rested EXP and all character attributes (main stats, substats, defenses).",
+            Description = "Shows the character's profile: race, nameday, grand company and rank, job and level, HP/MP/GP/CP, effects, stats.\n" +
+                          "Also name, worlds, clan, gender, guardian, starting city, position, online status, mount/minion, home & " +
+                          "favourite aetherytes, mentor/novice/returner flags, commendations, rested EXP and all attributes (main stats, " +
+                          "substats, defenses).",
             Handler = (_, _) => Game.RunLoggedIn<object?>(() =>
             {
                 var ps = Svc.PlayerState;
@@ -139,8 +141,8 @@ internal static class CharacterTools
         yield return new McpTool
         {
             Name = "get_class_jobs",
-            Description = "Level, current EXP and EXP needed for the next level for every class and job of the logged-in character, " +
-                          "plus whether it is unlocked and its desynthesis skill (for crafters). Set include_locked=false to hide classes at level 0.",
+            Description = "Lists the level and EXP of every class and job, with the EXP needed for the next level.\n" +
+                          "Also whether each is unlocked and its desynthesis skill (crafters). include_locked=false hides classes at level 0.",
             InputSchema = """
                 {
                   "type": "object",

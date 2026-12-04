@@ -31,12 +31,12 @@ internal static class JobTools
         yield return new McpTool
         {
             Name = "start_job",
-            Description = "Starts a background job: a queue of tool calls XIV MCP runs one after another inside the game, however long they take " +
-                          "(e.g. gather_until for hours, then prepare_craft_plan, then run_crafting_list), independent of this conversation or " +
-                          "connection. Poll it with get_job. If a step fails or is stopped, the job becomes 'pending' and waits: fix it with " +
-                          "update_job (retry, skip, append or replace the remaining steps) and resume_job. Steps marked 'finally' run last, and also " +
-                          "when the job is cancelled, to put back what it changed (a gear set, say). While a step runs, other state-changing " +
-                          "tool calls are refused so they can't collide with the job (reading is fine). Each step still needs its own permission.",
+            Description = "Starts a background job: a queue of tool calls run one after another in the game, for as long as they take.\n" +
+                          "E.g. gather_until for hours, then prepare_craft_plan, then run_crafting_list. It runs on without this conversation or " +
+                          "connection. Watch it with wait_for_job. A step that fails or is stopped makes the job 'pending': it waits for " +
+                          "update_job (retry, skip, append, replace the remaining steps) and resume_job. Steps marked 'finally' run last, also " +
+                          "when the job is cancelled, to put back what it changed (a gear set, say). While a step runs, other tool calls that " +
+                          "change the game are refused (reading is fine). Each step still needs its own permission.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -52,15 +52,16 @@ internal static class JobTools
             {
                 var name = args.String("name") ?? throw new ToolException("'name' is required.");
                 var job = manager().Start(name, ParseSteps(args.Node("steps")), client());
-                return Task.FromResult<object?>(new { started = JobManager.Describe(job), poll = $"get_job id={job.Id}" });
+                return Task.FromResult<object?>(new { started = JobManager.Describe(job), next = $"wait_for_job id={job.Id}" });
             },
         };
 
         yield return new McpTool
         {
             Name = "list_jobs",
-            Description = "Background jobs (newest first) with state — queued, running, paused, pending (waiting for the agent after a failed or " +
-                          "stopped step), completed, failed, cancelled — progress and the current step. Finished jobs are kept for 7 days.",
+            Description = "Lists background jobs, newest first, with state, progress and current step.\n" +
+                          "States: queued, running, paused, pending (a failed or stopped step waits for the agent), completed, failed, " +
+                          "cancelled. Finished jobs are kept 7 days.",
             InputSchema = """{ "type": "object", "properties": { "include_finished": { "type": "boolean", "description": "Default true." } } }""",
             Handler = (args, _) =>
             {
@@ -72,9 +73,9 @@ internal static class JobTools
         yield return new McpTool
         {
             Name = "get_job",
-            Description = "One background job in detail, as it is at the moment of the call (asOf): every step with its state, arguments, result " +
-                          "(or error), timing and attempts, plus the job log. brief=true lists the steps by id, tool and state only, with " +
-                          "arguments and results just for the current step (for polling a long job).",
+            Description = "Shows one background job in detail: every step's state, arguments, result or error, and the job log.\n" +
+                          "As of the call (asOf), with each step's timing and attempts. brief=true lists the steps by id, tool and state only, " +
+                          "with arguments and results just for the current step.",
             InputSchema = """{ "type": "object", "properties": { "id": { "type": "string", "description": "Job id (or name)." }, "log_lines": { "type": "integer", "description": "Default 30." }, "brief": { "type": "boolean", "description": "Only the current step in full (default false)." } }, "required": ["id"] }""",
             Handler = (args, _) =>
             {
@@ -168,10 +169,11 @@ internal static class JobTools
         yield return new McpTool
         {
             Name = "update_job",
-            Description = "Changes a job that is pending or paused: action=retry (run the current step again), skip (move past it), append (add " +
-                          "steps at the end, before its finally steps) or replace_remaining (swap all steps that haven't run yet, including a failed or interrupted current step: " +
-                          "the first new step becomes the current one, so don't skip afterwards; its finally steps stay unless new finally steps are given). " +
-                          "Finally steps always run last. resume=true continues right away.",
+            Description = "Changes a pending or paused background job: retry or skip the step, or add or replace steps.\n" +
+                          "action=retry runs the current step again; skip moves past it; append adds steps before its finally steps; " +
+                          "replace_remaining swaps every step not yet run, a failed or interrupted current one included (the first new step " +
+                          "becomes current, so don't skip afterwards; finally steps stay unless new ones are given). resume=true continues " +
+                          "right away.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -196,8 +198,8 @@ internal static class JobTools
         yield return new McpTool
         {
             Name = "wait",
-            Description = "Waits a number of seconds, or until a time (UTC, ISO 8601) — e.g. a job step that waits for ventures or voyages to return " +
-                          "before the next step. Stops early when the job is paused or cancelled.",
+            Description = "Waits a number of seconds, or until a time (UTC, ISO 8601), e.g. for ventures or voyages to return.\n" +
+                          "Meant as a job step before the next one. Stops early when the job is paused or cancelled.",
             InputSchema = """
                 { "type": "object", "properties": { "seconds": { "type": "integer" }, "until": { "type": "string", "description": "UTC time, e.g. 2026-10-04T08:00:00Z." } } }
                 """,
@@ -218,10 +220,10 @@ internal static class JobTools
 
         foreach (var (toolName, verb, description) in new[]
                  {
-                     ("pause_job", "pause", "Pauses a job: the running step is stopped (it runs again on resume) and nothing else starts."),
-                     ("resume_job", "resume", "Continues a paused or pending job (after update_job for a failed step)."),
-                     ("cancel_job", "cancel", "Cancels a job for good; the running step is stopped. Its finally steps still run first (the job shows " +
-                                              "'cancelling'); cancelling again stops them too."),
+                     ("pause_job", "pause", "Pauses a job.\nThe running step stops (it runs again on resume) and nothing else starts."),
+                     ("resume_job", "resume", "Resumes a paused or pending job.\nA failed step needs update_job first."),
+                     ("cancel_job", "cancel", "Cancels a job for good, stopping the running step.\nIts finally steps still run first (the " +
+                                              "job shows 'cancelling'); cancelling again stops them too."),
                  })
         {
             yield return new McpTool

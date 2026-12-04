@@ -46,9 +46,8 @@ internal static class WaymarkTools
         yield return new McpTool
         {
             Name = "list_waymark_presets",
-            Description = "Lists waymark presets: the game's 30 preset slots (source \"game\") and, if a waymark preset plugin is installed, its preset " +
-                          "library (source \"library\"), with duty, active markers and save time. Filter by duty name or preset name. " +
-                          "Use get_waymark_preset to see coordinates and a picture of the arena.",
+            Description = "Lists waymark presets: the game's 30 preset slots, and a waymark preset plugin's library if one is installed.\n" +
+                          "Sources \"game\" and \"library\", each preset with its duty, active markers and save time. Filter by duty or preset name.",
             InputSchema = """
                 {
                   "type": "object",
@@ -90,9 +89,9 @@ internal static class WaymarkTools
         yield return new McpTool
         {
             Name = "get_waymark_preset",
-            Description = "Shows one waymark preset — a game slot (source \"game\", number 1-30), a preset from a waymark plugin's library (source \"library\", " +
-                          "by number or name), or the waymarks currently placed (source \"current\") — with every marker's coordinates and, by default, " +
-                          "a picture of the arena map with the waymarks drawn in.",
+            Description = "Shows one waymark preset's marker coordinates, with a picture of the arena map and the waymarks drawn in.\n" +
+                          "source: \"game\" (slot 1-30), \"library\" (a waymark plugin's preset, by number or name) or \"current\" (the waymarks " +
+                          "placed right now). The picture is on by default.",
             InputSchema = """
                 {
                   "type": "object",
@@ -114,11 +113,11 @@ internal static class WaymarkTools
         yield return new McpTool
         {
             Name = "set_waymark_preset",
-            Description = "Writes one of the game's 30 waymark preset slots. Either copy from another preset (from_source + from_number/from_name: " +
-                          "a game slot, a preset from a waymark plugin's library, or \"current\" for the waymarks placed right now), and/or give markers " +
-                          "explicitly as { \"A\": {\"x\":100,\"y\":0,\"z\":90}, \"1\": null, ... } (null removes a marker; omitted markers keep their value). " +
-                          "duty is the duty (ContentFinderCondition id or name) the preset belongs to. Returns before/after with a picture; clear=true empties the slot. " +
-                          "Requires 'UI editing' in /xivmcp.",
+            Description = "Saves waymarks into one of the game's 30 waymark preset slots: copied from another preset, given by hand, or both.\n" +
+                          "Copy with from_source + from_number/from_name (a game slot, a waymark plugin's library preset, or \"current\" for the " +
+                          "waymarks placed now); markers as { \"A\": {\"x\":100,\"y\":0,\"z\":90}, \"1\": null, ... } (null removes one, omitted ones " +
+                          "keep their value). duty: the duty the preset belongs to (ContentFinderCondition id or name). Returns before/after with a " +
+                          "picture; clear=true empties the slot. Requires 'UI editing' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -190,9 +189,9 @@ internal static class WaymarkTools
         yield return new McpTool
         {
             Name = "place_waymark_preset",
-            Description = "Places a waymark preset in the current duty, like loading it from the Waymarks window. Works only inside a duty and out of " +
-                          "combat (the game's rule for presets). Library presets are placed through the waymark preset plugin, if one is installed. " +
-                          "Requires 'Game & navigation' in /xivmcp.",
+            Description = "Places a waymark preset in the current duty, like loading it from the Waymarks window.\n" +
+                          "Only inside a duty and out of combat (the game's rule for presets). Library presets go through the waymark preset " +
+                          "plugin, if one is installed. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

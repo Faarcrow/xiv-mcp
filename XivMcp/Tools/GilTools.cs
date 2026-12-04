@@ -25,12 +25,11 @@ internal static class GilTools
         yield return new McpTool
         {
             Name = "move_gil",
-            Description = "Moves gil between the character and a retainer or the free company chest, with the game's own Gil Transfer " +
-                          "window. 'direction' is deposit (character → retainer or chest) or withdraw (→ character); 'amount' is a number " +
-                          "(1200, 15k, 1.5m), a percentage (50%) or all. Retainer: at a summoning bell, with 'retainer' naming it (or the " +
-                          "retainer that is open). Company chest: standing at the chest with its window open (navigate_to company_chest, " +
-                          "then interact_with_object); FCCH, if installed, is waited for first. Checks the gil before and after. Requires " +
-                          "'Items & retainers' in /xivmcp.",
+            Description = "Moves gil between the character and a retainer or the free company chest, with the game's Gil Transfer window.\n" +
+                          "'direction' is deposit (character → retainer or chest) or withdraw (→ character); 'amount' is a number (1200, " +
+                          "15k, 1.5m), a percentage (50%) or all. Retainer: at a summoning bell, with 'retainer' naming it (or the one that " +
+                          "is open). FC chest: standing at it with its window open; FCCH, if installed, is waited for first. Checks the gil " +
+                          "before and after. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

@@ -62,10 +62,12 @@ internal static partial class FashionTools
         yield return new McpTool
         {
             Name = "equip_items",
-            Description = "Puts on pieces of gear from the bags or the armoury chest, each into its slot (rings into a free ring slot; name a ring " +
-                          "twice to wear it on both hands; 'left_ring' puts a ring on the left hand in particular), as if the player equipped them, one after another as the server confirms each. " +
-                          "When several copies are carried, {\"item\": ..., \"look\": ...} picks one: \"none\" for a copy without a glamour, or the item whose look (glamour) it shows. Waits for a gear change still in progress (e.g. right after switch_gearset) to finish first and tries a piece the game drops up to 3 times; concurrent calls wait for each other. Checks that the current job and level can wear each one. Out of combat only. Requires 'Items & " +
-                          "retainers' in /xivmcp.",
+            Description = "Puts on gear from the bags or armoury chest, each piece into its slot, checking the job and level can wear it.\n" +
+                          "Rings go into a free ring slot (name one twice for both hands; 'left_ring' for the left hand in particular). With " +
+                          "several copies carried, {\"item\": ..., \"look\": ...} picks one: \"none\" for a copy without a glamour, or the item " +
+                          "whose look it shows. One piece after another as the server confirms each; it waits for a gear change in progress " +
+                          "(e.g. right after switch_gearset) and tries a piece the game drops up to 3 times; concurrent calls wait for each " +
+                          "other. Out of combat only. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -88,10 +90,10 @@ internal static partial class FashionTools
         yield return new McpTool
         {
             Name = "store_in_armoire",
-            Description = "Puts items from the bags into the armoire, which keeps them without using bag or retainer space (only items the " +
-                          "armoire accepts: quest and event gear, crafter and gatherer tools from class quests, ...). Needs the player in an inn room " +
-                          "(navigate_to inn first): XIV MCP walks to the armoire, opens it and stores each item. Items it doesn't accept are reported " +
-                          "and stay in the bags. Requires 'Items & retainers' in /xivmcp.",
+            Description = "Stores items from the bags in the armoire in an inn room, freeing bag and retainer space.\n" +
+                          "Only items the armoire accepts (quest and event gear, crafter and gatherer tools from class quests, ...); others " +
+                          "are reported and stay in the bags. Needs the player in an inn room: XIV MCP walks to the armoire and opens it. " +
+                          "Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -112,9 +114,9 @@ internal static partial class FashionTools
         yield return new McpTool
         {
             Name = "retrieve_glamour_item",
-            Description = "Takes an item out of the glamour dresser or the armoire into the bags. Needs the player in an inn room (navigate_to " +
-                          "inn first): XIV MCP walks to the dresser or armoire, opens it and takes the item out. 'from' says where (default: the " +
-                          "glamour dresser if the item is there, otherwise the armoire). Requires 'Items & retainers' in /xivmcp.",
+            Description = "Takes an item out of the glamour dresser or the armoire into the bags, in an inn room.\n" +
+                          "Needs the player in an inn room: XIV MCP walks to the dresser or armoire and opens it. 'from' defaults to the " +
+                          "dresser if the item is there, else the armoire. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -137,25 +139,20 @@ internal static partial class FashionTools
         yield return new McpTool
         {
             Name = "get_fashion_report",
-            Description = "This week's Fashion Report: the theme and the hint per slot from fashionreportxiv.com, and 'plan': the outfit " +
-                          "complete_fashion_report would put together to reach 'target' points (80, the default: the full MGP; or 100, which " +
-                          "also gives the Fashion Leader title once), from the items the site lists for each hint, the week's dyes and what " +
-                          "the player has (worn, bags, armoury chest, retainers, armoire, and looks from the glamour dresser or armoire put on a " +
-                          "spare piece with a glamour plate), with the " +
-                          "expected score, where each piece comes from and about how much gil buying it all costs ('gil'). The outfit can be " +
-                          "for any saved gear set, not only the one worn now: each gear set's pieces as they are now (with their glamours and " +
-                          "dyes), its job and that job's level decide what else fits, and the cheapest outfit wins ('plan.gearset'; a tie stays " +
-                          "on the current one). 'otherGearsets' are the next best, 'gearsetsLeftOut' the ones that could not be planned for and " +
-                          "why; 'gearsets' limits the choice. Nothing is changed. " +
-                          "'hasLeaderTitle' says whether the player has the title already (then 100 adds nothing over 80; null until the game " +
-                          "has sent the titles). 'siteOutfit' is the site's own ready-made outfit for that score, for reference. 'week' is the " +
-                          "site's week and 'currentWeek' the week it is now. From the Tuesday reset until the site posts the new week (some " +
-                          "time after judging opens) the theme, hints and plan are left out, as they are an earlier week's. The site posts the " +
-                          "hints first, then the dyes, then its outfits: the plan needs only the hints, and leaves dyes out until the site has " +
-                          "found them (dyesKnown). Also when judging opens and closes (Friday 08:00 UTC to the Tuesday reset; both ahead before " +
-                          "Friday), whether the player unlocked the Fashion Report, and the attempts left and high score once the Masked Rose " +
-                          "was talked to this session. The site's guide is kept for 5 minutes ('fetchedAt'), shared with " +
-                          "complete_fashion_report. complete_fashion_report does the rest. Goes online (Online lookups in /xivmcp).",
+            Description = "Shows this week's Fashion Report theme and hints, and plans an outfit for 80 or 100 points from what you own.\n" +
+                          "Theme and hint per slot from fashionreportxiv.com. 'plan' is the outfit complete_fashion_report would put together " +
+                          "for 'target' (80, the default: the full MGP; 100 also gives the Fashion Leader title once) from the items the site " +
+                          "lists per hint, the week's dyes and what the player has (worn, bags, armoury chest, retainers, armoire, and dresser " +
+                          "or armoire looks put on a spare piece with a glamour plate): expected score, where each piece comes from, about how " +
+                          "much gil it costs ('gil'). It can be for any saved gear set: each set's pieces as they are (glamours, dyes), its job " +
+                          "and that job's level decide what fits, and the cheapest outfit wins ('plan.gearset'; a tie stays on the current " +
+                          "one). 'otherGearsets': the next best; 'gearsetsLeftOut': with why; 'gearsets' limits the choice. Changes nothing. " +
+                          "'hasLeaderTitle': the player has the title (100 adds nothing over 80; null until the game has sent the titles). " +
+                          "'week' is the site's week, 'currentWeek' this one: from the Tuesday reset until the site posts the new week, " +
+                          "theme, hints and plan are left out. The plan leaves dyes out until the site has found them (dyesKnown). Also " +
+                          "judging times (Friday 08:00 UTC to the Tuesday reset), whether the Fashion Report is unlocked, and attempts left " +
+                          "and high score once the Masked Rose was talked to this session. Cached 5 minutes ('fetchedAt'). Goes online " +
+                          "(Online lookups in /xivmcp).",
             InputSchema = """
                 {
                   "type": "object",
@@ -213,13 +210,13 @@ internal static partial class FashionTools
         yield return new McpTool
         {
             Name = "present_fashion_report",
-            Description = "Presents the player's outfit to the Masked Rose at the Gold Saucer for this week's Fashion Report (Friday to the Tuesday " +
-                          "reset): puts on the given 'items' first (from the bags or armoury chest), goes to the Masked Rose, chooses to be " +
-                          "judged and confirms, and returns the score. For an outfit of the player's choosing; complete_fashion_report puts together an outfit " +
-                          "for 80 or 100 points and ends with this. Right before talking to her it uses a Gold Saucer VIP Card (more MGP) unless " +
-                          "its bonus is already active, if the setting in /xivmcp says so (on by default) or 'use_vip_card' is true. " +
-                          "Pieces complete_fashion_report bought for the report are thrown away after judging when cheap enough, if the setting says so and the player approves in game. The look counts as worn, including glamours and dyes. Each week has 4 " +
-                          "attempts; the best one counts.",
+            Description = "Presents an outfit to the Masked Rose at the Gold Saucer for this week's Fashion Report and returns the score.\n" +
+                          "Judging is open Friday 08:00 UTC to the Tuesday reset. It puts on the given 'items' first (bags or armoury chest), " +
+                          "goes to the Masked Rose, chooses to be judged and confirms. The look counts as worn, glamours and dyes included. " +
+                          "Right before, it uses a Gold Saucer VIP Card (more MGP) unless its bonus is active, if 'use_vip_card' (default: the " +
+                          "/xivmcp setting, on) says so. Pieces complete_fashion_report bought for the report are thrown away after judging " +
+                          "when cheap enough, if the setting says so and the player approves in game. 4 attempts a week; the best counts. " +
+                          "Requires 'Gold Saucer' in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -247,26 +244,19 @@ internal static partial class FashionTools
         yield return new McpTool
         {
             Name = "complete_fashion_report",
-            Description = "Does this week's Fashion Report, aiming for 'target' points: 80 (the default: the full MGP) or 100 (also the " +
-                          "Fashion Leader title, given once: when the player has it, 100 adds nothing over 80). Plans " +
-                          "the cheapest outfit that reaches it, for the outfit worn now or any saved gear set (see get_fashion_report's 'plan'; " +
-                          "'gearsets' limits the choice): for each hint, any item fashionreportxiv.com " +
-                          "lists for it, and the week's exact dyes, preferring what the player wears, then carries, then has with a retainer or " +
-                          "in the armoire, then its look from the glamour dresser or armoire on a glamour plate (edit_glamour_plate), applied to a " +
-                          "spare piece (no glamour, no dye, in no gear set) or one bought for it, or to the gear set's own piece only after the " +
-                          "player approves in game, then a vendor, then the market board up to " +
-                          "'max_market_price', then a dungeon with AutoDuty for the site's own pieces. Empty slots get a piece, since they " +
-                          "score nothing. Pieces with no dye, or bought for the report, are dyed freely; a dye the player put on is only " +
-                          "replaced after they approve in game. Then it starts one background job that gets the pieces, buys the dyes, dyes, " +
-                          "puts the outfit on and presents it to the Masked Rose. For another gear set, the job changes to it first, plans " +
-                          "again from what is then worn (going on to the next best gear set if that falls short, and asking again only if it " +
-                          "then buys more than the player was told). The job ends with finally steps, which also run when it is cancelled: " +
-                          "they change back to the gear set worn at the start and put back the outfit worn then (restore_outfit), moving the " +
-                          "pieces worn for the report from the armoury chest to the bags. When the score cannot be reached it says how far the best " +
-                          "outfit gets and starts nothing. The result's plan says about how much gil it spends ('gil'). When judging is closed (then the job only prepares the outfit) or the site's hints " +
-                          "are not this week's yet, the player is asked in game once the job is planned, with the reasons, the planned outfit and what it " +
-                          "buys (nothing is asked when there is nothing to do); if they decline, the error repeats what they were told. Until the site has found the week's dyes, the plan leaves them out. Follow it with get_job. Goes online for the site's guide and hint lists (Online lookups in /xivmcp; " +
-                          "kept for 5 minutes, shared with get_fashion_report) and market prices; each step follows its own module.",
+            Description = "Does this week's Fashion Report: plans an outfit for 80 or 100 points, then a job gets, dyes and presents it.\n" +
+                          "'target' 100 also gives the Fashion Leader title, only once. It plans the cheapest outfit that reaches it, for the " +
+                          "outfit worn now or any saved gear set ('gearsets' limits the choice): per hint any item fashionreportxiv.com lists, " +
+                          "with the week's dyes, preferring what the player wears, carries, has with a retainer or in the armoire, then a " +
+                          "dresser or armoire look on a glamour plate (on the gear set's own piece only once the player approves in game), then " +
+                          "a vendor, the market board up to 'max_market_price', and a dungeon with AutoDuty for the site's own pieces. Empty " +
+                          "slots get a piece. A dye the player put on is replaced only once they approve in game. For another gear set the job " +
+                          "changes to it first and plans again from what is worn (next best set if that falls short; asking again only if it " +
+                          "buys more). Finally steps, also run on cancel, change back to the gear set and outfit worn at the start " +
+                          "(restore_outfit) and move pieces worn for the report to the bags. If no outfit reaches the target it says how far " +
+                          "the best gets and starts nothing. Starting while judging is closed (the job only prepares the outfit) or before the " +
+                          "site has this week's hints is asked in game; a decline fails. Dyes are left out until the site has found them. " +
+                          "Watch it with wait_for_job. Requires 'Gold Saucer' and 'Online lookups' in /xivmcp; each step follows its own module.",
             InputSchema = """
                 {
                   "type": "object",
@@ -396,7 +386,7 @@ internal static partial class FashionTools
                               "that needs 'Items & retainers' in /xivmcp."
                             : null,
                     }.OfType<string>()) is { Length: > 0 } n ? n : null,
-                    poll = $"get_job id={job.Id}",
+                    next = $"wait_for_job id={job.Id}",
                 };
             },
         };

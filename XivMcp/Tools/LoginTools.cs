@@ -30,9 +30,9 @@ internal static class LoginTools
         yield return new McpTool
         {
             Name = "list_characters",
-            Description = "The characters XIV MCP has seen: from the game's character list (lobby) and the character in game — name, home world, " +
-                          "current world, data center, service account, and whether it is on the account in use now. Each data center's list is " +
-                          "learned the first time it is shown (switch_character or refresh_character_list show it).",
+            Description = "Lists the characters (alts) XIV MCP has seen: name, home and current world, data center, service account.\n" +
+                          "From the lobby's character list and the character in game, and whether each is on the account in use now. A data " +
+                          "center's list is learned when first shown (switch_character or refresh_character_list show it).",
             Handler = (_, _) => Game.Run<object?>(() =>
             {
                 var current = Svc.ClientState.IsLoggedIn ? Svc.PlayerState.ContentId : 0;
@@ -59,11 +59,11 @@ internal static class LoginTools
         yield return new McpTool
         {
             Name = "switch_character",
-            Description = "Logs out and into another character of the account — on any world or data center, on any of the account's service " +
-                          "accounts — and waits until it is in game. Built in: it goes through the game's own lobby (title screen, service account, " +
-                          "data center, world, character) and only confirms when the game's prompt names the right character. Characters XIV MCP " +
-                          "hasn't seen in a character list yet need their home 'world' (and 'service_account' if there are several). Refused in " +
-                          "duties, combat, and while crafting, gathering or multi-character retainer automation runs. Requires 'Game & navigation' in /xivmcp.",
+            Description = "Logs out and into another character (alt) of the account, on any world, data center or service account.\n" +
+                          "Waits until it is in game. It goes through the game's own lobby (title screen, service account, data center, world, " +
+                          "character) and only confirms when the game's prompt names the right character. Characters XIV MCP hasn't seen in a " +
+                          "character list yet need their home 'world' (and 'service_account' if there are several). Refused in duties, combat, " +
+                          "and while crafting, gathering or multi-character retainer automation runs. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -109,8 +109,8 @@ internal static class LoginTools
         yield return new McpTool
         {
             Name = "refresh_character_list",
-            Description = "Shows this account's character list for the current character's data center by logging out and straight back in, so " +
-                          "XIV MCP learns every character there (and its service account). Same safety checks as switch_character. Requires " +
+            Description = "Logs out and straight back in to read the account's character list for this data center.\n" +
+                          "XIV MCP learns every character there and its service account. Same safety checks as switch_character. Requires " +
                           "'Game & navigation' in /xivmcp.",
             ReadOnly = false,
             Handler = async (_, ct) =>
@@ -155,10 +155,10 @@ internal static class LoginTools
         yield return new McpTool
         {
             Name = "visit_world",
-            Description = "Travels the current character to another world and waits until it arrived: World Visit reaches every world of " +
-                          "the region (other data centers of it too, since patch 7.58), Data Center Travel another region. With a travel plugin it " +
-                          "travels by itself; otherwise XIV MCP asks the player to travel and waits for them, so tell the player. Use " +
-                          "switch_character to log into a different character instead. Requires 'Game & navigation' in /xivmcp.",
+            Description = "Travels the character to another world (World Visit or Data Center Travel) and waits until it has arrived.\n" +
+                          "World Visit reaches every world of the region (its other data centers too, since patch 7.58), Data Center Travel " +
+                          "another region. With a travel plugin it travels by itself; otherwise XIV MCP asks the player to travel and waits for " +
+                          "them, so tell the player. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

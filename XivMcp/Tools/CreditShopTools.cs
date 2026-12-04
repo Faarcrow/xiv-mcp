@@ -30,11 +30,11 @@ internal static class CreditShopTools
         yield return new McpTool
         {
             Name = "buy_ceruleum_tanks",
-            Description = "Buys Ceruleum Tanks, the submersibles' fuel, with the free company's credits from the mammet in the FC workshop " +
-                          "(Mammet Voyager #004A, Company Credit Exchange): walks to it in the workshop, opens the exchange and buys in " +
-                          "purchases of up to 99, as far as the credits go. Company credits are not gil, so it asks in game first; the player " +
-                          "approves there. Checks that the character may spend company credits and that the bags have room. Be in the workshop " +
-                          "(navigate_to destination workshop). Requires 'Market & purchases' in /xivmcp.",
+            Description = "Buys Ceruleum Tanks, the submersibles' fuel, with company credits from the mammet in the FC workshop.\n" +
+                          "Mammet Voyager #004A's Company Credit Exchange: walks to it, opens the exchange and buys in purchases of up to " +
+                          "99, as far as the credits go. Credits are not gil, so the player approves in game first. Checks that the " +
+                          "character may spend company credits and that the bags have room. Must be in the FC workshop. Requires 'Market & " +
+                          "purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -51,12 +51,11 @@ internal static class CreditShopTools
         yield return new McpTool
         {
             Name = "buy_with_company_credits",
-            Description = "Buys an item of the FC workshop's Company Credit Exchange (Mammet Voyager #004A) with the free company's credits: " +
-                          "Ceruleum Tanks or anything else the exchange lists (not Magitek Repair Materials: those are crafted or bought on the " +
-                          "market board). Walks to " +
-                          "the mammet in the workshop, opens the exchange and buys in purchases of up to 99, as far as the credits go. Company " +
-                          "credits are not gil, so it asks in game first; the player approves there. Be in the workshop (navigate_to " +
-                          "destination workshop). Requires 'Market & purchases' in /xivmcp.",
+            Description = "Buys an item with company credits at the FC workshop's Company Credit Exchange (Mammet Voyager #004A).\n" +
+                          "Ceruleum Tanks or anything else it lists (not Magitek Repair Materials: those are crafted or bought on the market " +
+                          "board). Walks to the mammet, opens the exchange and buys in purchases of up to 99, as far as the credits go. " +
+                          "Credits are not gil, so the player approves in game first. Must be in the FC workshop. Requires 'Market & " +
+                          "purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

@@ -32,8 +32,9 @@ internal static class DutyTools
         yield return new McpTool
         {
             Name = "list_duties",
-            Description = "Duties AutoDuty can run (it has a path for them), with level / item level requirement and the modes it can run them in " +
-                          "(Support, Trust, Squadron, Regular, …). Filter by name, mode or level. Only available while AutoDuty is loaded.",
+            Description = "Lists the dungeons and duties AutoDuty can run, with level, item level and modes.\n" +
+                          "Only those it has a path for. Modes: Support, Trust, Squadron, Regular, ... Filter by name, mode or level. Only " +
+                          "while AutoDuty is loaded.",
             InputSchema = """
                 {
                   "type": "object",
@@ -75,8 +76,8 @@ internal static class DutyTools
         yield return new McpTool
         {
             Name = "get_duty_status",
-            Description = "What AutoDuty is doing: looping or stopped, its stage and current action, the duty and the loop count. " +
-                          "Only available while AutoDuty is loaded.",
+            Description = "Shows what AutoDuty is doing: looping or stopped, its stage and action, the duty and the loop count.\n" +
+                          "Only while AutoDuty is loaded.",
             Available = Available,
             Handler = async (_, _) =>
             {
@@ -98,8 +99,9 @@ internal static class DutyTools
         yield return new McpTool
         {
             Name = "leave_duty",
-            Description = "Leaves the current duty like the Duty Finder's Leave entry. If a dungeon automation plugin is running the duty, it keeps " +
-                          "fighting until you are out of combat, then it is stopped and the duty left right away (never mid-fight). Needs 'Game & navigation' in /xivmcp.",
+            Description = "Leaves the duty or dungeon you are in, like the Duty Finder's Leave entry, never mid-fight.\n" +
+                          "If a dungeon automation plugin runs it, it keeps fighting until you're out of combat, then is stopped and the duty " +
+                          "left. Needs 'Game & navigation' in /xivmcp.",
             ReadOnly = false,
             Handler = async (_, ct) =>
             {
@@ -118,11 +120,11 @@ internal static class DutyTools
         yield return new McpTool
         {
             Name = "farm_duty_item",
-            Description = "Farms an item in a dungeon with AutoDuty until the player has 'quantity' of it: finds the duties that drop it (FFXIV " +
-                          "Teamcraft's data) and picks one AutoDuty has a path for, preferring one it can run with NPCs (Support, Trust) and then " +
-                          "the lowest level, unless 'duty' is given. Starts a background job with run_duty, which runs with a copy of the player's " +
-                          "default AutoDuty profile whose stop condition is the item and quantity, and switches back to the previous profile after. " +
-                          "Follow it with get_job. Looking up the drops goes online (Online lookups in /xivmcp).",
+            Description = "Farms a dungeon drop with AutoDuty until you have 'quantity' of the item, as a background job.\n" +
+                          "Unless 'duty' is given, it finds the duties that drop it (FFXIV Teamcraft's data, online: needs 'Online lookups') " +
+                          "and picks one AutoDuty has a path for, preferring one it can run with NPCs (Duty Support, Trust, Squadron), then the " +
+                          "lowest level. The job's run_duty step uses a copy of the player's default AutoDuty profile whose stop condition is " +
+                          "the item and quantity, and switches back after. Watch it with wait_for_job. Needs 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -171,15 +173,16 @@ internal static class DutyTools
                 var dutyName = await Game.Run(() => ResolveDuty(AutoDutyBridge.Duties(), duty).Name).ConfigureAwait(false);
                 var job = jobs().Start($"Farm {name} in {dutyName}",
                     [new JobManager.Step { Id = "farm", Tool = "run_duty", Args = stepArgs, Note = $"Runs {dutyName} until you have {quantity} {name}" }], client());
-                return new { started = JobManager.Describe(job), item = name, have, quantity, duty = dutyName, mode, poll = $"get_job id={job.Id}" };
+                return new { started = JobManager.Describe(job), item = name, have, quantity, duty = dutyName, mode, next = $"wait_for_job id={job.Id}" };
             },
         };
 
         yield return new McpTool
         {
             Name = "stop_duty",
-            Description = "Stops AutoDuty, but never mid-fight: it keeps fighting until you are out of combat (it may leave you inside the duty; leave_duty leaves it). A running run_duty job step is stopped with pause_job / cancel_job instead. " +
-                          "Only available while AutoDuty is loaded.",
+            Description = "Stops AutoDuty running a dungeon, never mid-fight: it keeps fighting until you are out of combat.\n" +
+                          "It may leave you inside the duty. A running run_duty job step is stopped with pause_job or cancel_job instead. " +
+                          "Only while AutoDuty is loaded.",
             ReadOnly = false,
             Available = Available,
             Handler = async (_, ct) =>
@@ -193,13 +196,15 @@ internal static class DutyTools
         yield return new McpTool
         {
             Name = "run_duty",
-            Description = "Runs a duty with AutoDuty, in a loop: 'loops' times, or — with 'until' — until the inventory holds the wanted items or " +
-                          "currency (e.g. a dungeon drop, or tomestones), at most 'loops' runs. AutoDuty does the running and the looping; its " +
-                          "loop settings (loop count, duty mode, unsynced, stop conditions) are set for this run only, and " +
-                          "its own termination action is set to do nothing: XIV MCP runs it with a copy of the player's default AutoDuty profile (the character's, else the global one) that carries these settings, and switches back to the previous profile afterwards. 'until' entries: { item, quantity } = how many you want to have, or " +
-                          "{ item, gain } = how many more than now. Returns the runs done and the counts; fails (job: pending) if AutoDuty stops " +
-                          "before the target or the loop count is reached. A run takes ~20 minutes: use it as a job step (start_job). Pausing or " +
-                          "cancelling the job stops AutoDuty. Only available while AutoDuty is loaded; needs 'Game & navigation' in /xivmcp.",
+            Description = "Runs or loops a dungeon or duty with AutoDuty, a number of times or until you have the items you want.\n" +
+                          "'loops' times, or with 'until' until the inventory holds the wanted items or currency (a dungeon drop, tomestones), " +
+                          "at most 'loops' runs. 'until' entries: { item, quantity } = how many to have, { item, gain } = how many more than " +
+                          "now. AutoDuty runs and loops; its loop settings (count, mode, unsynced, stop conditions) are set for this run only, " +
+                          "with its termination action set to do nothing: XIV MCP uses a copy of the player's default AutoDuty profile (the " +
+                          "character's, else the global one) with these settings and switches back to the previous profile afterwards. " +
+                          "Returns the runs done and the counts; fails (a job goes pending) if AutoDuty stops before the target or loop count. " +
+                          "A run takes about 20 minutes, so it runs as a job step; pausing or cancelling the job stops AutoDuty after the " +
+                          "fight and leaves the duty. Only while AutoDuty is loaded; requires 'AutoDuty' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

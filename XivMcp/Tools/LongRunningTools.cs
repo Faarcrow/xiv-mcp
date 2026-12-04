@@ -25,18 +25,19 @@ internal static class LongRunningTools
         void RequireEnabled()
         {
             if (!config.AllowCraftingGathering)
-                throw new ToolException("Crafting & gathering automation is disabled. Enable it in the XIV MCP settings window (/xivmcp) in game.");
+                throw new ToolException("Crafting and gathering are denied. The player can allow the 'Artisan' or 'Gather & Chill' module in the XIV MCP settings window (/xivmcp) in game.");
         }
 
         yield return new McpTool
         {
             Name = "gather_until",
-            Description = "Gathers with Gather & Chill until the bags hold the wanted quantities: 'items' ([{ item, quantity }], quantity = how many " +
-                          "you want to have in the bags). Gather & Chill travels to the nodes and gathers, in a job of its own that leaves your saved " +
-                          "gather list alone; 'job' limits it to Miner or Botanist routes. Fails when Gather & Chill has no route for an item, when " +
-                          "its job ends short (with its reason), when the bags are full, when the character stands idle for 'stall_minutes' with no " +
-                          "count changing (default 6; waiting for a timed node never counts), and at the timeout. Meant as a job step (start_job): " +
-                          "it can run for hours. Requires Gather & Chill and 'Crafting & gathering' in /xivmcp.",
+            Description = "Gathers items as Miner or Botanist with Gather & Chill until the bags hold the wanted quantities.\n" +
+                          "'items': [{ item, quantity }], quantity being how many to have in the bags. Gather & Chill travels to the nodes " +
+                          "and gathers in a job of its own that leaves your saved gather list alone; 'job' limits it to Miner or Botanist " +
+                          "routes. Fails when Gather & Chill has no route for an item, when its job ends short (with its reason), when the " +
+                          "bags are full, when the character stands idle for 'stall_minutes' with no count changing (default 6; waiting " +
+                          "for a timed node never counts), and at the timeout. Meant as a job step: it can run for hours. Requires " +
+                          "Gather & Chill and its module in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -152,16 +153,15 @@ internal static class LongRunningTools
         yield return new McpTool
         {
             Name = "run_crafting_list",
-            Description = "Runs an Artisan crafting list (id or name, e.g. from prepare_craft_plan) to the end and reports what was crafted (items " +
-                          "and crafts made per recipe, counted as the products arrive, so intermediates count even when later crafts use them up). " +
-                          "Fails (job: pending) if Artisan stops without crafting anything (e.g. missing materials), and when Artisan stays busy " +
-                          "without any craft progress for 'stall_minutes' (default 5): it is then stopped and the error names the recipe it is " +
-                          "stuck on — typically one with an equipment ingredient, which Artisan can't select in the crafting log. When Artisan's " +
-                          "Raphael solver works on one craft for 3 minutes without finishing, Artisan is stopped too (in a job the step then " +
-                          "runs again by itself and continues). " +
-                          "Cancelling stops Artisan. Meant as a job step (start_job): when the same step runs again (resume after a pause, " +
-                          "retry after a failure) it continues instead of starting over — the Artisan list is shrunk to the crafts still missing, " +
-                          "and gets its original quantities back once everything is made. Requires Artisan and 'Crafting & gathering' in /xivmcp.",
+            Description = "Crafts an Artisan crafting list to the end and reports what was made per recipe; resumes where it stopped.\n" +
+                          "'list': id or name (e.g. from prepare_craft_plan). Items and crafts per recipe are counted as the products " +
+                          "arrive, so intermediates count even when later crafts use them up. Fails if Artisan stops without crafting " +
+                          "anything (e.g. missing materials), and when Artisan stays busy with no craft progress for 'stall_minutes' " +
+                          "(default 5): Artisan is stopped and the error names the stuck recipe, typically one with an equipment " +
+                          "ingredient, which Artisan can't select. When Artisan's Raphael solver works on one craft for 3 minutes, Artisan " +
+                          "is stopped too (in a job the step then runs again by itself). Cancelling stops Artisan. Meant as a job step: " +
+                          "run again (resume, retry) it continues instead of starting over, shrinking the Artisan list to the crafts still " +
+                          "missing and restoring its quantities once all is made. Requires Artisan and its module in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

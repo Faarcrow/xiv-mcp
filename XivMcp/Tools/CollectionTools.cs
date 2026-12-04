@@ -27,10 +27,9 @@ internal static class CollectionTools
         yield return new McpTool
         {
             Name = "get_collections",
-            Description = "Collection progress of the logged-in character: mounts, emotes, minions, orchestrion rolls, fashion accessories and facewear " +
-                          "(owned / total; totals come from the game data and may include entries that can't be obtained), plus how many items are in the " +
-                          "armoire and the glamour dresser. Give 'collection' to list its entries " +
-                          "(filter owned / missing, name query).",
+            Description = "Shows collection progress: mounts, minions, emotes, orchestrion rolls, fashion accessories, facewear (owned/total).\n" +
+                          "Totals come from the game data and may include entries that can't be obtained; also counts the items in the " +
+                          "armoire and the glamour dresser. 'collection' lists its entries (filter owned / missing, name query).",
             InputSchema = """
                 {
                   "type": "object",
@@ -90,8 +89,8 @@ internal static class CollectionTools
         yield return new McpTool
         {
             Name = "get_armoire",
-            Description = "Items stored in the armoire (seasonal and event gear, dungeon gear, ...), grouped by armoire category, read live from the " +
-                          "game (it is loaded at login). Optionally list which armoire-eligible items are NOT stored.",
+            Description = "Lists the items stored in the armoire (seasonal, event and dungeon gear), by armoire category.\n" +
+                          "Read live (the game loads it at login). show_missing lists armoire-eligible items that are NOT stored.",
 
             InputSchema = """
                 {
@@ -136,8 +135,8 @@ internal static class CollectionTools
         yield return new McpTool
         {
             Name = "get_glamour_dresser",
-            Description = "Items stored in the glamour dresser, with dyes and the dresser slot, from the glamour cache — the game only sends the dresser " +
-                          "after it (or a glamour plate) was opened. Filter by item name or equipment slot category.",
+            Description = "Lists the items in the glamour dresser, with dyes and dresser slot; filter by item name or equipment slot.\n" +
+                          "A snapshot (glamour cache): the game only sends the dresser once it, or a glamour plate, was opened.",
             InputSchema = """
                 {
                   "type": "object",

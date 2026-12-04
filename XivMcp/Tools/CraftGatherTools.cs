@@ -25,7 +25,7 @@ internal static class CraftGatherTools
         void RequireEnabled()
         {
             if (!config.AllowCraftingGathering)
-                throw new ToolException("Crafting & gathering automation is disabled. Enable it in the XIV MCP settings window (/xivmcp) in game.");
+                throw new ToolException("Crafting with Artisan is denied. The player can allow the 'Artisan' module in the XIV MCP settings window (/xivmcp) in game.");
         }
 
         // ================================================================== Artisan
@@ -33,8 +33,8 @@ internal static class CraftGatherTools
         yield return new McpTool
         {
             Name = "get_crafting_lists",
-            Description = "Artisan's crafting lists (id, name, recipes with item, job and quantity) and Artisan's state: list running / paused, " +
-                          "Endurance mode, busy. Requires Artisan.",
+            Description = "Lists Artisan's crafting lists: id, name, recipes (item, job, quantity).\n" +
+                          "Artisan's state too: list running / paused, Endurance mode, busy. Requires Artisan.",
             Handler = (_, _) => Game.Run<object?>(() =>
             {
                 RequireArtisan();
@@ -55,21 +55,20 @@ internal static class CraftGatherTools
         yield return new McpTool
         {
             Name = "craft_item",
-            Description = "Crafts an item a number of times with Artisan (like Artisan's \"craft X\"), by item name/id or recipe id, waits until " +
-                          "Artisan is done and reports the crafts made (counted as the products arrive in the bags). If several jobs can craft " +
-                          "it, the current job's recipe is preferred (when the step runs again, the recipe it used before). It leaves an open " +
-                          "gathering node first; during a fight, a job step waits for it to end and a direct call is refused. As a job step " +
-                          "(start_job) it waits for as long as the crafting takes. It fails (job: pending) when Artisan stops with crafts missing " +
-                          "(missing materials, full bags, wrong job or gear), and when Artisan stays busy without any craft progress for " +
-                          "'stall_minutes' (default 5) or its Raphael solver works on one craft for 3 minutes: Artisan is stopped then (after a " +
-                          "solver hang the job runs the step again by itself). Pausing or cancelling the job stops Artisan too. When the step " +
-                          "runs again (retry, resume, or a new craft_item step with the same item and amount after a failed or skipped one), it " +
-                          "crafts only what is still missing (for a second batch after a failed step, retry or skip that step first, or use another amount). Called directly, it answers when Artisan is done, at the latest about 40 seconds " +
-                          "after the call came in (time on an approval window counts): if Artisan is not done by then, it answers with done=false " +
-                          "and the crafts made so far, and Artisan goes on crafting (craft_item is refused until it is done; crafting_control " +
-                          "action=stop stops it). So more than a few crafts belong in a job step. Refuses recipes that use an equipment item as " +
-                          "an ingredient: Artisan can't select those in the crafting log and would hang, so craft them by hand. Requires Artisan " +
-                          "and 'Crafting & gathering'.",
+            Description = "Crafts an item a number of times with Artisan, by item name or id or recipe id, and reports the crafts made.\n" +
+                          "Like Artisan's \"craft X\"; crafts are counted as the products arrive in the bags. If several jobs can craft it, the " +
+                          "current job's recipe wins (on a re-run, the one used before). It leaves an open gathering node first; in a fight a " +
+                          "job step waits, a direct call is refused. " +
+                          "A direct call answers when Artisan is done, or about 40 seconds after the call came in (approval time counts) with " +
+                          "done=false and the crafts so far while Artisan goes on (craft_item is refused until it is done; crafting_control " +
+                          "action=stop stops it). As a job step it waits as long as the crafting takes. " +
+                          "It fails (job: pending) when Artisan stops with crafts missing (materials, full bags, wrong job or gear), makes no " +
+                          "progress for 'stall_minutes', or its Raphael solver spends 3 minutes on one craft: Artisan is stopped then (after a " +
+                          "solver hang the job runs the step again by itself). Pausing or cancelling the job stops Artisan too. " +
+                          "Run again (retry, resume, or a new step with the same item and amount after a failed or skipped one), it crafts only " +
+                          "what is still missing; for a second batch after a failed step, retry or skip that step first, or use another amount. " +
+                          "Refuses recipes with an equipment ingredient: Artisan can't select those and would hang, so they're crafted by hand. " +
+                          "Requires Artisan and the 'Artisan' module in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -148,8 +147,8 @@ internal static class CraftGatherTools
         yield return new McpTool
         {
             Name = "crafting_control",
-            Description = "Controls Artisan: start a crafting list (by id or name), pause / resume the running list, or stop. Requires Artisan and " +
-                          "'Crafting & gathering'.",
+            Description = "Starts an Artisan crafting list by id or name, or pauses, resumes or stops Artisan.\n" +
+                          "Requires Artisan and the 'Artisan' module in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -199,10 +198,10 @@ internal static class CraftGatherTools
         yield return new McpTool
         {
             Name = "set_crafting_list",
-            Description = "Creates or edits an Artisan crafting list: name and recipes as [{ \"item\": name/id or \"recipe_id\": id, \"quantity\": n }] " +
-                          "(quantity = number of crafts). Editing an existing list (by id or name) replaces its recipes unless append=true. Artisan has no " +
-                          "IPC for lists, so it is briefly unloaded, its config is updated (with a backup) and it is loaded again — refused while Artisan " +
-                          "is crafting. Requires Artisan and 'Crafting & gathering'.",
+            Description = "Creates or edits an Artisan crafting list: its name and the recipes, with how many crafts of each.\n" +
+                          "recipes: [{ \"item\": name/id or \"recipe_id\": id, \"quantity\": crafts }]. Editing a list (by id or name) replaces its " +
+                          "recipes unless append=true. Artisan is briefly unloaded while its config is edited (with a backup), so this is refused " +
+                          "while Artisan is crafting. Requires Artisan and the 'Artisan' module in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -254,8 +253,8 @@ internal static class CraftGatherTools
         yield return new McpTool
         {
             Name = "delete_crafting_list",
-            Description = "Deletes an Artisan crafting list (by id or name), with a backup of Artisan's config. Artisan is briefly reloaded. Requires " +
-                          "Artisan and 'Crafting & gathering'.",
+            Description = "Deletes an Artisan crafting list by id or name.\n" +
+                          "Backs up Artisan's config and briefly reloads Artisan. Requires Artisan and the 'Artisan' module in /xivmcp.",
             InputSchema = """
                 { "type": "object", "properties": { "list": { "type": "string", "description": "List id or name." } }, "required": ["list"] }
                 """,

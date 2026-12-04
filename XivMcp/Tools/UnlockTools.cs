@@ -90,9 +90,9 @@ internal static class UnlockTools
         yield return new McpTool
         {
             Name = "list_unlock_categories",
-            Description = "Lists every unlock/completion category that can be checked with check_unlocks (achievement, quest, mount, companion (minion), " +
-                          "emote, orchestrion, triple_triad_card, title, recipe, leve, aether_current, ornament (fashion accessory), glasses, " +
-                          "instance_content, action, trait, item, ...).",
+            Description = "Lists the unlock categories check_unlocks can check, e.g. mount, companion (minion), emote, title, achievement.\n" +
+                          "Also quest, orchestrion, triple_triad_card, recipe, leve, aether_current, ornament (fashion accessory), glasses, " +
+                          "instance_content, action, trait, item, ...",
             Handler = (_, _) => System.Threading.Tasks.Task.FromResult<object?>(
                 Categories.Value.Values.OrderBy(c => c.Name).Select(c => new { category = c.Name, sheet = c.RowType.Name }).ToList()),
         };
@@ -100,10 +100,10 @@ internal static class UnlockTools
         yield return new McpTool
         {
             Name = "check_unlocks",
-            Description = "Checks unlock / completion state of the logged-in character for one category (see list_unlock_categories). " +
-                          "Without ids or query it returns a summary (unlocked/total). With 'ids' or a name 'query' it returns matching rows and their state. " +
-                          "Use filter='locked' to find what is still missing, filter='unlocked' to list what the player has. " +
-                          "For 'achievement' and 'title' the in-game Achievements / Titles window must have been opened once this session.",
+            Description = "Checks which mounts, minions, emotes, achievements or other unlocks the character has, one category at a time.\n" +
+                          "Categories as in list_unlock_categories. Without ids or query: unlocked/total only. 'ids' or a name 'query' lists " +
+                          "rows; filter='locked' shows what's missing, 'unlocked' what the player has. Achievements and titles load only on " +
+                          "request (load_game_data, or the in-game window); until then they come from the last snapshot, with its age.",
             InputSchema = """
                 {
                   "type": "object",
@@ -197,10 +197,10 @@ internal static class UnlockTools
         yield return new McpTool
         {
             Name = "get_active_quests",
-            Description = "The quests currently in the logged-in character's journal (accepted, not yet completed) with their current step, " +
-                          "plus accepted daily (beast tribe) quests, active levequests, leve allowances and beast tribe reputation. " +
-                          "onFinalStep (step 255) only means the last talk to the quest NPC is left; it does not mean the quest's items " +
-                          "are in the bags (class quests hand them in at that talk), so check the inventory before turning in.",
+            Description = "Lists the quests in the character's journal with their current step, plus daily quests, levequests, reputation.\n" +
+                          "Accepted, not yet completed. Also accepted allied society (beast tribe) dailies, active levequests, leve allowances " +
+                          "and reputation ranks. onFinalStep (step 255) only means the last talk to the quest NPC is left, not that the " +
+                          "quest's items are in the bags (class quests hand them in at that talk).",
             Handler = (_, _) => Game.RunLoggedIn<object?>(() =>
             {
                 unsafe
@@ -276,9 +276,9 @@ internal static class UnlockTools
         yield return new McpTool
         {
             Name = "abandon_quest",
-            Description = "Abandons a quest in the journal, as the journal's Abandon button does: its progress is lost. A daily (allied " +
-                          "society) quest's allowance is not given back. Use it for a quest accepted on the wrong job, for example. Some " +
-                          "quests (most main scenario quests) cannot be abandoned. Not while in combat, a duty or a cutscene.",
+            Description = "Abandons an accepted quest in the journal, as its Abandon button does, losing the quest's progress.\n" +
+                          "A daily (allied society) quest's allowance is not given back. Some quests (most main scenario quests) can't be " +
+                          "abandoned. Not in combat, a duty, a cutscene or a zone change. Needs 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -327,8 +327,8 @@ internal static class UnlockTools
         yield return new McpTool
         {
             Name = "check_quests",
-            Description = "Checks completion of quests by name or id for the logged-in character, including whether each is currently accepted " +
-                          "and which step it is on, read live from the game's quest state (a turn-in shows at once). Useful for main scenario / unlock progress questions (e.g. \"have I unlocked Eureka?\").",
+            Description = "Checks whether quests are completed, or accepted and on which step, by name or id, read live from the game.\n" +
+                          "A turn-in shows at once. For main scenario and unlock progress (e.g. \"have I unlocked Eureka?\").",
             InputSchema = """
                 {
                   "type": "object",

@@ -26,10 +26,9 @@ internal static class FcChestTools
         yield return new McpTool
         {
             Name = "get_fc_chest",
-            Description = "Contents of the free company chest (item tabs, crystals and gil): live while the game has it loaded, otherwise the last " +
-                          "snapshot with its age (the game only sends the chest when it is opened). With the chest window open, the item tabs " +
-                          "the game hasn't sent yet are selected first, like looking into each. " +
-                          "Filter by item name.",
+            Description = "Shows what the free company chest holds: items per tab, crystals and gil; filter by item name.\n" +
+                          "Live while the game has it loaded, otherwise the last snapshot with its age (the game only sends the chest when " +
+                          "it is opened). With the chest window open, tabs the game hasn't sent yet are selected first, like looking into each.",
             InputSchema = """
                 { "type": "object", "properties": { "query": { "type": "string", "description": "Only items whose name contains this text." } } }
                 """,
@@ -88,12 +87,12 @@ internal static class FcChestTools
         yield return new McpTool
         {
             Name = "fc_chest_transfer",
-            Description = "Bulk deposits to or withdrawals from the free company chest through FCCH (must be installed). Single items, crystals and " +
-                          "gil need no plugin: use move_items and move_gil with the chest open. FCCH opens the chest itself when " +
-                          "you are standing at it. action: deposit | withdraw | withdraw_missing (withdraw up to the given amounts) | stop. " +
-                          "Give 'items' as {\"itemId\": quantity}, or a preset: all, duplicates (deposit only), custom (your FCCH list), workshop " +
-                          "(withdraw workshop materials), or 'gil' with an amount like 15k, 5m, 50% or all. Waits until FCCH is done. " +
-                          "Requires 'Items & retainers' in /xivmcp.",
+            Description = "Deposits or withdraws many items, or gil, at once in the free company chest with FCCH.\n" +
+                          "action: deposit | withdraw | withdraw_missing (withdraw up to the given amounts) | stop. Give 'items' as " +
+                          "{\"itemId\": quantity}, or a preset: all, duplicates (deposit only), custom (your FCCH list), workshop (withdraw " +
+                          "workshop materials); or 'gil': 15k, 5m, 50% or all. FCCH opens the chest when you stand at it. Waits until FCCH " +
+                          "is done. Single items, crystals and gil need no plugin (move_items, move_gil with the chest open). Requires FCCH " +
+                          "and its module in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

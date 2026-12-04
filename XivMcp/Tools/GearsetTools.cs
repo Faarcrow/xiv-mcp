@@ -20,11 +20,11 @@ internal static class GearsetTools
         yield return new McpTool
         {
             Name = "list_gearsets",
-            Description = "The saved gearsets (number as in game, name, job, item level, items missing from the inventory) and which one is worn. " +
+            Description = "Lists the saved gearsets (number, name, job, item level, missing items) and which one is worn.\n" +
                           "With 'gearset' (number, name or job) one set with its pieces; with items=true every set with its pieces: per slot " +
                           "the item, quality, item level, materia, dyes and glamour as saved, and where the piece is now (worn, armoury chest " +
-                          "or bags, with container and slot) or that it is missing. Two pieces never share one item, so a ring worn on both " +
-                          "hands needs two. Use it to see which sets use an item before selling, discarding or replacing it.",
+                          "or bags, with container and slot) or that it is missing, so it shows which sets use an item. Two pieces never share " +
+                          "one item, so a ring worn on both hands needs two.",
             InputSchema = """
                 {
                   "type": "object",
@@ -51,10 +51,11 @@ internal static class GearsetTools
         yield return new McpTool
         {
             Name = "switch_gearset",
-            Description = "Changes job by equipping a gearset, like clicking it in the Gear Set list: give its number, name or a job " +
-                          "(\"WAR\", \"Warrior\"; the highest item level set of that job). When an item of the set is missing, the game " +
-                          "asks whether to replace it with another it found; replace_missing answers that (default Yes). Returns once the job has changed (up to 30 seconds) and the set's pieces are on. Not in combat, " +
-                          "while crafting or gathering. Needs 'Game & navigation' in /xivmcp.",
+            Description = "Changes job by equipping a gearset, like clicking it in the Gear Set list: by number, name or job.\n" +
+                          "A job (\"WAR\", \"Warrior\") picks its highest item level set. When an item of the set is missing, the game asks " +
+                          "whether to replace it with another it found; replace_missing answers that (default Yes). Returns once the job has " +
+                          "changed (up to 30 seconds) and the set's pieces are on. Not in combat, while crafting or gathering. Needs " +
+                          "'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -85,12 +86,12 @@ internal static class GearsetTools
         yield return new McpTool
         {
             Name = "equip_recommended_gear",
-            Description = "Puts on the best gear you have for your current job, as the game's own Recommended Gear does (Character → Gear Set → " +
-                          "Recommended Gear): it picks from your bags and armoury chest by item level and the job's stats. Returns what changed. " +
-                          "With save=true it also saves the gear worn afterwards into the gear set you are wearing, also when nothing changed " +
-                          "(off by default: your saved set stays as it is). Pieces the game recommends but leaves off (e.g. a full armoury chest " +
-                          "tab with no room for the piece taken off) are listed in notPutOn with what the game said. Not in combat, while " +
-                          "crafting or gathering. Needs 'Game & navigation' in /xivmcp.",
+            Description = "Puts on the best gear you have for your current job, as the game's own Recommended Gear button does.\n" +
+                          "(Character → Gear Set → Recommended Gear.) It picks from the bags and armoury chest by item level and the job's " +
+                          "stats, and returns what changed. save=true also saves the gear worn afterwards into the worn gear set, even when " +
+                          "nothing changed (off by default: the saved set stays as it is). Pieces the game recommends but leaves off (e.g. a full " +
+                          "armoury chest tab with no room for the piece taken off) are in notPutOn with what the game said. Not in combat, " +
+                          "while crafting or gathering. Needs 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -177,11 +178,11 @@ internal static class GearsetTools
         yield return new McpTool
         {
             Name = "update_gearset",
-            Description = "Changes a saved gearset, like the Gear Set list's menu: action=save stores the gear you are wearing in it (you must be " +
-                          "its job; 'from' puts on another set first, so {gearset: 32, from: 39} copies set 39's gear into set 32), delete " +
-                          "removes it (not the one you wear), rename gives it 'name'. Use it when a set lists missing items or is weaker than " +
-                          "another of the same job: tools that pick a job's gearset (crafting, for example) take the first one. Not in combat, " +
-                          "while crafting or gathering. Requires 'UI editing' in /xivmcp.",
+            Description = "Saves the gear you are wearing into a gearset, or copies, renames or deletes a saved gearset.\n" +
+                          "Like the Gear Set list's menu. action=save stores the worn gear in it (you must be its job; 'from' puts on another set " +
+                          "first, so {gearset: 32, from: 39} copies set 39's gear into set 32), delete removes it (not the one you wear), rename " +
+                          "gives it 'name'. Tools that pick a job's gearset (crafting, for example) take its first one. Not in combat, while " +
+                          "crafting or gathering. Requires 'UI editing' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

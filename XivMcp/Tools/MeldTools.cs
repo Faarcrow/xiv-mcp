@@ -38,13 +38,14 @@ internal static class MeldTools
         yield return new McpTool
         {
             Name = "meld_materia",
-            Description = "Melds materia from the bags into a piece of gear (equipped, in the bags or the armoury chest), like the game's Materia " +
-                          "Melding window, overmelding included: 'materia' lists the materia to add (names or item ids, one entry per materia, e.g. " +
-                          "[\"Craftsman's Control Materia X\", \"Craftsman's Control Materia X\"]). Fills the free slots after the materia already " +
-                          "melded; harder materia go first, into the guaranteed slots and then the overmeld slots with the best chances. An overmeld " +
-                          "uses the materia up when it fails; it is tried again while that materia is left and it failed fewer than 'max_failures' " +
-                          "times per slot. 'dry_run' only shows the plan (slots, chances, materia expected to be used). Overmelding needs Advanced " +
-                          "Materia Melding unlocked and gear that allows it. Out of combat. Requires 'Items & retainers' in /xivmcp.",
+            Description = "Melds materia from the bags into a piece of gear, overmelding included, like the Materia Melding window.\n" +
+                          "Gear equipped, in the bags or the armoury chest. 'materia' lists the materia to add (names or item ids, one " +
+                          "entry per materia, e.g. [\"Craftsman's Control Materia X\", \"Craftsman's Control Materia X\"]). Fills the free " +
+                          "slots after those already melded; harder materia go first, into the guaranteed slots, then the overmeld slots " +
+                          "with the best chances. A failed overmeld uses the materia up; it is tried again while that materia is left and it " +
+                          "failed fewer than 'max_failures' times per slot. 'dry_run' only shows the plan (slots, chances, materia expected " +
+                          "to be used). Overmelding needs Advanced Materia Melding unlocked and gear that allows it. Out of combat. " +
+                          "Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

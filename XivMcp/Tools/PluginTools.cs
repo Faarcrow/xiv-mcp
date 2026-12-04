@@ -39,8 +39,8 @@ internal static class PluginTools
         yield return new McpTool
         {
             Name = "list_plugins",
-            Description = "Lists all installed Dalamud plugins with name, internal name, version, load state (Loaded/Unloaded/LoadError/...) and flags " +
-                          "(dev, testing, outdated, banned, in default collection). Use the internal name with the other plugin tools.",
+            Description = "Lists installed Dalamud plugins: name, internal name, version and load state (Loaded, Unloaded, LoadError...).\n" +
+                          "Flags: dev, testing, outdated, banned, in the default collection. The other plugin tools take the internal name.",
             InputSchema = """
                 {
                   "type": "object",
@@ -67,8 +67,9 @@ internal static class PluginTools
         yield return new McpTool
         {
             Name = "set_plugin_enabled",
-            Description = "Enables (loads) or disables (unloads) an installed Dalamud plugin, exactly like the toggle in the plugin installer. " +
-                          "The state is saved in the default collection so it persists across restarts. Requires 'Plugin management' in /xivmcp.",
+            Description = "Enables (loads) or disables (unloads) a Dalamud plugin, like its toggle in the plugin installer.\n" +
+                          "Kept across restarts. Asks in game unless the player allows toggling plugins without asking. " +
+                          "Requires 'Plugin management' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -124,8 +125,8 @@ internal static class PluginTools
         yield return new McpTool
         {
             Name = "reload_plugin",
-            Description = "Reloads a loaded Dalamud plugin (unload, then load again) — e.g. to make it pick up a changed config file or recover from a bad state. " +
-                          "If the plugin is not loaded, it is simply loaded. Requires 'Plugin management' in /xivmcp.",
+            Description = "Reloads a Dalamud plugin (unload, then load), e.g. to pick up a changed config file or recover from a bad state.\n" +
+                          "Loads it if it isn't loaded. Always asks the player in game first. Requires 'Plugin management' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -158,11 +159,11 @@ internal static class PluginTools
         yield return new McpTool
         {
             Name = "update_plugins",
-            Description = "Updates installed Dalamud plugins like the plugin installer's Update button: fetches the plugin repositories again, then " +
-                          "replaces each plugin that has a newer version (all, or only those named). check_only=true just lists the available " +
-                          "updates. XIV MCP updates itself last, a few seconds after answering: the connection drops while it reloads (reconnect " +
-                          "afterwards), and background jobs come back paused. Refused while a job step acts in game. Asks in game first unless " +
-                          "plugins may be turned on or off and updated without asking. Requires 'Plugin management' in /xivmcp.",
+            Description = "Updates installed Dalamud plugins like the plugin installer's Update button, or lists available updates.\n" +
+                          "Fetches the plugin repositories again, then updates each plugin with a newer version (all, or those named); " +
+                          "check_only=true only lists them. XIV MCP updates itself last, a few seconds after answering: the connection drops " +
+                          "while it reloads (reconnect), and background jobs come back paused. Refused while a job step acts in game. Asks in " +
+                          "game first unless the player allows toggling and updating plugins without asking. Requires 'Plugin management' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -234,8 +235,8 @@ internal static class PluginTools
         yield return new McpTool
         {
             Name = "list_plugin_collections",
-            Description = "Lists the Dalamud plugin collections (set up in the plugin installer): name, whether each is on, the default collection " +
-                          "(always on), and the plugins each turns on. Requires 'Plugin management' in /xivmcp.",
+            Description = "Lists the Dalamud plugin collections from the plugin installer: name, whether each is on, the plugins it turns on.\n" +
+                          "The default collection is always on. Requires 'Plugin management' in /xivmcp.",
             Handler = (_, _) => Task.Run<object?>(() =>
             {
                 RequireEnabled();
@@ -253,9 +254,9 @@ internal static class PluginTools
         yield return new McpTool
         {
             Name = "set_plugin_collection_enabled",
-            Description = "Turns a Dalamud plugin collection on or off, exactly like its switch in the plugin installer: Dalamud then loads the " +
-                          "plugins it wants and unloads those no enabled collection wants. The player approves in game first, unless they allowed toggling plugins without asking. The default " +
-                          "collection is always on. Requires 'Plugin management' in /xivmcp.",
+            Description = "Turns a Dalamud plugin collection on or off, like its switch in the plugin installer.\n" +
+                          "Dalamud then loads the plugins it wants and unloads those no enabled collection wants. Asks the player in game " +
+                          "unless they allow toggling plugins without asking. The default collection is always on. Requires 'Plugin management' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -313,8 +314,8 @@ internal static class PluginTools
         yield return new McpTool
         {
             Name = "list_plugin_config_files",
-            Description = "Lists the configuration files of a Dalamud plugin: its main <InternalName>.json and everything in its config directory, " +
-                          "with relative path, size and last modification time. Requires 'Plugin management' in /xivmcp.",
+            Description = "Lists a Dalamud plugin's settings (config) files: its main <InternalName>.json and everything in its config folder.\n" +
+                          "With relative path, size and last change. Requires 'Plugin management' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -341,9 +342,9 @@ internal static class PluginTools
         yield return new McpTool
         {
             Name = "get_plugin_config",
-            Description = "Reads a Dalamud plugin's configuration file (default: its main <InternalName>.json). For JSON you can select a sub-tree with 'path' " +
-                          "(e.g. \"Profiles[0].Name\" or [\"key.with.dots\"]) and limit nesting with 'depth' to explore large configs. " +
-                          "Note: this is the saved file — a loaded plugin may hold unsaved changes in memory. Requires 'Plugin management' in /xivmcp.",
+            Description = "Reads a Dalamud plugin's settings from its config file (default: its main <InternalName>.json).\n" +
+                          "For JSON, 'path' picks a sub-tree (e.g. \"Profiles[0].Name\" or [\"key.with.dots\"]) and 'depth' limits nesting in " +
+                          "large configs. It is the saved file: a loaded plugin may hold unsaved changes in memory. Requires 'Plugin management' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -385,11 +386,11 @@ internal static class PluginTools
         yield return new McpTool
         {
             Name = "set_plugin_config",
-            Description = "Changes values in a Dalamud plugin's JSON configuration file. Each change is { path, value } where value is any JSON value. " +
-                          "Because plugins keep their config in memory (and often save it on shutdown), a loaded plugin is unloaded first, the file is written, " +
-                          "and the plugin is loaded again (reload=true, default). Existing keys keep their JSON type unless allow_type_change=true; " +
-                          "new keys need create_missing=true. A backup of the previous file is kept. Read the config with get_plugin_config first. " +
-                          "Requires 'Plugin management' in /xivmcp.",
+            Description = "Changes settings in a Dalamud plugin's JSON config file, each change a { path, value } with any JSON value.\n" +
+                          "Always asks the player in game first (not with dry_run), showing the changes. Plugins keep their config in memory (and often save it on " +
+                          "shutdown), so a loaded plugin is unloaded, the file written and the plugin loaded again (reload, default true). " +
+                          "Existing keys keep their JSON type unless allow_type_change; new keys need create_missing. A backup of the previous " +
+                          "file is kept. Requires 'Plugin management' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",

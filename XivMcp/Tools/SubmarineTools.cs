@@ -44,11 +44,10 @@ internal static class SubmarineTools
         yield return new McpTool
         {
             Name = "recall_submersible",
-            Description = "Recalls a submersible from its voyage at the voyage control panel in the FC workshop, as the panel's \"Recall " +
-                          "submersible\" does: the voyage is cancelled and the submersible is back at once, with no loot; the Ceruleum " +
-                          "Tanks used for it are not refunded. Then send it out again with deploy_submersible (a new route, or it repeats " +
-                          "the cancelled one). The character must stand at the voyage control panel (navigate_to destination workshop). " +
-                          "Requires 'Items & retainers' in /xivmcp.",
+            Description = "Recalls a submersible from its voyage at once, as the voyage panel's \"Recall submersible\" does: no loot.\n" +
+                          "The voyage is cancelled and the Ceruleum Tanks used for it are not refunded. Its previous route for " +
+                          "deploy_submersible is then the cancelled one. The character must stand at the voyage control panel in the FC " +
+                          "workshop. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -84,10 +83,10 @@ internal static class SubmarineTools
         yield return new McpTool
         {
             Name = "repair_submersible",
-            Description = "Repairs a submersible's parts at the voyage control panel in the FC workshop, with Magitek Repair Materials from " +
-                          "the bags: every part below 'below_percent' (default 100: every worn part). get_submersibles shows each part's " +
-                          "condition. The character must stand at the voyage control panel (navigate_to destination workshop). A " +
-                          "submersible that is out on a voyage cannot be repaired. Requires 'Items & retainers' in /xivmcp.",
+            Description = "Repairs a submersible's worn parts with Magitek Repair Materials from the bags.\n" +
+                          "Every part below 'below_percent' (default 100: every worn part); get_submersibles shows each part's condition. Not " +
+                          "while it is out on a voyage. The character must stand at the voyage control panel in the FC workshop. Requires " +
+                          "'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -123,12 +122,11 @@ internal static class SubmarineTools
         yield return new McpTool
         {
             Name = "collect_submersible",
-            Description = "Finishes the voyages of submersibles that are back, at the voyage control panel in the FC workshop, without " +
-                          "sending them out again: the loot is collected, and only then does the game raise their rank and unlock the " +
-                          "sectors they found. Returns the rank-ups, the sectors newly unlocked and explored, and per submersible its rank, " +
-                          "range and the sectors it can visit now (unexplored ones first: exploring them unlocks more). Choose the next " +
-                          "route from that, then deploy_submersible. The character must stand at the voyage control panel (navigate_to " +
-                          "destination workshop). Requires 'Items & retainers' in /xivmcp.",
+            Description = "Collects the loot of submersibles that are back from their voyage, without sending them out again.\n" +
+                          "Only then does the game raise their rank and unlock the sectors they found. Returns the rank-ups, the sectors newly " +
+                          "unlocked and explored, and per submersible its rank, range and the sectors it can visit now (unexplored ones first: " +
+                          "exploring them unlocks more). The character must stand at the voyage control panel in the FC workshop. Requires " +
+                          "'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -178,16 +176,14 @@ internal static class SubmarineTools
         yield return new McpTool
         {
             Name = "deploy_submersible",
-            Description = "Sends a submersible on a voyage from the voyage control panel in the FC workshop. route: \"previous\" (the default: " +
-                          "the route of its last voyage) or the points to visit, in order, by name, map letter (every sea uses A, B, …: letters " +
-                          "are read on the sea of its last voyage, so name a point to change seas) or id (up to 5, one sea, " +
-                          "unlocked and within its rank; get_submersibles lists the sectors). A submersible that is back is first " +
-                          "finalized (its loot is collected), and parts below 'repair_below' percent are repaired first (default 20; 0: " +
-                          "never). Without 'submersible', every submersible that is back or was just collected is redeployed on its previous route. Uses " +
-                          "Ceruleum Tanks as fuel. The character must stand at the voyage control panel (navigate_to destination " +
-                          "workshop). The route is checked after the voyage is finished, against the rank and sectors it brought; the result " +
-                          "lists rank-ups and new sectors. To choose a new route with those in mind, run collect_submersible first. " +
-                          "Requires 'Items & retainers' in /xivmcp.",
+            Description = "Sends submersibles (subs) on voyages from the FC workshop, on their previous route or a new one.\n" +
+                          "route: \"previous\" (the default: its last voyage's route) or up to 5 points in order, by name, map letter or id (one " +
+                          "sea, unlocked and within its rank; get_submersibles lists the sectors). Every sea uses letters A, B, …: they are read " +
+                          "on the sea of its last voyage, so name a point to change seas. A submersible that is back is finalized first (loot " +
+                          "collected; the route is checked against the rank and sectors that brought, and the result lists rank-ups and new " +
+                          "sectors), and parts below 'repair_below' percent are repaired (default 20; 0: never). Without 'submersible', every " +
+                          "one that is back or was just collected goes out on its previous route; a new route needs 'submersible'. Uses Ceruleum " +
+                          "Tanks as fuel. The character must stand at the voyage control panel. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
