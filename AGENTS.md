@@ -25,7 +25,8 @@ Read `AGENTS.local.md` too when it exists (machine setup and personal rules, kep
 - XIV MCP is MIT: copy nothing from Questionable, WahTools, Gather & Chill (GPL/AGPL) or MappingTheRealm, Satisfier,
   Lifestream, Stylist, Saucy (no license); read them for IPC signatures and behaviour only. Their IPC shapes change
   between releases: check against the version the player runs (a wrong shape fails like "2 != 4").
-- No new NuGet packages in the plugin (a solver library was rejected for its size).
+- The plugin has no NuGet dependencies beyond the Dalamud SDK: write small algorithms in Core (a 13 MB solver library
+  was rejected next to the 4 MB plugin).
 - Don't encode a game rule seen neither in game nor in the game data.
 
 ## Build and test
