@@ -33,26 +33,47 @@ Read `AGENTS.local.md` too when it exists (machine setup and personal rules, kep
 - `dotnet build XivMcp.slnx` (.NET 10). The plugin project needs Dalamud in `%APPDATA%\XIVLauncher\addon\Hooks\dev`;
   Core and Tests don't.
 - `dotnet test --project XivMcp.Tests/XivMcp.Tests.csproj` (about 1,600 tests, seconds). One class or one test: add
-  `--filter-class XivMcp.Tests.GuideTests` or `--filter-method <full name>` (xUnit v3 on Microsoft.Testing.Platform, so
-  VSTest's `--filter` doesn't apply).
+  `--filter-class XivMcp.Tests.GuideTests` or `--filter-method <full name>` (exact names). VSTest's
+  `--filter FullyQualifiedName~GuideTests` works too but matches substrings (it also runs PluginGuideTests).
 - Expected texts use `1,000`-style numbers: under another number format set `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`, or
   9 tests fail.
 - CI (`.github/workflows/test.yml`, windows-latest): `dotnet test XivMcp.Tests -c Release`, then a Release build of
   `XivMcp/XivMcp.csproj`.
 
 ## Changing tools
-- Start from "Adding a tool" and "Writing for players" in `docs-site/content/docs/developer/contributing/index.mdx`.
-  Game-free logic goes in `XivMcp.Core` with a test; `XivMcp` only reads the game, clicks windows and draws UI.
+How assistants find tools (researched 2026-12, plan subjects S34-S40): every AI app hides MCP tools behind its own search.
+Up front the model sees the server instructions (Codex: only their first line), the tool names, and at most each
+description's first line (opencode's catalog); then it searches by keyword, where the name weighs most and a long
+description ranks lower. Claude Desktop's chat ignores the instructions, so `get_game_status` points to `get_guide`.
+- Start from "Adding a tool", "Writing for players" and "Writing for the assistant" in
+  `docs-site/content/docs/developer/contributing/index.mdx`. Game-free logic goes in `XivMcp.Core` with a test; `XivMcp`
+  only reads the game, clicks windows and draws UI.
+- One tool list for every app and every moment: no `find_tools`/`call_tool` gateway (it hides tools from the apps' own
+  search and per-tool approvals; Sentry removed theirs), no tool groups switched on mid-session (MCP 2026-07-28 forbids
+  tools/list changing as a side effect of calls), no per-app tools, no MCP prompts as guidance. Per-app differences live in
+  `XivMcp.Core/Guide/ClientApp.cs` (`ClientApps`, from initialize's clientInfo.name): the instructions' waiting advice and
+  how long a call may wait. Never use the app's name for permissions.
+- A new tool only when it can't be a parameter of an existing one: same kind of action, same module, same read or write
+  access = a parameter. Name it verb first in a player's words (`get_item_uses`): the name weighs most in search and never
+  changes (saved per-tool permissions are keyed by it).
 - A tool change updates, in the same commit: its summary in `XivMcp.Core/Mcp/ToolSummaries.cs`, its page under
   `docs-site/content/docs/user/features/`, and its guide topic in `XivMcp.Core/Guide/Topics/`.
   `docs-site/content/docs/user/tools.mdx` and `plugins.mdx` are generated (gitignored).
-- Guide: the topics (front matter `id`, `title`, `when`, `tools` = 1-4 starting tools) and `Guide/instructions.md` generate
-  the server instructions per session (naming only tools that session lists), `get_guide`, and the skill files the Connect
-  tab installs. `GuideTests`: every backticked tool exists, topic body <= 2,600 chars, instructions <= 3,600 (Claude Code
-  cuts at 4,096), no em dashes.
-- Descriptions: line 1 says what the tool does in player words, at most 120 characters, then `\n` and the details
-  (arguments, limits, refusals). Apps' tool search mostly sees line 1. What to call before or after belongs in the guide
-  topic, not the description. Never rename a tool: saved per-tool permissions are keyed by name.
+- Guide: the topics (front matter `id`, `title`, `when`, `tools` = 1-4 starting tools, all named in the instructions'
+  routing line) and `Guide/instructions.md` generate the server instructions per session (naming only tools that session
+  lists), `get_guide`, and the skill files the Connect tab installs. A new topic also goes in `AssistantGuide.Order`.
+  Backticks only around tool names, parameters in 'quotes'. `GuideTests`: every backticked tool exists, topic body <= 2,600
+  chars, instructions <= 3,600 (Claude Code cuts at 4,096) with a first line <= 250 (all Codex shows), no em dashes.
+- Descriptions: line 1 says what the tool does in player words, at most 120 characters, ending in a period, then `\n` and
+  the details (arguments, limits, refusals, costs, what the game asks the player, the /xivmcp module). At most 1,500
+  characters, no em dashes. What to call before or after belongs in the guide topic, not the description. A tool that
+  starts a job says "Watch it with wait_for_job." and returns `next = $"wait_for_job id={job.Id}"`, never polling advice.
+  `ToolDescriptionTests` checks this from the source (tools made in a loop over tuples are not scanned). Never rename a tool.
+- A direct call that waits takes its default and maximum from `ClientApps.Waiting` (Copilot CLI gives up after 30 s, Codex
+  60 s, Claude Desktop 240 s; Claude Code moves calls past 2 min to the background); longer work is a job step.
+- Results: page long lists (limit, offset, total, how many left out), keep them well under 25k tokens (Claude Code warns at
+  10k, saves text over 50,000 characters to a file), and let errors say what to do next.
+- `McpTool.AlwaysLoaded` (tools Claude Code keeps loaded instead of searching): 1-5, tested; each one costs every request.
 - Summaries (tested): at most 100 chars, one sentence ending in ".", no contractions, no snake_case names, no names of the
   plugins doing the work.
 
