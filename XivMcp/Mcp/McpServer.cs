@@ -127,6 +127,7 @@ public sealed partial class McpServer : IDisposable
     public void Stop()
     {
         foreach (var id in sessions.Keys.ToList()) EndSession(id);
+        EndListeners();
         cts?.Cancel();
         try { listener?.Close(); } catch { /* already closed */ }
         listener = null;
@@ -144,6 +145,13 @@ public sealed partial class McpServer : IDisposable
 
     private string availableTools;
     private readonly Lock toolListLock = new();
+
+    /// <summary>The tools clients see, in name order (the same list for every client).</summary>
+    private JsonObject ToolList() =>
+        new() { ["tools"] = new JsonArray(tools.All.Where(t => t.IsAvailable && gate.IsListed(t)).OrderBy(t => t.Name, StringComparer.Ordinal).Select(t => (JsonNode)t.ToListEntry()).ToArray()) };
+
+    /// <summary>Whether a tool is in the list clients see now.</summary>
+    private bool Listed(string name) => tools.TryGet(name, out var t) && t.IsAvailable && gate.IsListed(t);
 
     private string AvailableToolNames() => string.Join(",", tools.All.Where(t => t.IsAvailable && gate.IsListed(t)).Select(t => t.Name).Order());
 
@@ -166,6 +174,7 @@ public sealed partial class McpServer : IDisposable
             lock (session.Streams) streams = [.. session.Streams];
             foreach (var s in streams) _ = s.Write(frame);
         }
+        NotifyListeners(l => l.Filter.ToolsListChanged, "notifications/tools/list_changed", () => new JsonObject());
     }
 
     private async Task AcceptLoop(HttpListener l, CancellationToken ct)
@@ -231,6 +240,54 @@ public sealed partial class McpServer : IDisposable
             }
         }
 
+        if (req.HttpMethod is not ("POST" or "GET" or "DELETE"))
+        {
+            res.Headers["Allow"] = "GET, POST, DELETE";
+            await WriteText(res, 405, "Method not allowed").ConfigureAwait(false);
+            return;
+        }
+
+        JsonNode? message = null;
+        if (req.HttpMethod == "POST")
+        {
+            Interlocked.Increment(ref requestCount);
+            LastRequestUtc = DateTime.UtcNow;
+            // A request is a few kilobytes; anything far larger is refused before it is read into the game's memory.
+            if (req.ContentLength64 > MaxBodyBytes)
+            {
+                await WriteJson(res, 413, Error(null, -32600, $"Request too large (over {MaxBodyBytes / 1024} KB).")).ConfigureAwait(false);
+                return;
+            }
+            string body;
+            using (var reader = new StreamReader(req.InputStream, Encoding.UTF8))
+            {
+                var buffer = new char[MaxBodyBytes + 1];
+                var read = 0;
+                int n;
+                while (read < buffer.Length && (n = await reader.ReadAsync(buffer.AsMemory(read), ct).ConfigureAwait(false)) > 0) read += n;
+                if (read > MaxBodyBytes)
+                {
+                    await WriteJson(res, 413, Error(null, -32600, $"Request too large (over {MaxBodyBytes / 1024} KB).")).ConfigureAwait(false);
+                    return;
+                }
+                body = new string(buffer, 0, read);
+            }
+
+            try { message = JsonNode.Parse(body); }
+            catch (JsonException ex)
+            {
+                await WriteJson(res, 400, Error(null, -32700, "Parse error: " + ex.Message)).ConfigureAwait(false);
+                return;
+            }
+
+            // 2026-07-28 requests carry their version and capabilities themselves: no session, no initialize.
+            if (message is JsonObject single && ModernProtocol.IsModern(single, req.Headers["MCP-Protocol-Version"]))
+            {
+                await HandleModern(single, req, res, ct).ConfigureAwait(false);
+                return;
+            }
+        }
+
         // Sessions are optional (clients that ignore Mcp-Session-Id work statelessly), but an unknown id means the
         // server restarted — 404 tells the client to initialize again.
         var sessionId = req.Headers["Mcp-Session-Id"];
@@ -243,8 +300,6 @@ public sealed partial class McpServer : IDisposable
 
         switch (req.HttpMethod)
         {
-            case "POST":
-                break;
             case "GET": // server -> client event stream for resource update notifications
                 await OpenEventStream(req, res, session, ct).ConfigureAwait(false);
                 return;
@@ -253,45 +308,10 @@ public sealed partial class McpServer : IDisposable
                 res.StatusCode = 200;
                 res.Close();
                 return;
-            default:
-                res.Headers["Allow"] = "GET, POST, DELETE";
-                await WriteText(res, 405, "Method not allowed").ConfigureAwait(false);
-                return;
         }
 
-        Interlocked.Increment(ref requestCount);
-        LastRequestUtc = DateTime.UtcNow;
         if (session is not null) session.LastSeenUtc = DateTime.UtcNow;
         else lastStatelessRequestUtc = DateTime.UtcNow;
-
-        // A request is a few kilobytes; anything far larger is refused before it is read into the game's memory.
-        if (req.ContentLength64 > MaxBodyBytes)
-        {
-            await WriteJson(res, 413, Error(null, -32600, $"Request too large (over {MaxBodyBytes / 1024} KB).")).ConfigureAwait(false);
-            return;
-        }
-        string body;
-        using (var reader = new StreamReader(req.InputStream, Encoding.UTF8))
-        {
-            var buffer = new char[MaxBodyBytes + 1];
-            var read = 0;
-            int n;
-            while (read < buffer.Length && (n = await reader.ReadAsync(buffer.AsMemory(read), ct).ConfigureAwait(false)) > 0) read += n;
-            if (read > MaxBodyBytes)
-            {
-                await WriteJson(res, 413, Error(null, -32600, $"Request too large (over {MaxBodyBytes / 1024} KB).")).ConfigureAwait(false);
-                return;
-            }
-            body = new string(buffer, 0, read);
-        }
-
-        JsonNode? message;
-        try { message = JsonNode.Parse(body); }
-        catch (JsonException ex)
-        {
-            await WriteJson(res, 400, Error(null, -32700, "Parse error: " + ex.Message)).ConfigureAwait(false);
-            return;
-        }
 
         JsonNode? reply;
         if (message is JsonArray batch)
@@ -341,8 +361,8 @@ public sealed partial class McpServer : IDisposable
             {
                 "initialize" => Initialize(@params, res),
                 "ping" => new JsonObject(),
-                "tools/list" => new JsonObject { ["tools"] = new JsonArray(tools.All.Where(t => t.IsAvailable && gate.IsListed(t)).OrderBy(t => t.Name).Select(t => (JsonNode)t.ToListEntry()).ToArray()) },
-                "tools/call" => await CallTool(@params, session, ct).ConfigureAwait(false),
+                "tools/list" => ToolList(),
+                "tools/call" => await CallTool(@params, session?.ClientName ?? LastClient, ct).ConfigureAwait(false),
                 "resources/list" => ListResources(),
                 "resources/templates/list" => new JsonObject { ["resourceTemplates"] = new JsonArray() },
                 "resources/read" => ReadResource(@params),
@@ -387,12 +407,11 @@ public sealed partial class McpServer : IDisposable
             },
             ["serverInfo"] = new JsonObject { ["name"] = ServerName, ["title"] = "Final Fantasy XIV (Dalamud)", ["version"] = version },
             // Built per session from the guide: it names only the tools this session lists, and its advice on waiting fits the app.
-            ["instructions"] = XivMcp.Guide.ServerInstructions.Build(
-                n => tools.TryGet(n, out var t) && t.IsAvailable && gate.IsListed(t), XivMcp.Guide.ClientApps.FromName(clientName)),
+            ["instructions"] = XivMcp.Guide.ServerInstructions.Build(Listed, XivMcp.Guide.ClientApps.FromName(clientName)),
         };
     }
 
-    private async Task<JsonNode> CallTool(JsonObject? p, Session? session, CancellationToken ct)
+    private async Task<JsonObject> CallTool(JsonObject? p, string? client, CancellationToken ct)
     {
         var name = p?["name"]?.GetValue<string>() ?? throw new RpcException(-32602, "Missing tool name");
         if (!tools.TryGet(name, out var tool)) throw new RpcException(-32602, $"Unknown tool: {name}");
@@ -415,7 +434,6 @@ public sealed partial class McpServer : IDisposable
         var isError = false;
         IReadOnlyList<ToolImage> images = [];
         var started = DateTime.UtcNow;
-        var client = session?.ClientName ?? LastClient;
         var activity = Activity.Begin(name, client, started, XivMcp.Jobs.JobTimeline.WaitEnds(name, p?["arguments"] as JsonObject, started));
         try
         {
@@ -454,12 +472,12 @@ public sealed partial class McpServer : IDisposable
         return new JsonObject { ["content"] = content, ["isError"] = isError };
     }
 
-    private static JsonObject Error(JsonNode? id, int code, string message) => new()
+    private static JsonObject Error(JsonNode? id, int code, string message, JsonNode? data = null)
     {
-        ["jsonrpc"] = "2.0",
-        ["id"] = id,
-        ["error"] = new JsonObject { ["code"] = code, ["message"] = message },
-    };
+        var error = new JsonObject { ["code"] = code, ["message"] = message };
+        if (data is not null) error["data"] = data.DeepClone();
+        return new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["error"] = error };
+    }
 
     private static bool IsLocalOrigin(string origin) =>
         Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
@@ -488,8 +506,9 @@ public sealed partial class McpServer : IDisposable
         res.Close();
     }
 
-    private sealed class RpcException(int code, string message) : Exception(message)
+    private sealed class RpcException(int code, string message, JsonNode? data = null) : Exception(message)
     {
         public int Code { get; } = code;
+        public JsonNode? Data { get; } = data;
     }
 }

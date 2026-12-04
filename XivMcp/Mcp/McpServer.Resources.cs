@@ -40,6 +40,7 @@ public sealed partial class McpServer
         var list = sessions.Values
             .Select(s => new ClientInfo(s.ClientName ?? "unnamed client", s.LastSeenUtc, s.Streams.Count > 0))
             .ToList();
+        list.AddRange(modernClients.Select(kv => new ClientInfo(kv.Key, kv.Value, Listening(kv.Key))));
         if (lastStatelessRequestUtc is { } t) list.Add(new ClientInfo("unnamed client (no session)", t, false));
         return list.OrderByDescending(c => c.LastSeenUtc).ToList();
     }
@@ -202,5 +203,7 @@ public sealed partial class McpServer
             lock (session.Streams) streams = [.. session.Streams];
             foreach (var s in streams) _ = s.Write(frame);
         }
+        NotifyListeners(l => l.Filter.ResourceSubscriptions.Contains(uri), "notifications/resources/updated",
+            () => new JsonObject { ["uri"] = uri, ["title"] = cache.Title });
     }
 }
