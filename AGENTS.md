@@ -91,8 +91,8 @@ description ranks lower. Claude Desktop's chat ignores the instructions, so `get
   changed.
 - Apps in WSL (NAT) start bridge.js on Windows with `--settings`, so their entry holds no token; Node.js on Windows is needed
   only for that. Setups are remembered in `Configuration.Setups` and changed on the framework thread.
-- The bridge tells the server where a WSL app runs (`ClientPlace`: distro and folder, from its working folder), so Your setups
-  puts a live session on its own row. Display only, like the app's name: never for permissions.
+- The bridge tells the server where a WSL app runs (`ClientPlace`: distro and folder, from its working folder), so Your
+  setups puts a live session on its own row. Display only, like the app's name: never for permissions.
 
 ## Testing in game
 - Dalamud reloads the dev plugin when `XivMcp.dll` changes, and a running job comes back paused. A Core-only change leaves
