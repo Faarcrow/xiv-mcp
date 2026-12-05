@@ -1,0 +1,43 @@
+---
+title: Grok Build
+description: Use XIV MCP from the Grok Build app (formerly Cursor) or the grok terminal app.
+---
+
+Since November 2026, Cursor's desktop app is the **Grok Build app**. It still reads Cursor's settings. The **grok** terminal app (Grok Build CLI) has settings of its own. grok.com only connects to servers on the internet, so it cannot reach the game.
+
+## The Grok Build app (Cursor)
+
+In `/xivmcp` → **Connect**, choose **Cursor / Grok Build app** and **One project** or **All projects**, then click **Set up**.
+
+- **One project** writes `.cursor/mcp.json` in the project folder, and the how-to skill to its `.agents/skills`.
+- **All projects** uses `~/.cursor/mcp.json`, and puts the skill in `~/.cursor/skills`.
+
+```json title=".cursor/mcp.json"
+{
+  "mcpServers": {
+    "ffxiv": {
+      "url": "http://localhost:37521/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+## The grok terminal app (Grok Build CLI)
+
+Choose **Grok Build CLI**, where it runs (Windows or a WSL distro) and **One project** or **All projects**.
+
+- **One project** writes `.grok/config.toml` in the project folder, and the skill to `.grok/skills`. Grok reads a project's servers only once you trust the folder: start `grok` there with `--trust` once.
+- **All projects** uses `~/.grok/config.toml` (or `GROK_HOME`), and puts the skill in `~/.grok/skills`.
+
+```toml title=".grok/config.toml"
+[mcp_servers.ffxiv]
+url = "http://localhost:37521/mcp"
+headers = { "Authorization" = "Bearer <token>" }
+```
+
+The grok terminal app also reads Claude Code's and Cursor's settings. If you set XIV MCP up for several of these apps, it uses its own entry first.
+
+## Removing it
+
+See [Removing XIV MCP from an app](/docs/user/connect/removing).

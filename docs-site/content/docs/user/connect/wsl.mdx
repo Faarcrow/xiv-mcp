@@ -1,0 +1,38 @@
+---
+title: Apps in WSL
+description: Use an AI app you run in WSL (Linux on Windows), such as Claude Code or OpenCode, with the game on Windows.
+---
+
+Terminal apps such as Claude Code, OpenCode, the Codex CLI, GitHub Copilot CLI and the grok terminal app also run in WSL, the Linux that runs inside Windows. XIV MCP can set them up there too: pick the distro under **Runs on** in `/xivmcp` → **Connect**.
+
+## What XIV MCP does
+
+- **It looks into the distro when you pick it.** It reads your user's home folder and the drive mounts (`/etc/wsl.conf`), which starts the distro if it is stopped. Until you pick it, nothing in WSL is touched.
+- **It writes the files through Windows' view of the distro** (`\\wsl.localhost\<distro>\...`), in the same places as on any Linux: `~/ffxiv/.mcp.json`, `~/.claude.json`, `~/.config/opencode/` and so on.
+- **The entry starts a bridge.** In WSL's usual network mode, apps in WSL cannot reach `localhost` on Windows, where the game's server listens. So the entry starts XIV MCP's bridge on Windows, through WSL's interop, and the bridge passes everything on to the game.
+
+## Node.js on Windows
+
+The bridge runs on Node.js **on Windows** (not in WSL). If the Connect tab says Node.js is missing, install it from [nodejs.org](https://nodejs.org/) on Windows, then click **Set up** again.
+
+The entry holds no token: the bridge reads it from XIV MCP's settings each time it starts, so a new token needs no new setup. It looks like this (OpenCode):
+
+```json
+{
+  "type": "local",
+  "command": [
+    "/mnt/c/Program Files/nodejs/node.exe",
+    "C:\\Users\\you\\AppData\\Roaming\\XIVLauncher\\pluginConfigs\\XivMcp\\bridge\\bridge.js",
+    "--url", "http://localhost:37521/mcp",
+    "--settings", "C:\\Users\\you\\AppData\\Roaming\\XIVLauncher\\pluginConfigs\\XivMcp.json"
+  ]
+}
+```
+
+## Without the bridge
+
+- **WSL 1** shares Windows' network, and so does **WSL 2 with mirrored networking** (`networkingMode=mirrored` in `%USERPROFILE%\.wslconfig`, Windows 11). There XIV MCP writes the plain address entry, with no bridge and no Node.js.
+
+## The game on Linux or a Mac
+
+On Linux (XIVLauncher.Core, the Steam Deck) and on a Mac (XIV on Mac), the game runs under Wine and your AI apps run on the computer itself. XIV MCP finds your home folder through Wine and sets the apps up there. Note that XIV MCP's server is not known to work under Wine yet: Wine's built-in web server lacks parts it needs.

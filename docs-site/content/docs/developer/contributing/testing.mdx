@@ -18,7 +18,7 @@ If a piece of logic can be described without the game, it belongs in `XivMcp.Cor
 - comparing snapshots before and after a call (`SideEffects`);
 - resolving job placeholders (`Placeholders`);
 - converting between map and world coordinates and planning routes (`MapMath`, `RoutePlan`);
-- merging an AI app's config file without losing the rest (`ClientSetup`);
+- where each AI app keeps its settings, and editing them without losing the rest (`AppSetups`, `JsoncEdit`);
 - matching the search on the **Modules** tab (`ModuleSearch`).
 
 The plugin code that remains reads game memory, clicks game windows or draws the UI. Keep it small enough that a read in the game shows it works.

@@ -1,11 +1,11 @@
 ---
 title: Other apps
-description: Connect any MCP client that supports HTTP servers, and what is coming for Cursor, GitHub Copilot and Grok.
+description: Connect any MCP client that supports HTTP servers.
 ---
 
 ## Any MCP client
 
-Apps that read an `mcpServers` JSON configuration and support HTTP servers take this entry. **Copy JSON** in `/xivmcp` → **Connect** copies it with your token filled in:
+Apps that read an `mcpServers` JSON configuration and support HTTP servers take this entry. Choose **Other app** in `/xivmcp` → **Connect**; **Copy JSON** copies it with your token filled in:
 
 ```json
 {
@@ -19,18 +19,12 @@ Apps that read an `mcpServers` JSON configuration and support HTTP servers take 
 }
 ```
 
-<Screenshot src="connect-other.png" alt="The Other app panel showing the JSON entry with the token hidden, and a Copy JSON button" caption="The token is hidden on screen and filled in when you copy." width={640} />
+The app has to run on the same PC as the game. Apps that only connect to servers on the internet (such as ChatGPT's Chat, or grok.com) cannot reach it. An app in WSL needs the bridge: see [Apps in WSL](/docs/user/connect/wsl).
 
-The app has to run on the same PC as the game. Apps that only connect to servers on the internet (such as ChatGPT's Chat, or grok.com) cannot reach it.
+## The how-to skill
 
-## Coming soon
+If the app reads Agent Skills (`SKILL.md` folders), **Save the skill folder** writes the `xiv-mcp` skill to XIV MCP's settings folder and opens it. Copy it into the app's skills folder.
 
-These tiles are greyed out in the **Connect** tab until their setup has been tested:
+## Missing an app?
 
-| App | What the button will do |
-|---|---|
-| **Cursor** | Open Cursor's install link for MCP servers. |
-| **GitHub Copilot** (app and CLI) | Add XIV MCP to `~/.copilot/mcp-config.json`, which the Copilot CLI reads and, according to GitHub's documentation, the GitHub Copilot app too. |
-| **Grok Build** (xAI's assistant for the terminal) | Add XIV MCP to `~/.grok/config.toml`. grok.com only connects to servers on the internet, so it cannot reach the game. |
-
-Until then, you can set them up by hand with the JSON above, if the app takes it.
+The Connect tab sets up the apps listed in [Connecting your AI app](/docs/user/connect). Ask in an issue for another one.

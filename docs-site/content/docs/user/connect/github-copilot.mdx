@@ -1,0 +1,35 @@
+---
+title: GitHub Copilot CLI
+description: Use XIV MCP from GitHub Copilot in the terminal, for one project or all of them.
+---
+
+## Set it up
+
+In `/xivmcp` → **Connect**, choose **GitHub Copilot CLI**, where it runs (Windows or a WSL distro) and **One project** or **All projects**, then click **Set up GitHub Copilot CLI**.
+
+- **One project** writes `.mcp.json` in the project folder (or adds to an existing `.github/mcp.json`). Copilot reads a project's servers only once you trust the folder: start `copilot` there and allow it when asked. The how-to skill goes in the folder's `.agents/skills`.
+- **All projects** adds the entry to `~/.copilot/mcp-config.json` (or `COPILOT_HOME`), and the skill to `~/.copilot/skills`.
+- The entry lets a tool run for up to 30 minutes. Copilot gives up after 30 seconds otherwise.
+- Copilot does not accept comments in these files, so XIV MCP writes them back as plain JSON.
+
+Claude Code reads a project's `.mcp.json` too. Taking XIV MCP out of one of them takes it out of both.
+
+## By hand
+
+```json title="~/.copilot/mcp-config.json"
+{
+  "mcpServers": {
+    "ffxiv": {
+      "type": "http",
+      "url": "http://localhost:37521/mcp",
+      "headers": { "Authorization": "Bearer <token>" },
+      "timeout": 1800000,
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+## Removing it
+
+See [Removing XIV MCP from an app](/docs/user/connect/removing).

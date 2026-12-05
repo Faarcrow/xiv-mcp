@@ -81,6 +81,17 @@ description ranks lower. Claude Desktop's chat ignores the instructions, so `get
 - Summaries (tested): at most 100 chars, one sentence ending in ".", no contractions, no snake_case names, no names of the
   plugins doing the work.
 
+## Connect tab
+- Apps are set up from the catalogue in `XivMcp.Core/Connect/AppSetups.cs`: per app, its project and all-projects files on
+  Windows, WSL and Wine hosts (`AppHost`), the entry's shape, and its skill folders. A new app goes there with tests; check
+  its paths and quirks against neon-solutions/add-mcp (src/agents.ts) and vercel-labs/skills (src/agents/definitions.ts),
+  read only.
+- One project is the default (close to 200 tools in every session otherwise). Files are edited in place (`JsoncEdit`, TOML
+  line by line), the previous file goes to the plugin's backups folder, and an `ffxiv` entry XIV MCP did not write is never
+  changed.
+- Apps in WSL (NAT) start bridge.js on Windows with `--settings`, so their entry holds no token; Node.js on Windows is needed
+  only for that. Setups are remembered in `Configuration.Setups` and changed on the framework thread.
+
 ## Testing in game
 - Dalamud reloads the dev plugin when `XivMcp.dll` changes, and a running job comes back paused. A Core-only change leaves
   `XivMcp.dll` as it was: touch it to reload.

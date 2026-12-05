@@ -1,30 +1,30 @@
 ---
 title: OpenCode
-description: Add XIV MCP to OpenCode 2, in the terminal or the desktop app, for all your projects.
+description: Add XIV MCP to OpenCode 2 for one project or all of them, on Windows or in WSL.
 ---
 
 OpenCode is an open-source AI assistant for the terminal, with a desktop app. It works with the AI provider you sign in to: one of the plans in [Costs](/docs/user/costs), an API key, or OpenCode's own models.
 
-## One click
+## Set it up
 
-In `/xivmcp` → **Connect**, choose **OpenCode** and click the button. XIV MCP adds itself to OpenCode's settings for all your projects: `opencode.json` (or `opencode.jsonc`) in `%USERPROFILE%\.config\opencode`.
+In `/xivmcp` → **Connect**, choose **OpenCode**, where it runs (Windows or a WSL distro) and **One project** or **All projects**, then click **Set up OpenCode**.
 
+- **One project** adds the entry to the folder's `opencode.json` (or the `opencode.jsonc` or `.opencode/` settings already there), and the how-to skill to its `.agents/skills`.
+- **All projects** uses `~/.config/opencode` (also on Windows), or `OPENCODE_CONFIG_DIR` when that is set, and puts the skill in its `skills` folder.
 - Only the XIV MCP entry is added. The rest of the file stays as you wrote it, comments included.
-- The previous file is saved as `opencode.json.xivmcp-backup`.
 - OpenCode picks up the change by itself, also in a session that is already open.
-- The how-to skill goes into `.agents\skills\xiv-mcp` in your user folder. See [The how-to skill](/docs/user/connect#the-how-to-skill).
 
 ## OpenCode 2 only
 
-The button sets up OpenCode 2. OpenCode 1 reads the same settings file, but not the entry OpenCode 2 uses, and stops starting over it ("Configuration is invalid"). So when the `opencode` command on your PC is OpenCode 1, XIV MCP leaves the file alone and says so.
+XIV MCP sets up OpenCode 2. OpenCode 1 reads the same settings files, but not the entry OpenCode 2 uses, and stops starting over it ("Configuration is invalid"). So when the `opencode` command on Windows is OpenCode 1, XIV MCP leaves the file alone and says so.
 
-To check which one you have, run `opencode --version` in a terminal. To move to OpenCode 2, install it from [opencode.ai](https://opencode.ai/download) or with `winget install Anomaly.OpenCode`, and uninstall OpenCode 1. An OpenCode 1 from winget is `winget uninstall SST.opencode`.
+To check which one you have, run `opencode --version` in a terminal. To move to OpenCode 2, install it from [opencode.ai](https://opencode.ai/download) or with `winget install Anomaly.OpenCode`, and uninstall OpenCode 1 (`winget uninstall SST.opencode` if it came from winget).
 
 ## By hand
 
-Add this to `opencode.json` in `%USERPROFILE%\.config\opencode`, next to anything already in it:
+Add this to `opencode.json` in your project folder, next to anything already in it:
 
-```jsonc title="~/.config/opencode/opencode.json"
+```jsonc title="opencode.json"
 {
   "mcp": {
     "servers": {
@@ -38,7 +38,7 @@ Add this to `opencode.json` in `%USERPROFILE%\.config\opencode`, next to anythin
 }
 ```
 
-Replace `<token>` with the token from `/xivmcp` → **Connect**.
+Replace `<token>` with the token from `/xivmcp` → **Connect**. In WSL the entry starts the bridge instead (`"type": "local"`); see [Apps in WSL](/docs/user/connect/wsl).
 
 ## Waiting for jobs
 
@@ -46,4 +46,4 @@ OpenCode keeps the chat busy while a tool runs. So your assistant only waits for
 
 ## Removing it
 
-See [Removing XIV MCP from an app](/docs/user/connect/removing#opencode).
+See [Removing XIV MCP from an app](/docs/user/connect/removing).

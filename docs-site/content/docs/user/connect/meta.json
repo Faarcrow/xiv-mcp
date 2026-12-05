@@ -1,5 +1,5 @@
 {
   "title": "Connecting your AI app",
   "icon": "Cable",
-  "pages": ["index", "chatgpt", "claude-desktop", "lm-studio", "claude-code", "opencode", "vs-code", "other-apps", "removing"]
+  "pages": ["index", "claude-code", "claude-desktop", "chatgpt", "opencode", "vs-code", "github-copilot", "grok-build", "lm-studio", "other-apps", "wsl", "removing"]
 }

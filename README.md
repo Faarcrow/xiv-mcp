@@ -17,7 +17,7 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for Final Fantasy XIV th
    ```
 
 3. Type `/xlplugins`, search for **XIV MCP** in the list and click **Install**.
-4. Type `/xivmcp` and open the **Connect** tab to set up your AI app with one click.
+4. Type `/xivmcp` and open the **Connect** tab to set up your AI app, for one project or all of them.
 
 Dalamud keeps XIV MCP up to date from then on.
 

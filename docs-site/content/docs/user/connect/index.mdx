@@ -1,11 +1,54 @@
 ---
 title: Connecting your AI app
-description: Set up ChatGPT, Claude, LM Studio or another AI app with one click in /xivmcp → Connect.
+description: Set up Claude, ChatGPT, OpenCode, LM Studio or another AI app in /xivmcp → Connect, for one project or all of them.
 ---
 
-Open `/xivmcp` → **Connect** and pick your app. Most apps have a one-click button. The others have copy buttons with your access token already filled in.
+Open `/xivmcp` → **Connect**. One form sets an app up:
 
-<Screenshot src="connect.png" alt="The Connect tab of XIV MCP, with large tiles for ChatGPT, Claude Desktop and LM Studio and smaller tiles for other apps" caption="The Connect tab. Each tile shows whether XIV MCP is set up in that app." />
+- **App**: the AI app you use.
+- **Runs on**: Windows, or a WSL distro for apps you run in Linux on the same PC (see [Apps in WSL](/docs/user/connect/wsl)).
+- **Install for**: **One project** (a folder you choose) or **All projects**.
+- **Project folder**: type it, pick it with **Browse...**, or make one with **New folder** (`~/ffxiv` unless you type another).
+- **Skill**: also add the how-to skill (below).
+
+Then click **Set up**. XIV MCP writes its entry into the app's own settings file. Everything else in that file stays as you wrote it, comments included, and the previous file is kept in XIV MCP's `backups` folder.
+
+## One project or all projects
+
+XIV MCP has close to 200 tools. An app set up for all projects offers them in every session, also when you work on something else, and every request gets longer for it. So **One project** is the default: make a folder for playing with your assistant, such as `~/ffxiv`, and start your app there.
+
+Claude Desktop and LM Studio have no projects, so they are set up for the whole app.
+
+## Your setups
+
+Below the form, **Your setups** lists what XIV MCP set up, where, and its state:
+
+| State | Meaning |
+|---|---|
+| **Live** | The app is talking to the server right now. |
+| **Set up** | The entry is there and current. The app connects when it runs. |
+| **Needs an update** | The entry holds an old address or access token. Click **Update**. |
+| **Entry missing** | Someone took the entry out of the app's file. **Forget** drops it from the list. |
+| **Changed by hand** | The entry was edited by hand, so XIV MCP leaves it alone. |
+| **Set up by hand** | An app connected that XIV MCP did not set up. It is shown, never changed. |
+
+**Remove** takes XIV MCP out again: its entry, the skill unless another setup uses it, and the files and folders XIV MCP created, once they are empty. An entry named `ffxiv` that XIV MCP did not write is never changed or removed.
+
+## Which app
+
+<Cards>
+  <Card title="Claude Code" href="/docs/user/connect/claude-code" description="In the terminal or your editor. Waits for long jobs in the background." />
+  <Card title="Claude Desktop" href="/docs/user/connect/claude-desktop" description="An extension for Claude's chat app. No terminal needed." />
+  <Card title="ChatGPT (Codex)" href="/docs/user/connect/chatgpt" description="Codex in the ChatGPT app, the Codex CLI and IDE extension." />
+  <Card title="OpenCode" href="/docs/user/connect/opencode" description="In the terminal or its desktop app, with the AI provider you choose." />
+  <Card title="VS Code" href="/docs/user/connect/vs-code" description="With GitHub Copilot." />
+  <Card title="GitHub Copilot CLI" href="/docs/user/connect/github-copilot" description="Copilot in the terminal." />
+  <Card title="Grok Build" href="/docs/user/connect/grok-build" description="The Grok Build app (formerly Cursor) and the grok terminal app." />
+  <Card title="LM Studio" href="/docs/user/connect/lm-studio" description="Runs a model on your own PC. Free." />
+  <Card title="Other apps" href="/docs/user/connect/other-apps" description="Any app that reaches MCP servers over HTTP." />
+</Cards>
+
+Most of these apps need a paid plan for regular use: free plans run out quickly when the assistant controls the game. See [Costs](/docs/user/costs).
 
 ## How it connects
 
@@ -13,7 +56,8 @@ Open `/xivmcp` → **Connect** and pick your app. Most apps have a one-click but
   caption="Everything stays on your PC: the app talks to the server inside the game."
   chart={`flowchart LR
   subgraph pc["Your PC"]
-    A["AI app<br/>ChatGPT, Claude, LM Studio ..."] -- "HTTP with your token" --> S["XIV MCP server<br/>localhost:37521/mcp"]
+    A["AI app"] -- "HTTP with your token" --> S["XIV MCP server<br/>localhost:37521/mcp"]
+    W["AI app in WSL"] -- "bridge on Windows" --> S
     subgraph game["Final Fantasy XIV"]
       S --> T["Tools"] --> G["The game"]
     end
@@ -23,61 +67,34 @@ Open `/xivmcp` → **Connect** and pick your app. Most apps have a one-click but
 
 The AI model itself usually runs in the cloud and only sees what the app sends it: your messages and the tool results. With LM Studio it runs on your PC too.
 
-## Which app to pick
+## Do it yourself
 
-<Cards>
-  <Card title="ChatGPT" href="/docs/user/connect/chatgpt" description="Through Codex in the ChatGPT desktop app. Paid plan." />
-  <Card title="Claude Desktop" href="/docs/user/connect/claude-desktop" description="Installs as a Claude Desktop extension. Paid plan." />
-  <Card title="LM Studio" href="/docs/user/connect/lm-studio" description="Runs a model on your own PC. Free." />
-  <Card title="Claude Code" href="/docs/user/connect/claude-code" description="In the terminal or your editor. Paid plan." />
-  <Card title="OpenCode" href="/docs/user/connect/opencode" description="In the terminal or its desktop app, with the AI provider you choose." />
-  <Card title="VS Code" href="/docs/user/connect/vs-code" description="With GitHub Copilot. Paid plan." />
-  <Card title="Other apps" href="/docs/user/connect/other-apps" description="Any app that reaches MCP servers over HTTP." />
-</Cards>
-
-ChatGPT, Claude Desktop and LM Studio have large tiles; the others are below them. Every app except LM Studio is marked **Paid**: some have free plans, but those run out quickly when the assistant controls the game. See [Costs](/docs/user/costs).
-
-## What the tiles show
-
-Each tile shows the app's own icon, read from the app installed on your PC. Under the name is its state:
-
-| State | Meaning |
-|---|---|
-| **Connected** | XIV MCP is set up in that app. XIV MCP reads this from the app's own MCP settings. |
-| **Installed** | The app is on your PC, but XIV MCP is not set up in it yet. |
-| **Not found** | The app is not installed. |
-
-Tiles marked **Coming soon** are greyed out: their setup has not been tested yet. Today that is Cursor, GitHub Copilot and Grok Build.
+**Do it yourself** shows the exact entry for the app, place and folder chosen in the form, with the file it goes in. **Copy** fills in your token.
 
 ## The server and the access token
 
-The **Server & access token** section at the bottom of the **Connect** tab holds the server settings:
+The **Server & access token** section at the bottom of the tab holds the server settings:
 
-- **The address** is `http://localhost:37521/mcp`. It only answers on your own PC. You can change the port there and click **Apply & restart**; then set up your apps again.
+- **The address** is `http://localhost:37521/mcp`. It only answers on your own PC. You can change the port there and click **Apply & restart**; then update your setups.
 - **Several game clients on one PC** each get a port of their own, by game account: the first account XIV MCP sees uses the port you set, the next one the next free port (37522, then 37523 ...). An account keeps its port across restarts and character switches, so set up one app entry per account with its address. The **Connect** tab shows the address of the client you are in. On the title screen, before the account is known, a client takes the first free port and moves to its account's port once you log in. Background jobs belong to the account that started them: each client only lists and runs its own.
-- **The access token** is created once, on first start, and saved with the plugin settings. It stays the same across game restarts until you generate a new one with the arrows button next to it. After that, set up every app again.
+- **The access token** is created once, on first start, and saved with the plugin settings. It stays the same across game restarts until you generate a new one with the arrows button next to it. After that, **Your setups** shows which entries need an update. Apps in WSL read the token themselves and need none.
 - **Require access token** is on by default. Without a token, any program on your PC can use the server, so leave it on unless an app cannot send one.
 - **To cut off every app at once,** see [Removing XIV MCP from an app](/docs/user/connect/removing#every-app-at-once).
 
 <Callout type="warn">
-  The token gives full access to everything you allowed. Do not post it, and do not commit config files that contain it.
+  The token gives full access to everything you allowed. Do not post it, and do not commit config files that contain it. When a project folder is a git repository, the Connect tab offers to add the file it wrote to `.gitignore`.
 </Callout>
 
 ## The how-to skill
 
-XIV MCP has close to 200 tools, and most apps only show your assistant a few lines about them until it searches. So XIV MCP also
-tells your assistant how to do each kind of task: which tools to start with, in which order, and how to wait for a long job
-without asking again and again.
+XIV MCP's tools are many, and most apps only show your assistant a few lines about them until it searches. So XIV MCP also tells your assistant how to do each kind of task: which tools to start with, in which order, and how to wait for a long job without asking again and again.
 
 - **Every app** gets a short version when it connects, and the full text through the `get_guide` tool.
-- **Claude Code, ChatGPT (Codex), OpenCode, GitHub Copilot, Cursor and Grok** also read it as a skill: setting XIV MCP up on the Connect tab
-  puts an `xiv-mcp` folder into the app's skills folder (`.claude\skills` for Claude Code, `.agents\skills` for the others, in your
-  user folder). XIV MCP keeps it up to date when the plugin updates, and removes it when you take XIV MCP out of the last of these
-  apps. A folder named `xiv-mcp` that XIV MCP did not make is never touched.
-- **Claude Desktop** does not read what XIV MCP sends when it connects. Save the small skill from the Connect tab and upload it in
-  Claude Desktop's skills settings: it tells Claude to look the guide up before it starts a task.
-- **Other apps** that read Agent Skills: save the folder from the Connect tab and copy it into the app's skills folder.
+- **Apps that read Agent Skills** get it as a skill when you tick **Also add the how-to skill**: an `xiv-mcp` folder in the app's skills folder, in the project or for all projects. XIV MCP keeps it up to date when the plugin updates. A folder named `xiv-mcp` that XIV MCP did not make is never touched.
+- **Claude Code 2.1.331 or later** reads the skill from XIV MCP itself, so XIV MCP removes the copy it made for Claude Code.
+- **Claude Desktop** does not read what XIV MCP sends when it connects. Save the small skill from its panel and upload it in Claude Desktop's skills settings: it tells Claude to look the guide up before it starts a task.
+- **Other apps** that read Agent Skills: save the folder from the Other app panel and copy it into the app's skills folder.
 
 ## After connecting
 
-Start a new chat in your app and ask something simple, such as "What job am I on in Final Fantasy XIV?". The app should call `get_character` and answer with your current job. If it does not, see [Troubleshooting](/docs/user/troubleshooting).
+Start a new session in your app (in the project folder, for one project) and ask something simple, such as "What job am I on in Final Fantasy XIV?". The app should call `get_character` and answer with your current job. If it does not, see [Troubleshooting](/docs/user/troubleshooting).

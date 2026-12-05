@@ -62,7 +62,7 @@ Each cache (see [Caches](/docs/user/caches)) is also an MCP **resource** (`xiv:/
 - **Skills** (`io.modelcontextprotocol/skills`): the how-to skill built from the guide is served as `skill://xiv-mcp/SKILL.md` with its reference files (`XivMcp.Core/Guide/SkillCatalog.cs`).
 - Closing a request does not cancel the tool call it made, on either revision: `HttpListener` does not report the app hanging up, and a call that acts in the game is not stopped halfway.
 
-The stdio bridge (`XivMcp.Core/Connect/bridge.js`, used by the Claude Desktop extension) carries both revisions. For 2026-07-28 it adds the headers HTTP needs, passes answers on as they arrive, and keeps the app's `subscriptions/listen` streams open while the game or the plugin restarts.
+The stdio bridge (`XivMcp.Core/Connect/bridge.js`) carries both revisions. The Claude Desktop extension bundles it; apps in WSL, which cannot reach Windows' localhost, start a copy the plugin keeps in its settings folder with Windows' Node.js (`--url`, and `--settings` to read the token from the plugin's settings file). For 2026-07-28 it adds the headers HTTP needs, passes answers on as they arrive, and keeps the app's `subscriptions/listen` streams open while the game or the plugin restarts.
 
 ## Where things live
 

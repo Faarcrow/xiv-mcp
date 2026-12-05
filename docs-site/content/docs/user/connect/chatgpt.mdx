@@ -1,46 +1,30 @@
 ---
-title: ChatGPT
+title: ChatGPT (Codex)
 description: Use XIV MCP from Codex in the ChatGPT desktop app, the Codex CLI or the IDE extension.
 ---
 
 The ChatGPT desktop app has two parts: **Chat**, the usual conversation, and **Codex**, an assistant that works with programs and files on your PC. XIV MCP works in Codex. Chat only connects to MCP servers on the internet, so it cannot reach the game, which runs on your PC.
 
-## One click
+## Set it up
 
-In `/xivmcp` → **Connect**, choose **ChatGPT** and click the button. XIV MCP adds itself to `~/.codex/config.toml`, the file that Codex in the ChatGPT desktop app, the Codex CLI and the IDE extension share.
+In `/xivmcp` → **Connect**, choose **ChatGPT (Codex)**, where it runs (Windows, or a WSL distro for the Codex CLI) and **One project** or **All projects**, then click **Set up ChatGPT (Codex)**.
 
-- The rest of the file is kept.
-- The previous file is saved as `config.toml.xivmcp-backup`.
+- **One project** writes `.codex/config.toml` in the project folder. Codex reads a project's settings only once you trust the folder: open it in Codex and allow it when asked. The how-to skill goes in the folder's `.agents/skills`.
+- **All projects** adds the entry to `~/.codex/config.toml` (or `CODEX_HOME`), which Codex in the ChatGPT app, the Codex CLI and the IDE extension share, and the skill to `~/.agents/skills`.
+- The entry lets a tool run for up to 30 minutes (`tool_timeout_sec`). Codex gives up after 60 seconds otherwise.
 - Restart ChatGPT afterwards, so Codex reads the new entry.
-
-<Screenshot src="connect-chatgpt.png" alt="The ChatGPT panel of the Connect tab with the Add to ChatGPT button and the next steps" caption="The ChatGPT panel in /xivmcp → Connect." width={640} />
 
 ## By hand
 
-Codex can read the token from an environment variable. In PowerShell, store the token:
-
-```powershell
-setx XIVMCP_TOKEN "<token>"
-```
-
-Then open a new terminal, so it sees the variable, and add the server before you start Codex:
-
-```powershell
-codex mcp add ffxiv `
-  --url http://localhost:37521/mcp `
-  --bearer-token-env-var XIVMCP_TOKEN
-```
-
-Or add the server to `~/.codex/config.toml` directly:
-
-```toml title="~/.codex/config.toml"
+```toml title=".codex/config.toml"
 [mcp_servers.ffxiv]
 url = "http://localhost:37521/mcp"
 http_headers = { "Authorization" = "Bearer <token>" }
+tool_timeout_sec = 1800
 ```
 
-Replace `<token>` with the token from `/xivmcp` → **Connect**.
+Replace `<token>` with the token from `/xivmcp` → **Connect**. To keep the token out of the file, Codex can read it from an environment variable instead: `bearer_token_env_var = "XIVMCP_TOKEN"` in place of `http_headers`.
 
 ## Removing it
 
-See [Removing XIV MCP from an app](/docs/user/connect/removing#chatgpt).
+See [Removing XIV MCP from an app](/docs/user/connect/removing).
