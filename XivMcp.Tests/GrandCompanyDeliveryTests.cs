@@ -1,0 +1,116 @@
+using XivMcp.Deliveries;
+
+namespace XivMcp.Tests;
+
+public class GrandCompanyDeliveryTests
+{
+    private static readonly Mission Carpenter = new(8, 1001, 1, false, 500, 20_000);
+    private static readonly Mission Alchemist = new(14, 1002, 3, true, 600, 30_000);
+    private static readonly Mission Miner = new(16, 1003, 5, false, 300, 10_000);
+    private static readonly ExpertEntry Hatchet = new(39834, 1, 1, true, 1929);
+    private static readonly HashSet<uint> NoGearsets = [];
+
+    private static BagStack Stack(uint item, int quantity, bool hq = false, int slot = 0, bool melded = false, bool collectable = false) =>
+        new(item, 0, slot, quantity, hq, melded, collectable);
+
+    [Fact]
+    public void Supply_takes_a_high_quality_stack_first_and_provisioning_a_normal_one()
+    {
+        var nq = Stack(1001, 1, slot: 1);
+        var hq = Stack(1001, 1, hq: true, slot: 2);
+        Assert.Equal(hq, GrandCompanyDelivery.StackFor(Carpenter, [nq, hq], NoGearsets).Stack);
+
+        var ore = Stack(1003, 5, slot: 3);
+        var hqOre = Stack(1003, 5, hq: true, slot: 4);
+        Assert.Equal(ore, GrandCompanyDelivery.StackFor(Miner, [hqOre, ore], NoGearsets).Stack);
+    }
+
+    [Fact]
+    public void The_smallest_stack_holding_the_amount_goes()
+    {
+        var big = Stack(1003, 99, slot: 1);
+        var exact = Stack(1003, 5, slot: 2);
+        var small = Stack(1003, 4, slot: 3);
+        Assert.Equal(exact, GrandCompanyDelivery.StackFor(Miner, [big, small, exact], NoGearsets).Stack);
+    }
+
+    [Fact]
+    public void A_mission_says_why_it_cannot_go()
+    {
+        Assert.Equal("none in your bags", GrandCompanyDelivery.StackFor(Carpenter, [], NoGearsets).Why);
+        Assert.Contains("gear set", GrandCompanyDelivery.StackFor(Carpenter, [Stack(1001, 1)], new HashSet<uint> { 1001 }).Why);
+        Assert.Contains("materia", GrandCompanyDelivery.StackFor(Carpenter, [Stack(1001, 1, melded: true)], NoGearsets).Why);
+        Assert.Contains("materia", GrandCompanyDelivery.StackFor(Carpenter, [Stack(1001, 1, collectable: true)], NoGearsets).Why);
+        Assert.Equal("you have 2 of 3 in your bags", GrandCompanyDelivery.StackFor(Alchemist, [Stack(1002, 2)], NoGearsets).Why);
+        Assert.Contains("no single stack holds 3", GrandCompanyDelivery.StackFor(Alchemist, [Stack(1002, 2, slot: 1), Stack(1002, 1, slot: 2)], NoGearsets).Why);
+        // A melded copy is never counted, even when it would make up the amount.
+        Assert.Equal("you have 2 of 3 in your bags",
+            GrandCompanyDelivery.StackFor(Alchemist, [Stack(1002, 2, slot: 1), Stack(1002, 1, slot: 2, melded: true)], NoGearsets).Why);
+    }
+
+    [Fact]
+    public void High_quality_doubles_supply_rewards_only()
+    {
+        Assert.Equal(1000, GrandCompanyDelivery.Doubled(GcTab.Supply, true, 500));
+        Assert.Equal(500, GrandCompanyDelivery.Doubled(GcTab.Supply, false, 500));
+        Assert.Equal(300, GrandCompanyDelivery.Doubled(GcTab.Provisioning, true, 300));
+    }
+
+    [Fact]
+    public void Missions_go_by_job_before_expert_items()
+    {
+        var plan = GrandCompanyDelivery.Plan([Miner, Carpenter], [Stack(1003, 5), Stack(1001, 1, hq: true, slot: 1)], [Hatchet], NoGearsets, 0, 90_000);
+        Assert.Equal([GcTab.Supply, GcTab.Provisioning, GcTab.Expert], plan.Fits.Select(h => h.Tab));
+        Assert.Equal([1000L, 300L, 1929L], plan.Fits.Select(h => h.Seals));
+        Assert.Equal(40_000, plan.Fits[0].Exp);
+        Assert.Equal(3229, plan.SealsAfter);
+        Assert.Empty(plan.PastCap);
+        Assert.Equal(0, plan.SealsLost);
+    }
+
+    [Fact]
+    public void Whatever_would_pass_the_cap_waits_on_every_tab()
+    {
+        var second = Hatchet with { Slot = 2 };
+        var ring = new ExpertEntry(4549, 0, 7, true, 600);
+        // 88,500 + 1,000 (HQ carpenter) = 89,500; the hatchets would pass 90,000, the ring (600) neither: 89,500 + 600 = 90,100.
+        var plan = GrandCompanyDelivery.Plan([Carpenter], [Stack(1001, 1, hq: true)], [Hatchet, second, ring], NoGearsets, 88_500, 90_000);
+        Assert.Equal([1001u], plan.Fits.Select(h => h.ItemId));
+        Assert.Equal([39834u, 39834u, 4549u], plan.PastCap.Select(h => h.ItemId));
+        Assert.Equal(89_500 + 1929 + 1929 + 600 - 90_000, plan.SealsLost);
+
+        // A mission past the cap waits too, while a later smaller item still fits.
+        var nearCap = GrandCompanyDelivery.Plan([Carpenter], [Stack(1001, 1, hq: true)], [ring], NoGearsets, 89_200, 90_000);
+        Assert.Equal([4549u], nearCap.Fits.Select(h => h.ItemId));
+        Assert.Equal([1001u], nearCap.PastCap.Select(h => h.ItemId));
+        Assert.Equal(89_800 + 1000 - 90_000, nearCap.SealsLost);
+    }
+
+    [Fact]
+    public void Left_out_missions_and_expert_items_say_why()
+    {
+        var plan = GrandCompanyDelivery.Plan([Alchemist], [], [Hatchet with { Container = 3500 }], NoGearsets, 0, 90_000);
+        Assert.Empty(plan.Fits);
+        Assert.Contains(plan.Left, l => l.Tab == GcTab.Supply && l.JobId == 14 && l.Why == "none in your bags");
+        Assert.Contains(plan.Left, l => l.Tab == GcTab.Expert && l.Why.Contains("not in the bags"));
+    }
+
+    [Fact]
+    public void A_tab_reads_only_when_every_row_is_one_mission()
+    {
+        Mission[] supply = [Carpenter, Alchemist];
+        Assert.Equal([Alchemist, Carpenter], GrandCompanyDelivery.Listed(supply, [(1002, 3), (1001, 1)]));
+        Assert.Equal([Alchemist], GrandCompanyDelivery.Listed(supply, [(1002, 3)])); // the carpenter's is not listed
+        Assert.Null(GrandCompanyDelivery.Listed(supply, [(1002, 2)])); // an amount no mission asks for
+        Assert.Null(GrandCompanyDelivery.Listed(supply, [(1002, 3), (1002, 3)]));
+        Assert.Null(GrandCompanyDelivery.Listed([Carpenter, Carpenter with { JobId = 9 }], [(1001, 1)])); // two missions, same item and amount
+    }
+
+    [Fact]
+    public void A_mission_row_is_found_by_item_and_amount()
+    {
+        Assert.Equal(1, GrandCompanyDelivery.RowOf([(1002, 3), (1001, 1)], Carpenter));
+        Assert.Equal(-1, GrandCompanyDelivery.RowOf([(1001, 2)], Carpenter));
+        Assert.Equal(-1, GrandCompanyDelivery.RowOf([(1001, 1), (1001, 1)], Carpenter));
+    }
+}

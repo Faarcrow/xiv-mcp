@@ -16,12 +16,9 @@ public sealed record ExpertEntry(uint ItemId, uint Container, int Slot, bool Tur
     public bool InArmoury => Container is >= 3200 and <= 3500;
 }
 
-/// <summary>An entry left out of a delivery, and why.</summary>
-public sealed record LeftOut(ExpertEntry Entry, string Why);
-
 /// <summary>
 /// Expert delivery done by XIV MCP itself: which rows of the list the window shows, and which of them are handed in. Only items in the
-/// bags that no gear set uses go, never armoury chest pieces, and never past the seal cap (spending seals is buy_item's).
+/// bags that no gear set uses go, never armoury chest pieces (the seal cap is <see cref="GrandCompanyDelivery.Plan"/>'s).
 /// </summary>
 public static class ExpertDelivery
 {
@@ -46,27 +43,12 @@ public static class ExpertDelivery
         return list is not null && list.Select(e => e.ItemId).SequenceEqual(shownIds) ? list : null;
     }
 
-    /// <summary>
-    /// What to hand in, in the window's order: items in the bags that no gear set uses and the game takes now, while the seals stay at
-    /// or below the cap; the rest with why.
-    /// </summary>
-    public static (List<ExpertEntry> HandIn, List<LeftOut> Left) Plan(IReadOnlyList<ExpertEntry> shown, IReadOnlySet<uint> gearsetItems, long seals, long maxSeals)
-    {
-        var handIn = new List<ExpertEntry>();
-        var left = new List<LeftOut>();
-        foreach (var e in shown)
-        {
-            var why = !e.InBags ? "not in the bags (XIV MCP hands in only items from the bags)"
-                : gearsetItems.Contains(e.ItemId) ? "a gear set uses it"
-                : !e.TurnInAvailable ? "the Grand Company doesn't take it now"
-                : seals + e.Seals > maxSeals ? $"the seals would pass the cap ({seals:N0} + {e.Seals:N0} of {maxSeals:N0}): spend seals first"
-                : null;
-            if (why is not null) { left.Add(new LeftOut(e, why)); continue; }
-            handIn.Add(e);
-            seals += e.Seals;
-        }
-        return (handIn, left);
-    }
+    /// <summary>Why XIV MCP leaves an entry out: not in the bags, a gear set uses it, or the game doesn't take it now; null when it goes.</summary>
+    public static string? WhyLeft(ExpertEntry e, IReadOnlySet<uint> gearsetItems) =>
+        !e.InBags ? "not in the bags (XIV MCP hands in only items from the bags)"
+        : gearsetItems.Contains(e.ItemId) ? "a gear set uses it"
+        : !e.TurnInAvailable ? "the Grand Company doesn't take it now"
+        : null;
 
     /// <summary>The row the window shows <paramref name="entry"/>'s copy in (same item, container and slot), or -1.</summary>
     public static int RowOf(IReadOnlyList<ExpertEntry> shown, ExpertEntry entry)

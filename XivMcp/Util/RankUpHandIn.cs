@@ -122,13 +122,17 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
     /// </summary>
     private static readonly TimeSpan ListLimit = TimeSpan.FromSeconds(0.5);
 
+    /// <summary>A copy the item request window offers for a slot: where it sits, the item, HQ, how many and its collectability.</summary>
+    public readonly record struct OfferedCopy(InventoryType Container, int Slot, uint ItemId, bool HighQuality, int Quantity, int Collectability);
+
     /// <summary>
     /// Fills a slot of the item request window as clicking the slot and then the item does: picks the slot, then, the frame its list of
-    /// copies is there, the copy with the highest collectability (<see cref="HandOverPlanner.BestOption"/>). The list can come frames
-    /// after the slot is picked (the first prism exchange at the Itinerant Moogle, 2026-12-03). Used by custom deliveries and by
-    /// buy_item for exchanges paid with items. Returns why it couldn't, or null once the copy is in.
+    /// copies is there, the copy <paramref name="choose"/> picks (its index, or -1 for none of them), by default the one with the
+    /// highest collectability (<see cref="HandOverPlanner.BestOption"/>). The list can come frames after the slot is picked (the first
+    /// prism exchange at the Itinerant Moogle, 2026-12-03). Used by custom deliveries, by buy_item for exchanges paid with items and by
+    /// Grand Company missions. Returns why it couldn't, or null once the copy is in.
     /// </summary>
-    public static async Task<string?> FillSlot(int index, CancellationToken ct)
+    public static async Task<string?> FillSlot(int index, CancellationToken ct, Func<IReadOnlyList<OfferedCopy>, int>? choose = null)
     {
         if (await Game.Run(() => Missing(index)).ConfigureAwait(false) is { } missing)
         {
@@ -137,13 +141,18 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         }
         var started = DateTime.UtcNow;
         var frames = 0;
-        var from = await Game.Run(() => SelectAndPick(index)).ConfigureAwait(false);
-        while (from is null && DateTime.UtcNow - started < ListLimit)
+        var (from, refused) = await Game.Run(() => SelectAndPick(index, choose)).ConfigureAwait(false);
+        while (from is null && !refused && DateTime.UtcNow - started < ListLimit)
         {
             frames++;
-            from = await Svc.Framework.RunOnTick(() => TryPick(index), delayTicks: 1, cancellationToken: ct).ConfigureAwait(false);
+            (from, refused) = await Svc.Framework.RunOnTick(() => TryPick(index, choose), delayTicks: 1, cancellationToken: ct).ConfigureAwait(false);
         }
         var ms = (DateTime.UtcNow - started).TotalMilliseconds;
+        if (refused)
+        {
+            Svc.Log.Warning($"[MCP] Item request: slot {index + 1} offered no copy that may go.");
+            return "offered none of the copies that may go";
+        }
         if (from is { } container)
         {
             Svc.Log.Information($"[MCP] Item request: slot {index + 1}'s list of copies came after {frames} frame(s), {ms:F0} ms; picked the copy in {container}.");
@@ -173,10 +182,10 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         return $"asks for {need} {kind}{Items.Name(id)}{rating}, you have {held}";
     }
 
-    private static unsafe InventoryType? SelectAndPick(int index)
+    private static unsafe (InventoryType? From, bool Refused) SelectAndPick(int index, Func<IReadOnlyList<OfferedCopy>, int>? choose)
     {
         var trade = AgentNpcTrade.Instance();
-        if (trade == null) return null;
+        if (trade == null) return (null, false);
         if (trade->SelectedTurnInSlot != index)
         {
             var result = new AtkValue();
@@ -187,32 +196,37 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
             values[3].SetInt(0);
             trade->ReceiveEvent(&result, values, 4, 0);
         }
-        return PickItem(trade, index);
+        return PickItem(trade, index, choose);
     }
 
-    private static unsafe InventoryType? TryPick(int index) => AgentNpcTrade.Instance() is var trade && trade != null ? PickItem(trade, index) : null;
+    private static unsafe (InventoryType? From, bool Refused) TryPick(int index, Func<IReadOnlyList<OfferedCopy>, int>? choose) =>
+        AgentNpcTrade.Instance() is var trade && trade != null ? PickItem(trade, index, choose) : (null, false);
 
     /// <summary>
-    /// Of the copies the game offers for the selected slot, picks the one with the highest collectability and returns where it was.
-    /// Null while the slot is not selected or its list of copies is not there yet.
+    /// Of the copies the game offers for the selected slot, picks the one <paramref name="choose"/> picks (by default the highest
+    /// collectability) and returns where it was. Null while the slot is not selected or its list of copies is not there yet; Refused
+    /// when <paramref name="choose"/> picks none.
     /// </summary>
-    private static unsafe InventoryType? PickItem(AgentNpcTrade* trade, int index)
+    private static unsafe (InventoryType? From, bool Refused) PickItem(AgentNpcTrade* trade, int index, Func<IReadOnlyList<OfferedCopy>, int>? choose)
     {
-        if (trade->SelectedTurnInSlot != index || trade->SelectedTurnInSlotItemOptions <= 0) return null;
+        if (trade->SelectedTurnInSlot != index || trade->SelectedTurnInSlotItemOptions <= 0) return (null, false);
         var result = new AtkValue();
         var values = stackalloc AtkValue[4];
         values[2].SetInt(0);
         values[3].SetInt(0);
-        var options = new List<int>();
+        var copies = new List<OfferedCopy>();
         for (var i = 0; i < trade->SelectedTurnInSlotItemOptions && i < trade->SelectedTurnInSlotItemOptionValues.Length; i++)
-            options.Add(trade->SelectedTurnInSlotItemOptionValues[i].Value is var item && item != null ? item->SpiritbondOrCollectability : 0);
-        var best = Math.Max(0, HandOverPlanner.BestOption(options));
+            copies.Add(trade->SelectedTurnInSlotItemOptionValues[i].Value is var item && item != null
+                ? new OfferedCopy(item->Container, item->Slot, item->ItemId, item->IsHighQuality(), item->Quantity, item->SpiritbondOrCollectability)
+                : default);
+        var best = choose is null ? Math.Max(0, HandOverPlanner.BestOption(copies.Select(c => c.Collectability).ToList())) : choose(copies);
+        if (best < 0 || best >= copies.Count) return (null, true);
         // Where the copy is, read before the pick: the pick can clear the list of copies.
         var from = trade->SelectedTurnInSlotItemOptionValues[best].Value is var picked && picked != null ? picked->Container : InventoryType.Invalid;
         values[0].SetInt(0);
         values[1].SetInt(best);
         trade->ReceiveEvent(&result, values, 4, 1);
-        return from;
+        return (from, false);
     }
 
     /// <summary>Picks a request in the client's delivery window (0 crafting, 1 gathering, 2 fishing), as clicking it does.</summary>

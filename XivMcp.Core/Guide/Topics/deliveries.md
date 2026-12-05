@@ -1,7 +1,7 @@
 ---
 id: deliveries
 title: Custom deliveries, Grand Company and collectables
-when: do my custom deliveries, what do my clients want this week, let me watch the rank-up, expert delivery for seals, turn in collectables for scrips
+when: do my custom deliveries, what do my clients want, watch the rank-up, grand company supply and provisioning missions, expert delivery, collectables for scrips
 tools: do_custom_deliveries, get_custom_deliveries, deliver_to_grand_company, turn_in_collectables
 ---
 ## Custom deliveries
@@ -24,10 +24,11 @@ Start with `get_custom_deliveries`: deliveries left this week (shared by all cli
 
 ## Grand Company
 
-`deliver_to_grand_company` walks to the Personnel Officer, opens Expert Delivery and asks the player in game to approve what it
-would hand in: bag items no gear set uses, under the seal cap. Needs Items & retainers. At the cap it stops and says what is left:
-spend seals with `buy_item`, then deliver again. No tool hands in supply or provisioning missions; `get_item_uses` says when an
-item is wanted for one.
+`deliver_to_grand_company` walks to the Personnel Officer and hands in today's supply and provisioning missions whose item is in
+the bags (HQ first for supply), then spare gear for Expert Delivery, once the player approves the list in game; 'kinds' limits the
+tabs. Needs Items & retainers. Get missing mission items first (crafting, gathering or the market board); `get_item_uses` says when
+an item is wanted for a mission. What would pass the seal cap goes only if the player says so in that window; otherwise spend seals
+with `buy_item`, then deliver again.
 
 ## Collectables
 

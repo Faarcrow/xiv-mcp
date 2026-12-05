@@ -34,27 +34,16 @@ public class ExpertDeliveryTests
     [Fact]
     public void Only_bag_items_no_gear_set_uses_go()
     {
-        var (handIn, left) = ExpertDelivery.Plan([Pistol, Hatchet, Ring], new HashSet<uint> { 4549 }, seals: 41_121, maxSeals: 90_000);
-        Assert.Equal([Hatchet], handIn);
-        Assert.Contains(left, l => l.Entry == Pistol && l.Why.Contains("not in the bags"));
-        Assert.Contains(left, l => l.Entry == Ring && l.Why.Contains("gear set"));
-    }
-
-    [Fact]
-    public void The_seal_cap_stops_the_list()
-    {
-        var second = Hatchet with { Slot = 2 };
-        var (handIn, left) = ExpertDelivery.Plan([Hatchet, second, Ring], NoGearsets, seals: 87_000, maxSeals: 90_000);
-        Assert.Equal([Hatchet, Ring], handIn); // 87,000 + 1,929 = 88,929; the second hatchet would pass 90,000, the ring still fits
-        Assert.Contains("cap", Assert.Single(left).Why);
+        var gearsets = new HashSet<uint> { 4549 };
+        Assert.Null(ExpertDelivery.WhyLeft(Hatchet, gearsets));
+        Assert.Contains("not in the bags", ExpertDelivery.WhyLeft(Pistol, gearsets));
+        Assert.Contains("gear set", ExpertDelivery.WhyLeft(Ring, gearsets));
     }
 
     [Fact]
     public void Items_the_game_does_not_take_now_are_left()
     {
-        var (handIn, left) = ExpertDelivery.Plan([Hatchet with { TurnInAvailable = false }], NoGearsets, 0, 90_000);
-        Assert.Empty(handIn);
-        Assert.Contains("doesn't take it", Assert.Single(left).Why);
+        Assert.Contains("doesn't take it", ExpertDelivery.WhyLeft(Hatchet with { TurnInAvailable = false }, NoGearsets));
     }
 
     [Fact]
