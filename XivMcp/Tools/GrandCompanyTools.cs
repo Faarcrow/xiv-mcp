@@ -41,8 +41,8 @@ internal static class GrandCompanyTools
     // Beyond what the installed FFXIVClientStructs names (read 2026-12-05; its newer releases name the agent's fields): the agent's list
     // order at 0x70, and per entry the tab at 0x99 and "can't be handed in now" at 0x9E; the window's rows at 0x288, 0x98 a row, the
     // item id at 0x84 (as AutoRetainer reads them); the row count is the window's value 6. FFXIVClientStructs main's IsInArmoury (0x9D)
-    // is not that: 0 on a Nabaath Blade in ArmoryMainHand, 1 on a Cryptlurker's Pistol beside it (a gear set's, likely); the entry's
-    // InventoryType says where the copy is.
+    // is not that: it is set on armoury copies a gear set uses, what "Hide Gear Set Items" hides (0 on a gear set copy in the bags;
+    // checked 2026-12-05 on all 206 entries); 0x9A is 1 in the bags, 2 in the armoury. The entry's InventoryType says where the copy is.
     private const int AgentOrder = 0x70, EntryTab = 0x99, EntryNoTurnIn = 0x9E, WindowRows = 0x288, RowSize = 0x98, RowItem = 0x84;
 
     /// <summary>The reward window's values: the item's name at 4, its seals at 9 (read 2026-12-05).</summary>
