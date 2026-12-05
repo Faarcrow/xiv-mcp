@@ -1,54 +1,58 @@
-using System.Collections.Generic;
-using XivMcp.Integrations;
+using XivMcp.Deliveries;
 
 namespace XivMcp.Tests;
 
 public class ExpertDeliveryTests
 {
-    private const string Config = """
-        {
-          "OfflineData": [
-            { "CID": 111, "Name": "Example Bagsonly", "GCDeliveryType": 1 },
-            { "CID": 222, "Name": "Example Noset", "GCDeliveryType": 2 },
-            { "CID": 333, "Name": "Someone", "GCDeliveryType": 0 },
-            { "CID": 444, "Name": "Everything", "GCDeliveryType": 3 }
-          ],
-          "DefaultGCExchangePlan": { "Items": [ { "ItemID": 21072, "Quantity": 65000 } ], "FinalizeByPurchasing": true },
-          "AutoGCContinuation": true
-        }
-        """;
+    // Read from the list on 2026-12-05: the Afflatus Hatchet in the second bag (InventoryType 1, slot 1) and armoury pieces (3500 is
+    // ArmoryMainHand); a bag shown with "Hide Armoury Chest Items" listed only the hatchet.
+    private static readonly ExpertEntry Hatchet = new(39834, 1, 1, false, true, 1929);
+    private static readonly ExpertEntry Pistol = new(32505, 3500, 0, true, true, 1778);
+    private static readonly ExpertEntry Ring = new(4549, 0, 7, false, true, 600);
+    private static readonly HashSet<uint> NoGearsets = [];
 
     [Fact]
-    public void Only_the_bags_setting_is_allowed()
+    public void The_shown_rows_follow_the_filter_and_must_match_the_window()
     {
-        // Hide Armoury Chest Items: only what is in the bags, never the armoury chest or gear set items.
-        Assert.Null(ExpertDelivery.Refusal(Config, 111));
-    }
-
-    [Theory]
-    [InlineData(222, "gear set")]       // Hide Gear Set Items: still offers the armoury chest
-    [InlineData(444, "armoury chest")]  // Show All Items
-    [InlineData(333, "turned off")]     // Disabled
-    [InlineData(999, "doesn't know")]   // a character AutoRetainer hasn't seen
-    public void Anything_looser_or_unknown_is_refused(ulong cid, string reason)
-    {
-        Assert.Contains(reason, ExpertDelivery.Refusal(Config, cid));
+        ExpertEntry[] ordered = [Pistol, Hatchet, Ring];
+        Assert.Equal([Hatchet, Ring], ExpertDelivery.Shown(ordered, [39834, 4549], (int)ExpertDelivery.Filter.HideArmouryChestItems, NoGearsets));
+        Assert.Equal(ordered, ExpertDelivery.Shown(ordered, [32505, 39834, 4549], (int)ExpertDelivery.Filter.ShowAll, NoGearsets));
+        Assert.Equal([Pistol, Hatchet], ExpertDelivery.Shown(ordered, [32505, 39834], (int)ExpertDelivery.Filter.HideGearSetItems, new HashSet<uint> { 4549 }));
+        Assert.Null(ExpertDelivery.Shown(ordered, [39834], (int)ExpertDelivery.Filter.HideArmouryChestItems, NoGearsets)); // the window lists something else
+        Assert.Null(ExpertDelivery.Shown(ordered, [39834, 4549], 7, NoGearsets)); // a filter XIV MCP doesn't know
     }
 
     [Fact]
-    public void Venture_purchases_are_read_from_the_exchange_plan()
+    public void Only_bag_items_no_gear_set_uses_go()
     {
-        var plan = ExpertDelivery.Plan(Config);
-        Assert.Equal([21072u], plan.Buys);
-        Assert.True(plan.BuysAfterwards);
-        Assert.True(plan.ContinuesWhenCapped);
+        var (handIn, left) = ExpertDelivery.Plan([Pistol, Hatchet, Ring], new HashSet<uint> { 4549 }, seals: 41_121, maxSeals: 90_000);
+        Assert.Equal([Hatchet], handIn);
+        Assert.Contains(left, l => l.Entry == Pistol && l.Why.Contains("not in the bags"));
+        Assert.Contains(left, l => l.Entry == Ring && l.Why.Contains("gear set"));
     }
 
     [Fact]
-    public void Handed_in_is_what_left_the_bags()
+    public void The_seal_cap_stops_the_list()
     {
-        var before = new Dictionary<uint, int> { [3122] = 1, [6300] = 1, [4868] = 141, [21072] = 10 };
-        var after = new Dictionary<uint, int> { [6300] = 1, [4868] = 141, [21072] = 90 };
-        Assert.Equal(new Dictionary<uint, int> { [3122] = 1 }, ExpertDelivery.Gone(before, after));
+        var second = Hatchet with { Slot = 2 };
+        var (handIn, left) = ExpertDelivery.Plan([Hatchet, second, Ring], NoGearsets, seals: 87_000, maxSeals: 90_000);
+        Assert.Equal([Hatchet, Ring], handIn); // 87,000 + 1,929 = 88,929; the second hatchet would pass 90,000, the ring still fits
+        Assert.Contains("cap", Assert.Single(left).Why);
+    }
+
+    [Fact]
+    public void Items_the_game_does_not_take_now_are_left()
+    {
+        var (handIn, left) = ExpertDelivery.Plan([Hatchet with { TurnInAvailable = false }], NoGearsets, 0, 90_000);
+        Assert.Empty(handIn);
+        Assert.Contains("doesn't take it", Assert.Single(left).Why);
+    }
+
+    [Fact]
+    public void A_row_is_found_by_item_container_and_slot()
+    {
+        var other = Hatchet with { Container = 2 };
+        Assert.Equal(1, ExpertDelivery.RowOf([other, Hatchet], Hatchet));
+        Assert.Equal(-1, ExpertDelivery.RowOf([other], Hatchet));
     }
 }

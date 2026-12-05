@@ -92,6 +92,21 @@ internal static class Excel
     public static string? NameOf<T>(uint rowId) where T : struct, IExcelRow<T> =>
         Svc.Data.GetExcelSheet<T>().GetRowOrDefault(rowId) is { } row ? DisplayName(row) : null;
 
+    /// <summary>
+    /// The line of a dialogue sheet (custom/...: rows of key and text) whose key ends with <paramref name="keySuffix"/>, in the client's
+    /// language: menu entries found by key work in every language. Null when there is none.
+    /// </summary>
+    public static string? DialogueLine(string sheet, string keySuffix)
+    {
+        try
+        {
+            foreach (var line in Svc.Data.GetExcelSheet<XivMcp.Tools.QuestDialogueText>(null, sheet))
+                if (line.Key.ExtractText().EndsWith(keySuffix, StringComparison.Ordinal)) return line.Value.ExtractText();
+        }
+        catch (Exception ex) { Svc.Log.Debug($"[MCP] No dialogue sheet {sheet}: {ex.Message}"); }
+        return null;
+    }
+
     /// <summary>A quest's name without the journal icon (a private-use glyph) some names start with.</summary>
     public static string? QuestName(uint quest) =>
         NameOf<Lumina.Excel.Sheets.Quest>(quest) is { } name

@@ -24,10 +24,10 @@ Start with `get_custom_deliveries`: deliveries left this week (shared by all cli
 
 ## Grand Company
 
-`deliver_to_grand_company` walks to the Personnel Officer and has AutoRetainer hand in eligible gear from the bags for seals and
-buy what its exchange plan lists. AutoRetainer must be idle, out of multi mode, with the character's delivery setting on "Hide
-Armoury Chest Items"; when it refuses over that, the player changes it in AutoRetainer. Needs Items & retainers. No tool hands
-in supply or provisioning missions; `get_item_uses` says when an item is wanted for one. Spending seals is `buy_item`.
+`deliver_to_grand_company` walks to the Personnel Officer, opens Expert Delivery and asks the player in game to approve what it
+would hand in: bag items no gear set uses, under the seal cap. Needs Items & retainers. At the cap it stops and says what is left:
+spend seals with `buy_item`, then deliver again. No tool hands in supply or provisioning missions; `get_item_uses` says when an
+item is wanted for one.
 
 ## Collectables
 

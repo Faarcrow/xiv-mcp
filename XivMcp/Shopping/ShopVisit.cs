@@ -245,18 +245,10 @@ internal static class ShopVisit
     }
 
     /// <summary>The line of a talk script whose key ends with <paramref name="suffix"/>, in the client's language; null when there is none.</summary>
-    private static string? TalkLine(uint talkId, string suffix)
-    {
-        if (Svc.Data.GetExcelSheet<CustomTalk>().GetRowOrDefault(talkId) is not { } talk) return null;
-        var sheetName = $"custom/{(talkId & 0xFFFF) / 100:D3}/{talk.Name.ExtractText()}";
-        try
-        {
-            foreach (var line in Svc.Data.GetExcelSheet<QuestDialogueText>(null, sheetName))
-                if (line.Key.ExtractText().EndsWith(suffix, StringComparison.Ordinal)) return line.Value.ExtractText();
-        }
-        catch (Exception ex) { Svc.Log.Debug($"[MCP] No dialogue sheet {sheetName}: {ex.Message}"); }
-        return null;
-    }
+    private static string? TalkLine(uint talkId, string suffix) =>
+        Svc.Data.GetExcelSheet<CustomTalk>().GetRowOrDefault(talkId) is { } talk
+            ? Excel.DialogueLine($"custom/{(talkId & 0xFFFF) / 100:D3}/{talk.Name.ExtractText()}", suffix)
+            : null;
 
     /// <summary>
     /// The English text of what an NPC's menus show, keyed by the text in the game's language: its shop and topic names and the lines of
