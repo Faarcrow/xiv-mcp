@@ -255,7 +255,6 @@ internal sealed partial class ConfigWindow
             ImGui.TextColored(Muted, "Through the bridge, with Node.js on Windows.");
         }
         DrawOutcome("setup", indent: true);
-        DrawByHandToggle(config, endpoint, token, choice);
         if (outcomes.TryGetValue("setup", out var done) && done.Ok && done.Setup is { } made)
         {
             if (done.Note is { } note) { ImGui.SetCursorPosX(textLeft + LabelWidth); Hint(note); }
@@ -270,6 +269,7 @@ internal sealed partial class ConfigWindow
                 DrawOutcome("gitignore", indent: true);
             }
         }
+        DrawByHandToggle(config, endpoint, token, choice);
     }
 
     private void DrawAppCombo(Configuration config, AppDefinition app)
