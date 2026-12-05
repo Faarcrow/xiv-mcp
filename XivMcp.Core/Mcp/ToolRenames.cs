@@ -7,7 +7,8 @@ namespace XivMcp.Mcp;
 /// <summary>
 /// XIV MCP's own tools that were renamed or merged into another: old name to the name now. The player's per-tool settings
 /// (<see cref="CorePolicy.Tools"/>) and saved job steps move to the new name when they load, so nothing set before is lost. AI apps'
-/// own per-tool allow-lists keep the old name: XIV MCP can't reach them.
+/// own per-tool allow-lists keep the old name: XIV MCP can't reach them. A merged tool may take other arguments: an unfinished job
+/// step saved under the old name then stops with the new tool's argument error, like any wrong step.
 /// </summary>
 public static class ToolRenames
 {
@@ -15,6 +16,8 @@ public static class ToolRenames
     {
         ["get_active_quests"] = "get_quests",
         ["check_quests"] = "get_quests",
+        ["buy_with_company_credits"] = "buy_item",
+        ["buy_ceruleum_tanks"] = "buy_item",
     };
 
     /// <summary>The name a tool has now.</summary>

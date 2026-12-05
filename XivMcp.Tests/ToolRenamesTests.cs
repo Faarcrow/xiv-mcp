@@ -10,15 +10,16 @@ public class ToolRenamesTests
     {
         Assert.Equal("get_quests", ToolRenames.Current("get_active_quests"));
         Assert.Equal("get_quests", ToolRenames.Current("check_quests"));
-        Assert.Equal("buy_item", ToolRenames.Current("buy_item"));
+        Assert.Equal("buy_item", ToolRenames.Current("buy_ceruleum_tanks"));
+        Assert.Equal("get_item_uses", ToolRenames.Current("get_item_uses"));
     }
 
     [Fact]
     public void Per_tool_settings_move_to_the_new_name_and_the_strictest_wins()
     {
-        var tools = new Dictionary<string, PolicyMode> { ["get_active_quests"] = PolicyMode.Allow, ["check_quests"] = PolicyMode.Ask, ["buy_item"] = PolicyMode.Deny };
+        var tools = new Dictionary<string, PolicyMode> { ["get_active_quests"] = PolicyMode.Allow, ["check_quests"] = PolicyMode.Ask, ["dye_item"] = PolicyMode.Deny };
         Assert.True(ToolRenames.Migrate(tools));
-        Assert.Equal(new Dictionary<string, PolicyMode> { ["get_quests"] = PolicyMode.Ask, ["buy_item"] = PolicyMode.Deny }, tools);
+        Assert.Equal(new Dictionary<string, PolicyMode> { ["get_quests"] = PolicyMode.Ask, ["dye_item"] = PolicyMode.Deny }, tools);
         Assert.False(ToolRenames.Migrate(tools)); // nothing left to move
     }
 
