@@ -89,6 +89,8 @@ public sealed partial class McpServer
     {
         var client = request.Client ?? "unnamed client (2026-07-28)";
         modernClients[(client, place)] = DateTime.UtcNow;
+        foreach (var (old, at) in modernClients)
+            if (DateTime.UtcNow - at > TimeSpan.FromDays(1)) modernClients.TryRemove(old, out _);
         LastClient = request.ClientName ?? LastClient;
         var declared = request.Capabilities.ToJsonString();
         var key = place is null ? client : $"{client} {place.Host} {place.Folder}";

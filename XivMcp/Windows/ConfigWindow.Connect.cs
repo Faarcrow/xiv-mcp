@@ -448,7 +448,8 @@ internal sealed partial class ConfigWindow
 
     private void DrawSetups(Configuration config, McpServer server, string endpoint, string? token)
     {
-        var clients = server.Clients();
+        // Live: talking to the server now (an open event stream, or a request in the last ten minutes).
+        var clients = server.Clients().Where(c => c.EventStream || DateTime.UtcNow - c.LastSeenUtc < TimeSpan.FromMinutes(10)).ToList();
         var rows = config.Setups.Concat(discovered).ToList();
         var localHost = AppInstaller.Hosts[0].Id;
         var several = AppInstaller.Hosts.Count > 1;

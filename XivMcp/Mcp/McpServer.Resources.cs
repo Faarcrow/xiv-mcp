@@ -47,7 +47,10 @@ public sealed partial class McpServer
         var list = sessions.Values
             .Select(s => new ClientInfo(s.ClientName ?? "unnamed client", s.LastSeenUtc, s.Streams.Count > 0, s.Place))
             .ToList();
-        list.AddRange(modernClients.Select(kv => new ClientInfo(kv.Key.Name, kv.Value, Listening(kv.Key.Name), kv.Key.Place)));
+        // An app whose bridge now says where it runs was the same app before it did (a bridge from an older XIV MCP, restarted).
+        list.AddRange(modernClients
+            .Where(kv => kv.Key.Place is not null || !modernClients.Any(o => o.Key.Name == kv.Key.Name && o.Key.Place is not null && o.Value > kv.Value))
+            .Select(kv => new ClientInfo(kv.Key.Name, kv.Value, Listening(kv.Key.Name), kv.Key.Place)));
         if (lastStatelessRequestUtc is { } t) list.Add(new ClientInfo("unnamed client (no session)", t, false));
         return list.OrderByDescending(c => c.LastSeenUtc).ToList();
     }
