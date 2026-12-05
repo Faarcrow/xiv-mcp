@@ -25,10 +25,29 @@ public static class JsoncEdit
 
     private static readonly JsonReaderOptions Lenient = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
+    /// <summary>Nothing but whitespace and comments: an empty config.</summary>
+    public static bool IsBlank(string text)
+    {
+        var i = 0;
+        while (i < text.Length)
+        {
+            if (char.IsWhiteSpace(text[i])) i++;
+            else if (text[i] == '/' && i + 1 < text.Length && text[i + 1] == '/')
+                while (i < text.Length && text[i] != '\n') i++;
+            else if (text[i] == '/' && i + 1 < text.Length && text[i + 1] == '*')
+            {
+                var close = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                i = close < 0 ? text.Length : close + 2;
+            }
+            else return false;
+        }
+        return true;
+    }
+
     /// <summary>The value at <paramref name="path"/> (object keys), or null when there is none.</summary>
     public static JsonNode? Get(string text, IReadOnlyList<string> path)
     {
-        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (IsBlank(text)) return null;
         var bytes = Encoding.UTF8.GetBytes(text);
         return Find(Parse(bytes), path) is { } m
             ? JsonNode.Parse(bytes.AsSpan(m.ValueStart, m.ValueEnd - m.ValueStart), documentOptions: new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })
@@ -38,15 +57,23 @@ public static class JsoncEdit
     /// <summary>Whether the value at <paramref name="path"/> is an object with nothing in it, not even a comment.</summary>
     public static bool IsEmptyObject(string text, IReadOnlyList<string> path)
     {
-        if (string.IsNullOrWhiteSpace(text)) return false;
+        if (IsBlank(text)) return false;
         var bytes = Encoding.UTF8.GetBytes(text);
-        return Find(Parse(bytes), path)?.Object is { Members.Count: 0 } obj && bytes.AsSpan(obj.Open + 1, obj.Close - obj.Open - 1).Trim(" \t\r\n"u8).IsEmpty;
+        var root = Parse(bytes);
+        return (path.Count == 0 ? root : Find(root, path)?.Object) is { Members.Count: 0 } obj &&
+               bytes.AsSpan(obj.Open + 1, obj.Close - obj.Open - 1).Trim(" \t\r\n"u8).IsEmpty;
     }
 
     /// <summary>The text with <paramref name="value"/> at <paramref name="path"/>, adding the objects on the way; unchanged if it is there already.</summary>
     public static string Set(string text, IReadOnlyList<string> path, JsonNode value)
     {
         if (string.IsNullOrWhiteSpace(text)) return Serialize(Nest(path, value), "  ", "\n", "") + "\n";
+        // Only comments: they stay above the new object.
+        if (IsBlank(text))
+        {
+            var nl = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            return text.TrimEnd() + nl + Serialize(Nest(path, value), "  ", nl, "") + nl;
+        }
         var bytes = Encoding.UTF8.GetBytes(text);
         var root = Parse(bytes);
         var unit = IndentUnit(bytes, root);
@@ -70,7 +97,7 @@ public static class JsoncEdit
     /// <summary>The text without the member at <paramref name="path"/>, and the comma that went with it; unchanged when there is none.</summary>
     public static string Remove(string text, IReadOnlyList<string> path)
     {
-        if (string.IsNullOrWhiteSpace(text)) return text;
+        if (IsBlank(text)) return text;
         var bytes = Encoding.UTF8.GetBytes(text);
         var obj = Parse(bytes);
         for (var i = 0; i < path.Count - 1; i++)
