@@ -10,12 +10,31 @@
 //   and plugin restarts.
 // While the game isn't running, the bridge still answers, with no tools, so the app keeps the connection; when the server appears,
 // it tells the app the tool list changed, so the tools show up without restarting the app.
+//
+// Where the server is: --url <address> or XIVMCP_URL. The access token: XIVMCP_TOKEN, or --settings <path to XivMcp.json>, the
+// plugin's settings file, read again whenever it changes (an app in WSL starts the bridge this way, so its entry holds no token and
+// keeps working after a new token is generated).
 "use strict";
+const fs = require("fs");
 const http = require("http");
 const readline = require("readline");
 
-const URL_ = new URL(process.env.XIVMCP_URL || "http://localhost:37521/mcp");
-const TOKEN = process.env.XIVMCP_TOKEN || "";
+const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
+const URL_ = new URL(arg("--url") || process.env.XIVMCP_URL || "http://localhost:37521/mcp");
+const SETTINGS = arg("--settings");
+let settingsRead = { mtimeMs: -1, token: "" };
+/** The token to send: XIVMCP_TOKEN, else the plugin's settings file's (none when the plugin doesn't ask for one). */
+function token() {
+  if (process.env.XIVMCP_TOKEN || !SETTINGS) return process.env.XIVMCP_TOKEN || "";
+  try {
+    const { mtimeMs } = fs.statSync(SETTINGS);
+    if (mtimeMs !== settingsRead.mtimeMs) {
+      const config = JSON.parse(fs.readFileSync(SETTINGS, "utf8").replace(/^\uFEFF/, ""));
+      settingsRead = { mtimeMs, token: config.RequireToken === false ? "" : String(config.Token || "") };
+    }
+  } catch (e) { log(`could not read ${SETTINGS}: ${e.message}`); }
+  return settingsRead.token;
+}
 const OFFLINE = "Final Fantasy XIV isn't running, or the XIV MCP server is switched off. Start the game with Dalamud and try again.";
 const REFUSED = "XIV MCP refused the access token. It was probably regenerated: install the connector again from /xivmcp → Connect.";
 const RETRY_MS = 5000;
@@ -59,7 +78,8 @@ function sseReader(onMessage) {
 function exchange(msg, extraHeaders, onMessage) {
   const body = JSON.stringify(msg);
   const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...extraHeaders, "Content-Length": Buffer.byteLength(body) };
-  if (TOKEN) headers.Authorization = `Bearer ${TOKEN}`;
+  const t = token();
+  if (t) headers.Authorization = `Bearer ${t}`;
   let req;
   const done = new Promise((resolve, reject) => {
     req = http.request(URL_, { method: "POST", headers }, (res) => {
@@ -174,7 +194,8 @@ async function retry() {
 function openStream() {
   if (stream || !session) return;
   const headers = sessionHeaders({ Accept: "text/event-stream" });
-  if (TOKEN) headers.Authorization = `Bearer ${TOKEN}`;
+  const t = token();
+  if (t) headers.Authorization = `Bearer ${t}`;
   const req = http.request(URL_, { method: "GET", headers }, (res) => {
     if (res.statusCode !== 200) { res.resume(); stream = null; return; }
     res.setEncoding("utf8");
