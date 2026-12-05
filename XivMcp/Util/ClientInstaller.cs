@@ -8,8 +8,8 @@ using XivMcp.Connect;
 namespace XivMcp.Util;
 
 /// <summary>
-/// Connects AI apps on this PC to XIV MCP: writes and opens the Claude Desktop extension, opens install links, and adds the entry to
-/// Codex's config.toml. The formats themselves live in <see cref="ClientSetup"/>.
+/// The apps XIV MCP sets up their own way (the Claude Desktop extension, LM Studio), install links, and whether each app seems
+/// installed on this PC (for the Connect tab's hint). Apps set up through a config file: <see cref="AppInstaller"/>.
 /// </summary>
 internal static class ClientInstaller
 {
@@ -32,12 +32,6 @@ internal static class ClientInstaller
     public static string CodexConfigPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "config.toml");
 
     public static bool CodexInstalled => Directory.Exists(Path.GetDirectoryName(CodexConfigPath));
-
-    public static bool CodexHasEntry()
-    {
-        try { return File.Exists(CodexConfigPath) && ClientSetup.HasCodexEntry(File.ReadAllText(CodexConfigPath)); }
-        catch { return false; }
-    }
 
     // ---------------------------------------------------------------- actions
 
@@ -118,50 +112,6 @@ internal static class ClientInstaller
         }
     }
 
-    /// <summary>Adds (or updates) XIV MCP in ~/.codex/config.toml, keeping a backup of the previous file.</summary>
-    public static Result AddToCodex(string endpoint, string? token)
-    {
-        try
-        {
-            var path = CodexConfigPath;
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var existing = File.Exists(path) ? File.ReadAllText(path) : "";
-            var merged = ClientSetup.MergeCodexConfig(existing, endpoint, token);
-            if (merged == existing) return new Result(true, "Already set up with this address and token.");
-            if (existing.Length > 0) File.Copy(path, path + ".xivmcp-backup", overwrite: true);
-            File.WriteAllText(path, merged);
-            return new Result(true, existing.Length > 0
-                ? "Added (previous config saved as config.toml.xivmcp-backup). Restart ChatGPT to load it."
-                : "Added. Restart ChatGPT to load it.");
-        }
-        catch (Exception ex)
-        {
-            Svc.Log.Warning(ex, "[MCP] Could not update Codex's config.toml.");
-            return new Result(false, $"Could not update config.toml: {ex.Message}");
-        }
-    }
-
-    /// <summary>Removes XIV MCP from ~/.codex/config.toml (keeping a backup); everything else in the file stays.</summary>
-    public static Result RemoveFromCodex()
-    {
-        try
-        {
-            var path = CodexConfigPath;
-            if (!File.Exists(path)) return new Result(true, "Not set up: there is no Codex configuration.");
-            var existing = File.ReadAllText(path);
-            var removed = ClientSetup.RemoveCodexEntry(existing);
-            if (removed == existing) return new Result(true, "Not set up: XIV MCP is not in the Codex configuration.");
-            File.Copy(path, path + ".xivmcp-backup", overwrite: true);
-            File.WriteAllText(path, removed);
-            return new Result(true, "Removed (previous config saved as config.toml.xivmcp-backup). Restart ChatGPT to apply it.");
-        }
-        catch (Exception ex)
-        {
-            Svc.Log.Warning(ex, "[MCP] Could not update Codex's config.toml.");
-            return new Result(false, $"Could not update config.toml: {ex.Message}");
-        }
-    }
-
     // ---------------------------------------------------------------- LM Studio
 
     /// <summary>LM Studio's MCP config. Its desktop app is now called Bionic and keeps its data in the same folder.</summary>
@@ -229,43 +179,11 @@ internal static class ClientInstaller
 
     public static bool CopilotInstalled => InstalledApp("GitHub Copilot") is not null || OnPath("copilot") || File.Exists(CopilotConfigPath);
 
-    public static Result AddToCopilot(string endpoint, string? token) => EditJsonConfig(CopilotConfigPath, "mcpServers",
-        existing => ClientSetup.MergeCopilotConfig(existing, endpoint, token),
-        "Added to GitHub Copilot. Restart the Copilot app (or start a new Copilot CLI session) to load it.", "Already set up with this address and token.");
-
-    public static Result RemoveFromCopilot() => EditJsonConfig(CopilotConfigPath, "mcpServers",
-        existing => ClientSetup.RemoveJsonServer(existing, "mcpServers"), "Removed from GitHub Copilot.", "Not set up: XIV MCP is not in Copilot's mcp-config.json.");
-
     /// <summary>Grok Build's user config. (grok.com only reaches servers on the internet; Grok Build runs on this PC.)</summary>
     public static string GrokConfigPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".grok", "config.toml");
 
     public static bool GrokInstalled => OnPath("grok") || Directory.Exists(Path.GetDirectoryName(GrokConfigPath));
 
-    public static Result AddToGrok(string endpoint, string? token) => EditTomlConfig(GrokConfigPath,
-        existing => ClientSetup.MergeGrokConfig(existing, endpoint, token), "Added to Grok Build. Start a new grok session to use it.");
-
-    public static Result RemoveFromGrok() => EditTomlConfig(GrokConfigPath, ClientSetup.RemoveCodexEntry, "Removed from Grok Build.");
-
-    private static Result EditTomlConfig(string path, Func<string, string> edit, string done)
-    {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var existing = File.Exists(path) ? File.ReadAllText(path) : "";
-            var edited = edit(existing);
-            if (edited == existing) return new Result(true, ClientSetup.HasCodexEntry(existing) ? "Already set up with this address and token." : "Not set up: nothing to remove.");
-            if (existing.Length > 0) File.Copy(path, path + ".xivmcp-backup", overwrite: true);
-            File.WriteAllText(path, edited);
-            return new Result(true, existing.Length > 0 ? $"{done} (Previous file saved as {Path.GetFileName(path)}.xivmcp-backup.)" : done);
-        }
-        catch (Exception ex)
-        {
-            Svc.Log.Warning(ex, $"[MCP] Could not update {path}.");
-            return new Result(false, $"Could not update {Path.GetFileName(path)}: {ex.Message}");
-        }
-    }
-
-    /// <summary>A program on PATH (exe or cmd), e.g. a CLI installed with npm or winget.</summary>
     private static bool OnPath(string name) =>
         (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Any(d => { try { return File.Exists(Path.Combine(d.Trim('"'), name + ".exe")) || File.Exists(Path.Combine(d.Trim('"'), name + ".cmd")); } catch { return false; } });
@@ -291,6 +209,21 @@ internal static class ClientInstaller
         return null;
     }
 
+    /// <summary>Whether the app seems installed on Windows: null when that cannot be told (other apps).</summary>
+    public static bool? Found(string appId) => appId switch
+    {
+        "claude" => FindClaudeCli() is not null,
+        "claude-desktop" => ClaudeDesktopInstalled,
+        "codex" => CodexInstalled || AppIcons.StorePackage("OpenAI.Codex_") is not null || AppIcons.StorePackage("OpenAI.ChatGPT") is not null,
+        "copilot" => CopilotInstalled,
+        "cursor" => IsRegistered("cursor"),
+        "grok" => GrokInstalled,
+        "lmstudio" => LmStudioInstalled,
+        "opencode" => OpencodeInstalled,
+        "vscode" => IsRegistered("vscode"),
+        _ => null,
+    };
+
     // ---------------------------------------------------------------- set up?
 
     /// <summary>
@@ -306,13 +239,6 @@ internal static class ClientInstaller
             return appId switch
             {
                 "claude-desktop" => ClaudeDesktopRoots().Any(ClaudeExtensionEnabled),
-                "claude" => Read(Path.Combine(home, ".claude.json")) is { } j && SetupStatus.ClaudeCodeHasServer(j),
-                "codex" => CodexHasEntry(),
-                "copilot" => Read(CopilotConfigPath) is { } cp && SetupStatus.HasServer(cp, "mcpServers"),
-                "opencode" => OpencodeConfigFiles.Any(f => Read(f) is { } oc && SetupStatus.OpencodeHasServer(oc)),
-                "grok" => Read(GrokConfigPath) is { } gk && ClientSetup.HasCodexEntry(gk),
-                "vscode" => Read(Path.Combine(appData, "Code", "User", "mcp.json")) is { } v && SetupStatus.HasServer(v, "servers"),
-                "cursor" => Read(Path.Combine(home, ".cursor", "mcp.json")) is { } c && SetupStatus.HasServer(c, "mcpServers"),
                 // Bionic keeps its servers in its own settings; only the old LM Studio app reads mcp.json.
                 "lmstudio" => IsBionic ? Read(BionicConfigPath) is { } b && SetupStatus.BionicHasServer(b) : Read(LmStudioConfigPath) is { } l && SetupStatus.HasServer(l, "mcpServers"),
                 _ => false,
@@ -359,63 +285,12 @@ internal static class ClientInstaller
 
     // ---------------------------------------------------------------- OpenCode
 
-    /// <summary>
-    /// OpenCode 2's folder for settings that apply to every project: OPENCODE_CONFIG_DIR, or "opencode" in XDG_CONFIG_HOME or
-    /// ~\.config (OpenCode uses those folders on Windows too).
-    /// </summary>
-    public static string OpencodeConfigDir =>
-        Environment.GetEnvironmentVariable("OPENCODE_CONFIG_DIR") is { Length: > 0 } dir ? dir
-        : Path.Combine(Environment.GetEnvironmentVariable("XDG_CONFIG_HOME") is { Length: > 0 } xdg ? xdg
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config"), "opencode");
-
-    private static string[] OpencodeConfigFiles => [Path.Combine(OpencodeConfigDir, "opencode.json"), Path.Combine(OpencodeConfigDir, "opencode.jsonc")];
-
-    /// <summary>The file XIV MCP writes to: opencode.json, or opencode.jsonc when only that one exists (as `opencode mcp add --global` picks).</summary>
-    public static string OpencodeConfigPath => OpencodeConfigFiles.FirstOrDefault(File.Exists) ?? OpencodeConfigFiles[0];
-
     /// <summary>The opencode command: on PATH, or in npm's global folder (the game may have started before it was installed).</summary>
     public static string? FindOpencodeCli() => FindCli("opencode", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm"));
 
     /// <summary>The command, the desktop app, or the settings folder.</summary>
-    public static bool OpencodeInstalled => FindOpencodeCli() is not null || InstalledApp("OpenCode") is not null || Directory.Exists(OpencodeConfigDir);
-
-    /// <summary>
-    /// Adds (or updates) XIV MCP in OpenCode 2's settings for every project. OpenCode 1 reads the same file but not OpenCode 2's
-    /// mcp.servers, and stops starting over it, so when the opencode command is OpenCode 1 (asked with --version, without a console
-    /// window) nothing is written.
-    /// </summary>
-    public static async System.Threading.Tasks.Task<Result> AddToOpencodeAsync(string endpoint, string? token)
-    {
-        if (FindOpencodeCli() is { } cli)
-        {
-            try
-            {
-                var (code, output) = await Run(cli, ["--version"]);
-                var major = ClientSetup.OpencodeMajorVersion(output);
-                if (major is null)
-                    return new Result(false, $"Could not tell which OpenCode {cli} is ({(output.Length > 0 ? output : $"exit code {code}")}), so nothing was changed.");
-                if (major < 2)
-                    return new Result(false, $"The opencode command on this PC is OpenCode {output.Trim()}. XIV MCP sets up OpenCode 2, and OpenCode 1 reads the " +
-                                             "same settings but would stop starting over the new entry. Install OpenCode 2 and remove OpenCode 1, then try again.");
-            }
-            catch (Exception ex)
-            {
-                Svc.Log.Warning(ex, "[MCP] Could not run the opencode command.");
-                return new Result(false, $"Could not run {cli}: {ex.Message}");
-            }
-        }
-        return EditConfig(OpencodeConfigPath, existing => ClientSetup.MergeOpencodeConfig(existing, endpoint, token), SetupStatus.OpencodeHasServer,
-            "Added to OpenCode for all your projects.", "Already set up with this address and token.");
-    }
-
-    /// <summary>Takes XIV MCP out of OpenCode's settings, from both files if both have it.</summary>
-    public static Result RemoveFromOpencode()
-    {
-        var result = new Result(true, "Not set up: XIV MCP is not in OpenCode's settings.");
-        foreach (var file in OpencodeConfigFiles.Where(f => Read(f) is { } json && SetupStatus.OpencodeHasServer(json)))
-            if (!(result = EditConfig(file, ClientSetup.RemoveOpencodeServer, SetupStatus.OpencodeHasServer, "Removed from OpenCode.", "")).Ok) break;
-        return result;
-    }
+    public static bool OpencodeInstalled => FindOpencodeCli() is not null || InstalledApp("OpenCode") is not null ||
+        Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "opencode"));
 
     // ---------------------------------------------------------------- Claude Code
 
@@ -444,60 +319,7 @@ internal static class ClientInstaller
         return null;
     }
 
-    /// <summary>Adds (or updates) XIV MCP in Claude Code for all projects, by running the claude CLI without a console window.</summary>
-    public static async System.Threading.Tasks.Task<Result> AddToClaudeCodeAsync(string endpoint, string? token)
-    {
-        if (FindClaudeCli() is not { } cli) return new Result(false, "Could not find Claude Code (the claude command). Install it, or copy the command and run it yourself.");
-        try
-        {
-            await Run(cli, ClientSetup.ClaudeCodeRemoveArgs()); // fails harmlessly when there is no earlier entry
-            var (code, output) = await Run(cli, ClientSetup.ClaudeCodeAddArgs(endpoint, token));
-            return code == 0
-                ? new Result(true, "Added to Claude Code for all your projects. Start a new session to use it.")
-                : new Result(false, $"Claude Code said: {(output.Length > 0 ? output : $"exit code {code}")}");
-        }
-        catch (Exception ex)
-        {
-            Svc.Log.Warning(ex, "[MCP] Could not run the claude CLI.");
-            return new Result(false, $"Could not run Claude Code: {ex.Message}");
-        }
-    }
-
-    /// <summary>
-    /// Removes XIV MCP from Claude Code: the entry for all projects, and every project's own entry (found in ~/.claude.json; the claude
-    /// CLI removes those when run in the project's folder).
-    /// </summary>
-    public static async System.Threading.Tasks.Task<Result> RemoveFromClaudeCodeAsync()
-    {
-        if (FindClaudeCli() is not { } cli) return new Result(false, "Could not find Claude Code (the claude command).");
-        try
-        {
-            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            var json = Read(Path.Combine(home, ".claude.json"));
-            var projects = json is null ? [] : SetupStatus.ClaudeCodeProjects(json);
-            var (userCode, _) = await Run(cli, ClientSetup.ClaudeCodeRemoveArgs("user"));
-            var removed = userCode == 0 ? 1 : 0;
-            var failed = new System.Collections.Generic.List<string>();
-            foreach (var project in projects)
-            {
-                if (!Directory.Exists(project)) { failed.Add(project); continue; }
-                var (code, _) = await Run(cli, ClientSetup.ClaudeCodeRemoveArgs("local"), project);
-                if (code == 0) removed++; else failed.Add(project);
-            }
-            if (failed.Count > 0)
-                return new Result(false, $"Removed {removed} entr{(removed == 1 ? "y" : "ies")}, but not the one for {string.Join(", ", failed)}. Run \"claude mcp remove ffxiv\" in that folder.");
-            return removed == 0
-                ? new Result(true, "Not set up: Claude Code has no XIV MCP entry.")
-                : new Result(true, $"Removed from Claude Code ({removed} entr{(removed == 1 ? "y" : "ies")}). Running sessions keep it until they restart.");
-        }
-        catch (Exception ex)
-        {
-            Svc.Log.Warning(ex, "[MCP] Could not run the claude CLI.");
-            return new Result(false, $"Could not run Claude Code: {ex.Message}");
-        }
-    }
-
-    private static async System.Threading.Tasks.Task<(int Code, string Output)> Run(string cli, string[] args, string? folder = null)
+    internal static async System.Threading.Tasks.Task<(int Code, string Output)> Run(string cli, string[] args, string? folder = null)
     {
         // claude.cmd (npm) runs through cmd; claude.exe directly.
         var isCmd = cli.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase);

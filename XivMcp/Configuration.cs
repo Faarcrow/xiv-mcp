@@ -20,11 +20,21 @@ public sealed class Configuration : IPluginConfiguration
 
     public string Token { get; set; } = NewToken();
 
-    /// <summary>The assistant chosen in the Connect tab: "claude", "codex" or "other".</summary>
-    public string ConnectClient { get; set; } = "claude-desktop";
+    /// <summary>The app chosen in the Connect tab's form (an <see cref="Connect.AppSetups"/> id).</summary>
+    public string ConnectClient { get; set; } = "claude";
 
-    /// <summary>Apps set up on the Connect tab that read the how-to skill XIV MCP wrote (SkillInstaller): its folder goes with the last.</summary>
-    public System.Collections.Generic.HashSet<string> SkillApps { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The Connect tab's form: where the app runs (<see cref="Connect.AppHost.Id"/>; null = the first), project or all projects,
+    /// the project folder as typed, and whether to add the how-to skill.</summary>
+    public string? ConnectHost { get; set; }
+
+    public bool ConnectGlobal { get; set; }
+
+    public string ConnectProject { get; set; } = "";
+
+    public bool ConnectSkill { get; set; } = true;
+
+    /// <summary>What the Connect tab set up, per app, host and project (so it can be listed, updated, removed and kept current).</summary>
+    public System.Collections.Generic.List<Connect.AppSetupRecord> Setups { get; set; } = new();
 
     /// <summary>Apps seen reading the how-to skill from XIV MCP itself (skills over MCP): they need no copy in their skills folder.</summary>
     public System.Collections.Generic.HashSet<string> SkillAppsOverMcp { get; set; } = new(StringComparer.OrdinalIgnoreCase);

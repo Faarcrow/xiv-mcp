@@ -136,10 +136,10 @@ public static class JsoncEdit
         try
         {
             var reader = new Utf8JsonReader(bytes, Lenient);
-            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) throw new FormatException("The config isn't a JSON object.");
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) throw new FormatException("The config is not a JSON object.");
             return ReadObject(ref reader);
         }
-        catch (JsonException ex) { throw new FormatException($"The config isn't valid JSON: {ex.Message}", ex); }
+        catch (JsonException ex) { throw new FormatException($"The config is not valid JSON: {ex.Message}", ex); }
     }
 
     private static Obj ReadObject(ref Utf8JsonReader reader)

@@ -19,26 +19,6 @@ public class SetupStatusTests
         Assert.True(SetupStatus.HasServer("{\n  // mine\n  \"servers\": { \"ffxiv\": { \"type\": \"http\" }, },\n}", "servers"));
 
     [Theory]
-    [InlineData("""{ "mcp": { "servers": { "ffxiv": { "type": "remote" } } } }""", true)]          // OpenCode 2
-    [InlineData("""{ "mcp": { "ffxiv": { "type": "remote" } } }""", true)]                         // OpenCode 1's shape
-    [InlineData("""{ "mcp": { "servers": { "exa": {} }, "timeout": { "execution": 1 } } }""", false)]
-    [InlineData("""{ "mcpServers": { "ffxiv": {} } }""", false)]
-    [InlineData("{\n  // mine\n  \"mcp\": { \"servers\": { \"ffxiv\": {}, }, },\n}", true)]
-    public void OpenCode_lists_the_server_in_either_shape(string json, bool expected) =>
-        Assert.Equal(expected, SetupStatus.OpencodeHasServer(json));
-
-    [Theory]
-    [InlineData("""{ "mcpServers": { "ffxiv": {} } }""", true)]                                   // all projects
-    [InlineData("""{ "projects": { "E:/x": { "mcpServers": { "ffxiv": {} } } } }""", true)]     // one project
-    [InlineData("""{ "projects": { "E:/x": { "mcpServers": {} } }, "mcpServers": {} }""", false)]
-    public void Claude_Code_counts_entries_for_all_projects_or_one(string json, bool expected) =>
-        Assert.Equal(expected, SetupStatus.ClaudeCodeHasServer(json));
-
-    [Fact]
-    public void Claude_Code_lists_the_projects_that_have_their_own_entry() =>
-        Assert.Equal(["E:/a"], SetupStatus.ClaudeCodeProjects("""{ "projects": { "E:/a": { "mcpServers": { "ffxiv": {} } }, "E:/b": { "mcpServers": {} }, "E:/c": {} } }"""));
-
-    [Theory]
     [InlineData(new[] { "local.mcpb.individualgather.xiv-mcp" }, null, true)]
     [InlineData(new[] { "local.mcpb.individualgather.xiv-mcp" }, """{ "isEnabled": true }""", true)]
     [InlineData(new[] { "local.mcpb.individualgather.xiv-mcp" }, """{ "isEnabled": false }""", false)]

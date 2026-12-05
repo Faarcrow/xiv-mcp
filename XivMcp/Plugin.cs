@@ -162,7 +162,11 @@ public sealed class Plugin : IDalamudPlugin
 
         jobs = new JobManager(registry, gate, () => roster.CurrentAccount);
         caches.Add(jobs);
-        System.Threading.Tasks.Task.Run(SkillInstaller.RefreshAll); // the how-to skill folders follow this version's guide
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            SkillInstaller.RefreshAll(Config); // the how-to skill folders follow this version's guide
+            AppInstaller.WriteBridge(); // the copy apps in WSL start
+        });
         Approvals.AbandonWaiting(); // questions from before a crash are gone and can't be answered any more
         // A crash during a quest job the player watched can leave XIV MCP's Questionable profile on and in its list.
         Svc.Framework.RunOnFrameworkThread(XivMcp.Tools.QuestionableTools.EndStory);
@@ -247,7 +251,6 @@ public sealed class Plugin : IDalamudPlugin
         XivMcp.Tools.QuestionableTools.EndStory();
         wakeUp.Dispose();
         Server.Dispose();
-        XivMcp.Util.AppIcons.Reset();
         workshop.Dispose();
         retainers.Dispose();
         glamour.Dispose();

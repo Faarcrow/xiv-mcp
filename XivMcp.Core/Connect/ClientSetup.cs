@@ -6,13 +6,13 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace XivMcp.Connect;
 
 /// <summary>
-/// What each AI client needs to connect to XIV MCP: a Claude Desktop extension (.mcpb), install links for VS Code, Cursor and
-/// LM Studio, and the entry in Codex's config.toml. The server is always added under the name <see cref="ServerName"/>.
+/// What the apps that are not set up through a config file need (<see cref="AppSetups"/> has those): the Claude Desktop extension
+/// (.mcpb), install links for VS Code, Cursor and LM Studio, and LM Studio's server lists. The server is always added under the name
+/// <see cref="ServerName"/>.
 /// </summary>
 public static class ClientSetup
 {
@@ -39,7 +39,7 @@ public static class ClientSetup
             ["description"] = "Your character, inventory, retainers and the game world, live from Final Fantasy XIV.",
             ["long_description"] = "Connects Claude to the XIV MCP plugin running in Final Fantasy XIV (Dalamud). Claude can read your character, " +
                                    "inventory, retainers, quests and game data, and, if you allow it in /xivmcp in game, act for you. The game must be " +
-                                   "running; while it isn't, the extension stays connected without tools and picks the game up when it starts.",
+                                   "running; while it is not, the extension stays connected without tools and picks the game up when it starts.",
             ["author"] = new JsonObject { ["name"] = "IndividualGather" },
             ["server"] = new JsonObject
             {
@@ -170,53 +170,6 @@ public static class ClientSetup
         return root.ToJsonString(Indented);
     }
 
-    /// <summary>GitHub Copilot's ~/.copilot/mcp-config.json: an HTTP server with every tool enabled.</summary>
-    public static string MergeCopilotConfig(string existing, string endpoint, string? token)
-    {
-        var root = ParseConfig(existing);
-        if (root["mcpServers"] is not JsonObject servers) root["mcpServers"] = servers = new JsonObject();
-        var server = new JsonObject { ["type"] = "http" };
-        foreach (var (k, v) in HttpServer(endpoint, token)) server[k] = v?.DeepClone();
-        server["tools"] = new JsonArray("*");
-        servers[ServerName] = server;
-        return root.ToJsonString(Indented);
-    }
-
-    // ---------------------------------------------------------------- OpenCode
-
-    private static readonly string[] OpencodeServer = ["mcp", "servers", ServerName];
-
-    /// <summary>
-    /// OpenCode 2's global opencode.json(c) with XIV MCP under mcp.servers, edited in place like OpenCode's own `opencode mcp add`
-    /// does: comments and formatting stay. An entry in OpenCode 1's shape (mcp.ffxiv), which OpenCode 2 still reads, is replaced.
-    /// No timeout: OpenCode 2 lets a tool call run for 12 hours.
-    /// </summary>
-    public static string MergeOpencodeConfig(string existing, string endpoint, string? token)
-    {
-        var server = new JsonObject { ["type"] = "remote" };
-        foreach (var (k, v) in HttpServer(endpoint, token)) server[k] = v?.DeepClone();
-        return JsoncEdit.Set(RemoveOpencodeV1Entry(existing), OpencodeServer, server);
-    }
-
-    /// <summary>
-    /// OpenCode's config without XIV MCP, in either shape; everything else stays as written. "servers" and "mcp" go too when nothing
-    /// else is left in them, so taking XIV MCP out gives back the file it was added to.
-    /// </summary>
-    public static string RemoveOpencodeServer(string existing)
-    {
-        var text = JsoncEdit.Remove(RemoveOpencodeV1Entry(existing), OpencodeServer);
-        foreach (var path in new[] { OpencodeServer[..2], OpencodeServer[..1] })
-            if (JsoncEdit.IsEmptyObject(text, path)) text = JsoncEdit.Remove(text, path);
-        return text;
-    }
-
-    private static string RemoveOpencodeV1Entry(string existing) =>
-        JsoncEdit.Get(existing, ["mcp", ServerName]) is JsonObject ? JsoncEdit.Remove(existing, ["mcp", ServerName]) : existing;
-
-    /// <summary>The major version in what `opencode --version` printed ("opencode v2.4.4" is 2, "1.14.33" is 1), or null.</summary>
-    public static int? OpencodeMajorVersion(string output) =>
-        Regex.Match(output, @"(\d+)\.\d+\.\d+") is { Success: true } m && int.TryParse(m.Groups[1].Value, out var major) ? major : null;
-
     /// <summary>The JSON config without XIV MCP; unchanged (but reformatted) when it wasn't there.</summary>
     public static string RemoveJsonServer(string existing, string key)
     {
@@ -231,103 +184,8 @@ public static class ClientSetup
         try
         {
             return JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
-                   ?? throw new FormatException("The config isn't a JSON object.");
+                   ?? throw new FormatException("The config is not a JSON object.");
         }
-        catch (JsonException ex) { throw new FormatException($"The config isn't valid JSON: {ex.Message}", ex); }
+        catch (JsonException ex) { throw new FormatException($"The config is not valid JSON: {ex.Message}", ex); }
     }
-
-    // ---------------------------------------------------------------- Claude Code
-
-    /// <summary>
-    /// How long Claude Code waits for one tool call. Without a timeout of its own it gives an HTTP server 60 seconds, and logging in,
-    /// walking somewhere or AutoRetainer at the bell take minutes; 30 minutes is the longest any tool waits.
-    /// </summary>
-    public const int ClaudeCodeTimeoutMs = 30 * 60 * 1000;
-
-    /// <summary>
-    /// Arguments for <c>claude</c> that add XIV MCP for all the player's projects (user scope), as JSON: <c>mcp add</c> has no way
-    /// to set the server's timeout.
-    /// </summary>
-    public static string[] ClaudeCodeAddArgs(string endpoint, string? token)
-    {
-        var server = new JsonObject { ["type"] = "http" };
-        foreach (var (k, v) in HttpServer(endpoint, token)) server[k] = v?.DeepClone();
-        server["timeout"] = ClaudeCodeTimeoutMs;
-        return ["mcp", "add-json", "--scope", "user", ServerName, server.ToJsonString()];
-    }
-
-    /// <summary>Removes an earlier user-scope entry, so adding again updates it. Project entries are left alone.</summary>
-    public static string[] ClaudeCodeRemoveArgs(string scope = "user") => ["mcp", "remove", "--scope", scope, ServerName];
-
-    // ---------------------------------------------------------------- Codex
-
-    /// <summary>The section header of the entry, and of its sub-tables (e.g. [mcp_servers.ffxiv.env]).</summary>
-    private static readonly Regex OwnHeader = new($@"^\s*\[\s*mcp_servers\.{ServerName}\s*(\.[^\]]*)?\]\s*$");
-    private static readonly Regex AnyHeader = new(@"^\s*\[");
-
-    public static bool HasCodexEntry(string toml) => SplitLines(toml).Any(l => OwnHeader.IsMatch(l));
-
-    /// <summary>
-    /// Codex's config.toml (shared by the Codex CLI, IDE extension and app) with the XIV MCP entry added or replaced in place. Every
-    /// other line is kept as it was, and the file's line endings are kept.
-    /// </summary>
-    public static string MergeCodexConfig(string existing, string endpoint, string? token) => MergeTomlConfig(existing, endpoint, token, "http_headers");
-
-    /// <summary>Grok Build's ~/.grok/config.toml: Codex's format, but the header table is called "headers".</summary>
-    public static string MergeGrokConfig(string existing, string endpoint, string? token) => MergeTomlConfig(existing, endpoint, token, "headers");
-
-    private static string MergeTomlConfig(string existing, string endpoint, string? token, string headersKey)
-    {
-        var newline = existing.Contains("\r\n") ? "\r\n" : "\n";
-        var entry = new StringBuilder()
-            .Append($"[mcp_servers.{ServerName}]").Append(newline)
-            .Append($"url = {Quote(endpoint)}").Append(newline);
-        if (token is not null) entry.Append($"{headersKey} = {{ \"Authorization\" = {Quote("Bearer " + token)} }}").Append(newline);
-
-        var lines = SplitLines(existing);
-        var start = lines.FindIndex(l => OwnHeader.IsMatch(l));
-        if (start < 0)
-        {
-            var text = existing.Length == 0 || existing.EndsWith('\n') ? existing : existing + newline;
-            if (text.Length > 0 && !text.EndsWith(newline + newline)) text += newline;
-            return text + entry;
-        }
-
-        // Replace from the entry's header up to the next table that isn't one of its own sub-tables.
-        var end = start + 1;
-        while (end < lines.Count && !(AnyHeader.IsMatch(lines[end]) && !OwnHeader.IsMatch(lines[end]))) end++;
-        var before = string.Concat(lines.Take(start).Select(l => l + newline));
-        var after = string.Concat(lines.Skip(end).Select(l => l + newline));
-        if (after.Length > 0) entry.Append(newline);
-        var merged = before + entry + after;
-        // SplitLines adds a final empty line when the file ended with a newline; don't double it.
-        return existing.EndsWith('\n') || merged.Length == 0 ? merged : merged.TrimEnd('\r', '\n');
-    }
-
-    /// <summary>
-    /// Codex's config.toml without the XIV MCP entry (and its sub-tables). The blank lines that separated it go with it, so removing
-    /// an entry <see cref="MergeCodexConfig"/> added gives back the file as it was. Without an entry, the file is returned unchanged.
-    /// </summary>
-    public static string RemoveCodexEntry(string existing)
-    {
-        var lines = SplitLines(existing);
-        var start = lines.FindIndex(l => OwnHeader.IsMatch(l));
-        if (start < 0) return existing;
-        var newline = existing.Contains("\r\n") ? "\r\n" : "\n";
-        var end = start + 1;
-        while (end < lines.Count && !(AnyHeader.IsMatch(lines[end]) && !OwnHeader.IsMatch(lines[end]))) end++;
-        // At the end of the file, the blank lines before the entry belonged to it too.
-        if (end == lines.Count) while (start > 0 && lines[start - 1].Trim().Length == 0) start--;
-        var kept = lines.Take(start).Concat(lines.Skip(end)).ToList();
-        return string.Concat(kept.Select(l => l + newline));
-    }
-
-    private static System.Collections.Generic.List<string> SplitLines(string text)
-    {
-        var lines = text.Replace("\r\n", "\n").Split('\n').ToList();
-        if (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
-        return lines;
-    }
-
-    private static string Quote(string value) => "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
 }

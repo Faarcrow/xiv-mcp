@@ -4,38 +4,34 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using XivMcp.Connect;
 using XivMcp.Guide;
 
 namespace XivMcp.Util;
 
 /// <summary>
-/// Puts the guide where AI apps read skills (<see cref="SkillFiles"/>): ~\.claude\skills\xiv-mcp for Claude Code, ~\.agents\skills\xiv-mcp
-/// for Codex, GitHub Copilot, Cursor, Grok and opencode. Only folders XIV MCP wrote itself are ever changed or deleted; they are brought
-/// up to date when the plugin starts, and removed when the last app using one is taken out on the Connect tab.
+/// Writes the guide as an Agent Skill (<see cref="SkillFiles"/>) where an app set up on the Connect tab reads skills, in the project or
+/// for all projects (<see cref="AppSetups.SkillFolder"/>). Only folders XIV MCP wrote itself are ever changed or deleted: their
+/// SKILL.md carries XIV MCP's hash. They are brought up to date when the plugin starts.
 /// </summary>
 internal static class SkillInstaller
 {
     public enum State { None, Current, Outdated, NotOurs }
 
-    private static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-
     private static string Version => typeof(SkillInstaller).Assembly.GetName().Version?.ToString() ?? "0";
 
-    /// <summary>The skills folder an app reads, or null for apps without one (Claude Desktop's chat, LM Studio, other apps).</summary>
-    public static string? Root(string appId) => appId switch
+    /// <summary>The skill folders older XIV MCP versions wrote for all projects (before setups were remembered), kept current too.</summary>
+    private static IEnumerable<string> LegacyFolders
     {
-        "claude" => Path.Combine(Home, ".claude", "skills"),
-        "codex" or "copilot" or "cursor" or "grok" or "opencode" or "vscode" => Path.Combine(Home, ".agents", "skills"),
-        _ => null,
-    };
+        get
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            yield return Path.Combine(home, ".claude", "skills", SkillFiles.Name);
+            yield return Path.Combine(home, ".agents", "skills", SkillFiles.Name);
+        }
+    }
 
-    private static string Folder(string root) => Path.Combine(root, SkillFiles.Name);
-
-    private static IEnumerable<string> Roots => new[] { "claude", "codex" }.Select(a => Root(a)!);
-
-    public static State StateOf(string appId) => Root(appId) is { } root ? StateAt(Folder(root)) : State.None;
-
-    private static State StateAt(string folder)
+    public static State StateAt(string folder)
     {
         var skill = Path.Combine(folder, "SKILL.md");
         if (!Directory.Exists(folder)) return State.None;
@@ -49,84 +45,96 @@ internal static class SkillInstaller
         catch { return State.NotOurs; }
     }
 
-    /// <summary>Writes (or rewrites) the skill for an app and remembers that the app uses it.</summary>
-    public static ClientInstaller.Result Install(string appId, Configuration config)
+    /// <summary>Writes (or rewrites) the skill in <paramref name="folder"/> (native to the host); <paramref name="created"/> lists the folders made for it.</summary>
+    public static ClientInstaller.Result Write(AppHost host, string folder, string? project, out List<string> created)
     {
-        if (Root(appId) is not { } root) return new(false, "This app does not read skills from a folder.");
-        if (config.SkillAppsOverMcp.Contains(appId)) return new(true, "It reads the how-to skill from XIV MCP itself, so no folder is needed.");
-        var folder = Folder(root);
-        if (StateAt(folder) == State.NotOurs)
-            return new(false, $"{folder} exists and was not made by XIV MCP, so it was left alone.");
+        created = [];
+        var access = host.Access(folder);
+        if (StateAt(access) == State.NotOurs) return new(false, $"{host.Display(folder)} exists and was not made by XIV MCP, so the skill was left alone.");
         try
         {
-            Write(folder, SkillFiles.Full(Version));
-            if (config.SkillApps.Add(appId)) config.Save();
-            return new(true, $"Added the how-to skill in {folder}.");
+            created = AppInstaller.CreateFolders(host, folder, project);
+            WriteFiles(access, SkillFiles.Full(Version));
+            return new(true, $"Added the how-to skill in {host.Display(folder)}.");
         }
         catch (Exception ex) { return new(false, $"Could not write the skill: {ex.Message}"); }
     }
 
-    /// <summary>Forgets that an app uses the skill, and deletes the folder when no other app XIV MCP set up still reads it.</summary>
-    public static ClientInstaller.Result Remove(string appId, Configuration config)
+    /// <summary>Deletes a skill folder XIV MCP wrote; one it did not write is left alone.</summary>
+    public static ClientInstaller.Result Delete(AppHost host, string folder)
     {
-        if (Root(appId) is not { } root) return new(true, "");
-        if (config.SkillApps.Remove(appId)) config.Save();
-        var folder = Folder(root);
-        if (config.SkillApps.Any(a => Root(a) == root)) return new(true, "The how-to skill stays: another app you set up reads the same folder.");
-        if (StateAt(folder) is State.None) return new(true, "");
-        if (StateAt(folder) is State.NotOurs) return new(true, $"{folder} was not made by XIV MCP, so it was left alone.");
+        var access = host.Access(folder);
+        switch (StateAt(access))
+        {
+            case State.None: return new(true, "");
+            case State.NotOurs: return new(true, $"{host.Display(folder)} was not made by XIV MCP, so it was left alone.");
+        }
         try
         {
-            Directory.Delete(folder, true);
+            Directory.Delete(access, true);
             return new(true, "Removed the how-to skill.");
         }
         catch (Exception ex) { return new(false, $"Could not remove the skill: {ex.Message}"); }
     }
 
     /// <summary>
-    /// An app read the skill from XIV MCP itself (skills over MCP): remember it, and remove the copy XIV MCP wrote in its own skills
-    /// folder, so the app doesn't list the skill twice. Only for folders no other app set up here reads.
+    /// Claude Code read the skill from XIV MCP itself (skills over MCP): remember it, and delete the copies XIV MCP wrote for Claude Code,
+    /// so it does not list the skill twice. Copies other apps read too (none for Claude Code's .claude/skills) stay.
     /// </summary>
-    public static void ServedOverMcp(string appId, Configuration config)
+    public static void ServedOverMcp(string appId, Configuration config) =>
+        // On the framework thread, where the Connect tab reads the settings (the folders are small).
+        Svc.Framework.RunOnFrameworkThread(() => ForgetCopies(appId, config));
+
+    private static void ForgetCopies(string appId, Configuration config)
     {
-        if (Root(appId) is not { } root || !config.SkillAppsOverMcp.Add(appId)) return;
-        config.SkillApps.Remove(appId);
-        config.Save();
+        if (!config.SkillAppsOverMcp.Add(appId)) return;
         Svc.Log.Information($"[MCP] {appId} reads the how-to skill over MCP.");
-        if (config.SkillApps.Any(a => Root(a) == root)) return;
-        var folder = Folder(root);
-        if (StateAt(folder) is not (State.Current or State.Outdated)) return;
-        try
+        foreach (var setup in config.Setups.Where(s => s.App == appId && s.SkillFolder is not null).ToList())
         {
-            Directory.Delete(folder, true);
-            Svc.Log.Information($"[MCP] Removed the how-to skill's copy in {folder}: the app gets it from XIV MCP.");
+            if (AppInstaller.HostById(setup.Host)?.Host is not { } host || setup.SkillShared(config.Setups)) continue;
+            if (Delete(host, setup.SkillFolder!).Ok) setup.SkillFolder = null;
         }
-        catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not remove {folder}: {ex.Message}"); }
+        if (appId == "claude" && !config.Setups.Any(s => s.App != "claude" && s.SkillFolder == LegacyFolders.First()))
+        {
+            var legacy = LegacyFolders.First();
+            if (StateAt(legacy) is State.Current or State.Outdated)
+                try { Directory.Delete(legacy, true); } catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not remove {legacy}: {ex.Message}"); }
+        }
+        config.Save();
     }
 
-    /// <summary>At plugin start: brings every skill folder XIV MCP wrote up to date with this version's guide.</summary>
-    public static void RefreshAll()
+    /// <summary>
+    /// At plugin start: brings every skill folder XIV MCP wrote up to date with this version's guide. Folders in WSL only when the
+    /// distro was already looked into, since reading it starts its VM.
+    /// </summary>
+    public static void RefreshAll(Configuration config)
     {
-        foreach (var root in Roots.Distinct())
+        var setups = Svc.Framework.RunOnFrameworkThread(() => config.Setups.ToList()).GetAwaiter().GetResult();
+        var folders = setups.Where(s => s.SkillFolder is not null)
+            .Select(s => (Choice: AppInstaller.HostById(s.Host), s.SkillFolder))
+            .Where(x => x.Choice?.Host is not null && !x.Choice.IsWsl)
+            .Select(x => x.Choice!.Host!.Access(x.SkillFolder!))
+            .Concat(LegacyFolders)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var folder in folders)
         {
-            var folder = Folder(root);
             if (StateAt(folder) != State.Outdated) continue;
             try
             {
-                Write(folder, SkillFiles.Full(Version));
+                WriteFiles(folder, SkillFiles.Full(Version));
                 Svc.Log.Information($"[MCP] Updated the how-to skill in {folder}.");
             }
             catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not update the how-to skill in {folder}: {ex.Message}"); }
         }
     }
 
-    /// <summary>Saves the skill folder for an app XIV MCP can't reach (another app, or one inside WSL) and shows it in Explorer.</summary>
+    /// <summary>Saves the skill folder for an app XIV MCP does not set up itself and shows it in Explorer.</summary>
     public static ClientInstaller.Result SaveFolder()
     {
         var folder = Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "skill", SkillFiles.Name);
         try
         {
-            Write(folder, SkillFiles.Full(Version));
+            WriteFiles(folder, SkillFiles.Full(Version));
             Process.Start("explorer.exe", $"\"{folder}\"");
             return new(true, $"Saved to {folder}. Copy the xiv-mcp folder into your app's skills folder.");
         }
@@ -153,7 +161,7 @@ internal static class SkillInstaller
     }
 
     /// <summary>Writes the files and deletes files XIV MCP wrote earlier that this version no longer has.</summary>
-    private static void Write(string folder, IReadOnlyDictionary<string, string> files)
+    private static void WriteFiles(string folder, IReadOnlyDictionary<string, string> files)
     {
         Directory.CreateDirectory(folder);
         foreach (var old in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))

@@ -183,7 +183,8 @@ internal static class XivMcpWindowTools
                           "It runs the same code as a click. Without 'control' it lists the controls on screen now, by id: 'tab:<name>' (e.g. " +
                           "'tab:Plugins'), 'job:<id>:<pause|resume|retry|skip|cancel|fold|show-earlier|hide-earlier>', 'overlay:preview', " +
                           "'overlay:reset-position', 'overlay:layout:<minimal|full>', 'overlay:job:<id>:<pause|resume|retry|cancel|expand|open>', " +
-                          "'app:<app>' (a Connect tab tile), 'connect:<app>:removal', 'connect:opencode:<add|remove>'. " +
+                          "Connect tab: 'app:<id>', 'host:<id>', 'scope:<project|global>', 'connect:folder=<path>' (types the project folder), " +
+                          "'connect:<setup|new-folder|skill|gitignore|by-hand|server>', 'setup:<row>:<update|remove>'. " +
                           "Cancel asks for a second press within 4 seconds, like a click. The approval window and the permission settings can't be " +
                           "pressed. Only controls on screen can be pressed.",
             InputSchema = """
