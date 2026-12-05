@@ -5,7 +5,8 @@ when: am I logged in, my character and levels, what I have unlocked or collected
 tools: get_game_status, get_character, check_unlocks, search_game_data
 ---
 Start with `get_game_status`: logged in, character, zone, duty and condition flags (combat, mounted, crafting, cutscene)
-explaining why an action would be refused. Game data works logged out.
+explaining why an action would be refused. Game data works logged out. What is left today and this week, and when it resets:
+`get_timers`.
 
 - Character: `get_character` (profile, stats, effects), `get_class_jobs` (levels, EXP), `get_job_actions`, `get_hotbars`,
   `get_party`, `get_targets`, `get_fates`, `get_companions`.

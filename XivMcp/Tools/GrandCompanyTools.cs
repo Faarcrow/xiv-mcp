@@ -183,6 +183,14 @@ internal static class GrandCompanyTools
         }).ConfigureAwait(false);
     }
 
+    /// <summary>For get_timers: today's missions still open, how many the game holds, and whether XIV MCP saw them fetched this mission day. Framework thread.</summary>
+    internal static (int Open, int Total, bool Fetched) MissionState()
+    {
+        var missions = MemoryMissions();
+        var fetched = MissionsFetched.TryGetValue(Svc.PlayerState.ContentId, out var at) && at >= GrandCompanyDelivery.MissionDayStart(DateTime.UtcNow);
+        return (missions.Count(m => m.Open), missions.Count, fetched);
+    }
+
     /// <summary>Today's missions as the game holds them. Framework thread.</summary>
     private static unsafe List<Mission> MemoryMissions() =>
         GrandCompanyDelivery.ReadMissions(new ReadOnlySpan<byte>((byte*)UIState.Instance() + MissionsInUiState, GrandCompanyDelivery.MissionBlockSize));
