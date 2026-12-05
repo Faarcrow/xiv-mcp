@@ -840,12 +840,14 @@ internal sealed partial class ConfigWindow
     private void CommandBox(string id, string preview, string copy, string buttonLabel)
     {
         var width = Math.Max(200 * Ui.Scale, textLeft + textWidth - ImGui.GetCursorPosX());
-        var lines = preview.Count(ch => ch == '\n') + 1;
+        var padding = new Vector2(10, 8) * Ui.Scale;
+        // As tall as the text wrapped inside the box (in the font it is drawn with), plus the padding.
+        float textHeight;
         using (Ui.MonoFont())
-            lines = Math.Max(lines, (int)Math.Ceiling(ImGui.CalcTextSize(preview, false, width - 20 * Ui.Scale).Y / ImGui.GetTextLineHeight()));
+            textHeight = ImGui.CalcTextSize(preview, false, width - padding.X * 2 - ImGui.GetStyle().ScrollbarSize).Y;
         using (ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0, 0, 0, 0.25f)))
-        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(10, 8) * Ui.Scale))
-        using (ImRaii.Child($"##cmd-{id}", new Vector2(width, ImGui.GetTextLineHeightWithSpacing() * lines + 18 * Ui.Scale), true))
+        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, padding))
+        using (ImRaii.Child($"##cmd-{id}", new Vector2(width, textHeight + padding.Y * 2 + 2 * Ui.Scale), true))
         using (Ui.MonoFont())
         {
             ImGui.PushTextWrapPos();
