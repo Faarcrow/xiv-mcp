@@ -371,9 +371,8 @@ internal sealed class SealExchangeWindow : IShopWindow
         {
             input->SetValue(pending.Quantity);
             pending = pending with { Entered = true };
-            var texts = Enumerable.Range(0, Math.Min((int)dialog->AtkValuesCount, 20)).Select(i => Text(dialog, i)).Where(t => !string.IsNullOrWhiteSpace(t));
             Svc.Log.Information($"[MCP] Seal exchange quantity window: entered {pending.Quantity}, it shows {input->Value} (min {input->Data.Min}, " +
-                                $"max {input->Data.Max}); texts: {string.Join(" | ", texts)}");
+                                $"max {input->Data.Max}).");
             return true;
         }
         if (input->Value < 1 || input->Value > pending.Quantity)
