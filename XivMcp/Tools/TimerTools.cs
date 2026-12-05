@@ -26,7 +26,7 @@ internal static class TimerTools
             Description = "Shows your daily and weekly timers: Grand Company missions, allowances, maps, ventures, resets and more.\n" +
                           "Read-only, from what the game keeps (no window opens). One row per timer, as the Timers window lists them: its state, " +
                           "the moment it names in UTC ('at': a reset, or when something is ready) and the tool with its details ('details'). " +
-                          "Rows: Grand Company missions (open of all, as last fetched), leve allowances, allied society daily quest allowances, " +
+                          "Rows: Grand Company missions (open of all), leve allowances, allied society daily quest allowances, " +
                           "the next map allowance, ventures (with retainer data loaded), custom deliveries left this week, the Fashion Report, " +
                           "Adventurer Squadron training and mission, the Challenge Log reset. 'notRead' lists the Timers window's rows it " +
                           "doesn't read yet.",
@@ -38,9 +38,9 @@ internal static class TimerTools
     private static unsafe List<TimerRow> Rows(DateTime now)
     {
         var rows = new List<TimerRow>();
-        var (open, total, fetched) = GrandCompanyTools.MissionState();
+        var (open, total) = GrandCompanyTools.MissionState();
         rows.Add(new TimerRow("Grand Company missions",
-            total == 0 ? "not fetched yet" : $"{open} of {total} open" + (fetched ? "" : " as last fetched, maybe before the reset"),
+            total == 0 ? "not fetched yet (get_grand_company_missions fetches them)" : $"{open} of {total} open",
             GrandCompanyDelivery.MissionDayStart(now).AddDays(1), "get_grand_company_missions"));
 
         var quests = QuestManager.Instance();

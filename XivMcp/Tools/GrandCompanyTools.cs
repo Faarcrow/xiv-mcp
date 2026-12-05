@@ -62,16 +62,14 @@ internal static class GrandCompanyTools
     /// <summary>
     /// Where the game keeps today's missions: UIState.GCSupply in FFXIVClientStructs (which names the struct but not its fields), whose
     /// first <see cref="GrandCompanyDelivery.MissionBlockSize"/> bytes are the 11 entries (<see cref="GrandCompanyDelivery.ReadMissions"/>).
-    /// The officer's list and the Timers window both read them from there; they come from the server.
+    /// The officer's list and the Timers window both read them from there; they come from the server, which sends the new ones at the
+    /// 20:00 UTC reset by itself (seen 2026-12-05 at 20:01: all 11 entries new and open, no window open).
     /// </summary>
     private const int MissionsInUiState = 0x10D28;
 
     /// <summary>The Timers window and its detail (one window with a page per row); the detail button sends (12, page), page 1 = the missions.</summary>
     private const string TimersWindow = "ContentsInfo", TimersDetail = "ContentsInfoDetail";
     private const int TimersShowDetail = 12, MissionsPage = 1;
-
-    /// <summary>Per character (content id), when XIV MCP last saw the game fetch the missions: the officer's list or the Timers detail.</summary>
-    private static readonly Dictionary<ulong, DateTime> MissionsFetched = [];
 
     public static IEnumerable<McpTool> Create(Configuration config)
     {
@@ -115,9 +113,9 @@ internal static class GrandCompanyTools
                           "Read-only, from anywhere. Per mission: the job and its level, the item and how many, the star, seals and EXP (doubled " +
                           "for a high-quality supply item), whether it was delivered today, and whether the bags hold a copy that can go (one " +
                           "stack with the whole amount, without materia, not a collectable, of an item no gear set uses) or why not. Read from " +
-                          "the game's memory; once per mission day (they reset at 20:00 UTC), or with 'refresh', it first has the game fetch " +
-                          "them by opening the Timers window's mission detail for a moment (not possible in a duty: then it says the list may " +
-                          "be from before the reset). Expert delivery isn't included: only the Personnel Officer's list has it.",
+                          "the game's memory (the game gets the new ones at the 20:00 UTC reset); when it holds none yet, or with 'refresh', it " +
+                          "first has the game fetch them by opening the Timers window's mission detail for a moment (not in a duty). Expert " +
+                          "delivery isn't included: only the Personnel Officer's list has it.",
             InputSchema = """
                 {
                   "type": "object",
@@ -131,19 +129,13 @@ internal static class GrandCompanyTools
         };
     }
 
-    /// <summary>Today's missions with what the bags hold for them; the game fetches them first when XIV MCP hasn't seen it do so this mission day.</summary>
+    /// <summary>Today's missions with what the bags hold for them; the game fetches them first when it holds none yet, or when asked.</summary>
     private static async Task<object?> Missions(bool refresh, CancellationToken ct)
     {
-        var (gc, character, held) = await Game.RunLoggedIn(() => (PlayerGrandCompany(), Svc.PlayerState.ContentId, MemoryMissions().Count)).ConfigureAwait(false);
+        var (gc, held) = await Game.RunLoggedIn(() => (PlayerGrandCompany(), MemoryMissions().Count)).ConfigureAwait(false);
         if (gc is < 1 or > 3) throw new ToolException("The character isn't in a Grand Company.");
         var dayStart = GrandCompanyDelivery.MissionDayStart(DateTime.UtcNow);
-        string? note = null;
-        var fetched = MissionsFetched.TryGetValue(character, out var at) && at >= dayStart;
-        if (refresh || held == 0 || !fetched)
-        {
-            if (await FetchMissions(ct).ConfigureAwait(false) is { } problem) note = problem;
-            else { MissionsFetched[character] = DateTime.UtcNow; fetched = true; }
-        }
+        var note = refresh || held == 0 ? await FetchMissions(ct).ConfigureAwait(false) : null;
         return await Game.Run<object?>(() =>
         {
             var missions = MemoryMissions();
@@ -177,18 +169,16 @@ internal static class GrandCompanyTools
                 }).ToList(),
                 seals = new { now = Seals(gc), max = MaxSeals(gc) },
                 resetsAt = dayStart.AddDays(1),
-                fetchedThisMissionDay = fetched,
                 note,
             };
         }).ConfigureAwait(false);
     }
 
-    /// <summary>For get_timers: today's missions still open, how many the game holds, and whether XIV MCP saw them fetched this mission day. Framework thread.</summary>
-    internal static (int Open, int Total, bool Fetched) MissionState()
+    /// <summary>For get_timers: today's missions still open, and how many the game holds. Framework thread.</summary>
+    internal static (int Open, int Total) MissionState()
     {
         var missions = MemoryMissions();
-        var fetched = MissionsFetched.TryGetValue(Svc.PlayerState.ContentId, out var at) && at >= GrandCompanyDelivery.MissionDayStart(DateTime.UtcNow);
-        return (missions.Count(m => m.Open), missions.Count, fetched);
+        return (missions.Count(m => m.Open), missions.Count);
     }
 
     /// <summary>Today's missions as the game holds them. Framework thread.</summary>
@@ -202,7 +192,7 @@ internal static class GrandCompanyTools
     private static async Task<string?> FetchMissions(CancellationToken ct)
     {
         if (await Game.Run(() => Svc.Condition[ConditionFlag.BoundByDuty] || Svc.Condition[ConditionFlag.BoundByDuty56] || Svc.Condition[ConditionFlag.BoundByDuty95]).ConfigureAwait(false))
-            return "In a duty the game doesn't fetch the missions (the Timers window says so), so the list may be from before the last reset.";
+            return "In a duty the game doesn't fetch the missions (the Timers window says so).";
         var (timersOpen, detailOpen) = await Game.Run(() => (GameWindows.Ready(TimersWindow), GameWindows.Ready(TimersDetail))).ConfigureAwait(false);
         try
         {
@@ -210,11 +200,11 @@ internal static class GrandCompanyTools
             {
                 await Game.Run(() => { ShowTimers(true); return true; }).ConfigureAwait(false);
                 if (!await GameWindows.WaitFor(() => GameWindows.Ready(TimersWindow), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
-                    return "The Timers window didn't open, so the missions weren't fetched again; the list may be from before the last reset.";
+                    return "The Timers window didn't open, so the missions weren't fetched.";
             }
             await Game.Run(ShowMissionsPage).ConfigureAwait(false);
             if (!await GameWindows.WaitFor(() => GameWindows.Ready(TimersDetail), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
-                return "The Timers window's mission detail didn't open, so the missions weren't fetched again; the list may be from before the last reset.";
+                return "The Timers window's mission detail didn't open, so the missions weren't fetched.";
             await Task.Delay(1000, ct).ConfigureAwait(false); // the detail shows "Retrieving information..." while the game asks the server
             return null;
         }
@@ -270,7 +260,6 @@ internal static class GrandCompanyTools
         try
         {
             await OpenList(gc, steps, ct).ConfigureAwait(false);
-            await Game.Run(() => MissionsFetched[Svc.PlayerState.ContentId] = DateTime.UtcNow).ConfigureAwait(false);
             var missions = new List<Mission>();
             var expert = new List<ExpertEntry>();
             foreach (var kind in Kinds.Where(k => kinds.Contains(k.Tab)))
