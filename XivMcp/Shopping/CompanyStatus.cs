@@ -60,12 +60,13 @@ internal static class CompanyStatus
         var info = InfoModule.Instance();
         var fc = info == null ? null : (InfoProxyFreeCompany*)info->GetInfoProxyById(InfoProxyId.FreeCompany);
         if (fc == null || fc->Id == 0 || fc->Rank == 0) return new CompanyStanding(credits, null, null);
+        var gc = (uint)fc->GrandCompany;
         var raw = (byte*)fc;
         var rankId = raw[OwnRankId];
         var rights = rankId > Ranks ? null
             : CompanyRights.Mine(rankId, new ReadOnlySpan<byte>(raw + OwnPermissions, 10),
                                  rankId == 0 ? default : new ReadOnlySpan<byte>(raw + RankTable + (rankId - 1) * RankSize, 10));
-        return new CompanyStanding(credits, fc->Rank, rights);
+        return new CompanyStanding(credits, fc->Rank, rights, gc is >= 1 and <= 3 ? gc : null);
     }
 
     /// <summary>The credits the Free Company window's header shows, digits only (any client language); null when it isn't open.</summary>

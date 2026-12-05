@@ -52,4 +52,12 @@ public class CompanyStandingTests
         Assert.Null(CompanyStanding.Lock(unknown, 6, inHouse: true, hasHouse: null, needCredits: false));
         Assert.Contains("could not be read", CompanyStanding.Lock(unknown, 6, inHouse: true, hasHouse: null, needCredits: true));
     }
+
+    [Fact]
+    public void An_oic_quartermaster_serves_only_its_grand_companys_free_companies()
+    {
+        uint[] npcs = [1002389, 1000165, 1003925, 1005632]; // the three OIC Quartermasters and a resident caretaker
+        Assert.Equal([1002389u, 1005632u], CompanyStanding.Serving(npcs, new CompanyStanding(null, 30, null, GrandCompany: 1)));
+        Assert.Equal(npcs, CompanyStanding.Serving(npcs, new CompanyStanding(null, 30, null)));
+    }
 }

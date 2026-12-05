@@ -83,7 +83,7 @@ internal static class ShopOffers
         var creditShops = Svc.Data.GetExcelSheet<FccShop>();
         foreach (var sale in catalog.CreditSales(itemId))
         {
-            var npcs = catalog.NpcsOf(sale.Shop).ToList();
+            var npcs = CompanyStanding.Serving(catalog.NpcsOf(sale.Shop), company);
             if (npcs.Count == 0) continue;
             var inHouse = npcs.Contains(CreditShop.WorkshopMammet);
             var locked = CompanyStanding.Lock(company, sale.CompanyRank, inHouse, inHouse ? Navigation.HasFcHouse : null, needCredits);

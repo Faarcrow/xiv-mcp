@@ -22,6 +22,19 @@ public sealed record CreditShop(long Credits, bool MaySpend, IReadOnlyList<Credi
 
     public CreditShopRow? Find(uint itemId) => Rows.FirstOrDefault(r => r.ItemId == itemId);
 
+    /// <summary>
+    /// The Grand Company (1 Maelstrom, 2 Twin Adder, 3 Immortal Flames) an OIC Quartermaster serves free companies of, or null for
+    /// other credit vendors: their talk script (CustomTalk 720996) names one per city, and one serving another company's free company
+    /// says "It would seem that your free company is affiliated with another Grand Company".
+    /// </summary>
+    public static uint? GrandCompanyOf(uint npcId) => npcId switch
+    {
+        1002389 => 1, // Limsa Lominsa
+        1000165 => 2, // New Gridania
+        1003925 => 3, // Ul'dah
+        _ => null,
+    };
+
     public static CreditShop Read(Func<int, uint> number, Func<int, bool> flag, Func<int, string?> text)
     {
         var count = (int)Math.Min(number(9), MaxRows);

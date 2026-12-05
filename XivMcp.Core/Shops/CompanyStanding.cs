@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace XivMcp.Shops;
 
@@ -36,10 +38,10 @@ public sealed record CompanyRights(bool SpendCredits, bool EstateHall)
 }
 
 /// <summary>
-/// The character's free company as buying with credits sees it: the credits (null when they could not be read), the company's rank
-/// and what the character's rank may do (each null when unknown: the shop window then decides).
+/// The character's free company as buying with credits sees it: the credits (null when they could not be read), the company's rank,
+/// what the character's rank may do and the Grand Company the company is allied with (each null when unknown: the shop then decides).
 /// </summary>
-public sealed record CompanyStanding(long? Credits, uint? Rank, CompanyRights? Rights)
+public sealed record CompanyStanding(long? Credits, uint? Rank, CompanyRights? Rights, uint? GrandCompany = null)
 {
     /// <summary>
     /// Why the character can't buy from a credit exchange yet, or null: no free company, a company rank below the item's, a rank in
@@ -57,4 +59,8 @@ public sealed record CompanyStanding(long? Credits, uint? Rank, CompanyRights? R
         if (needCredits && standing.Credits is null) return "the company's credits could not be read from the Free Company window";
         return null;
     }
+
+    /// <summary>The vendors of a credit exchange that serve this company: an OIC Quartermaster only its allied Grand Company's (unknown: all).</summary>
+    public static List<uint> Serving(IEnumerable<uint> npcs, CompanyStanding? standing) =>
+        npcs.Where(n => CreditShop.GrandCompanyOf(n) is not { } gc || standing?.GrandCompany is not { } own || gc == own).ToList();
 }
