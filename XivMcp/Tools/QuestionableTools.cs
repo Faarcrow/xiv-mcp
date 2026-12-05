@@ -38,8 +38,7 @@ internal static partial class QuestionableTools
         {
             Name = "get_questing_status",
             Description = "Shows what Questionable is doing: running or not, its task and queued tasks, current quest and priority list.\n" +
-                          "Also why it last stopped, the next main scenario quest, allied society (beast tribe) allowances left today and " +
-                          "reputation with each society.",
+                          "Also why it last stopped and the next main scenario quest.",
             Handler = (_, _) => Game.RunLoggedIn<object?>(Status),
         };
 
@@ -648,9 +647,10 @@ internal static partial class QuestionableTools
     private static QuestInfo? TribeUnlockQuest(byte tribe) =>
         TribeQuests(tribe).Where(q => !q.Repeatable && !IsComplete(q.Id)).OrderBy(q => q.SocietyRank).ThenBy(q => q.Id).FirstOrDefault();
 
-    private sealed record Reputation(int Rank, string RankName, int Value, int Needed);
+    internal sealed record Reputation(int Rank, string RankName, int Value, int Needed);
 
-    private static unsafe Reputation TribeRank(byte tribe)
+    /// <summary>An allied society's rank, its name, the reputation toward the next rank and what that rank needs. Framework thread.</summary>
+    internal static unsafe Reputation TribeRank(byte tribe)
     {
         var ps = PlayerState.Instance();
         var rank = ps->GetBeastTribeRank(tribe);
@@ -716,11 +716,6 @@ internal static partial class QuestionableTools
         var running = IsRunning();
         var current = QuestionableBridge.CurrentQuestId();
         var priority = QuestionablePriority.Decode(QuestionableBridge.ExportPriority());
-        var tribes = Svc.Data.GetExcelSheet<BeastTribe>().Where(t => t.RowId != 0)
-                        .Select(t => (Name: Game.TitleCase(t.Name.ExtractText()), Rep: TribeRank((byte)t.RowId)))
-                        .Where(t => t.Rep.Rank > 0)
-                        .Select(t => new { tribe = t.Name, rank = t.Rep.RankName, reputation = t.Rep.Value, needed = t.Rep.Needed })
-                        .ToList();
         return new
         {
             loaded = true,
@@ -730,8 +725,6 @@ internal static partial class QuestionableTools
             currentQuest =current is { Length: > 0 } && ushort.TryParse(current, out var c) && Find(c + 65536u) is { } cq ? Describe(cq) : current,
             priorityList = priority.Select(p => ushort.TryParse(p, out var n) && Find(n + 65536u) is { } q ? q.Name : p).ToList(),
             nextMainScenarioQuest = NextMainScenarioQuest() is { } msq ? Describe(msq) : null,
-            alliedSocietyAllowances = Allowances(),
-            alliedSocieties = tribes,
         };
     }
 

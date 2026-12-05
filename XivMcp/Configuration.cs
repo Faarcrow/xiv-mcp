@@ -155,7 +155,9 @@ public sealed class Configuration : IPluginConfiguration
     /// </summary>
     public bool Migrate()
     {
-        if (Version >= 4) return false;
+        // Tools renamed on v4: per-tool settings move to the new name (any settings version, every load).
+        var renamed = XivMcp.Mcp.ToolRenames.Migrate(CorePolicy.Tools);
+        if (Version >= 4) return renamed;
         if (Version < 2)
         {
             legacyGameNavigation = AllowGameInteraction && AllowNavigation;

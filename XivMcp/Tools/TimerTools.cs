@@ -45,8 +45,8 @@ internal static class TimerTools
 
         var quests = QuestManager.Instance();
         rows.Add(new TimerRow("Leve allowances", $"{quests->NumLeveAllowances} allowances; more at 'at'",
-            GameTimers.FromUnix(QuestManager.GetNextLeveAllowancesUnixTimestamp()), "get_active_quests"));
-        rows.Add(new TimerRow("Allied society daily quests", $"{quests->GetBeastTribeAllowance()} allowances left today", null, "do_tribe_dailies"));
+            GameTimers.FromUnix(QuestManager.GetNextLeveAllowancesUnixTimestamp()), "get_quests"));
+        rows.Add(new TimerRow("Allied society daily quests", $"{quests->GetBeastTribeAllowance()} allowances left today", null, "get_allied_societies"));
 
         var ui = UIState.Instance();
         rows.Add(GameTimers.Moment("Map allowance", ui->NextMapAllowanceTimestamp, now, "available now", "next allowance at 'at'", "not known yet"));

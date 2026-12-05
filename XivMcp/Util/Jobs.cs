@@ -104,6 +104,8 @@ internal sealed class JobManager : IDisposable, ICache
         this.account = account;
         try { jobs = File.Exists(file) ? JsonSerializer.Deserialize<List<Job>>(File.ReadAllText(file), JsonOptions) ?? [] : []; }
         catch (Exception ex) { Svc.Log.Warning($"[MCP] jobs.json unreadable, starting empty: {ex.Message}"); jobs = []; }
+        // Steps saved under a tool's old name run as the tool now (XivMcp.Mcp.ToolRenames).
+        foreach (var s in jobs.SelectMany(j => j.Steps).Where(s => XivMcp.Mcp.ToolRenames.Current(s.Tool) != s.Tool)) s.Tool = XivMcp.Mcp.ToolRenames.Current(s.Tool);
         // Whatever was running when the plugin stopped resumes only when someone says so.
         foreach (var j in jobs.Where(j => Mine(j) && j.State is JobState.Running or JobState.Queued))
         {

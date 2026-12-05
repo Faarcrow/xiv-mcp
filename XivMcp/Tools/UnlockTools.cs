@@ -196,81 +196,33 @@ internal static class UnlockTools
 
         yield return new McpTool
         {
-            Name = "get_active_quests",
-            Description = "Lists the quests in the character's journal with their current step, plus daily quests, levequests, reputation.\n" +
-                          "Accepted, not yet completed. Also accepted allied society (beast tribe) dailies, active levequests, leve allowances " +
-                          "and reputation ranks. onFinalStep (step 255) only means the last talk to the quest NPC is left, not that the " +
-                          "quest's items are in the bags (class quests hand them in at that talk).",
-            Handler = (_, _) => Game.RunLoggedIn<object?>(() =>
-            {
-                unsafe
+            Name = "get_quests",
+            Description = "Lists the quests in your journal with their step, or checks whether given quests are done or accepted.\n" +
+                          "Read live from the game. Without 'query' or 'ids': the journal: accepted quests with their current step, accepted " +
+                          "allied society (beast tribe) daily quests and active levequests. onFinalStep (step 255) only means the last talk " +
+                          "to the quest NPC is left, not that the quest's items are in the bags (class quests hand them in at that talk). " +
+                          "With 'query' (part of a quest name) or 'ids': whether each is completed, or accepted and on which step; a turn-in " +
+                          "shows at once. For main scenario and unlock progress (e.g. \"have I unlocked Eureka?\").",
+            InputSchema = """
                 {
-                    var qm = QuestManager.Instance();
-                    var questSheet = Svc.Data.GetExcelSheet<Quest>();
-
-                    var normal = new List<object>();
-                    foreach (ref var q in qm->NormalQuests)
-                    {
-                        if (q.QuestId == 0) continue;
-                        var row = questSheet.GetRowOrDefault(q.QuestId + 65536u);
-                        normal.Add(new
-                        {
-                            questId = q.QuestId + 65536u,
-                            name = Game.Clean(row?.Name.ExtractText()),
-                            sequence = q.Sequence,
-                            // Not "readyToTurnIn": the final step says nothing about the items a class quest wants handed in.
-                            onFinalStep = XivMcp.Quests.QuestStep.IsFinal(q.Sequence),
-                            journalGenre = row is { } r ? Excel.Name(r.JournalGenre) : null,
-                            classJobLevel = row?.ClassJobLevel[0],
-                            hidden = q.IsHidden,
-                            priority = q.IsPriority,
-                        });
-                    }
-
-                    var dailies = new List<object>();
-                    foreach (ref var d in qm->DailyQuests)
-                    {
-                        if (d.QuestId == 0) continue;
-                        dailies.Add(new { questId = d.QuestId + 65536u, name = questSheet.GetRowOrDefault(d.QuestId + 65536u)?.Name.ExtractText(), completed = d.IsCompleted });
-                    }
-
-                    var leves = new List<object>();
-                    foreach (ref var l in qm->LeveQuests)
-                    {
-                        if (l.LeveId == 0) continue;
-                        leves.Add(new { leveId = l.LeveId, name = Svc.Data.GetExcelSheet<Leve>().GetRowOrDefault(l.LeveId)?.Name.ExtractText(), sequence = l.Sequence });
-                    }
-
-                    var tribes = new List<object>();
-                    var tribeSheet = Svc.Data.GetExcelSheet<BeastTribe>();
-                    var rankSheet = Svc.Data.GetExcelSheet<BeastReputationRank>();
-                    var index = 0;
-                    foreach (ref var b in qm->BeastReputation)
-                    {
-                        index++;
-                        if (b.Rank == 0 && b.Value == 0) continue;
-                        tribes.Add(new
-                        {
-                            tribe = tribeSheet.GetRowOrDefault((uint)index)?.Name.ExtractText(),
-                            rank = rankSheet.GetRowOrDefault((uint)(b.Rank & 0x7F))?.Name.ExtractText(),
-                            reputation = b.Value,
-                            rankMax = rankSheet.GetRowOrDefault((uint)(b.Rank & 0x7F))?.RequiredReputation,
-                        });
-                    }
-
-                    return new
-                    {
-                        acceptedQuests = normal,
-                        finalStep = XivMcp.Quests.QuestStep.FinalStepMeaning,
-                        dailyQuests = dailies,
-                        dailyAllowancesRemaining = qm->GetBeastTribeAllowance(),
-                        levequests = leves,
-                        leveAllowances = qm->NumLeveAllowances,
-                        nextLeveAllowances = QuestManager.GetNextLeveAllowancesDateTime(),
-                        beastTribes = tribes,
-                    };
+                  "type": "object",
+                  "properties": {
+                    "query": { "type": "string", "description": "Case-insensitive part of the quest name." },
+                    "ids": { "type": "array", "items": { "type": "integer" }, "description": "Quest row ids (65536+)." },
+                    "limit": { "type": "integer", "description": "With 'query': max quests (default 50, max 500)." }
+                  }
                 }
-            }),
+                """,
+            Handler = (args, _) => args.String("query") is null && !args.UIntList("ids").Any() ? Journal() : CheckQuests(args),
+        };
+
+        yield return new McpTool
+        {
+            Name = "get_allied_societies",
+            Description = "Lists your allied society (beast tribe) ranks and reputation, and the daily quest allowances left today.\n" +
+                          "Read live from the game. Per society you have unlocked: its rank, the reputation toward the next rank and how " +
+                          "much that rank needs, and today's accepted daily quests with whether each is done.",
+            Handler = (_, _) => Game.RunLoggedIn<object?>(AlliedSocieties),
         };
 
         yield return new McpTool
@@ -283,7 +235,7 @@ internal static class UnlockTools
                 {
                   "type": "object",
                   "properties": {
-                    "quest": { "type": "string", "description": "The accepted quest's name (or part of it) or id, see get_active_quests." }
+                    "quest": { "type": "string", "description": "The accepted quest's name (or part of it) or id, see get_quests." }
                   },
                   "required": ["quest"]
                 }
@@ -323,60 +275,122 @@ internal static class UnlockTools
                 throw new ToolException($"The game did not abandon {quest.Name}.");
             },
         };
+    }
 
-        yield return new McpTool
+    /// <summary>get_quests without arguments: the journal's accepted quests, accepted allied society dailies and active levequests.</summary>
+    private static Task<object?> Journal() => Game.RunLoggedIn<object?>(() =>
+    {
+        unsafe
         {
-            Name = "check_quests",
-            Description = "Checks whether quests are completed, or accepted and on which step, by name or id, read live from the game.\n" +
-                          "A turn-in shows at once. For main scenario and unlock progress (e.g. \"have I unlocked Eureka?\").",
-            InputSchema = """
-                {
-                  "type": "object",
-                  "properties": {
-                    "query": { "type": "string", "description": "Case-insensitive part of the quest name." },
-                    "ids": { "type": "array", "items": { "type": "integer" }, "description": "Quest row ids (65536+)." },
-                    "limit": { "type": "integer", "description": "Max quests (default 50, max 500)." }
-                  }
-                }
-                """,
-            Handler = (args, _) =>
-            {
-                var query = args.String("query");
-                var ids = args.UIntList("ids").ToHashSet();
-                if (query is null && ids.Count == 0) throw new ToolException("Provide 'query' or 'ids'.");
-                var limit = args.Int("limit", 50, 1, 500);
-                var matches = Svc.Data.GetExcelSheet<Quest>()
-                    .Where(q => ids.Count > 0 ? ids.Contains(q.RowId) : Game.Matches(q.Name.ExtractText(), query))
-                    .Where(q => !q.Name.IsEmpty)
-                    .Take(limit)
-                    .ToList();
+            var qm = QuestManager.Instance();
+            var questSheet = Svc.Data.GetExcelSheet<Quest>();
 
-                return Game.RunLoggedIn<object?>(() =>
+            var normal = new List<object>();
+            foreach (ref var q in qm->NormalQuests)
+            {
+                if (q.QuestId == 0) continue;
+                var row = questSheet.GetRowOrDefault(q.QuestId + 65536u);
+                normal.Add(new
                 {
-                    unsafe
-                    {
-                        var qm = QuestManager.Instance();
-                        return matches.Select(q =>
-                        {
-                            var id = (ushort)(q.RowId - 65536);
-                            var accepted = qm->IsQuestAccepted(id);
-                            return new
-                            {
-                                questId = q.RowId,
-                                name = Game.Clean(q.Name.ExtractText()),
-                                journalGenre = Excel.Name(q.JournalGenre),
-                                level = q.ClassJobLevel[0],
-                                place = Excel.Name(q.PlaceName),
-                                // The game's own quest state, as do_quests reads it: Dalamud's unlock state is a cache that was
-                                // seen trailing a turn-in by minutes.
-                                completed = QuestManager.IsQuestComplete(id),
-                                accepted,
-                                currentSequence = accepted ? QuestManager.GetQuestSequence(id) : (byte?)null,
-                            };
-                        }).ToList();
-                    }
+                    questId = q.QuestId + 65536u,
+                    name = Game.Clean(row?.Name.ExtractText()),
+                    sequence = q.Sequence,
+                    // Not "readyToTurnIn": the final step says nothing about the items a class quest wants handed in.
+                    onFinalStep = XivMcp.Quests.QuestStep.IsFinal(q.Sequence),
+                    journalGenre = row is { } r ? Excel.Name(r.JournalGenre) : null,
+                    classJobLevel = row?.ClassJobLevel[0],
+                    hidden = q.IsHidden,
+                    priority = q.IsPriority,
                 });
-            },
-        };
+            }
+
+            var dailies = new List<object>();
+            foreach (ref var d in qm->DailyQuests)
+            {
+                if (d.QuestId == 0) continue;
+                dailies.Add(new { questId = d.QuestId + 65536u, name = Game.Clean(questSheet.GetRowOrDefault(d.QuestId + 65536u)?.Name.ExtractText()), completed = d.IsCompleted });
+            }
+
+            var leves = new List<object>();
+            foreach (ref var l in qm->LeveQuests)
+            {
+                if (l.LeveId == 0) continue;
+                leves.Add(new { leveId = l.LeveId, name = Svc.Data.GetExcelSheet<Leve>().GetRowOrDefault(l.LeveId)?.Name.ExtractText(), sequence = l.Sequence });
+            }
+
+            return new
+            {
+                acceptedQuests = normal,
+                finalStep = XivMcp.Quests.QuestStep.FinalStepMeaning,
+                dailyQuests = dailies,
+                levequests = leves,
+            };
+        }
+    });
+
+    /// <summary>get_quests with 'query' or 'ids': whether each quest is completed, or accepted and on which step.</summary>
+    private static Task<object?> CheckQuests(ToolArgs args)
+    {
+        var query = args.String("query");
+        var ids = args.UIntList("ids").ToHashSet();
+        var limit = args.Int("limit", 50, 1, 500);
+        var matches = Svc.Data.GetExcelSheet<Quest>()
+            .Where(q => ids.Count > 0 ? ids.Contains(q.RowId) : Game.Matches(q.Name.ExtractText(), query))
+            .Where(q => !q.Name.IsEmpty)
+            .Take(limit)
+            .ToList();
+
+        return Game.RunLoggedIn<object?>(() =>
+        {
+            unsafe
+            {
+                var qm = QuestManager.Instance();
+                return matches.Select(q =>
+                {
+                    var id = (ushort)(q.RowId - 65536);
+                    var accepted = qm->IsQuestAccepted(id);
+                    return new
+                    {
+                        questId = q.RowId,
+                        name = Game.Clean(q.Name.ExtractText()),
+                        journalGenre = Excel.Name(q.JournalGenre),
+                        level = q.ClassJobLevel[0],
+                        place = Excel.Name(q.PlaceName),
+                        // The game's own quest state, as do_quests reads it: Dalamud's unlock state is a cache that was
+                        // seen trailing a turn-in by minutes.
+                        completed = QuestManager.IsQuestComplete(id),
+                        accepted,
+                        currentSequence = accepted ? QuestManager.GetQuestSequence(id) : (byte?)null,
+                    };
+                }).ToList();
+            }
+        });
+    }
+
+    /// <summary>get_allied_societies: rank and reputation per unlocked society, today's accepted dailies per society, allowances left. Framework thread.</summary>
+    private static unsafe object AlliedSocieties()
+    {
+        var quests = QuestManager.Instance();
+        var sheet = Svc.Data.GetExcelSheet<Quest>();
+        var dailies = new List<(uint Society, string Name, bool Done)>();
+        foreach (ref var d in quests->DailyQuests)
+        {
+            if (d.QuestId == 0) continue;
+            var row = sheet.GetRowOrDefault(d.QuestId + 65536u);
+            dailies.Add((row?.BeastTribe.RowId ?? 0, Game.Clean(row?.Name.ExtractText()) ?? $"Quest {d.QuestId}", d.IsCompleted));
+        }
+        var societies = Svc.Data.GetExcelSheet<BeastTribe>().Where(t => t.RowId != 0)
+            .Select(t => (Id: t.RowId, Name: Game.TitleCase(t.Name.ExtractText()), Rep: QuestionableTools.TribeRank((byte)t.RowId)))
+            .Where(t => t.Rep.Rank > 0)
+            .Select(t => new
+            {
+                society = t.Name,
+                rank = t.Rep.RankName,
+                reputation = t.Rep.Value,
+                needed = t.Rep.Needed,
+                dailiesToday = dailies.Where(d => d.Society == t.Id).Select(d => new { quest = d.Name, done = d.Done }).ToList() is { Count: > 0 } today ? today : null,
+            })
+            .ToList();
+        return new { dailyAllowancesLeft = quests->GetBeastTribeAllowance(), societies };
     }
 }

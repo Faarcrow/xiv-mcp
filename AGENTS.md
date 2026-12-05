@@ -54,8 +54,8 @@ description ranks lower. Claude Desktop's chat ignores the instructions, so `get
   `XivMcp.Core/Guide/ClientApp.cs` (`ClientApps`, from initialize's clientInfo.name): the instructions' waiting advice and
   how long a call may wait. Never use the app's name for permissions.
 - A new tool only when it can't be a parameter of an existing one: same kind of action, same module, same read or write
-  access = a parameter. Name it verb first in a player's words (`get_item_uses`): the name weighs most in search and never
-  changes (saved per-tool permissions are keyed by it).
+  access = a parameter. Name it verb first in a player's words (`get_item_uses`): the name weighs most in search, and saved per-tool
+  permissions and AI apps' allow-lists are keyed by it (renaming: see below).
 - A tool change updates, in the same commit: its summary in `XivMcp.Core/Mcp/ToolSummaries.cs`, its page under
   `docs-site/content/docs/user/features/`, and its guide topic in `XivMcp.Core/Guide/Topics/`.
   `docs-site/content/docs/user/tools.mdx` and `plugins.mdx` are generated (gitignored).
@@ -68,7 +68,9 @@ description ranks lower. Claude Desktop's chat ignores the instructions, so `get
   the details (arguments, limits, refusals, costs, what the game asks the player, the /xivmcp module). At most 1,500
   characters, no em dashes. What to call before or after belongs in the guide topic, not the description. A tool that
   starts a job says "Watch it with wait_for_job." and returns `next = $"wait_for_job id={job.Id}"`, never polling advice.
-  `ToolDescriptionTests` checks this from the source (tools made in a loop over tuples are not scanned). Never rename a tool.
+  `ToolDescriptionTests` checks this from the source (tools made in a loop over tuples are not scanned). Renames and merges
+  are v4 work, only when asked for: add the old name to `XivMcp.Core/Mcp/ToolRenames.cs`, which moves saved per-tool settings and job
+  steps to the new name; AI apps' own allow-lists keep the old name, so the PR says so.
 - A direct call that waits takes its default and maximum from `ClientApps.Waiting` (Copilot CLI gives up after 30 s, Codex
   60 s, Claude Desktop 240 s; Claude Code moves calls past 2 min to the background); longer work is a job step.
 - Results: page long lists (limit, offset, total, how many left out), keep them well under 25k tokens (Claude Code warns at

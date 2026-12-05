@@ -57,7 +57,7 @@ public static class PermissionCatalog
         ["game_data"] =
         [
             "get_game_status", "get_guide", "get_character", "get_class_jobs", "get_inventory", "search_inventory", "get_equipment", "get_currencies",
-            "list_unlock_categories", "check_unlocks", "get_active_quests", "check_quests", "get_party", "get_targets", "get_nearby_objects",
+            "list_unlock_categories", "check_unlocks", "get_quests", "get_allied_societies", "get_party", "get_targets", "get_nearby_objects",
             "get_fates", "get_aetherytes", "get_companions", "get_submersibles", "list_game_sheets", "search_game_data", "get_game_data_row",
             "inspect_window", "get_collections", "get_armoire", "get_glamour_dresser", "get_job_actions", "get_hotbars", "list_gearsets",
             "get_cache_status", "wait_for_cache_refresh", "run_self_test", "plan_craft", "list_plugins", "get_position", "get_weather_forecast",

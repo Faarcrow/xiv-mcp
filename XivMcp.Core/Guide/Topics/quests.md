@@ -2,13 +2,14 @@
 id: quests
 title: Quests and allied society dailies
 when: do this quest and the ones before it, unlock something, carry on the story, beast tribe dailies, is this quest done, find quests, abandon one
-tools: complete_quest, check_quests, do_tribe_dailies, find_quests
+tools: complete_quest, get_quests, do_tribe_dailies, find_quests
 ---
 Quests are done by Questionable (16 or newer), which walks (with MappingTheRealm), fights, teleports and talks by itself. Its
 changes need the Questionable module allowed in /xivmcp.
 
-- Done, accepted, on which step: `check_quests` (live). The journal: `get_active_quests`. Questionable's state, the next main
-  scenario quest, allowances and reputation: `get_questing_status`.
+- The journal, or whether given quests are done, accepted and on which step (live): `get_quests`. Allied society ranks and
+  reputation: `get_allied_societies`; allowances: `get_timers`. Questionable's state and the next main scenario quest:
+  `get_questing_status`.
 - Which quests unlock or reward something: `find_quests`, then hand the ones the player picks to `complete_quest`.
 - Quests with everything they need first: `complete_quest`, which starts its own job (no tool only accepts a quest). With dry_run
   it only shows the plan. Quests Questionable has no path for stop it: the player does those first. Read its duties and level
