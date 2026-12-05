@@ -41,6 +41,20 @@ public class UiControlQueueTests
     }
 
     [Fact]
+    public async Task A_control_with_a_value_gets_it_once_with_its_case()
+    {
+        var q = new UiControlQueue();
+        var press = q.Request("connect:folder=/home/Player/FFXIV", TimeSpan.FromSeconds(5));
+        q.BeginFrame();
+        Assert.Null(q.ConsumeValue("connect:other="));
+        Assert.Equal("/home/Player/FFXIV", q.ConsumeValue("connect:folder="));
+        Assert.True(await press);
+        Assert.Null(q.ConsumeValue("connect:folder="));
+        q.BeginFrame();
+        Assert.Contains("connect:folder=<value>", q.Visible);
+    }
+
+    [Fact]
     public void Ids_ignore_case()
     {
         var q = new UiControlQueue();

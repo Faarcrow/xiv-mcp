@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace XivMcp.Ui;
@@ -41,6 +42,22 @@ public sealed class UiControlQueue
             if (!requested.Remove(id, out var press)) return false;
             press.TrySetResult(true);
             return true;
+        }
+    }
+
+    /// <summary>
+    /// For a control that takes a value (a text field): drawn as "<paramref name="prefix"/>&lt;value&gt;", it returns the value of a
+    /// requested "<paramref name="prefix"/>something" once, else null.
+    /// </summary>
+    public string? ConsumeValue(string prefix)
+    {
+        lock (sync)
+        {
+            drawing.Add(prefix + "<value>");
+            var key = requested.Keys.FirstOrDefault(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && k.Length > prefix.Length);
+            if (key is null || !requested.Remove(key, out var press)) return null;
+            press.TrySetResult(true);
+            return key[prefix.Length..];
         }
     }
 
