@@ -14,6 +14,9 @@
 // Where the server is: --url <address> or XIVMCP_URL. The access token: XIVMCP_TOKEN, or --settings <path to XivMcp.json>, the
 // plugin's settings file, read again whenever it changes (an app in WSL starts the bridge this way, so its entry holds no token and
 // keeps working after a new token is generated).
+//
+// Started by an app in WSL, the bridge sees its folder as \\wsl.localhost\<distro>\...: it tells the server the distro and folder
+// (X-XivMcp-Host, X-XivMcp-Folder), which the Connect tab shows next to the app. Nothing else uses them.
 "use strict";
 const fs = require("fs");
 const http = require("http");
@@ -22,6 +25,11 @@ const readline = require("readline");
 const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 const URL_ = new URL(arg("--url") || process.env.XIVMCP_URL || "http://localhost:37521/mcp");
 const SETTINGS = arg("--settings");
+const PLACE = (() => {
+  const m = /^\\\\wsl(?:\.localhost|\$)\\([^\\]+)(\\.*)?$/i.exec(process.cwd());
+  if (!m) return {};
+  return { "X-XivMcp-Host": encodeURIComponent(`wsl:${m[1]}`), "X-XivMcp-Folder": encodeURIComponent((m[2] || "\\").replace(/\\/g, "/")) };
+})();
 let settingsRead = { mtimeMs: -1, token: "" };
 /** The token to send: XIVMCP_TOKEN, else the plugin's settings file's (none when the plugin doesn't ask for one). */
 function token() {
@@ -77,7 +85,7 @@ function sseReader(onMessage) {
  */
 function exchange(msg, extraHeaders, onMessage) {
   const body = JSON.stringify(msg);
-  const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...extraHeaders, "Content-Length": Buffer.byteLength(body) };
+  const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...PLACE, ...extraHeaders, "Content-Length": Buffer.byteLength(body) };
   const t = token();
   if (t) headers.Authorization = `Bearer ${t}`;
   let req;
@@ -193,7 +201,7 @@ async function retry() {
 /** Listens for server notifications (tool list changes, resource updates) and passes them on. */
 function openStream() {
   if (stream || !session) return;
-  const headers = sessionHeaders({ Accept: "text/event-stream" });
+  const headers = sessionHeaders({ Accept: "text/event-stream", ...PLACE });
   const t = token();
   if (t) headers.Authorization = `Bearer ${t}`;
   const req = http.request(URL_, { method: "GET", headers }, (res) => {
