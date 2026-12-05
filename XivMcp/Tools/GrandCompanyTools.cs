@@ -114,7 +114,7 @@ internal static class GrandCompanyTools
             await NavigationTools.GoToNpc(spot, steps, ct).ConfigureAwait(false);
         }
 
-        var handed = new List<GcHandIn>();
+        var handed = new List<(GcHandIn Item, long Seals)>();
         var left = new List<GcLeftOut>();
         var closedTabs = new List<string>();
         string? stopped = null, nextMissions = null;
@@ -151,8 +151,7 @@ internal static class GrandCompanyTools
             {
                 try
                 {
-                    await HandIn(h, anyway, steps, ct).ConfigureAwait(false);
-                    handed.Add(h);
+                    handed.Add((h, await HandIn(h, gc, anyway, steps, ct).ConfigureAwait(false)));
                     steps.Add($"Handed in {await Game.Run(() => Label(h)).ConfigureAwait(false)}.");
                 }
                 catch (ToolException e)
@@ -229,19 +228,20 @@ internal static class GrandCompanyTools
 
     private static string Job(uint jobId) => Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(jobId)?.Abbreviation.ExtractText() is { Length: > 0 } abbr ? abbr : $"job {jobId}";
 
-    private static Task<object?> Result(byte gc, uint sealsBefore, List<GcHandIn> handed, List<GcLeftOut> left, List<string> closedTabs, string? nextMissions,
-                                        string? note, List<string> steps) =>
+    private static Task<object?> Result(byte gc, uint sealsBefore, List<(GcHandIn Item, long Seals)> handed, List<GcLeftOut> left, List<string> closedTabs,
+                                        string? nextMissions, string? note, List<string> steps) =>
         Game.Run<object?>(() => new
         {
-            handedIn = handed.Select(h => new
+            handedIn = handed.Select(x => new
             {
-                tab = Kinds.First(k => k.Tab == h.Tab).Name,
-                job = h.Mission is { } m ? Job(m.JobId) : null,
-                item = Items.Name(h.ItemId),
-                quantity = h.Quantity,
-                hq = h.HighQuality ? true : (bool?)null,
-                seals = h.Seals,
-                exp = h.Exp > 0 ? h.Exp : (long?)null,
+                tab = Kinds.First(k => k.Tab == x.Item.Tab).Name,
+                job = x.Item.Mission is { } m ? Job(m.JobId) : null,
+                item = Items.Name(x.Item.ItemId),
+                quantity = x.Item.Quantity,
+                hq = x.Item.HighQuality ? true : (bool?)null,
+                seals = x.Seals,
+                sealsExpected = x.Seals != x.Item.Seals ? x.Item.Seals : (long?)null,
+                exp = x.Item.Exp > 0 ? x.Item.Exp : (long?)null,
             }).ToList(),
             seals = new { before = sealsBefore, after = Seals(gc), max = MaxSeals(gc) },
             leftOut = left.GroupBy(l => l.Why).Select(g => new
@@ -496,9 +496,10 @@ internal static class GrandCompanyTools
     /// <summary>
     /// Hands in one item: shows its tab, picks its row, for a mission fills the game's item request window with the planned stack and
     /// presses Hand Over, checks the reward window names the item, presses Deliver, answers the game's questions, and waits until the
-    /// copy has left its bag slot. <paramref name="anyway"/>: the player chose to hand in what passes the seal cap.
+    /// copy has left its bag slot. <paramref name="anyway"/>: the player chose to hand in what passes the seal cap. Returns the seals
+    /// it gave.
     /// </summary>
-    private static async Task HandIn(GcHandIn h, bool anyway, List<string> steps, CancellationToken ct)
+    private static async Task<long> HandIn(GcHandIn h, byte gc, bool anyway, List<string> steps, CancellationToken ct)
     {
         var name = await Game.Run(() => Items.Name(h.ItemId)).ConfigureAwait(false);
         if (!await Game.Run(() => TabShown(h.Tab)).ConfigureAwait(false)) await OpenTab(h.Tab, steps, ct).ConfigureAwait(false);
@@ -510,13 +511,18 @@ internal static class GrandCompanyTools
         }
         if (row < 0) throw new ToolException($"{name} is no longer in the {Kinds.First(k => k.Tab == h.Tab).Shown} list.");
         var state = new HandInState { QuantityBefore = await Game.Run(() => QuantityAt(h)).ConfigureAwait(false) };
+        var sealsBefore = await Game.Run(() => Seals(gc)).ConfigureAwait(false);
         await Game.Run(() => { FireRow(row); return true; }).ConfigureAwait(false);
 
         for (var deadline = DateTime.UtcNow.AddSeconds(15); DateTime.UtcNow < deadline;)
         {
             await Task.Delay(250, ct).ConfigureAwait(false);
             var next = await Game.Run(() => Step(h, name, anyway, state)).ConfigureAwait(false);
-            if (next == Next.Done) { await Task.Delay(Random.Shared.Next(400, 700), ct).ConfigureAwait(false); return; }
+            if (next == Next.Done)
+            {
+                await Task.Delay(Random.Shared.Next(400, 700), ct).ConfigureAwait(false);
+                return await Game.Run(() => Seals(gc)).ConfigureAwait(false) - (long)sealsBefore;
+            }
             if (next != Next.Fill) continue;
             var copy = (Container: (InventoryType)h.Container, h.Slot);
             if (await RankUpHandIn.FillSlot(0, ct, copies => copies.ToList().FindIndex(c => c.Container == copy.Container && c.Slot == copy.Slot)).ConfigureAwait(false) is { } problem)
@@ -563,6 +569,7 @@ internal static class GrandCompanyTools
             var shownName = ShopUi.Text(&reward->AtkUnitBase, RewardName) ?? "";
             var seals = ShopUi.Value(&reward->AtkUnitBase, RewardSeals);
             var listed = h.Mission?.Seals ?? h.Seals;
+            Svc.Log.Information($"[MCP] Grand Company reward window: {shownName}, {seals} seals (listed {listed}, planned {h.Seals}).");
             if ((h.Mission is not null && !state.HandedOver) || !shownName.Contains(name, StringComparison.OrdinalIgnoreCase) || seals < listed)
             {
                 VentureTools.Click(&reward->AtkUnitBase, reward->CancelButton);
