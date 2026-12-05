@@ -39,9 +39,11 @@ internal static class GrandCompanyTools
     private const int ExpertTab = 2;
 
     // Beyond what the installed FFXIVClientStructs names (read 2026-12-05; its newer releases name the agent's fields): the agent's list
-    // order at 0x70, and per entry the tab at 0x99, "in the armoury chest" at 0x9D and "can't be handed in now" at 0x9E; the window's
-    // rows at 0x288, 0x98 a row, the item id at 0x84 (as AutoRetainer reads them); the row count is the window's value 6.
-    private const int AgentOrder = 0x70, EntryTab = 0x99, EntryArmoury = 0x9D, EntryNoTurnIn = 0x9E, WindowRows = 0x288, RowSize = 0x98, RowItem = 0x84;
+    // order at 0x70, and per entry the tab at 0x99 and "can't be handed in now" at 0x9E; the window's rows at 0x288, 0x98 a row, the
+    // item id at 0x84 (as AutoRetainer reads them); the row count is the window's value 6. FFXIVClientStructs main's IsInArmoury (0x9D)
+    // is not that: 0 on a Nabaath Blade in ArmoryMainHand, 1 on a Cryptlurker's Pistol beside it (a gear set's, likely); the entry's
+    // InventoryType says where the copy is.
+    private const int AgentOrder = 0x70, EntryTab = 0x99, EntryNoTurnIn = 0x9E, WindowRows = 0x288, RowSize = 0x98, RowItem = 0x84;
 
     /// <summary>The reward window's values: the item's name at 4, its seals at 9 (read 2026-12-05).</summary>
     private const int RewardName = 4, RewardSeals = 9;
@@ -244,7 +246,7 @@ internal static class GrandCompanyTools
             var item = &agent->ItemArray[at];
             var raw = (byte*)item;
             if (raw[EntryTab] != ExpertTab) continue;
-            ordered.Add(new ExpertEntry(item->ItemId, (uint)item->Inventory, item->Slot, raw[EntryArmoury] != 0, raw[EntryNoTurnIn] == 0, (uint)Math.Max(0, item->SealReward)));
+            ordered.Add(new ExpertEntry(item->ItemId, (uint)item->Inventory, item->Slot, raw[EntryNoTurnIn] == 0, (uint)Math.Max(0, item->SealReward)));
         }
         var count = (int)ShopUi.Value(&list->AtkUnitBase, 6);
         var rows = *(byte**)((byte*)list + WindowRows);

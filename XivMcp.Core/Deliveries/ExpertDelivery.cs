@@ -7,10 +7,13 @@ namespace XivMcp.Deliveries;
 /// One entry of the Expert Delivery list as the game's list agent (AgentGrandCompanySupply) holds it: the item, where the copy sits
 /// (an InventoryType and slot), whether the game takes it now, and the seals it gives.
 /// </summary>
-public sealed record ExpertEntry(uint ItemId, uint Container, int Slot, bool InArmoury, bool TurnInAvailable, uint Seals)
+public sealed record ExpertEntry(uint ItemId, uint Container, int Slot, bool TurnInAvailable, uint Seals)
 {
     /// <summary>In the four bags (InventoryType Inventory1-4).</summary>
     public bool InBags => Container <= 3;
+
+    /// <summary>In the armoury chest (InventoryType ArmoryOffHand 3200 to ArmoryMainHand 3500).</summary>
+    public bool InArmoury => Container is >= 3200 and <= 3500;
 }
 
 /// <summary>An entry left out of a delivery, and why.</summary>
@@ -53,7 +56,7 @@ public static class ExpertDelivery
         var left = new List<LeftOut>();
         foreach (var e in shown)
         {
-            var why = !e.InBags || e.InArmoury ? "not in the bags (XIV MCP hands in only items from the bags)"
+            var why = !e.InBags ? "not in the bags (XIV MCP hands in only items from the bags)"
                 : gearsetItems.Contains(e.ItemId) ? "a gear set uses it"
                 : !e.TurnInAvailable ? "the Grand Company doesn't take it now"
                 : seals + e.Seals > maxSeals ? $"the seals would pass the cap ({seals:N0} + {e.Seals:N0} of {maxSeals:N0}): spend seals first"
