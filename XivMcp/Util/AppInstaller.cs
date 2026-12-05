@@ -329,7 +329,7 @@ internal static class AppInstaller
     {
         if (previous is not null)
         {
-            var backups = Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "backups");
+            var backups = Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "backups", "apps");
             Directory.CreateDirectory(backups);
             File.WriteAllText(Path.Combine(backups, $"{DateTime.Now:yyyyMMdd-HHmmss}-{Path.GetFileName(access)}"), previous);
             foreach (var old in new DirectoryInfo(backups).GetFiles().OrderByDescending(f => f.LastWriteTimeUtc).Skip(50)) old.Delete();
@@ -357,7 +357,7 @@ internal static class AppInstaller
                 var found = AppSetups.Read(setup.App, text, out var unreadable);
                 if (unreadable || (found is not null && !AppSetups.IsOurs(found)))
                     return new(false, $"The ffxiv entry in {host.Display(setup.ConfigFile)} was changed by hand, so it was left alone.");
-                var removed = AppSetups.Remove(setup.App, setup.Scope, text);
+                var removed = AppSetups.Remove(setup.App, setup.ToScope(), text);
                 if (setup.Created.Contains(setup.ConfigFile) && AppSetups.IsEmptyConfig(setup.App, removed) && !setup.FileShared(others)) File.Delete(access);
                 else if (removed != text) Write(access, removed, text);
             }

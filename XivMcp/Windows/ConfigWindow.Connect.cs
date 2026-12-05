@@ -109,11 +109,24 @@ internal sealed partial class ConfigWindow
         ImGui.SameLine(textLeft + LabelWidth);
     }
 
+    /// <summary>The form changed: the outcomes under it were about what it said before.</summary>
+    private void ClearOutcomes()
+    {
+        foreach (var key in new[] { "setup", "folder", "gitignore" }) outcomes.TryRemove(key, out _);
+    }
+
+    /// <summary>Saves a change to the form, and clears the outcomes that were about what it said before.</summary>
+    private void FormChanged(Configuration config)
+    {
+        config.Save();
+        ClearOutcomes();
+    }
+
     private void DrawForm(Configuration config, string endpoint, string? token)
     {
         // App: every app can be picked by the dev tool (app:<id>), drawn or not.
         foreach (var a in AppSetups.Apps)
-            if (Controls.Consume($"app:{a.Id}") && config.ConnectClient != a.Id) { config.ConnectClient = a.Id; config.Save(); }
+            if (Controls.Consume($"app:{a.Id}") && config.ConnectClient != a.Id) { config.ConnectClient = a.Id; FormChanged(config); }
         var app = AppSetups.Apps.FirstOrDefault(a => a.Id == config.ConnectClient) ?? AppSetups.App("claude");
 
         Label("App");
@@ -129,14 +142,14 @@ internal sealed partial class ConfigWindow
         // Runs on.
         var hosts = AppInstaller.Hosts.Where(h => h.IsWsl ? app.Wsl : h.Host is null || app.RunsOn(h.Host)).ToList();
         foreach (var h in hosts)
-            if (Controls.Consume($"host:{h.Id}") && config.ConnectHost != h.Id) { config.ConnectHost = h.Id; config.Save(); }
+            if (Controls.Consume($"host:{h.Id}") && config.ConnectHost != h.Id) { config.ConnectHost = h.Id; FormChanged(config); }
         var choice = hosts.FirstOrDefault(h => h.Id == config.ConnectHost) ?? hosts.FirstOrDefault();
         if (app.Kind is AppKind.ConfigFile)
         {
             Label("Runs on");
             if (choice is null) { ImGui.TextColored(Amber, $"{app.Name} does not run where this game runs."); return; }
             var picked = Segmented("host", hosts.Select(h => h.Label).ToArray(), hosts.IndexOf(choice));
-            if (picked >= 0 && hosts[picked].Id != choice.Id) { choice = hosts[picked]; config.ConnectHost = choice.Id; config.Save(); }
+            if (picked >= 0 && hosts[picked].Id != choice.Id) { choice = hosts[picked]; config.ConnectHost = choice.Id; FormChanged(config); }
             if (choice.IsWsl) _ = AppInstaller.Read(choice);
             if (choice.Warning is { } warning) { ImGui.SetCursorPosX(textLeft + LabelWidth); Status(FontAwesomeIcon.ExclamationTriangle, Amber, warning); }
             Gap(2);
@@ -157,13 +170,13 @@ internal sealed partial class ConfigWindow
         }
 
         // Install for.
-        if (Controls.Consume("scope:project") && app.Project) { config.ConnectGlobal = false; config.Save(); }
-        if (Controls.Consume("scope:global") && app.Global) { config.ConnectGlobal = true; config.Save(); }
+        if (Controls.Consume("scope:project") && app.Project && config.ConnectGlobal) { config.ConnectGlobal = false; FormChanged(config); }
+        if (Controls.Consume("scope:global") && app.Global && !config.ConnectGlobal) { config.ConnectGlobal = true; FormChanged(config); }
         var scope = app.Project && (!config.ConnectGlobal || !app.Global) ? AppScope.Project : AppScope.Global;
         Label("Install for");
         var scopes = app.Scopes.ToList();
         var s = Segmented("scope", scopes.Select(x => x == AppScope.Project ? "One project" : "All projects").ToArray(), scopes.IndexOf(scope));
-        if (s >= 0 && scopes[s] != scope) { scope = scopes[s]; config.ConnectGlobal = scope == AppScope.Global; config.Save(); }
+        if (s >= 0 && scopes[s] != scope) { scope = scopes[s]; config.ConnectGlobal = scope == AppScope.Global; FormChanged(config); }
         if (scope == AppScope.Global)
         {
             ImGui.SameLine();
@@ -257,7 +270,7 @@ internal sealed partial class ConfigWindow
             if (ImGui.Selectable($"{a.Name}##{a.Id}", a.Id == app.Id) && a.Id != config.ConnectClient)
             {
                 config.ConnectClient = a.Id;
-                config.Save();
+                FormChanged(config);
             }
         }
     }
@@ -272,13 +285,16 @@ internal sealed partial class ConfigWindow
     private void DrawFolderRow(Configuration config, HostChoice choice)
     {
         var host = choice.Host;
-        if (Controls.ConsumeValue("connect:folder=") is { } typed) { config.ConnectProject = typed; config.Save(); }
+        if (Controls.ConsumeValue("connect:folder=") is { } typed) { config.ConnectProject = typed; config.Save(); ClearOutcomes(); }
         Label("Project folder");
         var text = config.ConnectProject;
         var buttons = ImGui.CalcTextSize("Browse...New folder").X + ImGui.GetStyle().FramePadding.X * 4 + ImGui.GetStyle().ItemSpacing.X * 2;
         ImGui.SetNextItemWidth(Math.Max(160 * Ui.Scale, Math.Min(360 * Ui.Scale, textLeft + textWidth - ImGui.GetCursorPosX() - buttons)));
         if (ImGui.InputTextWithHint("##folder", host?.Os == HostOs.Windows ? @"C:\Users\you\ffxiv" : "~/ffxiv", ref text, 400))
+        {
             config.ConnectProject = text;
+            ClearOutcomes();
+        }
         if (ImGui.IsItemDeactivatedAfterEdit()) config.Save();
         using (ImRaii.Disabled(host is null))
         {
@@ -469,7 +485,7 @@ internal sealed partial class ConfigWindow
                         {
                             await AppInstaller.Read(choice);
                             if (AppInstaller.EntryFor(choice, endpoint, token, out var problem) is not { } entry) { outcomes[key] = new(false, problem!); return; }
-                            outcomes[key] = await AppInstaller.SetUp(setup.App, choice, setup.Scope, setup.Folder, setup.SkillFolder is not null, entry, config);
+                            outcomes[key] = await AppInstaller.SetUp(setup.App, choice, setup.ToScope(), setup.Folder, setup.SkillFolder is not null, entry, config);
                         }
                         finally { busy.TryRemove(key, out _); connectRefresh = DateTime.MinValue; }
                     });

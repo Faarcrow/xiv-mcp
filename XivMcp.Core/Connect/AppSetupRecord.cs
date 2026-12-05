@@ -28,7 +28,7 @@ public sealed class AppSetupRecord
     /// <summary>Files and folders XIV MCP created for this setup (config file, .cursor, .agents/skills ...): removed again once empty.</summary>
     public List<string> Created { get; set; } = [];
 
-    public AppScope Scope => Global ? AppScope.Global : AppScope.Project;
+    public AppScope ToScope() => Global ? AppScope.Global : AppScope.Project;
 
     public bool SameAs(AppSetupRecord other) =>
         App == other.App && Host == other.Host && Global == other.Global && string.Equals(Folder, other.Folder, StringComparison.Ordinal);
