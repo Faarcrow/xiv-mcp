@@ -118,6 +118,7 @@ public static class ToolSummaries
         ["assign_venture"] = "Sends a retainer on a venture. Costs venture tokens.",
         ["recall_venture"] = "Calls a retainer back from a running venture, only after you approve it.",
         ["turn_in_collectables"] = "Takes you to an appraiser and hands in your collectables for scrips, stopping before the scrip cap.",
+        ["get_grand_company_missions"] = "Lists today's Grand Company missions and whether the items in your bags can be handed in.",
         ["deliver_to_grand_company"] = "Hands in Grand Company missions and spare gear for seals, after you approve the list.",
 
         // Market & purchases

@@ -61,7 +61,7 @@ public static class PermissionCatalog
             "get_fates", "get_aetherytes", "get_companions", "get_submersibles", "list_game_sheets", "search_game_data", "get_game_data_row",
             "inspect_window", "get_collections", "get_armoire", "get_glamour_dresser", "get_job_actions", "get_hotbars", "list_gearsets",
             "get_cache_status", "wait_for_cache_refresh", "run_self_test", "plan_craft", "list_plugins", "get_position", "get_weather_forecast",
-            "get_item_uses", "find_vendors",
+            "get_item_uses", "find_vendors", "get_grand_company_missions",
         ],
         ["game_navigation"] =
         [

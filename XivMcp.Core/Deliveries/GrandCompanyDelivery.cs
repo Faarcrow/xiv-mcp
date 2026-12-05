@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -8,10 +9,11 @@ namespace XivMcp.Deliveries;
 public enum GcTab { Supply = 0, Provisioning = 1, Expert = 2 }
 
 /// <summary>
-/// One of today's supply or provisioning missions as the list agent holds it: the job it is for (ClassJob 8 CRP to 15 CUL on Supply,
-/// 16 MIN to 18 FSH on Provisioning), the item and how many, the star, and the seals and EXP the agent lists for a normal-quality item.
+/// One of today's supply or provisioning missions as the game holds it: the job it is for (ClassJob 8 CRP to 15 CUL on Supply, 16 MIN
+/// to 18 FSH on Provisioning), the item and how many, the star, the seals and EXP for a normal-quality item (the star included), and
+/// whether it is still open (not delivered today).
 /// </summary>
-public sealed record Mission(uint JobId, uint ItemId, int Quantity, bool Star, uint Seals, uint Exp)
+public sealed record Mission(uint JobId, uint ItemId, int Quantity, bool Star, uint Seals, uint Exp, bool Open = true)
 {
     public GcTab Tab => JobId >= 16 ? GcTab.Provisioning : GcTab.Supply;
 }
@@ -38,6 +40,37 @@ public sealed record GcPlan(IReadOnlyList<GcHandIn> Fits, IReadOnlyList<GcHandIn
 /// </summary>
 public static class GrandCompanyDelivery
 {
+    /// <summary>Today's eight supply and three provisioning missions, one entry each (FFXIVClientStructs' SupplyProvisioningItem).</summary>
+    public const int MissionCount = 11, EntrySize = 0xA8, MissionBlockSize = MissionCount * EntrySize;
+
+    // Per entry, beyond what FFXIVClientStructs names (item 0x00, EXP 0x04, seals 0x08, amount 0x1A): the star at 0x18, "still open"
+    // at 0x1B and the job at 0x1C. Read 2026-12-05 with 10 of 11 delivered: 0x1B was set only on the open one (FSH), the one the Timers
+    // detail still listed; the star on the four whose seals were twice their level's rate.
+    private const int StarAt = 0x18, OpenAt = 0x1B, JobAt = 0x1C;
+
+    /// <summary>The missions in a block of <see cref="MissionCount"/> entries (empty when the game holds none yet).</summary>
+    public static List<Mission> ReadMissions(ReadOnlySpan<byte> block)
+    {
+        var missions = new List<Mission>();
+        for (var i = 0; i < MissionCount && (i + 1) * EntrySize <= block.Length; i++)
+        {
+            var e = block.Slice(i * EntrySize, EntrySize);
+            var item = BinaryPrimitives.ReadUInt32LittleEndian(e);
+            var job = e[JobAt];
+            if (item == 0 || job is < 8 or > 18) continue;
+            missions.Add(new Mission(job, item, e[0x1A], e[StarAt] != 0, BinaryPrimitives.ReadUInt32LittleEndian(e[8..]),
+                BinaryPrimitives.ReadUInt32LittleEndian(e[4..]), e[OpenAt] != 0));
+        }
+        return missions;
+    }
+
+    /// <summary>When the current mission day began: missions reset daily at 20:00 UTC (the Timers window, 2026-12-05).</summary>
+    public static DateTime MissionDayStart(DateTime utcNow)
+    {
+        var start = utcNow.Date.AddHours(20);
+        return utcNow >= start ? start : start.AddDays(-1);
+    }
+
     /// <summary>
     /// The stack a mission takes from the bags, or why none: one stack holding the whole amount, without materia, not a collectable,
     /// of an item no gear set uses. Supply takes a high-quality stack first (it doubles the rewards), Provisioning a normal one; then

@@ -106,6 +106,37 @@ public class GrandCompanyDeliveryTests
         Assert.Null(GrandCompanyDelivery.Listed([Carpenter, Carpenter with { JobId = 9 }], [(1001, 1)])); // two missions, same item and amount
     }
 
+    // The first 0x24 bytes of three entries as the game held them on 2026-12-05 at 17:5x UTC, after 10 of 11 missions were delivered:
+    // CRP (Sandteak Cane, delivered), GSM (Bluespirit Star Globe, starred, delivered) and FSH (2 Turali Beaded Lizard, starred, open).
+    private const string CrpEntry = "04660000B4820F004803000013000000150000000000000000000100080000004C000000";
+    private const string GsmEntry = "6865000070F21A0078060000260000002A00000000000000010001000B0000004A000000";
+    private const string FshEntry = "D5AA00004877E500DA0A0000300000003600000000000000010102011200000060000000";
+
+    [Fact]
+    public void Missions_are_read_from_the_games_entries()
+    {
+        var block = new byte[GrandCompanyDelivery.MissionBlockSize];
+        Convert.FromHexString(CrpEntry).CopyTo(block, 0);
+        Convert.FromHexString(GsmEntry).CopyTo(block, 3 * GrandCompanyDelivery.EntrySize);
+        Convert.FromHexString(FshEntry).CopyTo(block, 10 * GrandCompanyDelivery.EntrySize);
+        var missions = GrandCompanyDelivery.ReadMissions(block);
+        Assert.Equal(
+            [
+                new Mission(8, 26116, 1, false, 840, 1_016_500, Open: false),
+                new Mission(11, 25960, 1, true, 1656, 1_766_000, Open: false),
+                new Mission(18, 43733, 2, true, 2778, 15_038_280, Open: true),
+            ], missions);
+        Assert.Empty(GrandCompanyDelivery.ReadMissions(new byte[GrandCompanyDelivery.MissionBlockSize])); // nothing received yet
+    }
+
+    [Fact]
+    public void The_mission_day_begins_at_20_utc()
+    {
+        Assert.Equal(new DateTime(2026, 12, 4, 20, 0, 0), GrandCompanyDelivery.MissionDayStart(new DateTime(2026, 12, 5, 17, 55, 0)));
+        Assert.Equal(new DateTime(2026, 12, 5, 20, 0, 0), GrandCompanyDelivery.MissionDayStart(new DateTime(2026, 12, 5, 20, 0, 0)));
+        Assert.Equal(new DateTime(2026, 12, 5, 20, 0, 0), GrandCompanyDelivery.MissionDayStart(new DateTime(2026, 12, 6, 3, 0, 0)));
+    }
+
     [Fact]
     public void A_mission_row_is_found_by_item_and_amount()
     {

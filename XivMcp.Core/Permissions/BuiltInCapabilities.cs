@@ -47,6 +47,7 @@ public static class BuiltInCapabilities
         ["move_gil"] = [MoveItems, SpendGil],
         ["turn_in_collectables"] = [GameUi, TradeItems],
         ["deliver_to_grand_company"] = [GameUi, TradeItems],
+        ["get_grand_company_missions"] = [ReadGame, GameUi],
         ["assign_venture"] = [GameUi, SpendCurrency],
         ["recall_venture"] = [GameUi],
         ["repair_submersible"] = [GameUi, SpendCurrency],

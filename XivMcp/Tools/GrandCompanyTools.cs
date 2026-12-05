@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI;
@@ -43,12 +44,11 @@ internal static class GrandCompanyTools
         [("supply", GcTab.Supply, "Supply"), ("provisioning", GcTab.Provisioning, "Provisioning"), ("expert", GcTab.Expert, "Expert Delivery")];
 
     // Beyond what the installed FFXIVClientStructs names (read 2026-12-05; its newer releases name the agent's fields): the agent's list
-    // order at 0x70, and per entry the mission's job at 0x98 (8 CRP to 18 FSH, 0 for expert delivery), the tab at 0x99 and "can't be
-    // handed in now" at 0x9E; the window's expert rows at 0x288, 0x98 a row, the item id at 0x84 (as AutoRetainer reads them); the
+    // order at 0x70, and per entry the tab at 0x99 and "can't be handed in now" at 0x9E; the window's expert rows at 0x288, 0x98 a row, the item id at 0x84 (as AutoRetainer reads them); the
     // expert row count is the window's value 6. FFXIVClientStructs main's IsInArmoury (0x9D) is not that: it is set on armoury copies a
     // gear set uses, what "Hide Gear Set Items" hides (0 on a gear set copy in the bags; checked 2026-12-05 on all 206 entries); 0x9A
     // is 1 in the bags, 2 in the armoury. The entry's InventoryType says where the copy is.
-    private const int AgentOrder = 0x70, EntryJob = 0x98, EntryTab = 0x99, EntryNoTurnIn = 0x9E, WindowRows = 0x288, RowSize = 0x98, RowItem = 0x84;
+    private const int AgentOrder = 0x70, EntryTab = 0x99, EntryNoTurnIn = 0x9E, WindowRows = 0x288, RowSize = 0x98, RowItem = 0x84;
 
     /// <summary>The window's values on a mission tab: the row count, then per row the amount asked from 385 and the item id from 425.</summary>
     private const int MissionRowCount = 8, MissionAmounts = 385, MissionItems = 425;
@@ -58,6 +58,20 @@ internal static class GrandCompanyTools
 
     /// <summary>Questions a hand-in can raise (Addon rows): a high-quality item, the seals passing the cap.</summary>
     private const uint HighQualityQuestion = 102434, SealCapQuestion = 4605;
+
+    /// <summary>
+    /// Where the game keeps today's missions: UIState.GCSupply in FFXIVClientStructs (which names the struct but not its fields), whose
+    /// first <see cref="GrandCompanyDelivery.MissionBlockSize"/> bytes are the 11 entries (<see cref="GrandCompanyDelivery.ReadMissions"/>).
+    /// The officer's list and the Timers window both read them from there; they come from the server.
+    /// </summary>
+    private const int MissionsInUiState = 0x10D28;
+
+    /// <summary>The Timers window and its detail (one window with a page per row); the detail button sends (12, page), page 1 = the missions.</summary>
+    private const string TimersWindow = "ContentsInfo", TimersDetail = "ContentsInfoDetail";
+    private const int TimersShowDetail = 12, MissionsPage = 1;
+
+    /// <summary>Per character (content id), when XIV MCP last saw the game fetch the missions: the officer's list or the Timers detail.</summary>
+    private static readonly Dictionary<ulong, DateTime> MissionsFetched = [];
 
     public static IEnumerable<McpTool> Create(Configuration config)
     {
@@ -93,6 +107,133 @@ internal static class GrandCompanyTools
                 finally { Gate.Release(); }
             },
         };
+
+        yield return new McpTool
+        {
+            Name = "get_grand_company_missions",
+            Description = "Lists today's Grand Company supply and provisioning missions and which you can hand in from your bags now.\n" +
+                          "Read-only, from anywhere. Per mission: the job and its level, the item and how many, the star, seals and EXP (doubled " +
+                          "for a high-quality supply item), whether it was delivered today, and whether the bags hold a copy that can go (one " +
+                          "stack with the whole amount, without materia, not a collectable, of an item no gear set uses) or why not. Read from " +
+                          "the game's memory; once per mission day (they reset at 20:00 UTC), or with 'refresh', it first has the game fetch " +
+                          "them by opening the Timers window's mission detail for a moment (not possible in a duty: then it says the list may " +
+                          "be from before the reset). Expert delivery isn't included: only the Personnel Officer's list has it.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "refresh": { "type": "boolean", "description": "Have the game fetch the missions again first (default false)." }
+                  }
+                }
+                """,
+            ReadOnly = true,
+            Handler = (args, ct) => Missions(args.Bool("refresh", false), ct),
+        };
+    }
+
+    /// <summary>Today's missions with what the bags hold for them; the game fetches them first when XIV MCP hasn't seen it do so this mission day.</summary>
+    private static async Task<object?> Missions(bool refresh, CancellationToken ct)
+    {
+        var (gc, character, held) = await Game.RunLoggedIn(() => (PlayerGrandCompany(), Svc.PlayerState.ContentId, MemoryMissions().Count)).ConfigureAwait(false);
+        if (gc is < 1 or > 3) throw new ToolException("The character isn't in a Grand Company.");
+        var dayStart = GrandCompanyDelivery.MissionDayStart(DateTime.UtcNow);
+        string? note = null;
+        var fetched = MissionsFetched.TryGetValue(character, out var at) && at >= dayStart;
+        if (refresh || held == 0 || !fetched)
+        {
+            if (await FetchMissions(ct).ConfigureAwait(false) is { } problem) note = problem;
+            else { MissionsFetched[character] = DateTime.UtcNow; fetched = true; }
+        }
+        return await Game.Run<object?>(() =>
+        {
+            var missions = MemoryMissions();
+            if (missions.Count == 0) throw new ToolException(note ?? "The game holds no Grand Company missions yet; try again with 'refresh'.");
+            var bags = BagStacks(missions.Select(m => m.ItemId).ToHashSet());
+            var gearsets = Gearsets.ItemIds();
+            var jobs = Svc.Data.GetExcelSheet<ClassJob>();
+            return new
+            {
+                missions = missions.Select(m =>
+                {
+                    var (stack, why) = m.Open ? GrandCompanyDelivery.StackFor(m, bags, gearsets) : (null, "delivered today");
+                    var level = jobs.GetRowOrDefault(m.JobId) is { } job ? Svc.PlayerState.GetClassJobLevel(job) : 0;
+                    return new
+                    {
+                        tab = Kinds.First(k => k.Tab == m.Tab).Name,
+                        job = Job(m.JobId),
+                        jobLevel = level,
+                        item = Items.Name(m.ItemId),
+                        itemId = m.ItemId,
+                        quantity = m.Quantity,
+                        star = m.Star ? true : (bool?)null,
+                        seals = m.Seals,
+                        exp = m.Exp,
+                        highQuality = m.Tab == GcTab.Supply ? new { seals = m.Seals * 2, exp = m.Exp * 2L } : null,
+                        delivered = !m.Open,
+                        ready = stack is not null,
+                        stackHighQuality = stack?.HighQuality == true ? true : (bool?)null,
+                        whyNot = stack is null ? (level == 0 && m.Open ? "the job isn't unlocked" : why) : null,
+                    };
+                }).ToList(),
+                seals = new { now = Seals(gc), max = MaxSeals(gc) },
+                resetsAt = dayStart.AddDays(1),
+                fetchedThisMissionDay = fetched,
+                note,
+            };
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>Today's missions as the game holds them. Framework thread.</summary>
+    private static unsafe List<Mission> MemoryMissions() =>
+        GrandCompanyDelivery.ReadMissions(new ReadOnlySpan<byte>((byte*)UIState.Instance() + MissionsInUiState, GrandCompanyDelivery.MissionBlockSize));
+
+    /// <summary>
+    /// Has the game fetch today's missions: opens the Timers window's mission detail and closes again what it opened. Returns why it
+    /// couldn't, or null.
+    /// </summary>
+    private static async Task<string?> FetchMissions(CancellationToken ct)
+    {
+        if (await Game.Run(() => Svc.Condition[ConditionFlag.BoundByDuty] || Svc.Condition[ConditionFlag.BoundByDuty56] || Svc.Condition[ConditionFlag.BoundByDuty95]).ConfigureAwait(false))
+            return "In a duty the game doesn't fetch the missions (the Timers window says so), so the list may be from before the last reset.";
+        var (timersOpen, detailOpen) = await Game.Run(() => (GameWindows.Ready(TimersWindow), GameWindows.Ready(TimersDetail))).ConfigureAwait(false);
+        try
+        {
+            if (!timersOpen)
+            {
+                await Game.Run(() => { ShowTimers(true); return true; }).ConfigureAwait(false);
+                if (!await GameWindows.WaitFor(() => GameWindows.Ready(TimersWindow), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+                    return "The Timers window didn't open, so the missions weren't fetched again; the list may be from before the last reset.";
+            }
+            await Game.Run(ShowMissionsPage).ConfigureAwait(false);
+            if (!await GameWindows.WaitFor(() => GameWindows.Ready(TimersDetail), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+                return "The Timers window's mission detail didn't open, so the missions weren't fetched again; the list may be from before the last reset.";
+            await Task.Delay(1000, ct).ConfigureAwait(false); // the detail shows "Retrieving information..." while the game asks the server
+            return null;
+        }
+        finally
+        {
+            await Game.Run(() => CloseTimers(timersOpen, detailOpen)).ConfigureAwait(false);
+        }
+    }
+
+    private static unsafe bool ShowMissionsPage()
+    {
+        ShopUi.Fire(GameWindows.Addon(TimersWindow), true, TimersShowDetail, MissionsPage);
+        return true;
+    }
+
+    /// <summary>Closes what <see cref="FetchMissions"/> opened. Framework thread.</summary>
+    private static unsafe bool CloseTimers(bool timersWereOpen, bool detailWasOpen)
+    {
+        if (!detailWasOpen && GameWindows.Ready(TimersDetail)) GameWindows.Addon(TimersDetail)->Close(true);
+        if (!timersWereOpen && GameWindows.Ready(TimersWindow)) ShowTimers(false);
+        return true;
+    }
+
+    private static unsafe void ShowTimers(bool show)
+    {
+        var agent = AgentModule.Instance()->GetAgentByInternalId(AgentId.ContentsTimer);
+        if (show) agent->Show(); else agent->Hide();
     }
 
     private static async Task<object?> Deliver(ToolArgs args, CancellationToken ct)
@@ -121,6 +262,7 @@ internal static class GrandCompanyTools
         try
         {
             await OpenList(gc, steps, ct).ConfigureAwait(false);
+            await Game.Run(() => MissionsFetched[Svc.PlayerState.ContentId] = DateTime.UtcNow).ConfigureAwait(false);
             var missions = new List<Mission>();
             var expert = new List<ExpertEntry>();
             foreach (var kind in Kinds.Where(k => kinds.Contains(k.Tab)))
@@ -373,35 +515,20 @@ internal static class GrandCompanyTools
         if (list == null || !list->AtkUnitBase.IsVisible || agent == null) return (null, "The mission list closed.");
         if (list->SelectedTab != (int)tab || agent->SelectedTab != (short)tab) return (null, $"The {Kinds.First(k => k.Tab == tab).Shown} tab isn't shown.");
         var rows = MissionRows(list);
-        var listed = GrandCompanyDelivery.Listed(AgentMissions(agent).Where(m => m.Tab == tab).ToList(), rows);
+        var listed = GrandCompanyDelivery.Listed(MemoryMissions().Where(m => m.Tab == tab && m.Open).ToList(), rows);
         return listed is not null ? (listed, null)
             : (null, $"The {Kinds.First(k => k.Tab == tab).Shown} list doesn't read as XIV MCP expects ({rows.Count} rows), so nothing was handed in.");
     }
 
     /// <summary>The tab's missions its rows don't list, with why. Framework thread.</summary>
-    private static unsafe List<GcLeftOut> Unlisted(GcTab tab, List<Mission> listed)
+    private static List<GcLeftOut> Unlisted(GcTab tab, List<Mission> listed)
     {
-        var agent = Agent();
-        if (agent == null) return [];
         var jobs = Svc.Data.GetExcelSheet<ClassJob>();
-        return AgentMissions(agent).Where(m => m.Tab == tab && !listed.Contains(m))
+        return MemoryMissions().Where(m => m.Tab == tab && !listed.Contains(m))
             .Select(m => new GcLeftOut(tab, m.ItemId, m.JobId,
-                jobs.GetRowOrDefault(m.JobId) is { } job && Svc.PlayerState.GetClassJobLevel(job) > 0 ? "already delivered today" : "the job isn't unlocked"))
+                !m.Open ? "already delivered today"
+                : jobs.GetRowOrDefault(m.JobId) is { } job && Svc.PlayerState.GetClassJobLevel(job) > 0 ? "not listed by the officer" : "the job isn't unlocked"))
             .ToList();
-    }
-
-    /// <summary>The agent's supply and provisioning missions: the entries with a job. Framework thread.</summary>
-    private static unsafe List<Mission> AgentMissions(AgentGrandCompanySupply* agent)
-    {
-        var missions = new List<Mission>();
-        for (var i = 0; i < agent->NumItems; i++)
-        {
-            var item = &agent->ItemArray[i];
-            var job = ((byte*)item)[EntryJob];
-            if (job is < 8 or > 18 || item->ItemId == 0) continue;
-            missions.Add(new Mission(job, item->ItemId, item->NumRequested, item->IsBonusReward, (uint)Math.Max(0, item->SealReward), (uint)Math.Max(0, item->ExpReward)));
-        }
-        return missions;
     }
 
     /// <summary>A mission tab's rows: the item and amount each asks for. Framework thread.</summary>
