@@ -6,12 +6,12 @@ description: Set up Claude, ChatGPT, OpenCode, LM Studio or another AI app in /x
 Open `/xivmcp` → **Connect**. One form sets an app up:
 
 - **App**: the AI app you use.
-- **Runs on**: Windows, or a WSL distro for apps you run in Linux on the same PC (see [Apps in WSL](/docs/user/connect/wsl)).
+- **Runs on**: Windows, or a WSL distro for apps you run in Linux on the same PC (see [Apps in WSL](/docs/user/connect/wsl)). Shown only when there is a choice: without WSL, the setup simply goes to Windows.
 - **Install for**: **One project** (a folder you choose) or **All projects**.
 - **Project folder**: type it, pick it with **Browse...**, or make one with **New folder** (`~/ffxiv` unless you type another).
 - **Skill**: also add the how-to skill (below).
 
-Then click **Set up**. XIV MCP writes its entry into the app's own settings file. Everything else in that file stays as you wrote it, comments included, and the previous file is kept in XIV MCP's settings folder, under `backups\apps`.
+Then click **Set up**. (To make the change yourself instead, open **Prefer to do it yourself?** under the button: it shows the exact entry for the app, place and folder chosen, with the file it goes in. **Copy** fills in your token.) XIV MCP writes its entry into the app's own settings file. Everything else in that file stays as you wrote it, comments included, and the previous file is kept in XIV MCP's settings folder, under `backups\apps`.
 
 ## One project or all projects
 
@@ -21,7 +21,7 @@ Claude Desktop and LM Studio have no projects, so they are set up for the whole 
 
 ## Your setups
 
-Below the form, **Your setups** lists what XIV MCP set up, where, and its state:
+Below the form, **Your setups** lists what XIV MCP set up, where (the project folder or **All projects**, and Windows or the WSL distro when your PC has both), and its state:
 
 | State | Meaning |
 |---|---|
@@ -30,7 +30,7 @@ Below the form, **Your setups** lists what XIV MCP set up, where, and its state:
 | **Needs an update** | The entry holds an old address or access token. Click **Update**. |
 | **Entry missing** | Someone took the entry out of the app's file. **Forget** drops it from the list. |
 | **Changed by hand** | The entry was edited by hand, so XIV MCP leaves it alone. |
-| **Set up by hand** | An app connected that XIV MCP did not set up. It is shown, never changed. |
+| **Set up by hand** | An app connected that XIV MCP did not set up. It is shown, never changed. Apps in WSL that use XIV MCP's bridge also say which folder they run in; for others, where is **Not known**. |
 
 **Remove** takes XIV MCP out again: its entry, the skill unless another setup uses it, and the files and folders XIV MCP created, once they are empty. An entry named `ffxiv` that XIV MCP did not write is never changed or removed.
 
@@ -66,10 +66,6 @@ Most of these apps need a paid plan for regular use: free plans run out quickly 
 />
 
 The AI model itself usually runs in the cloud and only sees what the app sends it: your messages and the tool results. With LM Studio it runs on your PC too.
-
-## Do it yourself
-
-**Do it yourself** shows the exact entry for the app, place and folder chosen in the form, with the file it goes in. **Copy** fills in your token.
 
 ## The server and the access token
 

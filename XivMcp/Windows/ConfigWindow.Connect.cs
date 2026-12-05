@@ -54,8 +54,15 @@ internal sealed partial class ConfigWindow
 
     private float textLeft, textWidth;
 
+    /// <summary>"Prefer to do it yourself?" is open: closed again whenever the tab opens or the form changes.</summary>
+    private bool byHandOpen;
+    private int lastConnectFrame = -10;
+
     private void DrawConnect()
     {
+        var frame = ImGui.GetFrameCount();
+        if (frame - lastConnectFrame > 1) byHandOpen = false; // the tab was not showing last frame
+        lastConnectFrame = frame;
         var config = plugin.Config;
         var server = plugin.Server;
         var endpoint = server.Endpoint;
@@ -73,7 +80,6 @@ internal sealed partial class ConfigWindow
         Heading("Your setups");
         DrawSetups(config, server, endpoint, token);
         Gap(10);
-        DrawByHand(config, endpoint, token);
         DrawServerAndToken(endpoint);
         Gap(6);
         ImGui.TextColored(Muted, "AI apps use your plan's tokens for every request.");
@@ -115,11 +121,12 @@ internal sealed partial class ConfigWindow
         foreach (var key in new[] { "setup", "folder", "gitignore" }) outcomes.TryRemove(key, out _);
     }
 
-    /// <summary>Saves a change to the form, and clears the outcomes that were about what it said before.</summary>
+    /// <summary>Saves a change to the form, and clears what was shown about what it said before.</summary>
     private void FormChanged(Configuration config)
     {
         config.Save();
         ClearOutcomes();
+        byHandOpen = false;
     }
 
     private void DrawForm(Configuration config, string endpoint, string? token)
@@ -146,10 +153,19 @@ internal sealed partial class ConfigWindow
         var choice = hosts.FirstOrDefault(h => h.Id == config.ConnectHost) ?? hosts.FirstOrDefault();
         if (app.Kind is AppKind.ConfigFile)
         {
-            Label("Runs on");
-            if (choice is null) { ImGui.TextColored(Amber, $"{app.Name} does not run where this game runs."); return; }
-            var picked = Segmented("host", hosts.Select(h => h.Label).ToArray(), hosts.IndexOf(choice));
-            if (picked >= 0 && hosts[picked].Id != choice.Id) { choice = hosts[picked]; config.ConnectHost = choice.Id; FormChanged(config); }
+            if (choice is null)
+            {
+                ImGui.SetCursorPosX(textLeft + LabelWidth);
+                ImGui.TextColored(Amber, $"{app.Name} does not run where this game runs.");
+                return;
+            }
+            // Only a choice when there is one: with a single place (no WSL, or a game under Wine) the setup simply goes there.
+            if (hosts.Count > 1)
+            {
+                Label("Runs on");
+                var picked = hosts.Count <= 3 ? Segmented("host", hosts.Select(h => h.Label).ToArray(), hosts.IndexOf(choice)) : HostCombo(hosts, choice);
+                if (picked >= 0 && hosts[picked].Id != choice.Id) { choice = hosts[picked]; config.ConnectHost = choice.Id; FormChanged(config); }
+            }
             if (choice.IsWsl) _ = AppInstaller.Read(choice);
             if (choice.Warning is { } warning) { ImGui.SetCursorPosX(textLeft + LabelWidth); Status(FontAwesomeIcon.ExclamationTriangle, Amber, warning); }
             Gap(2);
@@ -239,6 +255,7 @@ internal sealed partial class ConfigWindow
             ImGui.TextColored(Muted, "Through the bridge, with Node.js on Windows.");
         }
         DrawOutcome("setup", indent: true);
+        DrawByHandToggle(config, endpoint, token, choice);
         if (outcomes.TryGetValue("setup", out var done) && done.Ok && done.Setup is { } made)
         {
             if (done.Note is { } note) { ImGui.SetCursorPosX(textLeft + LabelWidth); Hint(note); }
@@ -333,6 +350,18 @@ internal sealed partial class ConfigWindow
         Gap(2);
     }
 
+    /// <summary>Where the app runs, as a dropdown when there are more places than fit side by side; returns the index picked, or -1.</summary>
+    private static int HostCombo(List<HostChoice> hosts, HostChoice choice)
+    {
+        var picked = -1;
+        ImGui.SetNextItemWidth(Math.Min(280 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        using var combo = ImRaii.Combo("##host", choice.Label);
+        if (!combo) return -1;
+        for (var i = 0; i < hosts.Count; i++)
+            if (ImGui.Selectable($"{hosts[i].Label}##{hosts[i].Id}", hosts[i] == choice)) picked = i;
+        return picked;
+    }
+
     /// <summary>Buttons side by side, the chosen one in the accent colour; returns the index clicked, or -1.</summary>
     private static int Segmented(string id, string[] labels, int selected)
     {
@@ -396,6 +425,8 @@ internal sealed partial class ConfigWindow
         Steps(ClientInstaller.IsBionic
             ? ["Load a model that supports tool use and ask about your character. No restart needed."]
             : ["In LM Studio, check that ffxiv is listed under Integrations → MCP.", "Load a model that supports tool use and ask about your character."]);
+        DrawByHandToggle(plugin.Config, endpoint, token, null);
+        Gap(4);
         Hint("Local models cost nothing per request but take a lot of graphics memory, shared with the game. Two that handle XIV MCP's tools " +
              "well: GPT-OSS 20B (16 GB graphics card) and Qwen3.6 35B A3B (more memory, faster).");
     }
@@ -419,26 +450,38 @@ internal sealed partial class ConfigWindow
     {
         var clients = server.Clients();
         var rows = config.Setups.Concat(discovered).ToList();
-        var anyRow = rows.Count > 0 || claudeDesktopSetUp || lmStudioSetUp;
-        var liveOnly = clients.Select(c => (Client: c, App: AppOfClient(c.Name)))
-            .Where(x => x.App is null || (!rows.Any(r => r.App == x.App) && !(x.App == "claude-desktop" && claudeDesktopSetUp) && !(x.App == "lmstudio" && lmStudioSetUp)))
-            .ToList();
-        if (!anyRow && liveOnly.Count == 0)
+        var localHost = AppInstaller.Hosts[0].Id;
+        var several = AppInstaller.Hosts.Count > 1;
+
+        // Each live session goes to the setup it belongs to (by app, place and folder); the others are apps set up elsewhere.
+        var live = new Dictionary<AppSetupRecord, McpServer.ClientInfo>(ReferenceEqualityComparer.Instance);
+        var elsewhere = new List<(McpServer.ClientInfo Client, string? App)>();
+        McpServer.ClientInfo? claudeDesktopLive = null, lmStudioLive = null;
+        foreach (var client in clients.OrderBy(c => c.LastSeenUtc))
+        {
+            var appId = AppOfClient(client.Name);
+            if (appId == "claude-desktop" && claudeDesktopSetUp) { claudeDesktopLive = client; continue; }
+            if (appId == "lmstudio" && lmStudioSetUp) { lmStudioLive = client; continue; }
+            var owners = appId is null ? [] : ClientPlace.SetupsOf(appId, client.Place, rows, localHost);
+            if (owners.Count == 0) elsewhere.Add((client, appId));
+            foreach (var owner in owners) live[owner] = client; // ordered by time: the latest wins
+        }
+        // One row per app and place for the apps set up elsewhere (an app reconnecting shows up once).
+        elsewhere = elsewhere.GroupBy(e => (e.App ?? e.Client.Name, e.Client.Place)).Select(g => g.OrderByDescending(e => e.Client.LastSeenUtc).First()).ToList();
+
+        if (rows.Count == 0 && !claudeDesktopSetUp && !lmStudioSetUp && elsewhere.Count == 0)
         {
             Hint(server.IsRunning ? "Nothing set up yet. Once an app is set up, it shows here." : "The server is switched off (top right), so no app can connect.");
             return;
         }
-        using var table = ImRaii.Table("##setups", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.PadOuterX,
+        using var table = ImRaii.Table("##setups", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.PadOuterX,
             new Vector2(Math.Min(ImGui.GetContentRegionAvail().X, 900 * Ui.Scale), 0));
         if (!table) return;
-        ImGui.TableSetupColumn("App", ImGuiTableColumnFlags.WidthStretch, 1.3f);
-        ImGui.TableSetupColumn("Runs on", ImGuiTableColumnFlags.WidthStretch, 1.0f);
-        ImGui.TableSetupColumn("Installed for", ImGuiTableColumnFlags.WidthStretch, 1.6f);
-        ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthStretch, 1.6f);
+        ImGui.TableSetupColumn("App", ImGuiTableColumnFlags.WidthStretch, 1.2f);
+        ImGui.TableSetupColumn("Where", ImGuiTableColumnFlags.WidthStretch, 2.2f);
+        ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthStretch, 1.4f);
         ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 140 * Ui.Scale);
         ImGui.TableHeadersRow();
-
-        McpServer.ClientInfo? Live(string appId) => clients.Where(c => AppOfClient(c.Name) == appId).OrderByDescending(c => c.LastSeenUtc).FirstOrDefault();
 
         for (var i = 0; i < rows.Count; i++)
         {
@@ -449,18 +492,13 @@ internal sealed partial class ConfigWindow
             ImGui.TableNextColumn();
             AppCell(setup.App);
             ImGui.TableNextColumn();
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted(choice?.Label ?? setup.Host);
-            ImGui.TableNextColumn();
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted(setup.Global ? "All projects" : choice?.Host?.Display(setup.Folder!) ?? setup.Folder);
-            if (ImGui.IsItemHovered()) Tooltip(choice?.Host?.Display(setup.ConfigFile) ?? setup.ConfigFile);
+            WhereCell(setup.Global ? "All projects" : choice?.Host?.Display(setup.Folder!) ?? setup.Folder!, choice, several,
+                choice?.Host?.Display(setup.ConfigFile) ?? setup.ConfigFile);
             ImGui.TableNextColumn();
             var state = states.TryGetValue(setup, out var st) ? st : (EntryState?)null;
-            if (Live(setup.App) is { } live && state is EntryState.Current or null) Dot(Green, $"Live · {Ago(live.LastSeenUtc)}");
+            if (live.TryGetValue(setup, out var client) && state is EntryState.Current or null) Dot(Green, $"Live · {Ago(client.LastSeenUtc)}");
             else Dot(state switch
             {
-                EntryState.Current => Muted,
                 EntryState.Outdated or EntryState.None => Amber,
                 _ => Muted,
             }, state switch
@@ -506,19 +544,20 @@ internal sealed partial class ConfigWindow
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
                 ImGui.TableNextColumn();
-                ImGui.TableNextColumn();
                 using (ImRaii.PushColor(ImGuiCol.Text, Red)) ImGui.TextWrapped(o.Message);
             }
         }
 
+        var windows = AppInstaller.HostById(AppHost.WindowsId);
         if (claudeDesktopSetUp)
         {
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
             AppCell("claude-desktop");
-            Cells("Windows", "All chats");
             ImGui.TableNextColumn();
-            if (Live("claude-desktop") is { } live) Dot(Green, $"Live · {Ago(live.LastSeenUtc)}"); else Dot(Muted, "Set up");
+            WhereCell("All chats", windows, several, null);
+            ImGui.TableNextColumn();
+            if (claudeDesktopLive is { } c) Dot(Green, $"Live · {Ago(c.LastSeenUtc)}"); else Dot(Muted, "Set up");
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
             ImGui.TextColored(Muted, "Remove in the app");
@@ -529,9 +568,10 @@ internal sealed partial class ConfigWindow
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
             AppCell("lmstudio");
-            Cells("Windows", "All chats");
             ImGui.TableNextColumn();
-            if (Live("lmstudio") is { } live) Dot(Green, $"Live · {Ago(live.LastSeenUtc)}"); else Dot(Muted, "Set up");
+            WhereCell("All chats", windows, several, ClientInstaller.LmStudioTargetPath);
+            ImGui.TableNextColumn();
+            if (lmStudioLive is { } c) Dot(Green, $"Live · {Ago(c.LastSeenUtc)}"); else Dot(Muted, "Set up");
             ImGui.TableNextColumn();
             if (ImGui.SmallButton("Remove##lmstudio") | Controls.Consume("connect:lmstudio:remove"))
             {
@@ -539,18 +579,52 @@ internal sealed partial class ConfigWindow
                 connectRefresh = DateTime.MinValue;
             }
         }
-        // Apps talking to the server that XIV MCP did not set up (by hand, or another PC's setup): shown, never removed from here.
-        foreach (var (client, appId) in liveOnly)
+        // Apps talking to the server that XIV MCP did not set up: shown with what their session tells, never changed from here.
+        foreach (var (client, appId) in elsewhere)
         {
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
             if (appId is not null) AppCell(appId);
             else { ImGui.AlignTextToFramePadding(); ImGui.TextUnformatted(client.Name); }
-            Cells("", "Set up by hand");
+            ImGui.TableNextColumn();
+            var place = client.Place;
+            var host = AppInstaller.HostById(place?.Host ?? localHost);
+            var folder = place?.Folder is { } f ? host?.Host?.Display(f) ?? f : null;
+            ImGui.BeginGroup();
+            ImGui.AlignTextToFramePadding();
+            if (folder is not null) WhereText(folder, host, several);
+            else if (several && place is not null) WhereText(host?.Label ?? place.Host, null, false);
+            else ImGui.TextColored(Muted, "Not known");
+            ImGui.EndGroup();
+            if (ImGui.IsItemHovered())
+                Tooltip(folder is null
+                    ? "This app's connection does not say where it runs. Apps in WSL say so through XIV MCP's bridge."
+                    : "Where this app's connection says it runs.");
             ImGui.TableNextColumn();
             Dot(Green, $"Live · {Ago(client.LastSeenUtc)}");
             ImGui.TableNextColumn();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(Muted, "Set up by hand");
+            if (ImGui.IsItemHovered()) Tooltip("XIV MCP did not set this app up, so it is never changed from here.");
         }
+    }
+
+    /// <summary>A setup's place: the folder (or "All projects"), then where the app runs when this PC has more than one place.</summary>
+    private static void WhereCell(string what, HostChoice? choice, bool several, string? file)
+    {
+        ImGui.BeginGroup();
+        ImGui.AlignTextToFramePadding();
+        WhereText(what, choice, several);
+        ImGui.EndGroup();
+        if (file is not null && ImGui.IsItemHovered()) Tooltip(file);
+    }
+
+    private static void WhereText(string what, HostChoice? choice, bool several)
+    {
+        if (!several || choice is null) { ImGui.TextUnformatted(what); return; }
+        ImGui.TextUnformatted(what);
+        ImGui.SameLine(0, ImGui.CalcTextSize(" ").X);
+        ImGui.TextColored(Muted, $"· {(choice.IsWsl ? $"WSL ({choice.Id[AppHost.WslPrefix.Length..]})" : choice.Label)}");
     }
 
     private static void AppCell(string appId)
@@ -559,16 +633,6 @@ internal sealed partial class ConfigWindow
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted(AppSetups.Apps.FirstOrDefault(a => a.Id == appId)?.Name ?? appId);
-    }
-
-    private static void Cells(string runsOn, string installedFor)
-    {
-        ImGui.TableNextColumn();
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted(runsOn);
-        ImGui.TableNextColumn();
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(Muted, installedFor);
     }
 
     private static void Dot(Vector4 color, string text)
@@ -581,29 +645,43 @@ internal sealed partial class ConfigWindow
 
     // ---------------------------------------------------------------- by hand
 
-    private void DrawByHand(Configuration config, string endpoint, string? token)
+    /// <summary>"Prefer to do it yourself?": a small toggle under the Set up button, closed until clicked.</summary>
+    private void DrawByHandToggle(Configuration config, string endpoint, string? token, HostChoice? choice)
     {
-        if (Controls.Consume("connect:by-hand")) ImGui.SetNextItemOpen(true);
-        if (!ImGui.CollapsingHeader($"{FontAwesomeIcon.Terminal.ToIconString()}  Do it yourself (commands and config)")) return;
-        using var indent = ImRaii.PushIndent(ImGui.GetFrameHeight(), false);
+        Gap(4);
+        // Lined up with the form's controls, whether or not the caller is indented already (LM Studio's panel is).
+        using var indent = ImRaii.PushIndent(Math.Max(0, textLeft + LabelWidth - ImGui.GetCursorPosX()), false);
+        using (ImRaii.PushColor(ImGuiCol.Text, Muted))
+        using (Ui.IconFont())
+            ImGui.TextUnformatted((byHandOpen ? FontAwesomeIcon.CaretDown : FontAwesomeIcon.CaretRight).ToIconString());
+        ImGui.SameLine();
+        using (ImRaii.PushColor(ImGuiCol.Text, Muted))
+            if (ImGui.Selectable("Prefer to do it yourself?##by-hand", false, ImGuiSelectableFlags.None, ImGui.CalcTextSize("Prefer to do it yourself?")) |
+                Controls.Consume("connect:by-hand"))
+                byHandOpen = !byHandOpen;
+        if (!byHandOpen) return;
+        Gap(4);
+        DrawByHand(config, endpoint, token, choice);
+    }
+
+    /// <summary>The entry for the app, place and folder in the form, with the file it goes in; LM Studio: the address to paste.</summary>
+    private void DrawByHand(Configuration config, string endpoint, string? token, HostChoice? choice)
+    {
         var app = AppSetups.Apps.FirstOrDefault(a => a.Id == config.ConnectClient) ?? AppSetups.App("claude");
-        switch (app.Kind)
+        if (app.Kind == AppKind.LmStudio)
         {
-            case AppKind.ClaudeDesktop:
-                Hint("Save the extension with Show file above, then install it in Claude Desktop under Settings → Extensions → Install Extension.");
-                return;
-            case AppKind.LmStudio:
-                Hint("In LM Studio, add an MCP server with this address and, under authorization, a bearer token:");
-                CommandBox("lmstudio", endpoint, endpoint, "Copy address");
-                return;
-            case AppKind.Other:
-                Hint("The JSON is above, under Other app.");
-                return;
+            Hint("In LM Studio, add an MCP server with this address and, under authorization, a bearer token (under Server & access token, below):");
+            CommandBox("lmstudio", endpoint, endpoint, "Copy address");
+            return;
         }
-        var choice = AppInstaller.Hosts.FirstOrDefault(h => h.Id == config.ConnectHost) ?? AppInstaller.Hosts[0];
-        if (choice.Host is not { } host || AppInstaller.EntryFor(choice, endpoint, token, out _) is not { } entry)
+        if (choice?.Host is not { } host)
         {
-            Hint("Pick where the app runs above first.");
+            Hint(choice?.Problem ?? $"Looking into {choice?.Label}...");
+            return;
+        }
+        if (AppInstaller.EntryFor(choice, endpoint, token, out var problem) is not { } entry)
+        {
+            Hint(problem ?? "");
             return;
         }
         var scope = app.Project && (!config.ConnectGlobal || !app.Global) ? AppScope.Project : AppScope.Global;

@@ -10,6 +10,7 @@ Terminal apps such as Claude Code, OpenCode, the Codex CLI, GitHub Copilot CLI a
 - **It looks into the distro when you pick it.** It reads your user's home folder and the drive mounts (`/etc/wsl.conf`), which starts the distro if it is stopped. Until you pick it, nothing in WSL is touched.
 - **It writes the files through Windows' view of the distro** (`\\wsl.localhost\<distro>\...`), in the same places as on any Linux: `~/ffxiv/.mcp.json`, `~/.claude.json`, `~/.config/opencode/` and so on.
 - **The entry starts a bridge.** In WSL's usual network mode, apps in WSL cannot reach `localhost` on Windows, where the game's server listens. So the entry starts XIV MCP's bridge on Windows, through WSL's interop, and the bridge passes everything on to the game.
+- **The bridge says where the app runs.** It tells the server the distro and the folder the app started it in, so **Your setups** shows the app in the right row, also when you set it up by hand. Nothing else uses this.
 
 ## Node.js on Windows
 
