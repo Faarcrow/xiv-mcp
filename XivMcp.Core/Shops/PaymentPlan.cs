@@ -7,8 +7,8 @@ namespace XivMcp.Shops;
 /// <summary>What one trade costs of one thing (an item or a currency), and how much of it the player holds.</summary>
 public readonly record struct PaymentCost(uint ItemId, uint Amount, long Held);
 
-/// <summary>The kind of shop a way to pay goes through: a gil shop, an exchange (SpecialShop) or a Grand Company seal exchange.</summary>
-public enum ShopKind : byte { Gil, Exchange, GrandCompany }
+/// <summary>The kind of shop a way to pay goes through: a gil shop, an exchange (SpecialShop), a Grand Company seal exchange or a free company credit exchange.</summary>
+public enum ShopKind : byte { Gil, Exchange, GrandCompany, CompanyCredits }
 
 /// <summary>
 /// One way to buy an item: what a trade costs and gives, the shops (row ids) that offer it this way (several when they ask the same),
@@ -18,6 +18,9 @@ public sealed record PaymentOption(string Shop, IReadOnlyList<uint> ShopIds, uin
                                    IReadOnlyList<uint> Npcs, string? Locked = null, ShopKind Kind = ShopKind.Exchange)
 {
     public const uint Gil = 1;
+
+    /// <summary>The free company's credits, which are no item: an id no item row has stands for them in costs.</summary>
+    public const uint CompanyCredits = 0xFCC00000;
 
     /// <summary>The cost item ids, which tell two ways of paying apart.</summary>
     public IReadOnlyList<uint> CostIds => Costs.Select(c => c.ItemId).ToList();

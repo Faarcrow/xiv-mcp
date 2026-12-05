@@ -125,8 +125,6 @@ public static class ToolSummaries
         ["get_sales"] = "Lists the sales your retainers made while XIV MCP was running.",
         ["list_approvals"] = "Lists the spending approvals you have given.",
         ["buy_item"] = "Buys items from vendors, a whole list at once. Anything but small gil buys asks you first, once.",
-        ["buy_ceruleum_tanks"] = "Buys Ceruleum Tanks with company credits from the workshop's mammet. Asks you first.",
-        ["buy_with_company_credits"] = "Buys anything the workshop mammet's credit exchange sells, with company credits.",
         ["request_spending_approval"] = "Asks you to allow spending up to an amount of one currency, so later purchases need no more asking.",
         ["revoke_approval"] = "Withdraws a spending approval you have given.",
         ["sell_item"] = "Lists an item through a retainer, just below the cheapest offer. Prices far too low are refused.",

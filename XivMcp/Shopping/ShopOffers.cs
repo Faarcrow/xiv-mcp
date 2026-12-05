@@ -10,15 +10,18 @@ using XivMcp.Util;
 namespace XivMcp.Shopping;
 
 /// <summary>
-/// Every way to buy an item, from the shop catalog: gil shops, exchanges (paid with currencies or items) and the player's own Grand
-/// Company seal exchange, with what one trade costs, what the player holds, the NPCs that open the shop and why a way can't be used
-/// yet (a quest, achievement or rank). Shops no NPC opens (retired ones, Island Sanctuary's) are left out. A shop's festival is not
+/// Every way to buy an item, from the shop catalog: gil shops, exchanges (paid with currencies or items), the player's own Grand
+/// Company seal exchange and the free company credit exchanges, with what one trade costs, what the player holds, the NPCs that open
+/// the shop and why a way can't be used yet (a quest, achievement, rank or company right). Shops no NPC opens (retired ones, Island
+/// Sanctuary's) are left out. A shop's festival is not
 /// a lock: the Itinerant Moogle's "Newest" exchange (festival 88 in the data) sold Astronomy II on 2026-12-03 with festivals 257, 147,
 /// 256 and 120 active. Framework thread, logged in.
 /// </summary>
 internal static class ShopOffers
 {
-    public static List<PaymentOption> For(uint itemId, ItemUseData.Data data)
+    /// <param name="company">The character's free company (<see cref="CompanyStatus.Read"/>; null: none), for items a credit exchange sells.</param>
+    /// <param name="needCredits">Credits that could not be read lock the credit exchanges (buy_item; find_vendors only reports).</param>
+    public static List<PaymentOption> For(uint itemId, ItemUseData.Data data, CompanyStanding? company = null, bool needCredits = false)
     {
         var options = new List<PaymentOption>();
         var catalog = data.Catalog;
@@ -76,6 +79,18 @@ internal static class ShopOffers
                                               catalog.NpcsOf(exchange), rank < sale.Rank ? $"needs Grand Company rank {sale.Rank}, you have {rank}" : null,
                                               ShopKind.GrandCompany));
         }
+
+        var creditShops = Svc.Data.GetExcelSheet<FccShop>();
+        foreach (var sale in catalog.CreditSales(itemId))
+        {
+            var npcs = catalog.NpcsOf(sale.Shop).ToList();
+            if (npcs.Count == 0) continue;
+            var inHouse = npcs.Contains(CreditShop.WorkshopMammet);
+            var locked = CompanyStanding.Lock(company, sale.CompanyRank, inHouse, inHouse ? Navigation.HasFcHouse : null, needCredits);
+            options.Add(new PaymentOption(creditShops.GetRowOrDefault(sale.Shop)?.Name.ExtractText().Trim() is { Length: > 0 } n ? n : "Company Credit Exchange", [sale.Shop], 1,
+                                          [new PaymentCost(PaymentOption.CompanyCredits, Math.Max(1u, sale.Credits), company?.Credits ?? 0)], npcs, locked,
+                                          ShopKind.CompanyCredits));
+        }
         return PaymentPlan.Group(options);
     }
 
@@ -91,9 +106,13 @@ internal static class ShopOffers
         return ids.Select(id => new ReserveChoice(id, Items.Name(id), Held(id, false, 0))).ToList();
     }
 
-    /// <summary>How much of a cost the player holds: gil, a currency, or the item in the bags and armoury chest.</summary>
+    /// <summary>
+    /// How much of a cost the player holds: gil, a currency, the item in the bags and armoury chest, or the company's credits (read from
+    /// an open credit exchange; 0 while none is open).
+    /// </summary>
     public static unsafe long Held(uint id, bool hq, ushort minCollectability)
     {
+        if (id == PaymentOption.CompanyCredits) return CreditShopWindow.Credits() ?? 0;
         var im = InventoryManager.Instance();
         if (im == null) return 0;
         if (id == PaymentOption.Gil) return im->GetGil();

@@ -81,6 +81,11 @@ internal static partial class ShopTools
         var reserves = await Game.Run(() => new Dictionary<uint, long>(config.ShopReserves)).ConfigureAwait(false);
         long Keep(uint id) => reserves.GetValueOrDefault(id);
 
+        // Items a credit exchange sells need the company's credits and the character's rights in it, from the Free Company window.
+        var company = await Game.RunLoggedIn(() => wanted.Any(w => SoldForCredits(w.Query, data))).ConfigureAwait(false)
+            ? await CompanyStatus.Read(open: true, ct).ConfigureAwait(false)
+            : null;
+
         // 1. Every line: the item, how many are still needed, the ways to buy it and how to pay.
         var (lines, approval) = await Game.RunLoggedIn(() =>
         {
@@ -90,7 +95,7 @@ internal static partial class ShopTools
                 approval = Approvals.Get(approvalId, 0, owner, anyItem: true);
                 steps.Add($"Using standing approval {approval.Id} ({approval.Remaining:N0} {Items.Name(approval.CurrencyId)} left).");
             }
-            return (wanted.Select((w, i) => Prepare(i, w, payWithAll, data)).ToList(), approval);
+            return (wanted.Select((w, i) => Prepare(i, w, payWithAll, data, company)).ToList(), approval);
         }).ConfigureAwait(false);
 
         // Vendors MappingTheRealm finds no way to (a zone not unlocked, an aetheryte not attuned) are left out before asking.
@@ -281,7 +286,7 @@ internal static partial class ShopTools
     /// to buy it, and what to pay with if said (pay_with, or a standing approval's currency when it covers the item). How to pay is
     /// decided after the ways are checked for reachability (<see cref="PaymentPlan.Decide"/>).
     /// </summary>
-    private static Line Prepare(int index, Wanted w, string? payWithAll, ItemUseData.Data data)
+    private static Line Prepare(int index, Wanted w, string? payWithAll, ItemUseData.Data data, CompanyStanding? company)
     {
         var line = new Line(index, w.Query);
         Item item;
@@ -303,10 +308,17 @@ internal static partial class ShopTools
             line.Satisfied = true;
             return line;
         }
-        line.Options = ShopOffers.For(item.RowId, data);
+        line.Options = ShopOffers.For(item.RowId, data, company, needCredits: true);
         if (line.Options.Count == 0) return line;
         line.PayWith = (w.PayWith ?? payWithAll) is { } p ? Items.ResolveAnyLanguage(p).RowId : (uint?)null;
         return line;
+    }
+
+    /// <summary>Whether a free company credit exchange sells the item (an unknown item: no). Framework thread.</summary>
+    private static bool SoldForCredits(string query, ItemUseData.Data data)
+    {
+        try { return data.Catalog.CreditSales(Items.Resolve(query).RowId).Count > 0; }
+        catch (ToolException) { return false; }
     }
 
     /// <summary>Leaves out the lines that would spend past what the player holds less their reserves (in list order).</summary>

@@ -55,8 +55,6 @@ public static class BuiltInCapabilities
         ["dye_item"] = [GameUi, MoveItems, SpendCurrency],
         ["desynthesize_items"] = [GameUi, DiscardItems],
         ["buy_item"] = [GameUi, MoveCharacter, SpendGil, SpendCurrency],
-        ["buy_ceruleum_tanks"] = [GameUi, MoveCharacter, SpendCurrency],
-        ["buy_with_company_credits"] = [GameUi, MoveCharacter, SpendCurrency],
         ["buy_from_market_board"] = [GameUi, MoveCharacter, SpendGil],
         ["refresh_market_prices"] = [GameUi, MoveCharacter, SpendGil],
         ["sell_item"] = [GameUi, TradeItems],

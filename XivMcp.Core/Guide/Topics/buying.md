@@ -23,14 +23,12 @@ More than 6 items or more than one stop is refused as a direct call: put it in `
 - Wrong vendor or shop: pass 'npc' (an id from `find_vendors`), or 'menu_option' if the menu entry isn't found.
 - Sold by no NPC in the game data: the player is asked to open a shop that sells it.
 - Seal exchange: only the player's own Grand Company, Ventures included.
+- Company credits (Ceruleum Tanks, the OIC Quartermasters' items): `buy_item` reads the credits and the character's FC rights from
+  the Free Company window first; the workshop mammet is reached through the FC house. Credits are always asked in game.
 
 ## Standing approvals
 For a job that buys repeatedly, `request_spending_approval` asks once in game. If it's still waiting after 20 seconds, check
 `list_approvals` later. Pass its id as 'approval' to `buy_item` (or, for gil, `buy_from_market_board`). `revoke_approval`
 ends one.
-
-## Company credits
-In the FC workshop (`navigate_to` workshop): `buy_ceruleum_tanks` or `buy_with_company_credits`. The player approves in game;
-the character needs the FC's permission to spend credits.
 
 Needs 'Market & purchases' changes; travel needs MappingTheRealm and 'Game & navigation'.

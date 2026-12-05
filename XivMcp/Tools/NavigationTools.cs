@@ -450,6 +450,15 @@ internal static partial class NavigationTools
         }
     }
 
+    /// <summary>To an NPC in the free company's workshop (the credit exchange's mammet): into the workshop, then a walk.</summary>
+    internal static async Task GoToWorkshopNpc(uint npc, string name, List<string> steps, CancellationToken ct)
+    {
+        if (await WalkTo(name, o => o.BaseId == npc, steps, ct).ConfigureAwait(false) is not null) return;
+        await TravelTo("workshop", steps, ct).ConfigureAwait(false);
+        if (await WalkToWhenLoaded(name, o => o.BaseId == npc, steps, ct).ConfigureAwait(false) is null)
+            throw new ToolException($"Arrived at the workshop, but {name} is not there.");
+    }
+
     /// <summary>
     /// Travel to "lifestream" (Lifestream's property priority), "inn", "fc", "home", "apartment" or "workshop": with Lifestream, or by
     /// asking the player to go there and waiting.

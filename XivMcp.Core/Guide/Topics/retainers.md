@@ -29,7 +29,7 @@ every cache.
 `get_submersibles` is a snapshot; return times stay right. In the workshop (`navigate_to` workshop), `deploy_submersible`
 without a name resends every returned one on its last route, collecting loot and repairing parts under 20% first. For a new
 route, `collect_submersible` first (rank and sectors change), then deploy with the points. `repair_submersible` uses Magitek
-Repair Materials; `recall_submersible` ends a voyage without loot or refund. Fuel: `buy_ceruleum_tanks`.
+Repair Materials; `recall_submersible` ends a voyage without loot or refund. Fuel: `buy_item` Ceruleum Tank (company credits).
 
 ## FC chest
 `get_fc_chest` shows the last snapshot anywhere. At the chest (`navigate_to` company_chest, `interact_with_object` "Company

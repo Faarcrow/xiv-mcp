@@ -71,9 +71,10 @@ internal static partial class ShopTools
         {
             Name = "find_vendors",
             Description = "Finds which NPC vendors sell an item and for what: gil shops, tomestone, scrip, seal and item exchanges.\n" +
-                          "From the game data, your Grand Company's seal exchange included. Each way gives the cost of one trade, how much you " +
-                          "hold, the NPCs (zone where the game data places them; cannotReach when MappingTheRealm finds no way there) and why it " +
-                          "can't be used yet (a quest, achievement or rank). Needs a logged-in character.",
+                          "From the game data, your Grand Company's seal exchange and the FC credit exchanges included. Each way gives the cost " +
+                          "of one trade, how much you hold (FC credits only while the Free Company window is open), the NPCs (zone where the " +
+                          "game data places them; cannotReach when MappingTheRealm finds no way there) and why it can't be used yet (a quest, " +
+                          "achievement, rank or FC right). Needs a logged-in character.",
             InputSchema = """
                 { "type": "object", "properties": { "item": { "type": "string", "description": "Item name or id." } }, "required": ["item"] }
                 """,
@@ -81,7 +82,8 @@ internal static partial class ShopTools
             {
                 var item = await Game.Run(() => Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."))).ConfigureAwait(false);
                 var data = await ItemUseData.Get(ct).ConfigureAwait(false);
-                var options = await Game.RunLoggedIn(() => ShopOffers.For(item.RowId, data)).ConfigureAwait(false);
+                var company = data.Catalog.CreditSales(item.RowId).Count > 0 ? await CompanyStatus.Read(open: false, ct).ConfigureAwait(false) : null;
+                var options = await Game.RunLoggedIn(() => ShopOffers.For(item.RowId, data, company)).ConfigureAwait(false);
                 var reach = await ShopVisit.Reach(options.SelectMany(o => o.Npcs.Take(6)), ct).ConfigureAwait(false);
                 return await Game.Run(() => (object?)new
                 {
@@ -89,8 +91,13 @@ internal static partial class ShopTools
                     ways = options.Select(o => new
                     {
                         shop = o.Shop,
-                        kind = o.Kind switch { ShopKind.Gil => "gil shop", ShopKind.GrandCompany => "seal exchange", _ => "exchange" },
-                        cost = o.Costs.Select(c => new { id = c.ItemId, name = Items.Name(c.ItemId), amount = c.Amount, youHave = c.Held }).ToList(),
+                        kind = o.Kind switch { ShopKind.Gil => "gil shop", ShopKind.GrandCompany => "seal exchange", ShopKind.CompanyCredits => "credit exchange", _ => "exchange" },
+                        cost = o.Costs.Select(c => new
+                        {
+                            id = c.ItemId == PaymentOption.CompanyCredits ? (uint?)null : c.ItemId, name = Items.Name(c.ItemId), amount = c.Amount,
+                            // The company's credits show only in the Free Company window, which find_vendors doesn't open.
+                            youHave = c.ItemId == PaymentOption.CompanyCredits && company?.Credits is null ? (long?)null : c.Held,
+                        }).ToList(),
                         perTrade = o.Units > 1 ? o.Units : (uint?)null,
                         locked = o.Locked,
                         npcs = o.Npcs.Take(6).Select(n => new
@@ -110,20 +117,20 @@ internal static partial class ShopTools
         yield return new McpTool
         {
             Name = "buy_item",
-            Description = "Buys a shopping list from NPC vendors and exchanges (gil, tomestones, scrips, seals), travelling to them.\n" +
-                          "From the game data it finds every way to buy each item with what you hold (gil shops first; your Grand Company's " +
-                          "seal exchange) and the fewest stops for the list. Before travelling it asks the player once in game: each item's " +
-                          "cost, and how to pay where there are several ways (pay_with narrows it; a standing approval's currency decides). " +
-                          "Gil-only lists ask only above the gil limit, or when the player set buy_item to Ask. Left out, saying why: items " +
-                          "already learned, locked (quest, achievement, rank; a zone not unlocked or aetheryte not attuned), unaffordable, or " +
-                          "that would spend below what the player keeps in /xivmcp. Nearest stop first, it travels with MappingTheRealm (needs " +
-                          "'Game & navigation'), opens each shop through the NPC's menus and buys in batches of up to 99 (gear one at a time). " +
-                          "A refused item is reported and the rest goes on; full bags stop the list. Any item not bought in full (left out, " +
-                          "refused, short) fails the call at the end, saying what was and wasn't bought; held ('own') or learned items are " +
-                          "fine, and with up_to so are items the currency didn't reach. A direct call with more than 6 items or more than one " +
-                          "stop is refused before asking: it runs as a job step. An item no shop in the game data sells: the player is asked " +
-                          "to open a shop that sells it. 'workarounds' says where XIV MCP made up for MappingTheRealm. Requires 'Market & " +
-                          "purchases' in /xivmcp.",
+            Description = "Buys a shopping list from NPC vendors and exchanges (gil, tomestones, scrips, seals, FC credits), travelling to them.\n" +
+                          "It finds every way to buy each item with what you hold (gil shops first; your Grand Company's seal exchange; FC " +
+                          "credit exchanges, reading credits and rights from the Free Company window) and the fewest stops for the list. " +
+                          "Before travelling it asks the player once in game: each item's cost, and how to pay where there are several ways " +
+                          "(pay_with narrows it; a standing approval's currency decides). Gil-only lists ask only above the gil limit, or when " +
+                          "the player set buy_item to Ask. Left out, saying why: learned, locked (quest, achievement, rank, FC right, zone or " +
+                          "aetheryte not reached), unaffordable, or below what the player keeps in /xivmcp. Nearest stop first, it travels " +
+                          "with MappingTheRealm (needs 'Game & navigation'; the FC workshop with Lifestream), opens each shop through the " +
+                          "NPC's menus and buys in batches of up to 99 (gear one at a time). A refused item is reported and the rest goes on; " +
+                          "full bags stop the list. Any item not bought in full fails the call at the end, saying what was bought; held " +
+                          "('own') or learned items are fine, and with up_to so are items the currency didn't reach. A direct call with " +
+                          "more than 6 items or more than one stop is refused before asking: it runs as a job step. An item no NPC sells: " +
+                          "the player is asked to open a shop selling it. 'workarounds': where XIV MCP made up for MappingTheRealm. " +
+                          "Requires 'Market & purchases' in /xivmcp.",
             InputSchema = BuySchema,
             ReadOnly = false,
             AsksInCall = true,

@@ -71,14 +71,19 @@ internal static class ShopVisit
     /// <summary>At most this many zones are asked about per purchase (Grade 8 Dark Matter alone sells in dozens).</summary>
     private const int ReachZones = 40;
 
-    /// <summary>Travels into reach of the NPC: MappingTheRealm finds it by id; without it, a spot the game data has is shown the way.</summary>
+    /// <summary>
+    /// Travels into reach of the NPC: MappingTheRealm finds it by id; without it, a spot the game data has is shown the way. The
+    /// workshop's mammet is reached through the free company's house instead.
+    /// </summary>
     public static async Task GoTo(uint npc, bool navigation, List<string> steps, CancellationToken ct)
     {
         if (await Game.Run(() => ShopWindows.Open() is not null ||
                                  Svc.Objects.Any(o => o.BaseId == npc && o.IsTargetable && Game.DistanceToPlayer(o.Position) < 4)).ConfigureAwait(false)) return;
         var name = ItemSourceTools.NpcName(npc);
         if (!navigation) throw new ToolException($"{name} is not nearby and 'Game & navigation' is off; go there first.");
-        if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
+        if (npc == CreditShop.WorkshopMammet)
+            await NavigationTools.GoToWorkshopNpc(npc, name, steps, ct).ConfigureAwait(false);
+        else if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
             await NavigationTools.GoToNpc(new NavigationTools.NpcSpot(npc, name, 0, 0, default, false), steps, ct).ConfigureAwait(false);
         else if (TriadData.Locate(npc, name) is { } spot)
             await NavigationTools.GoToNpc(spot, steps, ct).ConfigureAwait(false);
@@ -215,22 +220,42 @@ internal static class ShopVisit
         return -1;
     }
 
-    /// <summary>The names the game data gives the shop and the topics on the way to it, as its menus show them (the shop first).</summary>
+    /// <summary>
+    /// The names the game data gives the shop and the topics on the way to it, as its menus show them (the shop first). A talk script
+    /// on the way to a credit exchange names it in its line keyed ..._FCC_SHOP (the OIC Quartermasters' "Spend company credits (items).").
+    /// </summary>
     private static List<string> PathNames(ShopAccess access)
     {
         var names = new List<string>();
+        var toCredits = access.Path.Any(p => ShopCatalog.KindOf(p) == ShopCatalog.CreditExchangeKind);
         foreach (var id in access.Path.Reverse())
         {
             var name = ShopCatalog.KindOf(id) switch
             {
                 ShopCatalog.GilShopKind => Svc.Data.GetExcelSheet<GilShop>().GetRowOrDefault(id)?.Name.ExtractText(),
                 ShopCatalog.ExchangeKind => Svc.Data.GetExcelSheet<SpecialShop>().GetRowOrDefault(id)?.Name.ExtractText(),
+                ShopCatalog.CreditExchangeKind => Svc.Data.GetExcelSheet<FccShop>().GetRowOrDefault(id)?.Name.ExtractText(),
                 0x32 => Svc.Data.GetExcelSheet<TopicSelect>().GetRowOrDefault(id)?.Name.ExtractText(),
+                0xB when toCredits => TalkLine(id, "_FCC_SHOP"),
                 _ => null,
             };
             if (name?.Trim() is { Length: > 0 } n) names.Add(n);
         }
         return names;
+    }
+
+    /// <summary>The line of a talk script whose key ends with <paramref name="suffix"/>, in the client's language; null when there is none.</summary>
+    private static string? TalkLine(uint talkId, string suffix)
+    {
+        if (Svc.Data.GetExcelSheet<CustomTalk>().GetRowOrDefault(talkId) is not { } talk) return null;
+        var sheetName = $"custom/{(talkId & 0xFFFF) / 100:D3}/{talk.Name.ExtractText()}";
+        try
+        {
+            foreach (var line in Svc.Data.GetExcelSheet<QuestDialogueText>(null, sheetName))
+                if (line.Key.ExtractText().EndsWith(suffix, StringComparison.Ordinal)) return line.Value.ExtractText();
+        }
+        catch (Exception ex) { Svc.Log.Debug($"[MCP] No dialogue sheet {sheetName}: {ex.Message}"); }
+        return null;
     }
 
     /// <summary>
@@ -294,7 +319,7 @@ internal static class ShopVisit
     public static string? RowProblem(IShopWindow window, uint itemId, PaymentOption paying)
     {
         var rows = window.Rows(itemId);
-        if (window is not ExchangeWindow) return null;
+        if (window is not (ExchangeWindow or CreditShopWindow)) return null;
         if (rows.Count == 0) return $"The exchange that opened does not list {Items.Name(itemId)}";
         string Costs(IEnumerable<(uint Id, uint Amount)> costs) => string.Join(" and ", costs.Select(c => $"{c.Amount:N0} {Items.Name(c.Id)}"));
         if (rows.All(r => r.Costs.Count == 0))

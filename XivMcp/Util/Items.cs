@@ -43,7 +43,13 @@ internal static class Items
         }
     }
 
-    public static string Name(uint itemId) => Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(itemId)?.Name.ExtractText() ?? $"Item {itemId}";
+    /// <summary>The item's name; the free company's credits (no item: <see cref="XivMcp.Shops.PaymentOption.CompanyCredits"/>) by the game's own word for them.</summary>
+    public static string Name(uint itemId) => itemId == XivMcp.Shops.PaymentOption.CompanyCredits
+        ? Svc.Data.GetExcelSheet<Addon>().GetRowOrDefault(CompanyCreditsText)?.Text.ExtractText() ?? "Company Credits"
+        : Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(itemId)?.Name.ExtractText() ?? $"Item {itemId}";
+
+    /// <summary>Addon row "Company Credits".</summary>
+    private const uint CompanyCreditsText = 4791;
 
     public static bool IsCrystal(uint itemId) => itemId is >= 2 and <= 19;
 

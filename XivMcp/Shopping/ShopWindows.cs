@@ -44,7 +44,7 @@ internal static class ShopWindows
     public static readonly IShopWindow[] All =
     [
         new GilShopWindow(), new ExchangeWindow("ShopExchangeItem"), new ExchangeWindow("ShopExchangeCurrency"), new ScripExchangeWindow(),
-        new SealExchangeWindow(),
+        new SealExchangeWindow(), new CreditShopWindow(),
     ];
 
     /// <summary>The shop window that is open, or null.</summary>
@@ -410,4 +410,64 @@ internal sealed class SealExchangeWindow : IShopWindow
         if (Visible(QuantityDialog)) Fire(Addon(QuantityDialog), true, -1);
         else Fire(Addon(Name), true, -1);
     }
+}
+
+/// <summary>
+/// A free company credit exchange (FreeCompanyCreditShop), as <see cref="CreditShop"/> reads it: one list, the quantity in the row's
+/// number field. The first row is bought like the mouse does (the field, then a click on the row: checked in game for Ceruleum Tanks);
+/// other rows take the window's own purchase command [0, row, quantity]. The game then asks "Purchase X for Y?" (Addon 3473).
+/// </summary>
+internal sealed class CreditShopWindow : IShopWindow
+{
+    public string Name => "FreeCompanyCreditShop";
+    public bool PaysGil => false;
+
+    public Task Show(uint itemId, IReadOnlyList<uint> shops, List<string> steps, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>The window as <see cref="CreditShop"/> reads it; null when it isn't open.</summary>
+    private static unsafe CreditShop? Read()
+    {
+        var addon = Addon("FreeCompanyCreditShop");
+        if (addon == null || !addon->IsVisible) return null;
+        return CreditShop.Read(i => Value(addon, i), i => Value(addon, i) != 0, i => Text(addon, i));
+    }
+
+    /// <summary>The company's credits an open credit exchange shows; null when none is open.</summary>
+    public static long? Credits() => Read()?.Credits;
+
+    public List<ExchangeRow> Rows(uint itemId) =>
+        Read() is { } shop
+            ? shop.Rows.Where(r => r.ItemId == itemId)
+                  .Select(r => new ExchangeRow(r.Index, [new ExchangeCost(PaymentOption.CompanyCredits, (uint)r.Price, (uint)Math.Min(uint.MaxValue, shop.Credits))])).ToList()
+            : [];
+
+    public unsafe string? Buy(uint itemId, int quantity, IReadOnlyCollection<uint>? payWith)
+    {
+        if (Read() is not { } shop) return "The credit exchange window closed.";
+        if (!shop.MaySpend) return "This character is not allowed to spend company credits (the free company's rank authorizations).";
+        if (shop.Find(itemId) is not { } row) return $"This credit exchange doesn't list {Items.Name(itemId)}: it sells {string.Join(", ", shop.Rows.Select(r => r.Name))}.";
+        var amount = Math.Min(quantity, Math.Max(1, row.PerPurchase));
+        if (row.Index == 0) return ClickFirstRow(amount);
+        Fire(Addon(Name), true, CreditShop.BuyCommand(row.Index, amount));
+        return null;
+    }
+
+    /// <summary>Sets the first row's number field and clicks the row (event 35), as the mouse does.</summary>
+    private static unsafe string? ClickFirstRow(int quantity)
+    {
+        var addon = Addon("FreeCompanyCreditShop");
+        var list = addon->GetComponentNodeById(27);
+        var row = list == null || list->Component == null ? null : list->Component->GetNodeById(5);
+        var renderer = row == null ? null : row->GetAsAtkComponentListItemRenderer();
+        var field = renderer == null ? null : renderer->GetNodeById(5);
+        var input = field == null ? null : field->GetAsAtkComponentNumericInput();
+        if (input == null) return "The credit exchange's quantity field was not found (the window may have changed).";
+        input->SetValue(quantity);
+        var evt = new AtkEvent { Listener = (AtkEventListener*)addon, Target = &AtkStage.Instance()->AtkEventTarget };
+        var data = new AtkEventData();
+        addon->ReceiveEvent((AtkEventType)35, 0, &evt, &data);
+        return null;
+    }
+
+    public unsafe void Close() => Fire(Addon(Name), true, -1);
 }

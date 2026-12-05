@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using XivMcp.Shops;
 
@@ -35,28 +34,6 @@ public class CreditShopTests
     {
         var v = new Dictionary<int, object>(Window) { [1] = false };
         Assert.False(Read(v).MaySpend);
-    }
-
-    [Fact]
-    public void Purchases_are_split_into_the_most_one_purchase_allows()
-    {
-        Assert.Equal([99, 99, 52], CreditShop.Batches(250, credits: 238459, price: 100, perPurchase: 99));
-        Assert.Equal([10], CreditShop.Batches(10, credits: 238459, price: 100, perPurchase: 99));
-    }
-
-    [Fact]
-    public void Only_what_the_credits_pay_for_is_bought()
-    {
-        Assert.Equal([99, 21], CreditShop.Batches(500, credits: 12050, price: 100, perPurchase: 99));
-        Assert.Empty(CreditShop.Batches(5, credits: 99, price: 100, perPurchase: 99));
-    }
-
-    [Fact]
-    public void Nonsense_is_refused()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() => CreditShop.Batches(0, 1000, 100, 99));
-        Assert.Throws<ArgumentOutOfRangeException>(() => CreditShop.Batches(5, 1000, 0, 99));
-        Assert.Throws<ArgumentOutOfRangeException>(() => CreditShop.Batches(5, 1000, 100, 0));
     }
 
     [Fact]
