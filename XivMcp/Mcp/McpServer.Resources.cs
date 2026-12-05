@@ -27,20 +27,27 @@ public sealed partial class McpServer
         public readonly List<EventStream> Streams = [];
         public DateTime LastSeenUtc = DateTime.UtcNow;
         public string? ClientName;
+
+        /// <summary>Where the app runs, when its bridge says (see <see cref="Connect.ClientPlace"/>).</summary>
+        public Connect.ClientPlace? Place;
     }
+
+    /// <summary>Where the app behind a request runs, from the bridge's headers; null for apps that connect directly.</summary>
+    private static Connect.ClientPlace? PlaceOf(HttpListenerRequest req) =>
+        Connect.ClientPlace.FromHeaders(req.Headers[Connect.ClientPlace.HostHeader], req.Headers[Connect.ClientPlace.FolderHeader]);
 
     private DateTime? lastStatelessRequestUtc;
 
-    /// <summary>A client seen since the server started: its name (from initialize) and when it last sent a request.</summary>
-    public sealed record ClientInfo(string Name, DateTime LastSeenUtc, bool EventStream);
+    /// <summary>A client seen since the server started: its name (from initialize), when it last sent a request, and where it runs if known.</summary>
+    public sealed record ClientInfo(string Name, DateTime LastSeenUtc, bool EventStream, Connect.ClientPlace? Place = null);
 
     /// <summary>Clients seen since the server (re)started, most recent first. Requests without a session show as "unnamed client".</summary>
     public List<ClientInfo> Clients()
     {
         var list = sessions.Values
-            .Select(s => new ClientInfo(s.ClientName ?? "unnamed client", s.LastSeenUtc, s.Streams.Count > 0))
+            .Select(s => new ClientInfo(s.ClientName ?? "unnamed client", s.LastSeenUtc, s.Streams.Count > 0, s.Place))
             .ToList();
-        list.AddRange(modernClients.Select(kv => new ClientInfo(kv.Key, kv.Value, Listening(kv.Key))));
+        list.AddRange(modernClients.Select(kv => new ClientInfo(kv.Key.Name, kv.Value, Listening(kv.Key.Name), kv.Key.Place)));
         if (lastStatelessRequestUtc is { } t) list.Add(new ClientInfo("unnamed client (no session)", t, false));
         return list.OrderByDescending(c => c.LastSeenUtc).ToList();
     }

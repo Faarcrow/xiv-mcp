@@ -17,7 +17,8 @@ namespace XivMcp.Mcp;
 public sealed partial class McpServer
 {
     /// <summary>Clients seen on the modern protocol ("name version"), with their last request.</summary>
-    private readonly ConcurrentDictionary<string, DateTime> modernClients = new();
+    /// <summary>2026-07-28 clients by name and place (two OpenCodes in different folders are two clients): when last seen.</summary>
+    private readonly ConcurrentDictionary<(string Name, Connect.ClientPlace? Place), DateTime> modernClients = new();
 
     /// <summary>What was logged per client, so a connecting client is logged once and again only when its capabilities change.</summary>
     private readonly ConcurrentDictionary<string, string> loggedClients = new();
@@ -46,11 +47,12 @@ public sealed partial class McpServer
         }
         // This revision defines no client notifications over HTTP (cancelling is closing the request's stream).
         if (request!.IsNotification) { res.StatusCode = 202; res.Close(); return; }
-        SeeClient(request);
+        var place = PlaceOf(req);
+        SeeClient(request, place);
 
         if (request.Method == "subscriptions/listen")
         {
-            await Listen(request, res, ct).ConfigureAwait(false);
+            await Listen(request, place, res, ct).ConfigureAwait(false);
             return;
         }
         try
@@ -83,15 +85,17 @@ public sealed partial class McpServer
     }
 
     /// <summary>Remembers the client for the Connect tab and logs it once (and again when what it declares changes).</summary>
-    private void SeeClient(ModernProtocol.Request request)
+    private void SeeClient(ModernProtocol.Request request, Connect.ClientPlace? place)
     {
         var client = request.Client ?? "unnamed client (2026-07-28)";
-        modernClients[client] = DateTime.UtcNow;
+        modernClients[(client, place)] = DateTime.UtcNow;
         LastClient = request.ClientName ?? LastClient;
         var declared = request.Capabilities.ToJsonString();
-        if (loggedClients.TryGetValue(client, out var seen) && seen == declared) return;
-        loggedClients[client] = declared;
-        Svc.Log.Information($"[MCP] Client connected: {client}, protocol {request.ProtocolVersion} (stateless), capabilities {declared}");
+        var key = place is null ? client : $"{client} {place.Host} {place.Folder}";
+        if (loggedClients.TryGetValue(key, out var seen) && seen == declared) return;
+        loggedClients[key] = declared;
+        var where = place is null ? "" : $", from {place.Host}{(place.Folder is null ? "" : " " + place.Folder)}";
+        Svc.Log.Information($"[MCP] Client connected: {client}, protocol {request.ProtocolVersion} (stateless){where}, capabilities {declared}");
     }
 
     private JsonObject Discover(ModernProtocol.Request request) => new()
@@ -152,7 +156,7 @@ public sealed partial class McpServer
     /// subscriptions/listen: an event stream answering this one request. The acknowledgment comes first, then the notifications the
     /// client asked for, each tagged with its id; comment lines keep it open. It ends when the client closes it or the server stops.
     /// </summary>
-    private async Task Listen(ModernProtocol.Request request, HttpListenerResponse res, CancellationToken ct)
+    private async Task Listen(ModernProtocol.Request request, Connect.ClientPlace? place, HttpListenerResponse res, CancellationToken ct)
     {
         var subscriptionId = request.Id!;
         // Task updates are not pushed: apps poll tasks/get (Claude Code does), so taskIds are left out of what is honoured.
@@ -178,7 +182,7 @@ public sealed partial class McpServer
             {
                 await Task.Delay(KeepAliveInterval, ct).ConfigureAwait(false);
                 await stream.Write(":\n\n").ConfigureAwait(false);
-                if (request.Client is { } c) modernClients[c] = DateTime.UtcNow;
+                if (request.Client is { } c) modernClients[(c, place)] = DateTime.UtcNow;
             }
         }
         catch (OperationCanceledException) { /* server stopping */ }

@@ -310,7 +310,11 @@ public sealed partial class McpServer : IDisposable
                 return;
         }
 
-        if (session is not null) session.LastSeenUtc = DateTime.UtcNow;
+        if (session is not null)
+        {
+            session.LastSeenUtc = DateTime.UtcNow;
+            session.Place ??= PlaceOf(req);
+        }
         else lastStatelessRequestUtc = DateTime.UtcNow;
 
         JsonNode? reply;
