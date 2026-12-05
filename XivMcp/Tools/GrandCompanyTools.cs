@@ -62,7 +62,7 @@ internal static class GrandCompanyTools
                           "Grand Company takes now, no more than fits under the seal cap. The player approves that list in game; each item " +
                           "goes through the game's reward window, checked to name it. High-quality items go as approved; any other question " +
                           "the game asks stops it. Reports the items handed in, the seals before and after, and what was left out and why. " +
-                          "It doesn't spend seals: buy_item does (Ventures included). Requires 'Items & retainers' in /xivmcp.",
+                          "Requires 'Items & retainers' in /xivmcp.",
             ReadOnly = false,
             AsksInCall = true,
             Handler = async (args, ct) =>
