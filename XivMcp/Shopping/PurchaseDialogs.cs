@@ -38,18 +38,20 @@ internal static class PurchaseDialogs
     private static readonly uint[] PaymentWarnings = [17860, 17862, 102433, 102434];
 
     /// <summary>
-    /// Confirms the shop's dialogs. A Yes/No question is answered Yes only when it is one of <see cref="PurchasePrompts"/>. A prompt that
-    /// keeps OK greyed out until its "Proceed" box is ticked gets the box ticked, like the player's click, when it is one of
-    /// <see cref="EquipWarnings"/> (returning its text, so the caller can say so); OK follows on a later call, once the window enabled
-    /// it. Any other prompt is answered No and stops the purchase.
+    /// Confirms the shop's dialogs. The seal exchange's quantity window gets the amount asked for (<see cref="SealExchangeWindow.FillQuantityDialog"/>).
+    /// A Yes/No question is answered Yes only when it is one of <see cref="PurchasePrompts"/>. A prompt that keeps OK greyed out until
+    /// its "Proceed" box is ticked gets the box ticked, like the player's click, when it is one of <see cref="EquipWarnings"/> (returning
+    /// its text, so the caller can say so); OK follows on a later call, once the window enabled it. Any other prompt is answered No and
+    /// stops the purchase.
     /// </summary>
     public static unsafe string? Confirm()
     {
-        foreach (var name in ConfirmAddons)
-        {
-            var dialog = Addon(name);
-            if (dialog != null && dialog->IsVisible) { Fire(dialog, true, 0); return null; }
-        }
+        if (!SealExchangeWindow.FillQuantityDialog())
+            foreach (var name in ConfirmAddons)
+            {
+                var dialog = Addon(name);
+                if (dialog != null && dialog->IsVisible) { Fire(dialog, true, 0); return null; }
+            }
         var yesno = (AddonSelectYesno*)Addon("SelectYesno");
         if (yesno == null || !yesno->AtkUnitBase.IsVisible || yesno->YesButton == null) return null;
         if (GameWindows.YesNoPrompt() is not { } prompt) return null;

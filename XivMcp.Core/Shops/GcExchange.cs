@@ -23,7 +23,7 @@ public static class GcExchange
     private static readonly int[] CategoryOrder = [MaterialsTab, 2, 4, 0, 1];
 
     /// <summary>A row of the item list that is shown.</summary>
-    public sealed record Row(int Index, uint ItemId, uint Seals, uint RankNeeded, bool Stackable, bool CurrencyDialog);
+    public sealed record Row(int Index, uint ItemId, uint Seals, uint RankNeeded, bool Stackable, bool CurrencyDialog, uint IconId);
 
     /// <summary>The row of the item on the shown page, or null. <paramref name="value"/> reads an AtkValue as a number (bools as 0/1).</summary>
     public static Row? Find(Func<int, uint> value, uint itemId)
@@ -33,7 +33,7 @@ public static class GcExchange
         {
             var at = ItemsStart + i;
             if (value(at + 300) != itemId) continue;
-            return new Row(i, itemId, value(at + 50), value(at + 400), value(at + 250) != 0, value(at + 450) != 0);
+            return new Row(i, itemId, value(at + 50), value(at + 400), value(at + 250) != 0, value(at + 450) != 0, value(at + 150));
         }
         return null;
     }

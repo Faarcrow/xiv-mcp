@@ -4,7 +4,7 @@ namespace XivMcp.Tests;
 
 public class GcExchangeTests
 {
-    /// <summary>A fake GrandCompanyExchange window: rows of (item id, seals, rank needed, stackable, opens the currency dialog).</summary>
+    /// <summary>A fake GrandCompanyExchange window: rows of (item id, seals, rank needed, stackable, opens the currency dialog); icon = item id + 1.</summary>
     private static Func<int, uint> Window(params (uint Item, uint Seals, uint Rank, bool Stack, bool Dialog)[] rows)
     {
         var values = new Dictionary<int, uint> { [GcExchange.CountIndex] = (uint)rows.Length };
@@ -12,6 +12,7 @@ public class GcExchangeTests
         {
             var at = GcExchange.ItemsStart + i;
             values[at + 50] = rows[i].Seals;
+            values[at + 150] = rows[i].Item + 1;
             values[at + 250] = rows[i].Stack ? 1u : 0u;
             values[at + 300] = rows[i].Item;
             values[at + 400] = rows[i].Rank;
@@ -31,6 +32,17 @@ public class GcExchangeTests
         Assert.Equal(1u, row.RankNeeded);
         Assert.True(row.Stackable);
         Assert.False(row.CurrencyDialog);
+        Assert.Equal(5559u, row.IconId);
+    }
+
+    [Fact]
+    public void A_venture_row_opens_the_currency_dialog()
+    {
+        var row = GcExchange.Find(Window((5530, 100, 1, true, false), (21072, 200, 1, true, true)), 21072);
+        Assert.NotNull(row);
+        Assert.Equal(1, row.Index);
+        Assert.True(row.CurrencyDialog);
+        Assert.Equal(21073u, row.IconId);
     }
 
     [Fact]

@@ -22,8 +22,7 @@ More than 6 items or more than one stop is refused as a direct call: put it in `
 - Full bags stop the list.
 - Wrong vendor or shop: pass 'npc' (an id from `find_vendors`), or 'menu_option' if the menu entry isn't found.
 - Sold by no NPC in the game data: the player is asked to open a shop that sells it.
-- Seal exchange: only the player's own Grand Company. Ventures (a separate quantity window) aren't supported;
-  `deliver_to_grand_company` with AutoRetainer buys them by its exchange plan.
+- Seal exchange: only the player's own Grand Company, Ventures included.
 
 ## Standing approvals
 For a job that buys repeatedly, `request_spending_approval` asks once in game. If it's still waiting after 20 seconds, check

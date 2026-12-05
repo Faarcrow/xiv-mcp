@@ -301,22 +301,114 @@ internal sealed class SealExchangeWindow : IShopWindow
     public unsafe string? Buy(uint itemId, int quantity, IReadOnlyCollection<uint>? payWith)
     {
         if (!Visible(Name)) return "The seal exchange window closed.";
+        if (Visible(QuantityDialog))
+        {
+            pending = null;
+            Fire(Addon(QuantityDialog), true, -1);
+            return "The seal exchange's quantity window was still open from the try before; it was closed, and nothing more was bought.";
+        }
         var gcx = Addon(Name);
         if (GcExchange.Find(i => Value(gcx, i), itemId) is not { } row) return "The item is not on the seal exchange page that is shown.";
-        if (row.CurrencyDialog) return "This seal exchange item opens a separate quantity dialog, which buy_item doesn't drive yet.";
         var rank = Svc.PlayerState.GetGrandCompanyRank(Svc.PlayerState.GrandCompany.Value);
         if (rank < row.RankNeeded) return $"Your Grand Company rank ({rank}) is too low for this item (needs rank {row.RankNeeded}).";
-        // As AutoRetainer buys: 0, row, amount, then (zero, can buy, opens the currency dialog, zero, zero, zero).
+        // As AutoRetainer buys: 0, row, amount, then (zero, can buy, opens the currency dialog, zero, zero, zero). A row that opens the
+        // quantity window (Ventures) asks for 1 and names the item, its icon and price; the amount goes into that window.
         var atk = stackalloc AtkValue[9];
         for (var i = 0; i < 9; i++) atk[i] = default;
         atk[0].Type = AtkValueType.Int; atk[0].Int = 0;
         atk[1].Type = AtkValueType.Int; atk[1].Int = row.Index;
-        atk[2].Type = AtkValueType.Int; atk[2].Int = row.Stackable ? quantity : 1;
+        atk[2].Type = AtkValueType.Int; atk[2].Int = row.Stackable && !row.CurrencyDialog ? quantity : 1;
         atk[4].Type = AtkValueType.Bool; atk[4].Byte = 1;
-        atk[5].Type = AtkValueType.Bool; atk[5].Byte = 0;
+        atk[5].Type = AtkValueType.Bool; atk[5].Byte = (byte)(row.CurrencyDialog ? 1 : 0);
+        if (row.CurrencyDialog)
+        {
+            atk[6].Type = AtkValueType.UInt; atk[6].UInt = itemId;
+            atk[7].Type = AtkValueType.UInt; atk[7].UInt = row.IconId;
+            atk[8].Type = AtkValueType.UInt; atk[8].UInt = row.Seals;
+            pending = new Pending(quantity, false, false);
+        }
         gcx->FireCallback(9, atk, true);
         return null;
     }
 
-    public unsafe void Close() => Fire(Addon(Name), true, -1);
+    private const string QuantityDialog = "ShopExchangeCurrencyDialog";
+
+    /// <summary>The Exchange button of the quantity window (component node id), as AutoRetainer presses it.</summary>
+    private const uint ExchangeButton = 17;
+
+    /// <summary>The amount <see cref="Buy"/> asked the quantity window for: entered yet, Exchange pressed yet.</summary>
+    private sealed record Pending(int Quantity, bool Entered, bool Pressed);
+
+    private static Pending? pending;
+
+    /// <summary>
+    /// Fills the quantity window a seal exchange row like Ventures opens: enters the amount <see cref="Buy"/> asked for, then presses
+    /// Exchange on a later call; the game's question that follows is <see cref="PurchaseDialogs.Confirm"/>'s. True while that window is
+    /// up over the seal exchange (other dialogs are then left alone); a quantity window XIV MCP didn't ask for is closed. Framework thread.
+    /// </summary>
+    public static unsafe bool FillQuantityDialog()
+    {
+        var dialog = Addon(QuantityDialog);
+        if (dialog == null || !dialog->IsVisible || !Visible("GrandCompanyExchange"))
+        {
+            if (pending is { Pressed: true }) pending = null;
+            return false;
+        }
+        if (pending is null)
+        {
+            Fire(dialog, true, -1);
+            throw new ToolException("The seal exchange opened its quantity window without buy_item asking for it, so it was closed.");
+        }
+        if (pending.Pressed) return true;
+        var input = NumericInput(dialog);
+        if (input == null)
+        {
+            pending = null;
+            Fire(dialog, true, -1);
+            throw new ToolException("The seal exchange's quantity window has no amount field where expected (the window may have changed), so it was closed.");
+        }
+        if (!pending.Entered)
+        {
+            input->SetValue(pending.Quantity);
+            pending = pending with { Entered = true };
+            var texts = Enumerable.Range(0, Math.Min((int)dialog->AtkValuesCount, 20)).Select(i => Text(dialog, i)).Where(t => !string.IsNullOrWhiteSpace(t));
+            Svc.Log.Information($"[MCP] Seal exchange quantity window: entered {pending.Quantity}, it shows {input->Value} (min {input->Data.Min}, " +
+                                $"max {input->Data.Max}); texts: {string.Join(" | ", texts)}");
+            return true;
+        }
+        if (input->Value < 1 || input->Value > pending.Quantity)
+        {
+            var (shown, asked) = (input->Value, pending.Quantity);
+            pending = null;
+            Fire(dialog, true, -1);
+            throw new ToolException($"The seal exchange's quantity window shows {shown}, not the {asked} asked for, so it was closed and nothing was bought.");
+        }
+        var button = dialog->GetComponentButtonById(ExchangeButton);
+        if (button != null && VentureTools.Click(dialog, button)) pending = pending with { Pressed = true };
+        return true;
+    }
+
+    /// <summary>The window's only amount field, or null when it has none or several.</summary>
+    private static unsafe AtkComponentNumericInput* NumericInput(AtkUnitBase* addon)
+    {
+        AtkComponentNumericInput* found = null;
+        for (var i = 0; i < addon->UldManager.NodeListCount; i++)
+        {
+            var node = addon->UldManager.NodeList[i];
+            if (node == null || (int)node->Type < 1000) continue;
+            var component = ((AtkComponentNode*)node)->Component;
+            if (component == null || component->GetComponentType() != ComponentType.NumericInput) continue;
+            if (found != null) return null;
+            found = (AtkComponentNumericInput*)component;
+        }
+        return found;
+    }
+
+    /// <summary>Closes the quantity window first when it is up (the caller closes again until no shop window is left).</summary>
+    public unsafe void Close()
+    {
+        pending = null;
+        if (Visible(QuantityDialog)) Fire(Addon(QuantityDialog), true, -1);
+        else Fire(Addon(Name), true, -1);
+    }
 }
