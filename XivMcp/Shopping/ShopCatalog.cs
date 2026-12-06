@@ -10,7 +10,8 @@ namespace XivMcp.Shopping;
 /// How an NPC reaches a shop. <see cref="Entry"/> is the NPC's own handler, the one its first menu lists (0 when unknown, as for a
 /// gemstone trader's script); <see cref="Window"/> the handler whose window sells (the shop itself, or the multi-page exchange that has
 /// it as a page); <see cref="Path"/> the handlers from the entry down to the shop. Shop and handler ids are the same numbers: a shop's
-/// row id carries its handler kind in the high 16 bits (4 gil shop, 0x1B exchange, 0x16 seal exchange, 0x2A credit exchange).
+/// row id carries its handler kind in the high 16 bits (4 gil shop, 0x1B exchange, 0x16 seal exchange, 0x2A credit exchange, 0x3B
+/// collectables shop).
 /// </summary>
 internal sealed record ShopAccess(uint Npc, uint Entry, uint Window, IReadOnlyList<uint> Path);
 
@@ -23,10 +24,13 @@ internal sealed record SealSale(uint GrandCompany, uint Seals, uint Rank);
 /// <summary>An item a free company credit exchange sells: the shop, its price in credits and the company rank it needs.</summary>
 internal sealed record CreditSale(uint Shop, uint Credits, uint CompanyRank);
 
-/// <summary>Every shop in the game data that sells for gil, items, currencies, seals or company credits, and the NPCs that open it. Built once (off the framework thread).</summary>
+/// <summary>
+/// Every shop in the game data that sells for gil, items, currencies, seals or company credits, every collectables shop (an appraiser's
+/// trade for scrips), and the NPCs that open each. Built once (off the framework thread).
+/// </summary>
 internal sealed class ShopCatalog
 {
-    public const uint GilShopKind = 0x4, ExchangeKind = 0x1B, SealExchangeKind = 0x16, CreditExchangeKind = 0x2A;
+    public const uint GilShopKind = 0x4, ExchangeKind = 0x1B, SealExchangeKind = 0x16, CreditExchangeKind = 0x2A, CollectablesKind = 0x3B;
     private const uint PreHandlerKind = 0x36, TopicSelectKind = 0x32, CustomTalkKind = 0xB, InclusionKind = 0x3A;
 
     /// <summary>The seal exchange handler of a Grand Company (1 Maelstrom, 2 Twin Adder, 3 Immortal Flames).</summary>
@@ -96,7 +100,8 @@ internal sealed class ShopCatalog
 
     /// <summary>
     /// Walks every NPC's handlers down to its shops: directly, or through greetings (PreHandler), topic menus (TopicSelect), talk
-    /// scripts (CustomTalk: their nested handlers and the shops their script names, the OIC Quartermasters' credit exchange among them)
+    /// scripts (CustomTalk: their nested handlers and the shops their script names, the OIC Quartermasters' credit exchange and the
+    /// appraisers' collectables shops among them)
     /// and multi-page exchanges (InclusionShop). Gemstone traders (FateShop, keyed by the NPC) open theirs through a script whose entry
     /// is not known.
     /// </summary>
@@ -118,7 +123,7 @@ internal sealed class ShopCatalog
             List<uint> here = [.. path, id];
             switch (KindOf(id))
             {
-                case GilShopKind or ExchangeKind or SealExchangeKind or CreditExchangeKind:
+                case GilShopKind or ExchangeKind or SealExchangeKind or CreditExchangeKind or CollectablesKind:
                     AddAccess(id, new ShopAccess(npc, entry, id, here));
                     return;
                 case PreHandlerKind when at.GetValueOrDefault<PreHandler>() is { } pre:
@@ -132,7 +137,7 @@ internal sealed class ShopCatalog
                         foreach (var handler in handlers) Visit(npc, entry, handler.NestHandler, here, depth + 1);
                     else Visit(npc, entry, talk.SpecialLinks, here, depth + 1);
                     foreach (var s in talk.Script)
-                        if (KindOf(s.ScriptArg) is ExchangeKind or CreditExchangeKind) AddAccess(s.ScriptArg, new ShopAccess(npc, entry, s.ScriptArg, [.. here, s.ScriptArg]));
+                        if (KindOf(s.ScriptArg) is ExchangeKind or CreditExchangeKind or CollectablesKind) AddAccess(s.ScriptArg, new ShopAccess(npc, entry, s.ScriptArg, [.. here, s.ScriptArg]));
                     return;
                 case InclusionKind when at.GetValueOrDefault<InclusionShop>() is { } inclusion:
                     foreach (var category in inclusion.Category)

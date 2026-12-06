@@ -52,6 +52,7 @@ internal static class CollectableTools
                     throw new ToolException("Turning in collectables is disabled. Enable \"Items & retainers\" in the XIV MCP settings window (/xivmcp) in game.");
                 var max = args.Int("max", int.MaxValue, 1, int.MaxValue);
                 var steps = new List<string>();
+                var catalog = (await ItemUseData.Get(ct).ConfigureAwait(false)).Catalog;
 
                 var plan = await Game.RunLoggedIn(() =>
                 {
@@ -59,7 +60,7 @@ internal static class CollectableTools
                     var only = args.StringList("items").Select(i => Items.Resolve(i).RowId).ToHashSet();
                     var bags = CollectablesInBags().Where(c => only.Count == 0 || only.Contains(c.ItemId)).ToList();
                     if (bags.Count == 0) throw new ToolException(only.Count == 0 ? "No collectables in your bags that an appraiser accepts." : "None of those collectables are in your bags.");
-                    var npcs = AppraisersFor(bags.Select(b => b.ItemId));
+                    var npcs = AppraisersFor(catalog, bags.Select(b => b.ItemId));
                     if (npcs.Count == 0) throw new ToolException("No NPC accepts these collectables.");
                     return (Bags: bags, Scrips: ScripCounts(), Npcs: npcs);
                 }).ConfigureAwait(false);
@@ -192,43 +193,11 @@ internal static class CollectableTools
             .SelectMany(g => groups.GetRow(g.RowId)).Select(r => r.Item.RowId).Where(i => i != 0).ToHashSet());
     });
 
-    /// <summary>
-    /// Collectables shops of every NPC. NPCs reach their shops directly or through talk scripts (CustomTalk), pre-handlers and topic
-    /// menus, so those are followed — the same resolution GatherBuddy Reborn does.
-    /// </summary>
-    private static readonly Lazy<Dictionary<uint, HashSet<uint>>> NpcShops = new(() =>
-    {
-        var shops = ShopItems.Value;
-        var result = new Dictionary<uint, HashSet<uint>>();
-        foreach (var npc in Svc.Data.GetExcelSheet<ENpcBase>())
-        {
-            var found = new HashSet<uint>();
-            foreach (var entry in npc.ENpcData) Collect(entry, shops, found, 0);
-            if (found.Count > 0) result[npc.RowId] = found;
-        }
-        return result;
-    });
-
-    private static void Collect(Lumina.Excel.RowRef entry, Dictionary<uint, HashSet<uint>> shops, HashSet<uint> found, int depth)
-    {
-        if (entry.RowId == 0 || depth > 4) return;
-        if (entry.Is<CollectablesShop>()) { if (shops.ContainsKey(entry.RowId)) found.Add(entry.RowId); return; }
-        if (entry.Is<CustomTalk>() && entry.GetValueOrDefault<CustomTalk>() is { } talk)
-        {
-            Collect(talk.SpecialLinks, shops, found, depth + 1); // e.g. the appraiser's collectables shop
-            foreach (var s in talk.Script) if (shops.ContainsKey(s.ScriptArg)) found.Add(s.ScriptArg);
-            return;
-        }
-        if (entry.Is<PreHandler>() && entry.GetValueOrDefault<PreHandler>() is { } pre) { Collect(pre.Target, shops, found, depth + 1); return; }
-        if (entry.Is<TopicSelect>() && entry.GetValueOrDefault<TopicSelect>() is { } topic)
-            foreach (var s in topic.Shop) Collect(s, shops, found, depth + 1);
-    }
-
-    /// <summary>NPCs with a collectables shop that accepts any of the items.</summary>
-    private static HashSet<uint> AppraisersFor(IEnumerable<uint> items)
+    /// <summary>NPCs with a collectables shop that accepts any of the items (the shop catalog follows their menus and talk scripts).</summary>
+    private static HashSet<uint> AppraisersFor(Shopping.ShopCatalog catalog, IEnumerable<uint> items)
     {
         var wanted = items.ToHashSet();
-        return NpcShops.Value.Where(n => n.Value.Any(s => ShopItems.Value[s].Overlaps(wanted))).Select(n => n.Key).ToHashSet();
+        return ShopItems.Value.Where(s => s.Value.Overlaps(wanted)).SelectMany(s => catalog.NpcsOf(s.Key)).ToHashSet();
     }
 
     private static (uint NpcId, ulong ObjectId)? NearbyAppraiser(HashSet<uint> npcs)

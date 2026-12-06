@@ -119,12 +119,17 @@ internal static partial class FashionTools
         if (wearers.Count == 0)
             throw new ToolException($"None of the gear sets given can be planned for: {System.Text.Json.JsonSerializer.Serialize(leftOut)}");
 
+        // Which pieces a vendor sells this player, from the shop catalog buy_item buys with; asked once per piece.
+        var catalog = (await ItemUseData.Get(ct).ConfigureAwait(false)).Catalog;
+        var sold = new Dictionary<uint, bool>();
+        bool Buyable(uint id) => sold.TryGetValue(id, out var known) ? known : sold[id] = BuyableAtVendor(id, catalog);
+
         // One frame per gear set, so the game does not stall while they are all looked at.
         var options = new List<(Wearer Wearer, List<FashionSlot> Slots)>();
         var market = new HashSet<uint>();
         foreach (var wearer in wearers)
         {
-            var (slots, onMarket) = await Game.RunLoggedIn(() => Candidates(week, retainers, glamour, wearer, canPlate)).ConfigureAwait(false);
+            var (slots, onMarket) = await Game.RunLoggedIn(() => Candidates(week, retainers, glamour, wearer, canPlate, Buyable)).ConfigureAwait(false);
             options.Add((wearer, slots));
             market.UnionWith(onMarket);
         }
@@ -307,7 +312,8 @@ internal static partial class FashionTools
             : new WornPiece(item->ItemId, item->GlamourId != 0 ? item->GlamourId % 1_000_000 % 500_000 : item->ItemId, item->GetStain(0), item->GetStain(1));
 
     /// <summary>Every judged slot with the pieces <paramref name="w"/> may take there, and the pieces only the market board has. Framework thread.</summary>
-    private static unsafe (List<FashionSlot> Slots, List<uint> Market) Candidates(WeekWants week, RetainerTracker retainers, GlamourTracker glamour, Wearer w, bool canPlate)
+    private static unsafe (List<FashionSlot> Slots, List<uint> Market) Candidates(WeekWants week, RetainerTracker retainers, GlamourTracker glamour, Wearer w, bool canPlate,
+                                                                                   Func<uint, bool> buyable)
     {
         var im = InventoryManager.Instance();
         // Changing to another gear set puts what is worn now into the armoury chest, and the set's own pieces are worn, not carried.
@@ -359,7 +365,7 @@ internal static partial class FashionTools
                     copies.Count > 0 ? PieceSource.Carried
                     : retainer.Name is not null ? PieceSource.Retainer
                     : InArmoire(id) ? PieceSource.Armoire
-                    : BuyableAtVendor(id) ? PieceSource.Vendor
+                    : buyable(id) ? PieceSource.Vendor
                     : !item.IsUntradable && item.ItemSearchCategory.RowId != 0 ? PieceSource.Market
                     : PieceSource.Empty;
                 if (source == PieceSource.Empty) continue;
@@ -398,7 +404,7 @@ internal static partial class FashionTools
             {
                 var spare = spares.FirstOrDefault(sp => Fits(sp.ItemId, slot) && !sparesTaken.Contains(sp.ItemId));
                 PlateBase? onto = spare.ItemId != 0 ? new PlateBase(spare.ItemId, Items.Name(spare.ItemId), PieceSource.Carried)
-                    : CheapestAtVendor(slot, false, w, inSets.Contains) is { } vendor
+                    : CheapestAtVendor(slot, false, w, buyable, inSets.Contains) is { } vendor
                         ? new PlateBase(vendor, Items.Name(vendor), PieceSource.Vendor, Svc.Data.GetExcelSheet<Item>().GetRow(vendor).PriceMid)
                     : null;
                 if (onto is { Source: PieceSource.Carried }) sparesTaken.Add(onto.ItemId);
@@ -430,7 +436,7 @@ internal static partial class FashionTools
                                               && Fits(s.Item.ItemId, slot) && Wearable(s.Item.ItemId, w)) is { Name: not null } kept)
                 list.Add(new FashionCandidate(kept.Item.ItemId, Items.Name(kept.Item.ItemId), PieceSource.Retainer, false, kept.Item.Stain,
                     Channels(kept.Item.ItemId), Retainer: kept.Name, Stain2: kept.Item.Stain2));
-            foreach (var id in new[] { CheapestAtVendor(slot, false, w), stain is not null ? CheapestAtVendor(slot, true, w) : null }.OfType<uint>().Distinct())
+            foreach (var id in new[] { CheapestAtVendor(slot, false, w, buyable), stain is not null ? CheapestAtVendor(slot, true, w, buyable) : null }.OfType<uint>().Distinct())
                 if (!Taken(id)) list.Add(new FashionCandidate(id, Items.Name(id), PieceSource.Vendor, hintIds.Contains(id), 0, Channels(id), Svc.Data.GetExcelSheet<Item>().GetRow(id).PriceMid));
 
             slots.Add(new FashionSlot(slot, isHinted, stain, list));
@@ -536,55 +542,33 @@ internal static partial class FashionTools
             .Where(i => i.Slot > GearSlots.OffHand).OrderBy(i => i.PriceMid).ToList());
 
     /// <summary>The cheapest gear a vendor sells this player for the slot, that <paramref name="w"/> can wear; none that <paramref name="skip"/> says.</summary>
-    private static uint? CheapestAtVendor(int slot, bool dyeable, Wearer w, Func<uint, bool>? skip = null)
+    private static uint? CheapestAtVendor(int slot, bool dyeable, Wearer w, Func<uint, bool> buyable, Func<uint, bool>? skip = null)
     {
         var target = slot == GearSlots.RingLeft ? GearSlots.RingRight : slot;
         foreach (var g in VendorGear.Value)
-            if (g.Slot == target && (!dyeable || g.Dyeable) && skip?.Invoke(g.ItemId) != true && Wearable(g.ItemId, w) && BuyableAtVendor(g.ItemId)) return g.ItemId;
+            if (g.Slot == target && (!dyeable || g.Dyeable) && skip?.Invoke(g.ItemId) != true && Wearable(g.ItemId, w) && buyable(g.ItemId)) return g.ItemId;
         return null;
     }
 
-    /// <summary>Each gil shop entry of an item: the shop, and what it asks of the player first (quests done, an achievement).</summary>
-    private static readonly Lazy<ILookup<uint, (uint Shop, uint[] Quests, uint Achievement)>> VendorEntries = new(() =>
-        Svc.Data.GetSubrowExcelSheet<GilShopItem>()
-            .SelectMany(rows => rows.Where(i => i.Item.RowId != 0).Select(i => (Shop: rows.RowId, Entry: i)))
-            .ToLookup(e => e.Entry.Item.RowId, e => (e.Shop, e.Entry.QuestRequired.Where(q => q.RowId != 0).Select(q => q.RowId).ToArray(), e.Entry.AchievementRequired.RowId)));
-
-    /// <summary>The NPCs that carry each gil shop: directly, or behind a greeting or a sub-menu, as buy_item follows them.</summary>
-    private static readonly Lazy<ILookup<uint, uint>> ShopNpcs = new(() =>
-    {
-        var pairs = new List<(uint Shop, uint Npc)>();
-        foreach (var npc in Svc.Data.GetExcelSheet<ENpcBase>())
-            foreach (var data in npc.ENpcData) Visit(npc.RowId, data, 0);
-        return pairs.Distinct().ToLookup(p => p.Shop, p => p.Npc);
-
-        void Visit(uint npc, Lumina.Excel.RowRef entry, int depth)
-        {
-            if (entry.RowId == 0 || depth > 3) return;
-            if (entry.RowId is >= 262144 and < 327680) pairs.Add((entry.RowId, npc));
-            else if (entry.Is<PreHandler>() && entry.GetValueOrDefault<PreHandler>() is { } pre) Visit(npc, pre.Target, depth + 1);
-            else if (entry.Is<TopicSelect>() && entry.GetValueOrDefault<TopicSelect>() is { } topic)
-                foreach (var shop in topic.Shop) Visit(npc, shop, depth + 1);
-        }
-    });
-
     /// <summary>
-    /// Whether a gil shop sells the item to this player at an NPC buy_item can go to. The shop's entry must ask for nothing, or for
-    /// quests the player has done and an achievement they have (seasonal event shops only list an event's items to players who did
-    /// it; an achievement only counts once the game has sent them). And one of the NPCs carrying that shop must stand outside a house
-    /// (NPCs players hire into their homes, like the Journeyman Salvager, carry shops no one else does). Without Item Vendor
-    /// Location the NPCs' places are unknown, and any NPC counts. Framework thread.
+    /// Whether a gil shop sells the item to this player at an NPC buy_item can go to, from the shop catalog buy_item buys with. The shop's
+    /// entry must ask for nothing, or for quests the player has done and an achievement they have (seasonal event shops only list an
+    /// event's items to players who did it; an achievement only counts once the game has sent them), and the shop its own quest. And one
+    /// of the NPCs carrying that shop must stand outside a house (NPCs players hire into their homes, like the Journeyman Salvager, carry
+    /// shops no one else does). Framework thread.
     /// </summary>
-    private static unsafe bool BuyableAtVendor(uint itemId)
+    private static unsafe bool BuyableAtVendor(uint itemId, Shopping.ShopCatalog catalog)
     {
         var achievements = FFXIVClientStructs.FFXIV.Client.Game.UI.Achievement.Instance();
         var territories = Svc.Data.GetExcelSheet<TerritoryType>();
-        bool Reachable(uint npc) =>
+        var shops = Svc.Data.GetExcelSheet<GilShop>();
+        bool Outside(uint npc) =>
             Npcs.Locate(npc, "") is not { } spot || territories.GetRowOrDefault(spot.Territory)?.TerritoryIntendedUse.RowId != HouseInterior;
-        return VendorEntries.Value[itemId].Any(e =>
-            e.Quests.All(q => QuestManager.IsQuestComplete(q))
-            && (e.Achievement == 0 || achievements != null && achievements->IsLoaded() && achievements->IsComplete((int)e.Achievement))
-            && ShopNpcs.Value[e.Shop].Any(Reachable));
+        return catalog.GilSales(itemId).Any(sale =>
+            sale.Quests.All(q => QuestManager.IsQuestComplete(q))
+            && (shops.GetRowOrDefault(sale.Shop)?.Quest.RowId ?? 0) is var shopQuest && (shopQuest == 0 || QuestManager.IsQuestComplete(shopQuest))
+            && (sale.Achievement == 0 || achievements != null && achievements->IsLoaded() && achievements->IsComplete((int)sale.Achievement))
+            && catalog.NpcsOf(sale.Shop).Any(Outside));
     }
 
     /// <summary>TerritoryIntendedUse of house, apartment and company workshop interiors.</summary>
