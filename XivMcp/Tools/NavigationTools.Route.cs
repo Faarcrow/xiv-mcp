@@ -26,6 +26,7 @@ internal static partial class NavigationTools
     internal static async Task<object> GoToNpc(NpcSpot spot, List<string> steps, CancellationToken ct, int? ward = null)
     {
         var ids = spot.Ids;
+        await Npcs.Warm().ConfigureAwait(false);
         // An NPC the story has not put up for the player stands there untargetable: no trip.
         if (await Game.RunLoggedIn(() => { EnsureCanTravel(); return Npcs.NotThere(ids, Npcs.Quests); }).ConfigureAwait(false) is { } notThere)
             throw new ToolException($"{notThere}, so XIV MCP did not travel.");

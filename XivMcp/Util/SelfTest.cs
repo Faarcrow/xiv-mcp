@@ -95,6 +95,7 @@ internal static class SelfTest
         yield return new("Story gates match the NPCs around you", async _ =>
         {
             if (!Svc.ClientState.IsLoggedIn) throw new SelfTestSkip("not logged in");
+            await Npcs.Warm().ConfigureAwait(false);
             var (checkedCount, wrong) = await Game.Run(() =>
             {
                 var seen = 0;

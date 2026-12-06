@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Excel.Sheets;
 using XivMcp.Maps;
@@ -107,6 +108,15 @@ internal static class Npcs
     private static readonly Lazy<uint[]> StoryQuests = new(() => Stories.Value.Values.SelectMany(parts => parts).SelectMany(p => p.Steps)
         .SelectMany(s => s.Completed.Concat(s.Accepted.Select(a => a.Quest))).Distinct().ToArray());
 
+    /// <summary>
+    /// Reads the stories now, away from the framework thread, so the first story check there does not stall the game (a few hundred ms
+    /// over every NPC). Every async path that checks NPCs awaits it first; background builds call <see cref="Load"/>.
+    /// </summary>
+    public static Task Warm() => Stories.IsValueCreated ? Task.CompletedTask : Task.Run(Load);
+
+    /// <summary>Reads the stories on this thread, if not done yet. Not on the framework thread.</summary>
+    public static void Load() => _ = Stories.Value;
+
     /// <summary>The player's quests, read live from the game. Framework thread.</summary>
     public static IQuestProgress Quests { get; } = new LiveQuests();
 
@@ -171,6 +181,7 @@ internal static class Npcs
     /// </summary>
     private static Dictionary<uint, StoryPart[]> BuildStories()
     {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         var sheet = Svc.Data.GetExcelSheet<Story>();
         var arrays = Svc.Data.GetExcelSheet<ArrayEventHandler>();
         var stories = new Dictionary<uint, (List<StoryStep> Steps, ILookup<uint, StoryRange> Ranges)?>();
@@ -202,6 +213,7 @@ internal static class Npcs
                 .Select(s => new StoryPart(s.Steps, s.Ranges[npc.RowId].ToList())).ToArray();
             if (parts.Length > 0) gates[npc.RowId] = parts;
         }
+        Svc.Log.Information($"[MCP] Story gates read in {watch.ElapsedMilliseconds} ms: {gates.Count} NPCs.");
         return gates;
     }
 

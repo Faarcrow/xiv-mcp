@@ -359,6 +359,7 @@ internal static partial class NavigationTools
 
             case "npc":
             {
+                await Npcs.Warm().ConfigureAwait(false);
                 var (territory, quests) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Npcs.Snapshot())).ConfigureAwait(false);
                 var found = await Task.Run(() => Npcs.Find(name!, territory, zone, quests), ct).ConfigureAwait(false)
                             ?? throw new ToolException(zone is null ? $"No NPC is named '{name}'."

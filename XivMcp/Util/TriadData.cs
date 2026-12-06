@@ -31,6 +31,8 @@ internal static class TriadData
 
     private static Db Build()
     {
+        // Opponents the story has not put up are told apart on the framework thread: read the stories here first.
+        Npcs.Load();
         var cardNames = Svc.Data.GetExcelSheet<TripleTriadCard>();
         var types = Svc.Data.GetExcelSheet<TripleTriadCardType>();
         var cards = new Dictionary<int, Card>();

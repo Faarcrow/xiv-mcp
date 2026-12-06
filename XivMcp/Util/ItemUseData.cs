@@ -206,6 +206,8 @@ internal static class ItemUseData
 
         var index = b.Build();
         var catalog = Shopping.ShopCatalog.Build();
+        // Buying leaves out vendors the story has not put up: read the stories here, off the framework thread.
+        Npcs.Load();
         Svc.Log.Information($"[MCP] Item uses read from the game data in {watch.ElapsedMilliseconds} ms: {index.Count} uses of {index.Items} items, " +
                             $"{catalog.Exchanges} exchanges with their NPCs.");
         return new Data(index, catalog, tomestones);
