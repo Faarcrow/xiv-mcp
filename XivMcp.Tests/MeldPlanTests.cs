@@ -102,4 +102,45 @@ public class MeldPlanTests
     [InlineData(1, 5, 0, false)]  // no materia left
     public void Overmelds_are_retried_within_the_limits(int failures, int maxFailures, int left, bool again) =>
         Assert.Equal(again, MeldPlanner.TryAgain(failures, maxFailures, left));
+
+    [Theory]
+    [InlineData(20, 19, 1)]   // one try
+    [InlineData(20, 12, 8)]   // the game (or a plugin confirming its dialog) retried a failed overmeld 7 times in one go
+    [InlineData(20, 20, 1)]   // the bags didn't change (materia from elsewhere): still one try
+    public void Tries_count_the_materia_that_left_the_bags(int before, int after, int tries) =>
+        Assert.Equal(tries, MeldPlanner.TriesUsed(before, after));
+
+    private static MeldItem Piece(int filled, int slots = 1, bool advanced = true) => new("Ring", slots, advanced, filled);
+
+    [Fact]
+    public void Of_identical_pieces_the_one_with_room_for_all_materia_is_melded()
+    {
+        // Two rings of the same name: the first is already full, the second has two materia and room for three more.
+        Assert.Equal(1, MeldPlanner.PickTarget([Piece(filled: 5), Piece(filled: 2)], wanted: 3));
+    }
+
+    [Fact]
+    public void Of_identical_pieces_the_first_one_with_room_wins()
+    {
+        Assert.Equal(0, MeldPlanner.PickTarget([Piece(filled: 2), Piece(filled: 0)], wanted: 1));
+    }
+
+    [Fact]
+    public void Without_room_for_everything_a_piece_with_some_room_is_preferred_over_a_full_one()
+    {
+        Assert.Equal(1, MeldPlanner.PickTarget([Piece(filled: 5), Piece(filled: 4)], wanted: 3));
+    }
+
+    [Fact]
+    public void Room_follows_whether_a_piece_can_be_overmelded()
+    {
+        // The first can't be overmelded and its one guaranteed slot is taken; the second can.
+        Assert.Equal(1, MeldPlanner.PickTarget([Piece(filled: 1, advanced: false), Piece(filled: 1)], wanted: 1));
+    }
+
+    [Fact]
+    public void When_every_piece_is_full_the_first_is_returned_so_the_plan_can_say_why()
+    {
+        Assert.Equal(0, MeldPlanner.PickTarget([Piece(filled: 5), Piece(filled: 5)], wanted: 1));
+    }
 }
