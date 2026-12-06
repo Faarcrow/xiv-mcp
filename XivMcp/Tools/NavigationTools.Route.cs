@@ -25,9 +25,11 @@ internal static partial class NavigationTools
     /// </summary>
     internal static async Task<object> GoToNpc(NpcSpot spot, List<string> steps, CancellationToken ct, int? ward = null)
     {
-        await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
-        await WaitOutCasts(ct).ConfigureAwait(false);
         var ids = spot.Ids;
+        // An NPC the story has not put up for the player stands there untargetable: no trip.
+        if (await Game.RunLoggedIn(() => { EnsureCanTravel(); return Npcs.NotThere(ids, Npcs.Quests); }).ConfigureAwait(false) is { } notThere)
+            throw new ToolException($"{notThere}, so XIV MCP did not travel.");
+        await WaitOutCasts(ct).ConfigureAwait(false);
         bool Is(IGameObject o) => ids.Contains(o.BaseId);
         if (ward is not null && !await Game.Run(() => IsHousingDistrict(spot.Territory)).ConfigureAwait(false))
             throw new ToolException($"'ward' is for a place in a housing district; {spot.Name} stands in {TerritoryName(spot.Territory)}.");
@@ -35,7 +37,7 @@ internal static partial class NavigationTools
         if (otherWard || !await Game.Run(() => Nearest(Is) is { Distance: <= ArriveRange + 0.5f }).ConfigureAwait(false))
         {
             if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
-                await RouteWith(ward is { } inWard ? $"{spot.Name} in ward {inWard}" : spot.Name, c => ward is { } wardNo
+                await Untargetable(spot.Name, Is, () => RouteWith(ward is { } inWard ? $"{spot.Name} in ward {inWard}" : spot.Name, c => ward is { } wardNo
                     ? MappingTheRealmBridge.ToHousingInteractable(spot.Territory, spot.Position, spot.NpcId, wardNo, c)
                     : !spot.ExactHeight
                     // No exact place (an NPC the game data does not place): MappingTheRealm finds the NPC by id.
@@ -43,7 +45,7 @@ internal static partial class NavigationTools
                     : ids.Count > 1
                         ? MappingTheRealmBridge.ToAnyInteractable(spot.Territory, spot.Position, [.. ids], c)
                         : MappingTheRealmBridge.ToInteractable(spot.Territory, spot.Position, spot.NpcId, MappingTheRealmBridge.InteractionRange, c),
-                    steps, ct).ConfigureAwait(false);
+                    steps, ct)).ConfigureAwait(false);
             else if (spot.Territory == 0)
                 throw new ToolException($"The game data does not say where {spot.Name} stands, so going there needs MappingTheRealm. Go there, then call again.");
             else
@@ -51,8 +53,34 @@ internal static partial class NavigationTools
                     () => Svc.Objects.Any(o => Is(o) && Game.DistanceToPlayer(o.Position) <= ArriveRange + 1), steps, ct).ConfigureAwait(false);
         }
         return await Arrived(Is, steps, ct).ConfigureAwait(false)
-               ?? throw new ToolException($"You are where {spot.Name} should be, but the NPC is not there (it may only appear during a quest or event).");
+               ?? throw (await Game.Run(() => UntargetableNear(Is)).ConfigureAwait(false)
+                   ? HereButUntargetable(spot.Name)
+                   : new ToolException($"You are where {spot.Name} should be, but the NPC is not there (it may only appear during a quest or event)."));
     }
+
+    /// <summary>
+    /// A route that fails right by the NPC because it cannot be targeted (MappingTheRealm then reports a long path log): one short reason
+    /// instead. The route's own reason goes to the log.
+    /// </summary>
+    private static async Task Untargetable(string name, Func<IGameObject, bool> match, Func<Task> route)
+    {
+        try { await route().ConfigureAwait(false); }
+        catch (ToolException e)
+        {
+            if (!await Game.Run(() => UntargetableNear(match)).ConfigureAwait(false)) throw;
+            Svc.Log.Information($"[MCP] {e.Message}");
+            throw HereButUntargetable(name);
+        }
+    }
+
+    /// <summary>A matching object is loaded close by but cannot be targeted. Framework thread.</summary>
+    private static bool UntargetableNear(Func<IGameObject, bool> match) =>
+        Svc.Objects.Any(o => match(o) && !o.IsTargetable && Game.DistanceToPlayer(o.Position) <= UntargetableRange);
+
+    private const float UntargetableRange = 10f;
+
+    private static ToolException HereButUntargetable(string name) =>
+        new($"{name} stands here, but the game does not let you target them now (a quest, an event or the story has not put them up for you)");
 
     /// <summary>
     /// Gets into reach of the nearest matching object loaded in this zone, within <paramref name="range"/> (default 120 yalms, so a bell

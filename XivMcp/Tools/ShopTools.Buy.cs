@@ -192,8 +192,11 @@ internal static partial class ShopTools
                 try { await ShopVisit.GoTo(visit.Npc, config.AllowGameNavigation, steps, ct).ConfigureAwait(false); }
                 catch (ToolException e)
                 {
-                    foreach (var l in here) l.Left = e.Message;
-                    steps.Add($"Could not get to {npcName}: {e.Message}");
+                    // One reason for the whole stop, naming the other vendors of its items: the player or the assistant picks one.
+                    var others = here.SelectMany(l => l.Way!.Npcs).Distinct().Where(n => n != visit.Npc).Take(3).Select(VendorAndZone).ToList();
+                    var reason = $"Could not get to {npcName}: {e.Message.TrimEnd('.')}." + (others.Count > 0 ? $" Also sold by {string.Join(", ", others)}." : "");
+                    foreach (var l in here) l.Left = reason;
+                    steps.Add(reason);
                     continue;
                 }
                 foreach (var group in here.GroupBy(l => Access(data, l, visit.Npc).Window))
@@ -264,7 +267,8 @@ internal static partial class ShopTools
             };
         }
         if (lines.All(l => l.Bought == 0) && lines.Any(l => l.Left is not null && l.Way is not null))
-            throw new ToolException("Nothing was bought. " + string.Join(" ", lines.Where(l => l.Left is not null).Select(l => $"{l.Name}: {l.Left}")));
+            throw new ToolException("Nothing was bought. " + string.Join(" ", lines.Where(l => l.Left is not null).GroupBy(l => l.Left)
+                .Select(g => $"{string.Join(", ", g.Select(l => l.Name))}: {g.Key}")));
         return Finish(lines, visits.Count, shopLeftOpen, steps, workarounds, upTo);
     }
 
@@ -280,7 +284,7 @@ internal static partial class ShopTools
         if (missing.Count == 0) return result;
         var bought = lines.Where(l => l.Bought > 0).Select(l => $"{l.Bought} {l.Name}").ToList();
         throw new ToolException((bought.Count > 0 ? $"Bought {string.Join(", ", bought)}." : "Nothing was bought.") +
-                                $" Not bought in full: {string.Join("; ", missing.Select(l => $"{l.Name} ({l.Bought} of {l.Need}): {l.Left ?? "short"}"))}. Details: " +
+                                $" Not bought in full: {string.Join("; ", missing.GroupBy(l => l.Left ?? "short").Select(g => $"{string.Join(", ", g.Select(l => $"{l.Name} ({l.Bought} of {l.Need})"))}: {g.Key}"))}. Details: " +
                                 System.Text.Json.JsonSerializer.Serialize(result, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
     }
 
@@ -400,26 +404,37 @@ internal static partial class ShopTools
         catch (Exception e) { Svc.Log.Warning(e, "Closing the shop after a failed purchase failed"); }
     }
 
+    /// <summary>The result. A reason several items share (a stop that could not be reached) is written once, under 'problems'.</summary>
     private static object Result(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps, Integrations.WorkaroundLog workarounds,
-                                 bool rehearsed = false) => new
+                                 bool rehearsed = false)
     {
-        rehearsal = rehearsed ? "Nothing was bought: each item marked readyAt was listed in its shop." : null,
-        items = lines.Select(l => new
+        var shared = lines.Where(l => l.Left is not null).GroupBy(l => l.Left!).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        string? Reason(string? left) => left is not null && shared.IndexOf(left) is var i and >= 0 ? $"problems[{i}]" : left;
+        return new
         {
-            item = l.Name,
-            wanted = l.Need > 0 ? l.Need : (int?)null,
-            bought = l.Bought,
-            readyAt = rehearsed && l.Left is null ? l.From : null,
-            paidWith = l.Way is { } w ? string.Join(" and ", w.CostIds.Select(Items.Name)) : null,
-            from = l.From,
-            notBought = l.Bought == 0 ? l.Left : null,
-            note = l.Bought > 0 && l.Bought < l.Need ? l.Left : null,
-        }).ToList(),
-        stops,
-        shopLeftOpen,
-        steps,
-        workarounds = MappingTheRealmBridge.Used(workarounds),
-    };
+            rehearsal = rehearsed ? "Nothing was bought: each item marked readyAt was listed in its shop." : null,
+            items = lines.Select(l => new
+            {
+                item = l.Name,
+                wanted = l.Need > 0 ? l.Need : (int?)null,
+                bought = l.Bought,
+                readyAt = rehearsed && l.Left is null ? l.From : null,
+                paidWith = l.Way is { } w ? string.Join(" and ", w.CostIds.Select(Items.Name)) : null,
+                from = l.From,
+                notBought = l.Bought == 0 ? Reason(l.Left) : null,
+                note = l.Bought > 0 && l.Bought < l.Need ? Reason(l.Left) : null,
+            }).ToList(),
+            problems = shared.Count > 0 ? shared : null,
+            stops,
+            shopLeftOpen,
+            steps,
+            workarounds = MappingTheRealmBridge.Used(workarounds),
+        };
+    }
+
+    /// <summary>"Mowen's Merchant (The Crystarium)", the zone where the game data places the NPC.</summary>
+    private static string VendorAndZone(uint npc) =>
+        Npcs.Locate(npc, "") is { } spot ? $"{Npcs.Name(npc)} ({NavigationTools.TerritoryName(spot.Territory)})" : Npcs.Name(npc);
 
     /// <summary>
     /// A single item no shop in the game data sells: the player opens a shop that sells it (unless one is open), and the purchase goes

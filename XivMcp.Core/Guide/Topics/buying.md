@@ -19,6 +19,7 @@ More than 6 items or more than one stop is refused as a direct call: put it in `
 - Left out, with the reason: already learned, locked (quest, achievement, GC rank), a zone not unlocked or aetheryte not
   attuned, can't afford, or below what the player keeps in /xivmcp. Tell the player.
 - Not bought in full: the call fails at the end, saying what was bought; a job waits.
+- A stop not reached: one reason for all its items, with "Also sold by" naming other vendors; retry with 'npc'.
 - Full bags stop the list.
 - Wrong vendor or shop: pass 'npc' (an id from `find_vendors`), or 'menu_option' if the menu entry isn't found.
 - Sold by no NPC in the game data: the player is asked to open a shop that sells it.

@@ -121,17 +121,18 @@ internal static partial class ShopTools
             Name = "buy_item",
             Description = "Buys a shopping list from NPC vendors and exchanges (gil, tomestones, scrips, seals, FC credits), travelling to them.\n" +
                           "It finds every way to buy each item with what you hold (gil shops first; your Grand Company's seal exchange; FC " +
-                          "credit exchanges, reading credits and rights from the Free Company window) and the fewest stops for the list. " +
+                          "credit exchanges, credits and rights read from the Free Company window) and the fewest stops for the list. " +
                           "Before travelling it asks the player once in game: each item's cost, and how to pay where there are several ways " +
                           "(pay_with narrows it; a standing approval's currency decides). Gil-only lists ask only above the gil limit, or when " +
                           "the player set buy_item to Ask. Left out, saying why: learned, locked (quest, achievement, rank, FC right, zone or " +
-                          "aetheryte not reached), unaffordable, or below what the player keeps in /xivmcp. Nearest stop first, it travels " +
+                          "aetheryte not reached, NPC not up in the story), unaffordable, or below what the player keeps in /xivmcp. " +
+                          "Nearest stop first, it travels " +
                           "with MappingTheRealm (needs 'Game & navigation'; the FC workshop with Lifestream), opens each shop through the " +
-                          "NPC's menus and buys in batches of up to 99 (gear one at a time). A refused item is reported and the rest goes on; " +
+                          "NPC's menus and buys in batches of up to 99. A refused item is reported, the rest goes on; " +
                           "full bags stop the list. Any item not bought in full fails the call at the end, saying what was bought; held " +
                           "('own') or learned items are fine, and with up_to so are items the currency didn't reach. A direct call with " +
                           "more than 6 items or more than one stop is refused before asking: it runs as a job step. An item no NPC sells: " +
-                          "the player is asked to open a shop selling it. 'workarounds': where XIV MCP made up for MappingTheRealm. " +
+                          "the player opens a shop selling it. 'workarounds': where XIV MCP made up for MappingTheRealm. " +
                           "Requires 'Market & purchases' in /xivmcp.",
             InputSchema = BuySchema,
             ReadOnly = false,
