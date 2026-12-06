@@ -96,12 +96,14 @@ public static class StoryGate
         return opening is null ? "is no longer there at this point of your story" : $"is there only {Condition(opening, questName)}";
     }
 
-    /// <summary>The step that puts the NPC up next after <paramref name="place"/>: the first at or after the nearest range above it; null when none.</summary>
-    public static StoryStep? Opening(StoryPart part, ushort place)
-    {
-        var next = part.Ranges.Where(r => r.Begin > place && r.Begin < r.End).OrderBy(r => r.Begin).Select(r => (StoryRange?)r).FirstOrDefault();
-        return next is { } range ? part.Steps.FirstOrDefault(s => s.Sequence >= range.Begin) : null;
-    }
+    /// <summary>
+    /// The step that puts the NPC up next after <paramref name="place"/>: the first step inside the nearest range above it that has one;
+    /// null when none does.
+    /// </summary>
+    public static StoryStep? Opening(StoryPart part, ushort place) =>
+        part.Ranges.Where(r => r.Begin > place && r.Begin < r.End).OrderBy(r => r.Begin)
+            .Select(r => part.Steps.FirstOrDefault(s => s.Sequence >= r.Begin && s.Sequence < r.End))
+            .FirstOrDefault(s => s is not null);
 
     /// <summary>"after you finish "A"", "while you are on "B"", or both.</summary>
     public static string Condition(StoryStep step, Func<uint, string> questName)

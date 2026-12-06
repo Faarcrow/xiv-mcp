@@ -175,4 +175,13 @@ public class StoryGateTests
         var two = new StoryStep(10, [], StoryGate.Any, [new(69945, 1), new(70000, 4)], StoryGate.Any);
         Assert.Equal("while you are on \"Skies Aflame\" or you are on \"Endwalker\" (from its step 4)", StoryGate.Condition(two, Name));
     }
+
+    [Fact]
+    public void A_range_no_step_reaches_is_passed_over_for_the_next()
+    {
+        List<StoryStep> steps = StoryGate.Usable([new(1, [65643], 2, [], 2), new(400, [68824], 2, [], 2), new(1000, [70000], 2, [], 2)]);
+        var part = new StoryPart(steps, [new(300, 305), new(1000, 65535)]);
+        Assert.Equal(1000, StoryGate.Opening(part, 1)!.Sequence);
+        Assert.Equal("is there only after you finish \"Endwalker\"", StoryGate.Why([part], Progress([65643, 68824]), Name));
+    }
 }
