@@ -109,7 +109,8 @@ internal static class SelfTest
                 }
                 return (seen, wrong);
             }).ConfigureAwait(false);
-            if (wrong.Count > 0) throw new Exception($"{wrong.Count} of {checkedCount} differ: {string.Join("; ", wrong.Take(10))}");
+            if (wrong.Count > 0)
+                throw new Exception($"{wrong.Count} of {checkedCount} differ (a New Game+ chapter is not followed): {string.Join("; ", wrong.Take(10))}");
             return checkedCount == 0 ? "no NPC of a story loaded here" : $"{checkedCount} NPCs of a story, all as expected";
         });
 
