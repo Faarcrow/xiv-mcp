@@ -87,4 +87,12 @@ public class NpcPickTests
         Assert.Equal(up, NpcPick.Best([hidden, up], playerTerritory: 1, playerArea: 0));
         Assert.Empty(NpcPick.UnplacedTies([hidden, up], up));
     }
+
+    [Fact]
+    public void A_vendor_the_story_has_not_put_up_still_wins_over_a_quest_copy()
+    {
+        var vendor = new NpcCandidate(1050993, 962, 0, [0x1A0094, 0x360065], Live: false);
+        var questCopy = new NpcCandidate(9, 962, 0, [0x10001]);
+        Assert.Equal(vendor, NpcPick.Best([questCopy, vendor], playerTerritory: 962, playerArea: 0));
+    }
 }

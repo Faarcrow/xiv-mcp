@@ -22,14 +22,14 @@ public static class NpcPick
     private const uint QuestHandler = 1; // EventHandlerType of a Quest row: the high 16 bits of its id
 
     /// <summary>
-    /// The NPC to go to: one the story has put up for the player (story copies of an NPC take turns, like Eulmore's two Aymarks on one
-    /// spot), then one that stands there for good, then the nearest (in the player's zone, then in the player's area, then anywhere
-    /// placed, then unplaced), then the one with the most data. Two NPCs that both stand there for good share a name too (two House
-    /// Fortemps guards, in the Pillars and in Coerthas): then only nearness decides.
+    /// The NPC to go to: one that stands there for good, the story having put it up for the player (story copies of an NPC take turns,
+    /// like Eulmore's two Aymarks on one spot), then one the story has not put up yet (going there is refused, saying which quest does),
+    /// then a quest copy; then the nearest (in the player's zone, then in the player's area, then anywhere placed, then unplaced), then
+    /// the one with the most data. Two NPCs that both stand there for good share a name too (two House Fortemps guards, in the Pillars
+    /// and in Coerthas): then only nearness decides.
     /// </summary>
     public static NpcCandidate? Best(IEnumerable<NpcCandidate> candidates, uint playerTerritory, uint playerArea) =>
-        candidates.OrderBy(c => c.Live ? 0 : 1)
-                  .ThenBy(c => OnlyQuests(c) ? 1 : 0)
+        candidates.OrderBy(c => OnlyQuests(c) ? 2 : c.Live ? 0 : 1)
                   .ThenBy(c => c.Territory == 0 ? 3 : c.Territory == playerTerritory ? 0 : playerArea != 0 && c.Area == playerArea ? 1 : 2)
                   .ThenByDescending(c => c.Data.Count)
                   .FirstOrDefault();
