@@ -111,10 +111,10 @@ A card that drops arrives in your bags as an item. It counts as had for "until y
 
 - **The route** starts in your current zone, then goes zone by zone, always to the nearest opponent next. `zone` limits it to one area, `max_npcs` (20 by default) keeps the job to a manageable size.
 - **Each step** plays one opponent until you have all of their missing cards. A card that several opponents give is only farmed once, and an opponent left with nothing missing is skipped.
-- **Unavailable opponents** are left out and listed: those that need an unlock quest first, and (with `skip_unavailable`, on by default) those that only play at certain Eorzea hours and are outside them right now.
+- **Unavailable opponents** are left out and listed: those that need an unlock quest first, those the main story has not put up for you (some come and go with it, like the House Fortemps manservant), and (with `skip_unavailable`, on by default) those that only play at certain Eorzea hours and are outside them right now.
 - **During the job** you can skip an opponent (`update_job` with skip) or cancel it. If an opponent turns you away, the step fails and the job waits for you or your assistant to skip it.
 
-`list_triad_npcs` shows for each opponent whether they can be challenged: `unlocked`, the `unlockQuests` still needed, their `hours`, and `availableNow`.
+`list_triad_npcs` shows for each opponent whether they can be challenged: `unlocked`, the `unlockQuests` still needed, `notThere` when the story has not put them up (with the quest that does), their `hours`, and `availableNow`.
 
 ### Decks
 

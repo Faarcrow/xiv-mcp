@@ -27,8 +27,8 @@ internal static class SaucyTools
         {
             Name = "list_triad_npcs",
             Description = "Lists Triple Triad NPC opponents: where they stand, rules, MGP fee, the cards they give and which the player has.\n" +
-                          "Also whether the player beat them and whether they can be challenged (some need an unlock quest, some play only " +
-                          "at certain Eorzea hours). Filter by name, zone, opponents with missing cards, or those available now.",
+                          "Also whether the player beat them and whether they can be challenged (some need an unlock quest, some come and " +
+                          "go with the story (notThere), some play only at certain Eorzea hours). Filter by name, zone, opponents with missing cards, or those available now.",
             InputSchema = """
                 {
                   "type": "object",
@@ -57,7 +57,7 @@ internal static class SaucyTools
                     var bags = TriadData.InBags(npcs.SelectMany(n => n.RewardCards).Distinct().Select(c => db.Cards[c]));
                     var rows = npcs.Where(n => !missingOnly || n.RewardCards.Any(c => !owned.Contains(c) && !bags.Contains(c)))
                                    .Select(n => (Npc: n, Available: TriadData.Availability(n)))
-                                   .Where(r => !availableOnly || r.Available is { Unlocked: true, OpenNow: true }).ToList();
+                                   .Where(r => !availableOnly || r.Available is { Unlocked: true, OpenNow: true, NotThere: null }).ToList();
                     return new
                     {
                         count = rows.Count,
@@ -68,7 +68,8 @@ internal static class SaucyTools
                             unlocked = r.Available.Unlocked,
                             unlockQuests = r.Available.Unlocked ? null : r.Available.MissingQuests,
                             hours = r.Available.Hours,
-                            availableNow = r.Available is { Unlocked: true, OpenNow: true },
+                            notThere = r.Available.NotThere,
+                            availableNow = r.Available is { Unlocked: true, OpenNow: true, NotThere: null },
                             cards = r.Npc.RewardCards.Select(c => CardInfo(db.Cards[c], owned, bags)).ToList(),
                         }).ToList(),
                     };
@@ -652,6 +653,7 @@ internal static class SaucyTools
                 if (missing.Count == 0) continue;
                 var a = TriadData.Availability(n);
                 if (!a.Unlocked) skipped.Add(new { npc = n.Name, n.Zone, reason = $"Needs a quest first: {string.Join(" or ", a.MissingQuests)}." });
+                else if (a.NotThere is { } notThere) skipped.Add(new { npc = n.Name, n.Zone, reason = $"{notThere}." });
                 else if (skipUnavailable && !a.OpenNow) skipped.Add(new { npc = n.Name, n.Zone, reason = $"Only plays {a.Hours}." });
                 else stops.Add(new TriadStop(n.TriadId, n.Name, n.Spot.Territory, n.Zone, n.Spot.Position, missing));
             }
@@ -688,15 +690,16 @@ internal static class SaucyTools
         };
     }
 
-    /// <summary>Refuses an opponent that needs an unlock quest first, naming the quest.</summary>
+    /// <summary>Refuses an opponent that needs an unlock quest first, or that the story has not put up, naming the quest.</summary>
     private static async Task RequireUnlocked(TriadData.Npc npc)
     {
-        var (unlocked, quests) = await Game.Run(() =>
+        var (unlocked, quests, notThere) = await Game.Run(() =>
         {
             var a = TriadData.Availability(npc);
-            return (a.Unlocked, a.MissingQuests);
+            return (a.Unlocked, a.MissingQuests, a.NotThere);
         }).ConfigureAwait(false);
         if (!unlocked) throw new ToolException($"{npc.Name} can't be challenged yet: finish {string.Join(" or ", quests)} first.");
+        if (notThere is not null) throw new ToolException($"{notThere}, so they can't be challenged now.");
     }
 
     // ---------------------------------------------------------------- helpers

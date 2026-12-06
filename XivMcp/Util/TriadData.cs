@@ -106,15 +106,20 @@ internal static class TriadData
         return ui != null && ui->IsTripleTriadNpcBeaten(triadId);
     }
 
-    /// <summary>Whether an opponent can be challenged: unlocked (their quests done, or beaten before), and inside their hours if they have any. Framework thread.</summary>
-    public static (bool Unlocked, bool OpenNow, IReadOnlyList<string> MissingQuests, string? Hours) Availability(Npc npc)
+    /// <summary>
+    /// Whether an opponent can be challenged: unlocked (their quests done, or beaten before), up in the story (<paramref name="NotThere"/>
+    /// says why not: some come and go with the main story, like the House Fortemps manservant), and inside their hours if they have any.
+    /// Framework thread.
+    /// </summary>
+    public static (bool Unlocked, bool OpenNow, IReadOnlyList<string> MissingQuests, string? Hours, string? NotThere) Availability(Npc npc)
     {
         var unlocked = TripleTriad.TriadAvailability.IsUnlocked(Beaten(npc.TriadId), npc.Quests, QuestDone);
         var quests = unlocked ? [] : npc.Quests.Select(q => Excel.NameOf<Quest>(q) ?? $"quest {q}").ToList();
         var hasHours = npc.StartTime != npc.EndTime;
         var open = TripleTriad.EorzeaClock.InWindow(npc.StartTime, npc.EndTime, TripleTriad.EorzeaClock.MinuteOfDay(DateTime.UtcNow));
         return (unlocked, open, quests,
-                hasHours ? $"{TripleTriad.EorzeaClock.Format(npc.StartTime)}–{TripleTriad.EorzeaClock.Format(npc.EndTime)} Eorzea time" : null);
+                hasHours ? $"{TripleTriad.EorzeaClock.Format(npc.StartTime)}–{TripleTriad.EorzeaClock.Format(npc.EndTime)} Eorzea time" : null,
+                Npcs.NotThere(npc.NpcId, Npcs.Quests));
     }
 
     /// <summary>Quest ids appear with and without the 65536 offset of the Quest sheet; either counts.</summary>
