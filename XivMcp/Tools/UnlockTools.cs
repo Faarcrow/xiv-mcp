@@ -202,13 +202,14 @@ internal static class UnlockTools
                           "allied society (beast tribe) daily quests and active levequests. onFinalStep (step 255) only means the last talk " +
                           "to the quest NPC is left, not that the quest's items are in the bags (class quests hand them in at that talk). " +
                           "With 'query' (part of a quest name) or 'ids': whether each is completed, or accepted and on which step; a turn-in " +
-                          "shows at once. For main scenario and unlock progress (e.g. \"have I unlocked Eureka?\").",
+                          "shows at once. 'ids' answers every quest asked (at most 500) and names ids that are no quest; 'query' answers up " +
+                          "to 'limit' with how many matched in all. For main scenario and unlock progress (e.g. \"have I unlocked Eureka?\").",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
                     "query": { "type": "string", "description": "Case-insensitive part of the quest name." },
-                    "ids": { "type": "array", "items": { "type": "integer" }, "description": "Quest row ids (65536+)." },
+                    "ids": { "type": "array", "items": { "type": "integer" }, "description": "Quest row ids (65536+), at most 500." },
                     "limit": { "type": "integer", "description": "With 'query': max quests (default 50, max 500)." }
                   }
                 }
@@ -328,24 +329,41 @@ internal static class UnlockTools
         }
     });
 
-    /// <summary>get_quests with 'query' or 'ids': whether each quest is completed, or accepted and on which step.</summary>
+    private const int MaxQuests = 500;
+
+    /// <summary>
+    /// get_quests with 'query' or 'ids': whether each quest is completed, or accepted and on which step. Every id asked is answered (or
+    /// named as no quest); a query answers up to 'limit' and says how many matched.
+    /// </summary>
     private static Task<object?> CheckQuests(ToolArgs args)
     {
         var query = args.String("query");
-        var ids = args.UIntList("ids").ToHashSet();
-        var limit = args.Int("limit", 50, 1, 500);
-        var matches = Svc.Data.GetExcelSheet<Quest>()
-            .Where(q => ids.Count > 0 ? ids.Contains(q.RowId) : Game.Matches(q.Name.ExtractText(), query))
-            .Where(q => !q.Name.IsEmpty)
-            .Take(limit)
-            .ToList();
+        var ids = args.UIntList("ids").Distinct().ToList();
+        if (ids.Count > MaxQuests) throw new ToolException($"'ids' takes at most {MaxQuests} quests at a time; ask in parts.");
+        var limit = args.Int("limit", 50, 1, MaxQuests);
+        var sheet = Svc.Data.GetExcelSheet<Quest>();
+        List<Quest> matches;
+        List<uint> notQuests = [];
+        int total;
+        if (ids.Count > 0)
+        {
+            matches = ids.Select(id => sheet.GetRowOrDefault(id)).OfType<Quest>().Where(q => !q.Name.IsEmpty).ToList();
+            notQuests = ids.Except(matches.Select(q => q.RowId)).ToList();
+            total = matches.Count;
+        }
+        else
+        {
+            var all = sheet.Where(q => !q.Name.IsEmpty && Game.Matches(q.Name.ExtractText(), query)).ToList();
+            total = all.Count;
+            matches = all.Take(limit).ToList();
+        }
 
         return Game.RunLoggedIn<object?>(() =>
         {
             unsafe
             {
                 var qm = QuestManager.Instance();
-                return matches.Select(q =>
+                var quests = matches.Select(q =>
                 {
                     var id = (ushort)(q.RowId - 65536);
                     var accepted = qm->IsQuestAccepted(id);
@@ -363,6 +381,13 @@ internal static class UnlockTools
                         currentSequence = accepted ? QuestManager.GetQuestSequence(id) : (byte?)null,
                     };
                 }).ToList();
+                return new
+                {
+                    quests,
+                    total,
+                    leftOut = total > quests.Count ? total - quests.Count : (int?)null,
+                    notQuests = notQuests.Count > 0 ? notQuests : null,
+                };
             }
         });
     }
