@@ -98,8 +98,9 @@ internal static partial class ShopTools
             return (wanted.Select((w, i) => Prepare(i, w, payWithAll, data, company)).ToList(), approval);
         }).ConfigureAwait(false);
 
-        // Vendors MappingTheRealm finds no way to (a zone not unlocked, an aetheryte not attuned) are left out before asking.
-        var reach = await ShopVisit.Reach(lines.SelectMany(l => l.Options).SelectMany(o => o.Npcs), ct).ConfigureAwait(false);
+        // Vendors MappingTheRealm finds no way to (a zone not unlocked, an aetheryte not attuned) are left out before asking. Only ways
+        // that can be used are asked about: the zones asked are capped.
+        var reach = await ShopVisit.Reach(lines.SelectMany(l => l.Options).Where(o => o.Locked is null).SelectMany(o => o.Npcs), ct).ConfigureAwait(false);
         await Game.Run(() =>
         {
             foreach (var line in lines.Where(l => l.Left is null && l.Options.Count > 0))
