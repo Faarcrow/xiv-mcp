@@ -10,7 +10,8 @@ module in /xivmcp (changes denied until the player allows them).
 ## Triple Triad
 
 - Missing cards: `list_triad_cards` (missing by default; source npc keeps cards opponents give, with a summary of where).
-  Opponents: `list_triad_npcs` gives where they stand, rules, fee, cards, `unlockQuests`, `hours` and `availableNow`.
+  Opponents: `list_triad_npcs` gives where they stand, rules, fee, cards, `unlockQuests`, `notThere` (not put up by
+  the story yet), `hours` and `availableNow`.
 - Collecting: `farm_triad_cards` starts a job. With an npc (and a card) it plays that opponent until the card, or all their
   cards, drop. Without one it goes opponent to opponent from the current zone, leaving out locked opponents and, by default,
   those outside their hours; zone and max_npcs keep it small.
