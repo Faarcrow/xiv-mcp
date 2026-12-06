@@ -177,9 +177,20 @@ internal static class Npcs
 
     /// <summary>
     /// The stories behind each NPC, as the client attaches them: only from the NPC's own row (being listed in another story does nothing).
-    /// A story that does not list the NPC is left out, so the NPC counts as up rather than wrongly missing.
+    /// A story that does not list the NPC is left out, so the NPC counts as up rather than wrongly missing. Sheets that cannot be read
+    /// (a patch changed them) leave every NPC counted as up, so buying and travel go on as before the story check.
     /// </summary>
     private static Dictionary<uint, StoryPart[]> BuildStories()
+    {
+        try { return ReadStories(); }
+        catch (Exception ex)
+        {
+            Svc.Log.Error(ex, "[MCP] The story sheets could not be read: every NPC counts as there.");
+            return [];
+        }
+    }
+
+    private static Dictionary<uint, StoryPart[]> ReadStories()
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var sheet = Svc.Data.GetExcelSheet<Story>();
