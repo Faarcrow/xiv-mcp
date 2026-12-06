@@ -69,4 +69,28 @@ public static class MeldPlanner
 
     /// <summary>Another try at an overmeld after a failure: while materia is left and it failed fewer times than allowed.</summary>
     public static bool TryAgain(int failures, int maxFailures, int materiaLeft) => materiaLeft > 0 && failures < maxFailures;
+
+    /// <summary>
+    /// How many tries one meld attempt took, from that materia's count in the bags before and after: every try uses one up, failed or not.
+    /// One attempt can hide several tries: after a failed overmeld the game keeps the meld dialog open, and a plugin that confirms the
+    /// dialog melds again until it works. At least one.
+    /// </summary>
+    public static int TriesUsed(int bagBefore, int bagAfter) => Math.Max(bagBefore - bagAfter, 1);
+
+    /// <summary>The materia a piece can still take: up to five if it can be overmelded, else its guaranteed slots.</summary>
+    public static int Room(MeldItem item) => Math.Max((item.AdvancedAllowed ? MaxSlots : Math.Max(item.GuaranteedSlots, 0)) - item.Filled, 0);
+
+    /// <summary>
+    /// Which of several pieces with the same name to meld (in search order: worn, bags, armoury): the first with room for all wanted
+    /// materia, else the first with any room, else the first (whose plan then says why it can't take them).
+    /// </summary>
+    public static int PickTarget(IReadOnlyList<MeldItem> candidates, int wanted)
+    {
+        if (candidates.Count == 0) throw new ArgumentException("No candidates.", nameof(candidates));
+        for (var i = 0; i < candidates.Count; i++)
+            if (Room(candidates[i]) >= wanted) return i;
+        for (var i = 0; i < candidates.Count; i++)
+            if (Room(candidates[i]) > 0) return i;
+        return 0;
+    }
 }

@@ -43,7 +43,9 @@ internal static class MeldTools
                           "[\"Craftsman's Control Materia X\", \"Craftsman's Control Materia X\"]). Fills the free slots after the materia already " +
                           "melded; harder materia go first, into the guaranteed slots and then the overmeld slots with the best chances. An overmeld " +
                           "uses the materia up when it fails; it is tried again while that materia is left and it failed fewer than 'max_failures' " +
-                          "times per slot. 'dry_run' only shows the plan (slots, chances, materia expected to be used). Overmelding needs Advanced " +
+                          "times per slot. Of several pieces with the same name it melds the first with room for all the materia. The result's " +
+                          "'tries' and 'materiaUsed' count the materia that left the bags, including retries another plugin confirmed. " +
+                          "'dry_run' only shows the plan (slots, chances, materia expected to be used). Overmelding needs Advanced " +
                           "Materia Melding unlocked and gear that allows it. Out of combat. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
@@ -82,7 +84,7 @@ internal static class MeldTools
 
         var (target, picks, plan, advancedUnlocked) = await Game.RunLoggedIn(() =>
         {
-            var t = FindTarget(itemQuery, equipSlot);
+            var t = FindTarget(itemQuery, equipSlot, materiaQueries.Count);
             var p = materiaQueries.Select(ResolveMateria).ToList();
             foreach (var m in p)
             {
@@ -139,18 +141,21 @@ internal static class MeldTools
                     ct.ThrowIfCancellationRequested();
                     var left = await Game.Run(() => BagCount(step.Materia.ItemId)).ConfigureAwait(false);
                     if (left == 0)
-                        throw new ToolException($"No {step.Materia.Name} left in the bags for slot {step.Slot + 1}. Done so far: {Describe(results)}");
+                        throw new ToolException($"No {step.Materia.Name} left in the bags for slot {step.Slot + 1}. Materia used: {used}. Done so far: {Describe(results)}");
                     var (success, rate) = await MeldOnce(target, step, ct).ConfigureAwait(false);
-                    used++;
+                    // The bags tell how many tries that was: a plugin confirming the meld dialog may have retried a failed overmeld itself.
+                    var leftAfter = await Game.Run(() => BagCount(step.Materia.ItemId)).ConfigureAwait(false);
+                    var tries = MeldPlanner.TriesUsed(left, leftAfter);
+                    used += tries;
                     if (success)
                     {
-                        results.Add(new { slot = step.Slot + 1, materia = step.Materia.Name, chance = rate, tries = failures + 1 });
+                        results.Add(new { slot = step.Slot + 1, materia = step.Materia.Name, chance = rate, tries = failures + tries });
                         break;
                     }
-                    failures++;
-                    if (!MeldPlanner.TryAgain(failures, maxFailures, left - 1))
+                    failures += tries;
+                    if (!MeldPlanner.TryAgain(failures, maxFailures, leftAfter))
                         throw new ToolException($"Overmelding {step.Materia.Name} into slot {step.Slot + 1} failed {failures} time(s) " +
-                                                $"({(left - 1 == 0 ? "none left" : $"max_failures {maxFailures}")}). Done so far: {Describe(results)}");
+                                                $"({(leftAfter == 0 ? "none left" : $"max_failures {maxFailures}")}). Materia used: {used}. Done so far: {Describe(results)}");
                 }
             }
         }
@@ -193,11 +198,16 @@ internal static class MeldTools
         throw new ToolException($"'{query}' isn't a materia.");
     }
 
-    /// <summary>The gear to meld: by slot worn, or by name/id (equipped first, then bags, then armoury). Framework thread.</summary>
-    private static unsafe Target FindTarget(string? itemQuery, int? equipSlot)
+    /// <summary>
+    /// The gear to meld: by slot worn, or by name/id (equipped first, then bags, then armoury). Of several pieces with that name (e.g.
+    /// two identical rings) it takes the first with room for all wanted materia (<see cref="MeldPlanner.PickTarget"/>), not simply the
+    /// first one found, which may be full already. Framework thread.
+    /// </summary>
+    private static unsafe Target FindTarget(string? itemQuery, int? equipSlot, int wanted)
     {
         var items = Svc.Data.GetExcelSheet<Item>();
         var im = InventoryManager.Instance();
+        var found = new List<Target>();
         foreach (var type in equipSlot is null ? GearContainers : [InventoryType.EquippedItems])
         {
             var container = im->GetInventoryContainer(type);
@@ -211,11 +221,13 @@ internal static class MeldTools
                     continue;
                 var name = row.Name.ExtractText();
                 if (row.MateriaSlotCount == 0 && !row.IsAdvancedMeldingPermitted) throw new ToolException($"{name} can't take materia.");
-                return new Target(type, i, row.RowId, name, slot->Flags.HasFlag(InventoryItem.ItemFlags.HighQuality), row.MateriaSlotCount,
-                    row.IsAdvancedMeldingPermitted, slot->GetMateriaCount(), (int)row.LevelItem.RowId);
+                found.Add(new Target(type, i, row.RowId, name, slot->Flags.HasFlag(InventoryItem.ItemFlags.HighQuality), row.MateriaSlotCount,
+                    row.IsAdvancedMeldingPermitted, slot->GetMateriaCount(), (int)row.LevelItem.RowId));
             }
         }
-        throw new ToolException(equipSlot is null ? $"You don't have '{itemQuery}' equipped, in your bags or in the armoury chest." : "Nothing is worn in that slot.");
+        if (found.Count == 0)
+            throw new ToolException(equipSlot is null ? $"You don't have '{itemQuery}' equipped, in your bags or in the armoury chest." : "Nothing is worn in that slot.");
+        return found[MeldPlanner.PickTarget(found.Select(t => new MeldItem(t.Name, t.GuaranteedSlots, t.Advanced, t.Filled)).ToList(), wanted)];
     }
 
     private static unsafe int BagCount(uint itemId) => InventoryManager.Instance()->GetInventoryItemCount(itemId);
