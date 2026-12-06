@@ -179,7 +179,7 @@ internal static class ItemUseTools
                     minCollectability = c.CollectabilityCost > 0 ? c.CollectabilityCost : (ushort?)null,
                 };
             }).ToList(),
-            npcs = npcs.Count > 0 ? npcs.Take(3).Select(id => new { npc = ItemSourceTools.NpcName(id), npcId = id }).ToList() : null,
+            npcs = npcs.Count > 0 ? npcs.Take(3).Select(id => new { npc = Npcs.Name(id), npcId = id }).ToList() : null,
             npcsLeftOut = npcs.Count > 3 ? npcs.Count - 3 : (int?)null,
             npcNote = npcs.Count == 0 ? "No NPC that opens this exchange was found in the game data." : null,
             needsQuest = quest != 0 ? new { id = quest, name = QuestName(quest), done = QuestDone(quest), repeatable = Repeatable(quest) } : null,

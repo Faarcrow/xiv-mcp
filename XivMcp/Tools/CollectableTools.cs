@@ -269,8 +269,8 @@ internal static class CollectableTools
         var order = wanted is { } w ? [w] : await XivMcp.Shopping.ShopVisit.Rank(npcs, ct, workarounds).ConfigureAwait(false);
         if (order.Count == 0) return null;
         if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
-            return new NavigationTools.NpcSpot(order[0], ItemSourceTools.NpcName(order[0]), 0, 0, default, false);
-        return order.Select(id => TriadData.Locate(id, ItemSourceTools.NpcName(id))).FirstOrDefault(s => s is not null);
+            return new NavigationTools.NpcSpot(order[0], Npcs.Name(order[0]), 0, 0, default, false);
+        return order.Select(id => Npcs.Locate(id, Npcs.Name(id))).FirstOrDefault(s => s is not null);
     }
 
     // ------------------------------------------------------------------ the window
@@ -289,7 +289,7 @@ internal static class CollectableTools
             }
             return true;
         }).ConfigureAwait(false);
-        steps.Add($"Talking to {ItemSourceTools.NpcName(npc.NpcId)}.");
+        steps.Add($"Talking to {Npcs.Name(npc.NpcId)}.");
 
         var deadline = DateTime.UtcNow.AddSeconds(15);
         var lastAction = DateTime.MinValue;

@@ -303,7 +303,7 @@ internal static class OceanFishingTools
             throw new ToolException($"Boarding is closed. It opens at {next.Boarding:HH:mm} UTC (in {(int)Math.Ceiling((next.Boarding - DateTimeOffset.UtcNow).TotalMinutes)} minutes).");
         }
 
-        var npc = await Game.Run(() => TriadData.Locate(Dryskthota, "Dryskthota")).ConfigureAwait(false)
+        var npc = await Game.Run(() => Npcs.Locate(Dryskthota, "Dryskthota")).ConfigureAwait(false)
                   ?? throw new ToolException("Dryskthota was not found in the game data.");
         await NavigationTools.GoToNpc(npc, steps, ct).ConfigureAwait(false);
 

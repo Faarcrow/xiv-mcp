@@ -102,9 +102,9 @@ internal static partial class ShopTools
                         locked = o.Locked,
                         npcs = o.Npcs.Take(6).Select(n => new
                         {
-                            npc = ItemSourceTools.NpcName(n),
+                            npc = Npcs.Name(n),
                             npcId = n,
-                            zone = TriadData.Locate(n, "") is { } spot ? NavigationTools.TerritoryName(spot.Territory) : null,
+                            zone = Npcs.Locate(n, "") is { } spot ? NavigationTools.TerritoryName(spot.Territory) : null,
                             cannotReach = reach(n) == false ? true : (bool?)null,
                         }).ToList(),
                         npcsLeftOut = o.Npcs.Count > 6 ? o.Npcs.Count - 6 : (int?)null,

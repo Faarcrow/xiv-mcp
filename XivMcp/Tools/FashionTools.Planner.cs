@@ -580,7 +580,7 @@ internal static partial class FashionTools
         var achievements = FFXIVClientStructs.FFXIV.Client.Game.UI.Achievement.Instance();
         var territories = Svc.Data.GetExcelSheet<TerritoryType>();
         bool Reachable(uint npc) =>
-            TriadData.Locate(npc, "") is not { } spot || territories.GetRowOrDefault(spot.Territory)?.TerritoryIntendedUse.RowId != HouseInterior;
+            Npcs.Locate(npc, "") is not { } spot || territories.GetRowOrDefault(spot.Territory)?.TerritoryIntendedUse.RowId != HouseInterior;
         return VendorEntries.Value[itemId].Any(e =>
             e.Quests.All(q => QuestManager.IsQuestComplete(q))
             && (e.Achievement == 0 || achievements != null && achievements->IsLoaded() && achievements->IsComplete((int)e.Achievement))

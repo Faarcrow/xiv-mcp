@@ -360,7 +360,7 @@ internal static partial class NavigationTools
             case "npc":
             {
                 var territory = await Game.Run(() => (uint)Svc.ClientState.TerritoryType).ConfigureAwait(false);
-                var found = await Task.Run(() => TriadData.Find(name!, territory, zone), ct).ConfigureAwait(false)
+                var found = await Task.Run(() => Npcs.Find(name!, territory, zone), ct).ConfigureAwait(false)
                             ?? throw new ToolException(zone is null ? $"No NPC is named '{name}'."
                                                                     : $"No NPC named '{name}' stands in a zone matching '{zone}' that the game data knows of. " +
                                                                       "Without 'zone', MappingTheRealm also looks for NPCs the game data does not place.");

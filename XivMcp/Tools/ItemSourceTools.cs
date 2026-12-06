@@ -158,7 +158,7 @@ internal static class ItemSourceTools
 
     private static object Vendor(JsonObject v) => new
     {
-        npc = NpcName(UInt(v["npcId"])),
+        npc = Npcs.Name(UInt(v["npcId"])),
         npcId = UInt(v["npcId"]),
         shop = En(v["shopName"]) is { Length: > 0 } s ? s : null,
         priceGil = JsonNumber.Int(v["price"]),
@@ -176,7 +176,7 @@ internal static class ItemSourceTools
             shop = En(t["shopName"]),
             shopId = UInt(t["id"]),
             shopType = t["type"]?.ToString(),
-            npcs = npcs.Take(max).Select(n => new { npc = NpcName(UInt(n["id"])), npcId = UInt(n["id"]), location = Location(n) }).ToList(),
+            npcs = npcs.Take(max).Select(n => new { npc = Npcs.Name(UInt(n["id"])), npcId = UInt(n["id"]), location = Location(n) }).ToList(),
             npcsLeftOut = npcs.Count > max ? npcs.Count - max : (int?)null,
             trades = trades.Take(max).Select(tr => new
             {
@@ -269,9 +269,6 @@ internal static class ItemSourceTools
             map = n["coords"] is JsonObject c ? new { x = c["x"]?.GetValue<double>(), y = c["y"]?.GetValue<double>() } : null,
         };
     }
-
-    public static string NpcName(uint npcId) =>
-        Svc.Data.GetExcelSheet<ENpcResident>().GetRowOrDefault(npcId)?.Singular.ExtractText() is { Length: > 0 } n ? Game.TitleCase(n) : $"NPC {npcId}";
 
     private static string? JobAbbr(uint job) => Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(job)?.Abbreviation.ExtractText();
 

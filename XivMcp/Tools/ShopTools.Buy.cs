@@ -129,7 +129,7 @@ internal static partial class ShopTools
         }
         if (single && args.String("npc") is { } npcArg && lines[0].Way is { } way)
         {
-            var npcs = way.Npcs.Where(n => uint.TryParse(npcArg, out var id) ? n == id : Game.Matches(ItemSourceTools.NpcName(n), npcArg)).ToList();
+            var npcs = way.Npcs.Where(n => uint.TryParse(npcArg, out var id) ? n == id : Game.Matches(Npcs.Name(n), npcArg)).ToList();
             lines[0].Way = npcs.Count > 0 ? way with { Npcs = npcs } : throw new ToolException($"'{npcArg}' doesn't sell {lines[0].Name} this way. find_vendors shows who does.");
         }
         var choosing = lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.Choose }).ToList();
@@ -184,7 +184,7 @@ internal static partial class ShopTools
         {
             foreach (var visit in visits)
             {
-                var npcName = ItemSourceTools.NpcName(visit.Npc);
+                var npcName = Npcs.Name(visit.Npc);
                 var here = visit.Lines.Select(i => lines[i]).ToList();
                 try { await ShopVisit.GoTo(visit.Npc, config.AllowGameNavigation, steps, ct).ConfigureAwait(false); }
                 catch (ToolException e)

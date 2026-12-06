@@ -383,7 +383,7 @@ internal static class SaucyTools
             {
                 var max = args.Int("tickets", 3, 1, 3);
                 await RequireSaucyIdle().ConfigureAwait(false);
-                var broker = TriadData.Locate(MiniCactpotBroker, "Mini Cactpot Broker") ?? throw new ToolException("The Mini Cactpot Broker was not found in the game data.");
+                var broker = Npcs.Locate(MiniCactpotBroker, "Mini Cactpot Broker") ?? throw new ToolException("The Mini Cactpot Broker was not found in the game data.");
                 var steps = new List<string>();
                 await NavigationTools.GoToNpc(broker, steps, ct).ConfigureAwait(false);
                 var mgpBefore = await Game.Run(Mgp).ConfigureAwait(false);
@@ -438,7 +438,7 @@ internal static class SaucyTools
                 try { numbers = JumboTickets.Parse(args.Node("numbers")?.AsArray().Select(n => n?.ToString() ?? "") ?? []); }
                 catch (ArgumentException ex) { throw new ToolException(ex.Message); }
                 await RequireSaucyIdle().ConfigureAwait(false);
-                var cashier = TriadData.Locate(JumboCactpotCashier, "Jumbo Cactpot Cashier") ?? throw new ToolException("The Jumbo Cactpot Cashier was not found in the game data.");
+                var cashier = Npcs.Locate(JumboCactpotCashier, "Jumbo Cactpot Cashier") ?? throw new ToolException("The Jumbo Cactpot Cashier was not found in the game data.");
                 var steps = new List<string>();
                 await NavigationTools.GoToNpc(cashier, steps, ct).ConfigureAwait(false);
                 // The cashier pays out last week's prizes: the card's bonus has to be active by then.

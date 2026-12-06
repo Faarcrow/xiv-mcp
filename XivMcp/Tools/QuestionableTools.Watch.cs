@@ -392,5 +392,5 @@ internal static partial class QuestionableTools
         Svc.Targets.Target is { } target && target.BaseId == npc &&
         (Svc.Condition[ConditionFlag.OccupiedInQuestEvent] || Svc.Condition[ConditionFlag.OccupiedInEvent] || StoryLook.InConversation());
 
-    private static string NpcName(uint npc) => npc == 0 ? "the quest giver" : ItemSourceTools.NpcName(npc);
+    private static string NpcName(uint npc) => npc == 0 ? "the quest giver" : Npcs.Name(npc);
 }

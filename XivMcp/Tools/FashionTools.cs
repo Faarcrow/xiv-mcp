@@ -794,7 +794,7 @@ internal static partial class FashionTools
     {
         var state = await Game.Run(ReportState).ConfigureAwait(false);
         if (state is { Remaining: 0 }) throw new ToolException("No attempts left this week.");
-        var rose = TriadData.Locate(MaskedRose, "Masked Rose") ?? throw new ToolException("The Masked Rose was not found in the game data.");
+        var rose = Npcs.Locate(MaskedRose, "Masked Rose") ?? throw new ToolException("The Masked Rose was not found in the game data.");
         await NavigationTools.GoToNpc(rose, steps, ct).ConfigureAwait(false);
         string? vip = null;
         if (vipCard) vip = await UseVipCard(ct).ConfigureAwait(false);

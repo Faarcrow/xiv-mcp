@@ -33,7 +33,7 @@ internal static class ShopVisit
             .Select(n => (Npc: n, Distance: Svc.Objects.Where(o => o.BaseId == n && o.IsTargetable).Select(o => Game.DistanceToPlayer(o.Position)).Min()))
             .Where(x => x.Distance is not null).OrderBy(x => x.Distance).Select(x => x.Npc).ToList(),
             (uint)Svc.ClientState.TerritoryType, AreaOf(Svc.ClientState.TerritoryType))).ConfigureAwait(false);
-        var pool = await Task.Run(() => npcs.Except(loaded).Select(n => (Npc: n, Spot: TriadData.Locate(n, ""))).Where(x => x.Spot is not null)
+        var pool = await Task.Run(() => npcs.Except(loaded).Select(n => (Npc: n, Spot: Npcs.Locate(n, ""))).Where(x => x.Spot is not null)
             .OrderBy(x => x.Spot!.Territory == here ? 0 : area != 0 && AreaOf(x.Spot.Territory) == area ? 1 : 2).ThenBy(x => x.Npc).ToList(), ct).ConfigureAwait(false);
         var order = new List<uint>(loaded);
         for (var i = 0; i < 4 && pool.Count > 1; i++)
@@ -57,7 +57,7 @@ internal static class ShopVisit
     public static async Task<Func<uint, bool?>> Reach(IEnumerable<uint> npcs, CancellationToken ct)
     {
         var here = await Game.Run(() => (uint)Svc.ClientState.TerritoryType).ConfigureAwait(false);
-        var places = await Task.Run(() => npcs.Distinct().Select(n => (Npc: n, Spot: TriadData.Locate(n, ""))).Where(x => x.Spot is not null)
+        var places = await Task.Run(() => npcs.Distinct().Select(n => (Npc: n, Spot: Npcs.Locate(n, ""))).Where(x => x.Spot is not null)
             .ToDictionary(x => x.Npc, x => (x.Spot!.Territory, x.Spot.Position)), ct).ConfigureAwait(false);
         var zones = new Dictionary<uint, bool?> { [here] = true };
         foreach (var (territory, position) in places.Values.GroupBy(p => p.Territory).Select(g => g.First()).Where(p => p.Territory != here).Take(ReachZones))
@@ -79,13 +79,13 @@ internal static class ShopVisit
     {
         if (await Game.Run(() => ShopWindows.Open() is not null ||
                                  Svc.Objects.Any(o => o.BaseId == npc && o.IsTargetable && Game.DistanceToPlayer(o.Position) < 4)).ConfigureAwait(false)) return;
-        var name = ItemSourceTools.NpcName(npc);
+        var name = Npcs.Name(npc);
         if (!navigation) throw new ToolException($"{name} is not nearby and 'Game & navigation' is off; go there first.");
         if (npc == CreditShop.WorkshopMammet)
             await NavigationTools.GoToWorkshopNpc(npc, name, steps, ct).ConfigureAwait(false);
         else if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
             await NavigationTools.GoToNpc(new NavigationTools.NpcSpot(npc, name, 0, 0, default, false), steps, ct).ConfigureAwait(false);
-        else if (TriadData.Locate(npc, name) is { } spot)
+        else if (Npcs.Locate(npc, name) is { } spot)
             await NavigationTools.GoToNpc(spot, steps, ct).ConfigureAwait(false);
         else
             throw new ToolException($"Travelling to {name} needs MappingTheRealm (the game data does not say where {name} stands). Go there, then call again.");
