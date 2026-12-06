@@ -2,14 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Excel.Sheets;
+using XivMcp.Maps;
 using XivMcp.Tools;
 
 namespace XivMcp.Util;
 
 /// <summary>
-/// NPCs anywhere in the world, from the game data: where the Level sheet places them, which one a name means, and what they are called.
-/// Every feature that goes to or lists an NPC asks here.
+/// NPCs anywhere in the world, from the game data: where the Level sheet places them, which one a name means, what they are called,
+/// and whether the story has put them up for this character (<see cref="StoryGate"/>). Every feature that goes to or lists an NPC asks here.
 /// </summary>
 internal static class Npcs
 {
@@ -91,6 +93,104 @@ internal static class Npcs
 
     /// <summary>How close two NPCs of a name stand to count as one spot, in yalms.</summary>
     private const float SameSpotRange = 2f;
+
+    // ---------------------------------------------------------------- the story
+
+    private const uint StoryKind = 0x1A, ArrayKind = 0x0D;
+
+    /// <summary>The stories of each NPC whose own ENpcBase row has one (directly or in an array handler), with its ranges in each.</summary>
+    private static readonly Lazy<Dictionary<uint, StoryPart[]>> Stories = new(BuildStories);
+
+    /// <summary>Every quest a story step names.</summary>
+    private static readonly Lazy<uint[]> StoryQuests = new(() => Stories.Value.Values.SelectMany(parts => parts).SelectMany(p => p.Steps)
+        .SelectMany(s => s.Completed.Concat(s.Accepted.Select(a => a.Quest))).Distinct().ToArray());
+
+    /// <summary>The player's quests, read live from the game. Framework thread.</summary>
+    public static IQuestProgress Quests { get; } = new LiveQuests();
+
+    /// <summary>The quests the stories ask about, read now, for deciding away from the framework thread. Framework thread.</summary>
+    public static unsafe QuestSnapshot Snapshot()
+    {
+        var done = StoryQuests.Value.Where(q => QuestManager.IsQuestComplete(q)).ToHashSet();
+        var on = new Dictionary<uint, byte>();
+        var qm = QuestManager.Instance();
+        if (qm != null)
+            foreach (ref var q in qm->NormalQuests)
+                if (q.QuestId != 0) on[q.QuestId + 65536u] = QuestManager.GetQuestSequence(q.QuestId);
+        return new QuestSnapshot(done, on);
+    }
+
+    /// <summary>Whether the story has put the NPC up for the player (an NPC in no story always is).</summary>
+    public static bool Live(uint npcId, IQuestProgress quests) => !Stories.Value.TryGetValue(npcId, out var parts) || StoryGate.Live(parts, quests);
+
+    /// <summary>"Agora Merchant is there only after you finish "Endwalker"": why the story has not put the NPC up; null when it has.</summary>
+    public static string? NotThere(uint npcId, IQuestProgress quests) =>
+        Stories.Value.TryGetValue(npcId, out var parts) && StoryGate.Why(parts, quests, QuestName) is { } why ? $"{Name(npcId)} {why}" : null;
+
+    /// <summary>For an NPC and its copies on one spot: null when one of them is up, else why the first is not.</summary>
+    public static string? NotThere(IEnumerable<uint> npcIds, IQuestProgress quests)
+    {
+        string? first = null;
+        foreach (var id in npcIds)
+        {
+            if (NotThere(id, quests) is not { } why) return null;
+            first ??= why;
+        }
+        return first;
+    }
+
+    private static string QuestName(uint quest) => Excel.QuestName(quest) ?? $"quest {quest}";
+
+    private sealed class LiveQuests : IQuestProgress
+    {
+        public bool IsComplete(uint quest) => QuestManager.IsQuestComplete(quest);
+
+        public unsafe byte Sequence(uint quest)
+        {
+            var qm = QuestManager.Instance();
+            return qm != null && qm->IsQuestAccepted(quest) ? QuestManager.GetQuestSequence(quest) : (byte)0;
+        }
+    }
+
+    /// <summary>
+    /// The stories behind each NPC, as the client attaches them: only from the NPC's own row (being listed in another story does nothing).
+    /// A story that does not list the NPC is left out, so the NPC counts as up rather than wrongly missing.
+    /// </summary>
+    private static Dictionary<uint, StoryPart[]> BuildStories()
+    {
+        var sheet = Svc.Data.GetExcelSheet<Story>();
+        var arrays = Svc.Data.GetExcelSheet<ArrayEventHandler>();
+        var stories = new Dictionary<uint, (List<StoryStep> Steps, ILookup<uint, StoryRange> Ranges)?>();
+        (List<StoryStep> Steps, ILookup<uint, StoryRange> Ranges)? Read(uint id)
+        {
+            if (stories.TryGetValue(id, out var known)) return known;
+            if (sheet.GetRowOrDefault(id) is not { } row) return stories[id] = null;
+            var steps = StoryGate.Usable(row.StoryDefine.Select(d => new StoryStep(d.Sequence,
+                d.CompletedQuest.Select(q => q.RowId).Where(q => q != 0).ToList(), d.CompletedQuestOperator,
+                d.AcceptedQuest.Select((q, i) => new QuestAtStep(q.RowId, d.AcceptedQuestSequence[i])).Where(a => a.Quest != 0).ToList(),
+                d.AcceptedQuestOperator)));
+            var ranges = row.StoryListener.Where(l => l.Listener.RowId != 0)
+                .ToLookup(l => l.Listener.RowId, l => new StoryRange(l.SequenceBegin, l.SequenceEnd));
+            return stories[id] = (steps, ranges);
+        }
+
+        var gates = new Dictionary<uint, StoryPart[]>();
+        foreach (var npc in Svc.Data.GetExcelSheet<ENpcBase>())
+        {
+            var own = new List<uint>();
+            foreach (var data in npc.ENpcData)
+            {
+                if (data.RowId >> 16 == StoryKind) own.Add(data.RowId);
+                else if (data.RowId >> 16 == ArrayKind && arrays.GetRowOrDefault(data.RowId) is { } array)
+                    own.AddRange(array.Data.Select(d => d.RowId).Where(d => d >> 16 == StoryKind));
+            }
+            var parts = own.Distinct().Select(Read).OfType<(List<StoryStep> Steps, ILookup<uint, StoryRange> Ranges)>()
+                .Where(s => s.Ranges.Contains(npc.RowId))
+                .Select(s => new StoryPart(s.Steps, s.Ranges[npc.RowId].ToList())).ToArray();
+            if (parts.Length > 0) gates[npc.RowId] = parts;
+        }
+        return gates;
+    }
 
     private static Dictionary<uint, (uint, uint, Vector3)> BuildPlaces()
     {
