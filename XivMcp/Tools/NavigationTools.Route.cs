@@ -27,8 +27,13 @@ internal static partial class NavigationTools
     {
         var ids = spot.Ids;
         await Npcs.Warm().ConfigureAwait(false);
-        // An NPC the story has not put up for the player stands there untargetable: no trip.
-        if (await Game.RunLoggedIn(() => { EnsureCanTravel(); return Npcs.NotThere(ids, Npcs.Quests); }).ConfigureAwait(false) is { } notThere)
+        // An NPC the story has not put up for the player stands there untargetable: no trip. One the game lets the player target nearby
+        // is there, whatever the story check says.
+        if (await Game.RunLoggedIn(() =>
+            {
+                EnsureCanTravel();
+                return Nearest(o => ids.Contains(o.BaseId)) is null ? Npcs.NotThere(ids, Npcs.Quests) : null;
+            }).ConfigureAwait(false) is { } notThere)
             throw new ToolException($"{notThere}, so XIV MCP did not travel.");
         await WaitOutCasts(ct).ConfigureAwait(false);
         bool Is(IGameObject o) => ids.Contains(o.BaseId);
@@ -74,9 +79,13 @@ internal static partial class NavigationTools
         }
     }
 
-    /// <summary>A matching object is loaded close by but cannot be targeted. Framework thread.</summary>
+    /// <summary>
+    /// A matching object is loaded close by but cannot be targeted, and no other match there can (Eulmore's two Aymarks always stand on
+    /// one spot, one of them untargetable). Framework thread.
+    /// </summary>
     private static bool UntargetableNear(Func<IGameObject, bool> match) =>
-        Svc.Objects.Any(o => match(o) && !o.IsTargetable && Game.DistanceToPlayer(o.Position) <= UntargetableRange);
+        Svc.Objects.Any(o => match(o) && !o.IsTargetable && Game.DistanceToPlayer(o.Position) <= UntargetableRange)
+        && Game.NearestTargetable(match, UntargetableRange) is null;
 
     private const float UntargetableRange = 10f;
 
