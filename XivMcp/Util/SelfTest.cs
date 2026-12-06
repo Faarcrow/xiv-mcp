@@ -111,7 +111,8 @@ internal static class SelfTest
             }).ConfigureAwait(false);
             if (wrong.Count > 0)
                 throw new Exception($"{wrong.Count} of {checkedCount} differ (a New Game+ chapter is not followed): {string.Join("; ", wrong.Take(10))}");
-            return checkedCount == 0 ? "no NPC of a story loaded here" : $"{checkedCount} NPCs of a story, all as expected";
+            return checkedCount == 0 ? "no NPC of a story loaded here"
+                 : $"{checkedCount} NPC{(checkedCount == 1 ? "" : "s")} of a story, all as expected";
         });
 
         yield return new("Plugin API answers over IPC", _ =>
