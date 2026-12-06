@@ -73,8 +73,9 @@ internal static partial class ShopTools
             Description = "Finds which NPC vendors sell an item and for what: gil shops, tomestone, scrip, seal and item exchanges.\n" +
                           "From the game data, your Grand Company's seal exchange and the FC credit exchanges included. Each way gives the cost " +
                           "of one trade, how much you hold (FC credits only while the Free Company window is open), the NPCs (zone where the " +
-                          "game data places them; cannotReach when MappingTheRealm finds no way there) and why it can't be used yet (a quest, " +
-                          "achievement, rank or FC right). Needs a logged-in character.",
+                          "game data places them; cannotReach when MappingTheRealm finds no way there), NPCs the story has not put up for " +
+                          "you yet with when it does (notThere), and why a way can't be used yet (a quest, achievement, rank or FC right). " +
+                          "Needs a logged-in character.",
             InputSchema = """
                 { "type": "object", "properties": { "item": { "type": "string", "description": "Item name or id." } }, "required": ["item"] }
                 """,
@@ -108,6 +109,7 @@ internal static partial class ShopTools
                             cannotReach = reach(n) == false ? true : (bool?)null,
                         }).ToList(),
                         npcsLeftOut = o.Npcs.Count > 6 ? o.Npcs.Count - 6 : (int?)null,
+                        notThere = o.Absent is { Count: > 0 } absent ? absent.Select(a => a.Why).ToList() : null,
                     }).ToList(),
                     none = options.Count == 0 ? "No NPC in the game data sells this item." : null,
                 }).ConfigureAwait(false);

@@ -12,8 +12,9 @@ namespace XivMcp.Shopping;
 /// <summary>
 /// Every way to buy an item, from the shop catalog: gil shops, exchanges (paid with currencies or items), the player's own Grand
 /// Company seal exchange and the free company credit exchanges, with what one trade costs, what the player holds, the NPCs that open
-/// the shop and why a way can't be used yet (a quest, achievement, rank or company right). Shops no NPC opens (retired ones, Island
-/// Sanctuary's) are left out. A shop's festival is not
+/// the shop and why a way can't be used yet (a quest, achievement, rank or company right). NPCs the story has not put up for the player
+/// yet are left out of a way (<see cref="PaymentPlan.Present"/>; the Agora Merchant until Endwalker). Shops no NPC opens (retired ones,
+/// Island Sanctuary's) are left out. A shop's festival is not
 /// a lock: the Itinerant Moogle's "Newest" exchange (festival 88 in the data) sold Astronomy II on 2026-12-03 with festivals 257, 147,
 /// 256 and 120 active. Framework thread, logged in.
 /// </summary>
@@ -91,7 +92,7 @@ internal static class ShopOffers
                                           [new PaymentCost(PaymentOption.CompanyCredits, Math.Max(1u, sale.Credits), company?.Credits ?? 0)], npcs, locked,
                                           ShopKind.CompanyCredits));
         }
-        return PaymentPlan.Group(options);
+        return PaymentPlan.Present(PaymentPlan.Group(options), n => Npcs.NotThere(n, Npcs.Quests));
     }
 
     /// <summary>

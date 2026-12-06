@@ -5,7 +5,7 @@ when: buy X from a vendor, where can I buy X, spend my tomestones, scrips or sea
 tools: find_vendors, buy_item, get_currencies, request_spending_approval
 ---
 "Where can I buy X": `find_vendors` gives every gil shop and exchange (tomestones, scrips, seals, items), the cost of one
-trade, what the player holds, the NPCs, and why a way is locked or unreachable. `get_currencies` gives balances. For items no
+trade, what the player holds, the NPCs, and why a way is locked or unreachable ('notThere': vendors the story hasn't put up yet). `get_currencies` gives balances. For items no
 NPC sells, `get_item_sources` (needs 'Online lookups').
 
 To buy, call `buy_item` with the whole shopping list; it plans the fewest stops, travels and buys. Don't ask the player how

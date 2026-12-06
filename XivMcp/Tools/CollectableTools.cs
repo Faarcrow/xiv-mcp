@@ -60,8 +60,11 @@ internal static class CollectableTools
                     var only = args.StringList("items").Select(i => Items.Resolve(i).RowId).ToHashSet();
                     var bags = CollectablesInBags().Where(c => only.Count == 0 || only.Contains(c.ItemId)).ToList();
                     if (bags.Count == 0) throw new ToolException(only.Count == 0 ? "No collectables in your bags that an appraiser accepts." : "None of those collectables are in your bags.");
-                    var npcs = AppraisersFor(catalog, bags.Select(b => b.ItemId));
-                    if (npcs.Count == 0) throw new ToolException("No NPC accepts these collectables.");
+                    var all = AppraisersFor(catalog, bags.Select(b => b.ItemId));
+                    if (all.Count == 0) throw new ToolException("No NPC accepts these collectables.");
+                    // Only appraisers the story has put up for the player can be talked to.
+                    var npcs = all.Where(n => Npcs.Live(n, Npcs.Quests)).ToHashSet();
+                    if (npcs.Count == 0) throw new ToolException($"{Npcs.NotThere(all.First(), Npcs.Quests)}, and no other NPC accepts these collectables.");
                     return (Bags: bags, Scrips: ScripCounts(), Npcs: npcs);
                 }).ConfigureAwait(false);
 

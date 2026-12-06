@@ -129,7 +129,10 @@ internal static partial class ShopTools
         }
         if (single && args.String("npc") is { } npcArg && lines[0].Way is { } way)
         {
-            var npcs = way.Npcs.Where(n => uint.TryParse(npcArg, out var id) ? n == id : Game.Matches(Npcs.Name(n), npcArg)).ToList();
+            bool Named(uint n) => uint.TryParse(npcArg, out var id) ? n == id : Game.Matches(Npcs.Name(n), npcArg);
+            var npcs = way.Npcs.Where(Named).ToList();
+            if (npcs.Count == 0 && way.Absent?.FirstOrDefault(a => Named(a.Npc)) is { Why: not null } absent)
+                throw new ToolException($"{absent.Why}, so nothing was bought and XIV MCP did not travel. find_vendors shows who else sells {lines[0].Name}.");
             lines[0].Way = npcs.Count > 0 ? way with { Npcs = npcs } : throw new ToolException($"'{npcArg}' doesn't sell {lines[0].Name} this way. find_vendors shows who does.");
         }
         var choosing = lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.Choose }).ToList();

@@ -10,12 +10,17 @@ public readonly record struct PaymentCost(uint ItemId, uint Amount, long Held);
 /// <summary>The kind of shop a way to pay goes through: a gil shop, an exchange (SpecialShop), a Grand Company seal exchange or a free company credit exchange.</summary>
 public enum ShopKind : byte { Gil, Exchange, GrandCompany, CompanyCredits }
 
+/// <summary>An NPC that opens a shop but is not there for the player yet (the story has not put it up), and why.</summary>
+public readonly record struct AbsentNpc(uint Npc, string Why);
+
 /// <summary>
 /// One way to buy an item: what a trade costs and gives, the shops (row ids) that offer it this way (several when they ask the same),
-/// the NPCs that open them, and why it can't be used yet (a quest, rank or event), if so.
+/// the NPCs that open them, and why it can't be used yet (a quest, rank or event), if so. <paramref name="Absent"/>: NPCs that open
+/// them but are not there for the player yet (<see cref="PaymentPlan.Present"/>), left out of <paramref name="Npcs"/>.
 /// </summary>
 public sealed record PaymentOption(string Shop, IReadOnlyList<uint> ShopIds, uint Units, IReadOnlyList<PaymentCost> Costs,
-                                   IReadOnlyList<uint> Npcs, string? Locked = null, ShopKind Kind = ShopKind.Exchange)
+                                   IReadOnlyList<uint> Npcs, string? Locked = null, ShopKind Kind = ShopKind.Exchange,
+                                   IReadOnlyList<AbsentNpc>? Absent = null)
 {
     public const uint Gil = 1;
 
@@ -64,6 +69,20 @@ public static class PaymentPlan
             if (kept.Count == o.Npcs.Count) return o;
             return kept.Count > 0 ? o with { Npcs = kept }
                  : o with { Locked = o.Locked ?? "no way is known to any NPC that sells it this way (a zone not unlocked yet, or an aetheryte not attuned)" };
+        }).ToList();
+
+    /// <summary>
+    /// Leaves out the NPCs that are not there for the player yet (<paramref name="notThere"/> says why; null: there), keeping them in
+    /// <see cref="PaymentOption.Absent"/> so the reason can be shown. A way left without NPCs keeps them all and is locked with the
+    /// first reason, so it is not offered but says why.
+    /// </summary>
+    public static List<PaymentOption> Present(IEnumerable<PaymentOption> options, Func<uint, string?> notThere) =>
+        options.Select(o =>
+        {
+            var absent = o.Npcs.Select(n => (Npc: n, Why: notThere(n))).Where(x => x.Why is not null).Select(x => new AbsentNpc(x.Npc, x.Why!)).ToList();
+            if (absent.Count == 0) return o;
+            var kept = o.Npcs.Where(n => absent.All(a => a.Npc != n)).ToList();
+            return kept.Count > 0 ? o with { Npcs = kept, Absent = absent } : o with { Absent = absent, Locked = o.Locked ?? absent[0].Why };
         }).ToList();
 
     private static List<PaymentOption> GroupOptions(IEnumerable<PaymentOption> options)

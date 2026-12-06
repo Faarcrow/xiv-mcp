@@ -177,4 +177,39 @@ public class PaymentPlanTests
         var grouped = PaymentPlan.Group([Gil("A"), Gil("B"), Gil("C"), Gil("D"), Gil("E")]);
         Assert.Equal("A, B, C and 2 more", Assert.Single(grouped).Shop);
     }
+
+    // Folklore tomes for Purple Gatherers' Scrip (2026-12-06): Mowen's Merchant sells them, the Agora Merchant only after Endwalker.
+    private const uint MowensMerchant = 1033780, AgoraMerchant = 1050993, PurpleScrip = 33914;
+
+    private static string? Story(uint npc) => npc == AgoraMerchant ? "Agora Merchant is there only after you finish \"Endwalker\"" : null;
+
+    [Fact]
+    public void An_npc_the_story_has_not_put_up_is_left_out_and_kept_with_why()
+    {
+        var tomes = new PaymentOption("Folklore Items", [1770881], 1, [new PaymentCost(PurpleScrip, 125, 4000)], [AgoraMerchant, MowensMerchant]);
+        var shown = PaymentPlan.Present([tomes], Story).Single();
+        Assert.Equal([MowensMerchant], shown.Npcs);
+        Assert.Null(shown.Locked);
+        Assert.Equal([new AbsentNpc(AgoraMerchant, "Agora Merchant is there only after you finish \"Endwalker\"")], shown.Absent!);
+        Assert.Equal(PaymentDecisionKind.One, Decide([shown], quantity: 1).Kind);
+    }
+
+    [Fact]
+    public void A_way_whose_only_npc_is_not_there_is_locked_with_why()
+    {
+        var agora = new PaymentOption("Folklore Items", [1770881], 1, [new PaymentCost(PurpleScrip, 125, 4000)], [AgoraMerchant]);
+        var shown = PaymentPlan.Present([agora], Story).Single();
+        Assert.Equal([AgoraMerchant], shown.Npcs);
+        Assert.Equal("Agora Merchant is there only after you finish \"Endwalker\"", shown.Locked);
+        var decision = Decide([shown], quantity: 1);
+        Assert.Equal(PaymentDecisionKind.Refuse, decision.Kind);
+        Assert.Contains("only after you finish \"Endwalker\"", decision.Problem);
+    }
+
+    [Fact]
+    public void A_way_with_every_npc_there_is_unchanged()
+    {
+        var mowen = new PaymentOption("Folklore Items", [1770881], 1, [new PaymentCost(PurpleScrip, 125, 4000)], [MowensMerchant]);
+        Assert.Same(mowen, PaymentPlan.Present([mowen], Story).Single());
+    }
 }

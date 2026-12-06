@@ -555,7 +555,7 @@ internal static partial class FashionTools
     /// entry must ask for nothing, or for quests the player has done and an achievement they have (seasonal event shops only list an
     /// event's items to players who did it; an achievement only counts once the game has sent them), and the shop its own quest. And one
     /// of the NPCs carrying that shop must stand outside a house (NPCs players hire into their homes, like the Journeyman Salvager, carry
-    /// shops no one else does). Framework thread.
+    /// shops no one else does) and be up for the player in the story. Framework thread.
     /// </summary>
     private static unsafe bool BuyableAtVendor(uint itemId, Shopping.ShopCatalog catalog)
     {
@@ -568,7 +568,7 @@ internal static partial class FashionTools
             sale.Quests.All(q => QuestManager.IsQuestComplete(q))
             && (shops.GetRowOrDefault(sale.Shop)?.Quest.RowId ?? 0) is var shopQuest && (shopQuest == 0 || QuestManager.IsQuestComplete(shopQuest))
             && (sale.Achievement == 0 || achievements != null && achievements->IsLoaded() && achievements->IsComplete((int)sale.Achievement))
-            && catalog.NpcsOf(sale.Shop).Any(Outside));
+            && catalog.NpcsOf(sale.Shop).Any(n => Outside(n) && Npcs.Live(n, Npcs.Quests)));
     }
 
     /// <summary>TerritoryIntendedUse of house, apartment and company workshop interiors.</summary>

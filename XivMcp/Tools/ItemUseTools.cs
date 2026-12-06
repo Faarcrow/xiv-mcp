@@ -160,7 +160,11 @@ internal static class ItemUseTools
         var shop = Svc.Data.GetExcelSheet<SpecialShop>().GetRow(u.Source);
         var entry = shop.Item[(int)u.Index];
         var quest = entry.Quest.RowId != 0 ? entry.Quest.RowId : shop.Quest.RowId;
-        var npcs = data.Catalog.NpcsOf(shop.RowId);
+        var all = data.Catalog.NpcsOf(shop.RowId);
+        // Logged in, NPCs the story has not put up for the player yet are told apart (logged out, nothing says).
+        var loggedIn = Svc.ClientState.IsLoggedIn;
+        var npcs = loggedIn ? all.Where(n => Npcs.Live(n, Npcs.Quests)).ToList() : all;
+        var notThere = loggedIn ? all.Select(n => Npcs.NotThere(n, Npcs.Quests)).OfType<string>().ToList() : [];
         return new
         {
             shop = shop.Name.ExtractText() is { Length: > 0 } n ? n : null,
@@ -181,7 +185,8 @@ internal static class ItemUseTools
             }).ToList(),
             npcs = npcs.Count > 0 ? npcs.Take(3).Select(id => new { npc = Npcs.Name(id), npcId = id }).ToList() : null,
             npcsLeftOut = npcs.Count > 3 ? npcs.Count - 3 : (int?)null,
-            npcNote = npcs.Count == 0 ? "No NPC that opens this exchange was found in the game data." : null,
+            notThere = notThere.Count > 0 ? notThere : null,
+            npcNote = all.Count == 0 ? "No NPC that opens this exchange was found in the game data." : null,
             needsQuest = quest != 0 ? new { id = quest, name = QuestName(quest), done = QuestDone(quest), repeatable = Repeatable(quest) } : null,
             needsAchievement = entry.AchievementUnlock.RowId != 0 ? Excel.Ref(entry.AchievementUnlock) : null,
         };
