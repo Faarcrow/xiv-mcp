@@ -245,7 +245,7 @@ internal static class GrandCompanyTools
         }).ConfigureAwait(false);
         var sealsBefore = await Game.Run(() => Seals(gc)).ConfigureAwait(false);
 
-        if (!await Game.Run(() => GameWindows.Ready(ListWindow) || Svc.Objects.Any(o => o.BaseId == OfficerIds[gc] && o.IsTargetable && Game.DistanceToPlayer(o.Position) < 5)).ConfigureAwait(false))
+        if (!await Game.Run(() => GameWindows.Ready(ListWindow) || Game.NearestTargetable(o => o.BaseId == OfficerIds[gc], 5) is not null).ConfigureAwait(false))
         {
             var (territory, quests) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Npcs.Snapshot())).ConfigureAwait(false);
             var spot = await Task.Run(() => Npcs.FindNpc(Officers[gc], territory, quests: quests), ct).ConfigureAwait(false)
@@ -403,8 +403,7 @@ internal static class GrandCompanyTools
                    ?? throw new ToolException("The Personnel Officer's missions line was not found in the game data.");
         await Game.RunLoggedIn(() =>
         {
-            var o = Svc.Objects.Where(o => o.BaseId == OfficerIds[gc] && o.IsTargetable).OrderBy(o => Game.DistanceToPlayer(o.Position)).FirstOrDefault()
-                    ?? throw new ToolException($"The {Officers[gc]} is not nearby.");
+            var o = Game.NearestTargetable(o => o.BaseId == OfficerIds[gc]) ?? throw new ToolException($"The {Officers[gc]} is not nearby.");
             InteractionTools.Interact(o.Address);
             return true;
         }).ConfigureAwait(false);

@@ -323,10 +323,7 @@ internal static class RetainerTools
     private static nint InteractWithNearestBell()
     {
         var self = Svc.Objects.LocalPlayer!;
-        var bell = Svc.Objects
-            .Where(o => o.IsTargetable && InteractionTools.IsSummoningBell(o))
-            .OrderBy(o => System.Numerics.Vector3.Distance(o.Position, self.Position))
-            .FirstOrDefault() ?? throw new ToolException("No summoning bell nearby.");
+        var bell = Game.NearestTargetable(InteractionTools.IsSummoningBell) ?? throw new ToolException("No summoning bell nearby.");
         var distance = System.Numerics.Vector3.Distance(bell.Position, self.Position);
         if (distance > 8) throw new ToolException($"The nearest summoning bell is {distance:0.#} yalms away; walk within ~8 yalms (3 is safe).");
         InteractionTools.Interact(bell.Address);

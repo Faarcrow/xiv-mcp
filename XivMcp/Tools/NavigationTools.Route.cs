@@ -201,16 +201,10 @@ internal static partial class NavigationTools
     private readonly record struct Target(string Name, Vector3 Position, float Distance, uint BaseId, bool Interactable);
 
     /// <summary>The nearest matching, targetable object within <paramref name="range"/> (default <see cref="LocalSearchRange"/>). Framework thread.</summary>
-    private static Target? Nearest(Func<IGameObject, bool> match, float range = LocalSearchRange)
-    {
-        if (Svc.Objects.LocalPlayer is not { } self) return null;
-        return Svc.Objects.Where(o => o.IsTargetable && o.Address != self.Address && match(o))
-            .Select(o => new Target(o.Name.TextValue, o.Position, Vector3.Distance(o.Position, self.Position), o.BaseId, IsInteractable(o)))
-            .Where(x => x.Distance <= range)
-            .OrderBy(x => x.Distance)
-            .Select(x => (Target?)x)
-            .FirstOrDefault();
-    }
+    private static Target? Nearest(Func<IGameObject, bool> match, float range = LocalSearchRange) =>
+        Game.NearestTargetable(match, range) is { } o && Svc.Objects.LocalPlayer is { } self
+            ? new Target(o.Name.TextValue, o.Position, Vector3.Distance(o.Position, self.Position), o.BaseId, IsInteractable(o))
+            : null;
 
     /// <summary>MappingTheRealm routes into reach of NPCs, event objects and aetherytes by base id; anything else (a player) by area.</summary>
     private static bool IsInteractable(IGameObject o) => o.ObjectKind is ObjectKind.EventNpc or ObjectKind.EventObj or ObjectKind.Aetheryte;

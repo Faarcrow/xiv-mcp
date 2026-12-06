@@ -27,6 +27,18 @@ internal static class Game
     public static float? DistanceToPlayer(Vector3 v) =>
         Svc.Objects.LocalPlayer is { } p ? MathF.Round(Vector3.Distance(p.Position, v), 2) : null;
 
+    /// <summary>
+    /// The nearest loaded object that matches and can be targeted, within <paramref name="range"/> yalms of the player; null when there
+    /// is none. Objects the game keeps untargetable (an NPC the story has not put up, a quest copy) never count. Framework thread.
+    /// </summary>
+    public static IGameObject? NearestTargetable(Func<IGameObject, bool> match, float range = float.MaxValue)
+    {
+        if (Svc.Objects.LocalPlayer is not { } self) return null;
+        return Svc.Objects.Where(o => o.IsTargetable && o.Address != self.Address && match(o))
+            .Select(o => (Object: o, Distance: Vector3.Distance(o.Position, self.Position)))
+            .Where(x => x.Distance <= range).OrderBy(x => x.Distance).Select(x => x.Object).FirstOrDefault();
+    }
+
     public static IEnumerable<object> Statuses(IEnumerable<IStatus>? statuses) =>
         statuses?.Where(s => s.StatusId != 0).Select(s => (object)new
         {

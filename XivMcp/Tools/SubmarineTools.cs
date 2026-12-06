@@ -542,8 +542,7 @@ internal static class SubmarineTools
 
     private static unsafe bool InteractWithPanel()
     {
-        var panel = Svc.Objects.Where(o => NavigationTools.VoyagePanelIds.Value.Contains(o.BaseId))
-            .OrderBy(o => Game.DistanceToPlayer(o.Position)).FirstOrDefault();
+        var panel = Game.NearestTargetable(o => NavigationTools.VoyagePanelIds.Value.Contains(o.BaseId));
         if (panel is null || Game.DistanceToPlayer(panel.Position) > 6)
             throw new ToolException("You are not at the voyage control panel. Go there first (navigate_to destination workshop).");
         TargetSystem.Instance()->InteractWithObject((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)panel.Address, InteractionTools.NoLineOfSightCheck);

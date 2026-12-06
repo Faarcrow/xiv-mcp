@@ -1030,8 +1030,7 @@ internal static partial class FashionTools
 
     private static unsafe bool Interact(Func<IGameObject, bool> match)
     {
-        var obj = Svc.Objects.Where(match).OrderBy(o => Game.DistanceToPlayer(o.Position) ?? float.MaxValue).FirstOrDefault()
-                  ?? throw new ToolException("It is not nearby any more.");
+        var obj = Game.NearestTargetable(match) ?? throw new ToolException("It is not nearby any more, or cannot be targeted.");
         var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
         TargetSystem.Instance()->SetHardTarget(native, false, false, 0);
         TargetSystem.Instance()->InteractWithObject(native, InteractionTools.NoLineOfSightCheck);

@@ -364,8 +364,7 @@ internal static class OceanFishingTools
 
     private static unsafe void Interact(uint baseId)
     {
-        var obj = Svc.Objects.Where(o => o.BaseId == baseId && o.IsTargetable).OrderBy(o => Game.DistanceToPlayer(o.Position)).FirstOrDefault()
-                  ?? throw new ToolException("Dryskthota is not nearby.");
+        var obj = Game.NearestTargetable(o => o.BaseId == baseId) ?? throw new ToolException("Dryskthota is not nearby.");
         var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
         TargetSystem.Instance()->SetHardTarget(native, false, false, 0);
         TargetSystem.Instance()->InteractWithObject(native, InteractionTools.NoLineOfSightCheck);

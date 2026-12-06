@@ -285,10 +285,7 @@ internal static class InteractionTools
                     if (compat.AutoRetainerBusy) throw new ToolException("AutoRetainer is already busy with the retainers.");
                     if (Svc.Condition[ConditionFlag.OccupiedSummoningBell])
                         throw new ToolException("The summoning bell is already open: close it first (close_retainer with close_list=true), then try again.");
-                    var self = Svc.Objects.LocalPlayer!;
-                    var obj = Svc.Objects.Where(o => o.IsTargetable && IsSummoningBell(o))
-                                  .OrderBy(o => System.Numerics.Vector3.Distance(o.Position, self.Position)).FirstOrDefault()
-                              ?? throw new ToolException("No summoning bell nearby: navigate_to summoning_bell first.");
+                    var obj = NearestBell();
                     var distance = Game.DistanceToPlayer(obj.Position) ?? float.MaxValue;
                     if (distance > MaxInteractDistance) throw new ToolException($"The nearest summoning bell is {distance:0.#} yalms away; navigate_to summoning_bell first.");
                     compat.HandBellToAutoRetainer();
@@ -607,9 +604,7 @@ internal static class InteractionTools
     /// <summary>The nearest targetable summoning bell, found by its object rather than its name (which depends on the client's language).</summary>
     private static IGameObject NearestBell()
     {
-        var self = Svc.Objects.LocalPlayer!;
-        return Svc.Objects.Where(o => o.IsTargetable && IsSummoningBell(o)).OrderBy(o => System.Numerics.Vector3.Distance(o.Position, self.Position)).FirstOrDefault()
-               ?? throw new ToolException("No summoning bell nearby: navigate_to summoning_bell first.");
+        return Game.NearestTargetable(IsSummoningBell) ?? throw new ToolException("No summoning bell nearby: navigate_to summoning_bell first.");
     }
 
     private static IGameObject FindObject(string? name, ulong? id)

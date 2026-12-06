@@ -30,7 +30,7 @@ internal static class ShopVisit
     public static async Task<List<uint>> Rank(IReadOnlyCollection<uint> npcs, CancellationToken ct, Integrations.WorkaroundLog? workarounds = null)
     {
         var (loaded, here, area) = await Game.Run(() => (npcs
-            .Select(n => (Npc: n, Distance: Svc.Objects.Where(o => o.BaseId == n && o.IsTargetable).Select(o => Game.DistanceToPlayer(o.Position)).Min()))
+            .Select(n => (Npc: n, Distance: Game.NearestTargetable(o => o.BaseId == n) is { } near ? Game.DistanceToPlayer(near.Position) : null))
             .Where(x => x.Distance is not null).OrderBy(x => x.Distance).Select(x => x.Npc).ToList(),
             (uint)Svc.ClientState.TerritoryType, AreaOf(Svc.ClientState.TerritoryType))).ConfigureAwait(false);
         var pool = await Task.Run(() => npcs.Except(loaded).Select(n => (Npc: n, Spot: Npcs.Locate(n, ""))).Where(x => x.Spot is not null)
@@ -78,7 +78,7 @@ internal static class ShopVisit
     public static async Task GoTo(uint npc, bool navigation, List<string> steps, CancellationToken ct)
     {
         if (await Game.Run(() => ShopWindows.Open() is not null ||
-                                 Svc.Objects.Any(o => o.BaseId == npc && o.IsTargetable && Game.DistanceToPlayer(o.Position) < 4)).ConfigureAwait(false)) return;
+                                 Game.NearestTargetable(o => o.BaseId == npc, 4) is not null).ConfigureAwait(false)) return;
         var name = Npcs.Name(npc);
         if (!navigation) throw new ToolException($"{name} is not nearby and 'Game & navigation' is off; go there first.");
         if (npc == CreditShop.WorkshopMammet)
@@ -112,8 +112,7 @@ internal static class ShopVisit
         using var feedback = new GameCommands.Feedback();
         var npc = await Game.RunLoggedIn(() =>
         {
-            var o = Svc.Objects.Where(o => o.BaseId == access.Npc && o.IsTargetable).OrderBy(o => Game.DistanceToPlayer(o.Position)).FirstOrDefault()
-                    ?? throw new ToolException($"{npcName} is not nearby.");
+            var o = Game.NearestTargetable(o => o.BaseId == access.Npc) ?? throw new ToolException($"{npcName} is not nearby.");
             InteractionTools.Interact(o.Address);
             return o.Address;
         }).ConfigureAwait(false);

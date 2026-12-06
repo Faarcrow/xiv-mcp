@@ -205,8 +205,7 @@ internal static class CollectableTools
 
     private static (uint NpcId, ulong ObjectId)? NearbyAppraiser(HashSet<uint> npcs)
     {
-        var obj = Svc.Objects.Where(o => o.IsTargetable && npcs.Contains(o.BaseId) && Game.DistanceToPlayer(o.Position) < 40)
-            .OrderBy(o => Game.DistanceToPlayer(o.Position)).FirstOrDefault();
+        var obj = Game.NearestTargetable(o => npcs.Contains(o.BaseId), 40);
         return obj is null ? null : (obj.BaseId, obj.GameObjectId);
     }
 

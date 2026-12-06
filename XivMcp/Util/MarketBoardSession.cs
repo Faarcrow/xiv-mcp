@@ -72,7 +72,7 @@ internal static class MarketBoardSession
             await WalkToFarBoard(ids, steps, ct).ConfigureAwait(false);
         var board = await Game.Run(() =>
         {
-            var obj = Svc.Objects.Where(o => ids.Contains(o.BaseId)).OrderBy(o => Game.DistanceToPlayer(o.Position) ?? float.MaxValue).First();
+            var obj = Game.NearestTargetable(o => ids.Contains(o.BaseId)) ?? throw new ToolException("No market board can be targeted nearby.");
             InteractionTools.Interact(obj.Address);
             return obj.Address;
         }).ConfigureAwait(false);

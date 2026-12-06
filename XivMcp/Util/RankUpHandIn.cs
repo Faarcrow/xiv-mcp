@@ -93,11 +93,7 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
 
     private Dalamud.Game.ClientState.Objects.Types.IGameObject? Client()
     {
-        var me = Svc.Objects.LocalPlayer;
-        return Svc.Objects
-            .Where(o => o.ObjectKind == ObjectKind.EventNpc && o.IsTargetable && o.Name.TextValue.Equals(client.Name, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(o => me is null ? 0 : System.Numerics.Vector3.Distance(o.Position, me.Position))
-            .FirstOrDefault();
+        return Game.NearestTargetable(o => o.ObjectKind == ObjectKind.EventNpc && o.Name.TextValue.Equals(client.Name, StringComparison.OrdinalIgnoreCase));
     }
 
     private Next Fail(string problem)

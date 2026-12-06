@@ -748,8 +748,7 @@ internal static class SaucyTools
         !RetainerUi.Ready("Talk") && !RetainerUi.Ready("SelectString") && !RetainerUi.Ready("SelectYesno") && !RetainerUi.Ready("SelectIconString");
 
     private static Dalamud.Game.ClientState.Objects.Types.IGameObject NearbyNpc(uint npcId) =>
-        Svc.Objects.Where(o => o.BaseId == npcId).OrderBy(o => Game.DistanceToPlayer(o.Position) ?? float.MaxValue).FirstOrDefault()
-        ?? throw new ToolException("The NPC is not nearby any more.");
+        Game.NearestTargetable(o => o.BaseId == npcId) ?? throw new ToolException("The NPC is not nearby any more, or cannot be targeted.");
 
     private static bool Target(uint npcId)
     {
