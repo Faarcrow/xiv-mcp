@@ -141,6 +141,17 @@ internal static class Npcs
         return first;
     }
 
+    /// <summary>
+    /// What the story says about whether a loaded NPC can be targeted: null when it does not say (an NPC in no story, or one with nothing
+    /// but its story and quests, which other rules decide). Framework thread.
+    /// </summary>
+    public static bool? ExpectTargetable(uint npcId, IQuestProgress quests) =>
+        Stories.Value.ContainsKey(npcId) && Svc.Data.GetExcelSheet<ENpcBase>().GetRowOrDefault(npcId) is { } row
+        && row.ENpcData.Any(d => d.RowId != 0 && d.RowId >> 16 is not (StoryKind or QuestKind))
+            ? Live(npcId, quests) : null;
+
+    private const uint QuestKind = 0x1;
+
     private static string QuestName(uint quest) => Excel.QuestName(quest) ?? $"quest {quest}";
 
     private sealed class LiveQuests : IQuestProgress

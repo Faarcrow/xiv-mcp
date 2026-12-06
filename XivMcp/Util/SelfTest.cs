@@ -92,6 +92,26 @@ internal static class SelfTest
             return Task.FromResult<string?>($"{s.Gil:N0} gil, {s.ItemTotal:N0} items, {s.Currencies.Count} currencies, zone {s.Territory}");
         });
 
+        yield return new("Story gates match the NPCs around you", async _ =>
+        {
+            if (!Svc.ClientState.IsLoggedIn) throw new SelfTestSkip("not logged in");
+            var (checkedCount, wrong) = await Game.Run(() =>
+            {
+                var seen = 0;
+                var wrong = new List<string>();
+                foreach (var o in Svc.Objects.Where(o => o.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc))
+                {
+                    if (Npcs.ExpectTargetable(o.BaseId, Npcs.Quests) is not { } expected) continue;
+                    seen++;
+                    if (expected != o.IsTargetable)
+                        wrong.Add($"{Npcs.Name(o.BaseId)} {o.BaseId} ({(o.IsTargetable ? "targetable, expected not" : "untargetable, expected targetable")})");
+                }
+                return (seen, wrong);
+            }).ConfigureAwait(false);
+            if (wrong.Count > 0) throw new Exception($"{wrong.Count} of {checkedCount} differ: {string.Join("; ", wrong.Take(10))}");
+            return checkedCount == 0 ? "no NPC of a story loaded here" : $"{checkedCount} NPCs of a story, all as expected";
+        });
+
         yield return new("Plugin API answers over IPC", _ =>
         {
             var version = Svc.PluginInterface.GetIpcSubscriber<int>("XivMcp.ApiVersion").InvokeFunc();
@@ -142,7 +162,8 @@ internal static class SelfTest
         Name = "run_self_test",
         Description = "Runs XIV MCP's self-test to check its setup, the plugins it drives and game access.\n" +
                       "The same as /xivmcp selftest: tool schemas, integrations versus loaded plugins, game reads, the side-effect " +
-                      "snapshot, the plugin API over IPC, the audit log, and each third-party plugin. Only reads.",
+                      "snapshot, which NPCs around you the story has put up, the plugin API over IPC, the audit log, and each third-party " +
+                      "plugin. Only reads.",
         Handler = async (_, ct) =>
         {
             var plugin = Plugin.Instance ?? throw new ToolException("XIV MCP is not initialised.");
