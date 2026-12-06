@@ -313,7 +313,8 @@ internal static partial class FashionTools
                 // The steps for the plan, also for another gear set, whose own step builds them again once the set is on: the question
                 // says what they buy.
                 var outfitSteps = Steps(plan, maxMarketPrice, judging, await Game.RunLoggedIn(() => DyesOwned(plan)).ConfigureAwait(false));
-                int Bought(string tool) => outfitSteps.Where(s => s.Tool == tool).Sum(s => s.Args["quantity"]?.GetValue<int>() ?? 1);
+                // Each buy step carries its whole list in 'items': count what the list buys, not the steps.
+                int Bought(string tool) => outfitSteps.Where(s => s.Tool == tool).Sum(s => s.Args["items"]?.AsArray().Sum(e => e?["quantity"]?.GetValue<int>() ?? 1) ?? 0);
                 var (vendorBuys, marketBuys) = (Bought("buy_item"), Bought("buy_from_market_board"));
                 var spend = FashionApproval.SpendLine(vendorBuys, marketBuys, maxMarketPrice);
                 var agreed = memory?["agreed"] as JsonObject ?? new JsonObject { ["vendor"] = vendorBuys, ["market"] = marketBuys };
