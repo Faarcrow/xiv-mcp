@@ -70,4 +70,21 @@ public class NpcPickTests
         Assert.Equal(pillars, NpcPick.Best([coerthas, pillars], playerTerritory: 433, playerArea: Ishgard));
         Assert.Equal(coerthas, NpcPick.Best([coerthas, pillars], playerTerritory: 1, playerArea: 0));
     }
+
+    // Eulmore's Aymarks stand on one spot and take turns with the story: 1031408 (no shop) until Shadowbringers, the vendor after.
+    private static readonly NpcCandidate AymarkWithoutShop = new(1031408, 820, 0, [0x1A0077, 0x91607], Live: false);
+    private static readonly NpcCandidate AymarkVendor = new(1027564, 0, 0, [0x1A0077, 0x1B0246, 0x1B0243]);
+
+    [Fact]
+    public void The_npc_the_story_has_put_up_wins_even_over_a_placed_one_in_the_players_zone() =>
+        Assert.Equal(AymarkVendor, NpcPick.Best([AymarkWithoutShop, AymarkVendor], playerTerritory: 820, playerArea: 0));
+
+    [Fact]
+    public void A_copy_the_story_has_not_put_up_is_no_tie_for_one_it_has()
+    {
+        var hidden = new NpcCandidate(2, 0, 0, [0x1A0001, 0x40001], Live: false);
+        var up = new NpcCandidate(3, 0, 0, [0x1A0001, 0x40001]);
+        Assert.Equal(up, NpcPick.Best([hidden, up], playerTerritory: 1, playerArea: 0));
+        Assert.Empty(NpcPick.UnplacedTies([hidden, up], up));
+    }
 }

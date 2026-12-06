@@ -40,13 +40,14 @@ internal static class Npcs
 
     /// <summary>
     /// An NPC anywhere in the world by name (as the game spells it, ignoring case; a unique part of a name also works) or id. Of several NPCs
-    /// with that name, prefers the one that stands there for good over copies a quest places (<see cref="Maps.NpcPick"/>), then the
+    /// with that name, prefers one the story has put up for the player (with <paramref name="quests"/>, a <see cref="Snapshot"/>), then the
+    /// one that stands there for good over copies a quest places (<see cref="Maps.NpcPick"/>), then the
     /// nearest: placed in <paramref name="preferTerritory"/>, then in its area, then anywhere the Level sheet places it, then those it
     /// does not (many town NPCs, E'bolaff among them, only stand in their zone's layout; MappingTheRealm finds them by id). With
     /// <paramref name="zone"/>, only NPCs whose zone or area name contains it count, so only placed ones. Null when no NPC has the
     /// name. Off the framework thread is fine.
     /// </summary>
-    public static NpcFound? Find(string name, uint preferTerritory, string? zone = null)
+    public static NpcFound? Find(string name, uint preferTerritory, string? zone = null, IQuestProgress? quests = null)
     {
         var q = name.Trim();
         var residents = Svc.Data.GetExcelSheet<ENpcResident>();
@@ -72,7 +73,7 @@ internal static class Npcs
         {
             var territory = Placed(m.Id) ? Places.Value[m.Id].Territory : 0;
             return new Maps.NpcCandidate(m.Id, territory, territory == 0 ? 0 : Area(territory),
-                bases.GetRowOrDefault(m.Id)?.ENpcData.Select(d => d.RowId).Where(d => d != 0).ToList() ?? []);
+                bases.GetRowOrDefault(m.Id)?.ENpcData.Select(d => d.RowId).Where(d => d != 0).ToList() ?? [], quests is null || Live(m.Id, quests));
         }).ToList();
         var pick = Maps.NpcPick.Best(candidates, preferTerritory, Area(preferTerritory))!;
         var best = matches.First(m => m.Id == pick.Id);
@@ -89,7 +90,8 @@ internal static class Npcs
     }
 
     /// <summary>The NPC <see cref="Find"/> picks, or null when it finds none or only a guess among several.</summary>
-    public static NavigationTools.NpcSpot? FindNpc(string name, uint preferTerritory, string? zone = null) => Find(name, preferTerritory, zone)?.Spot;
+    public static NavigationTools.NpcSpot? FindNpc(string name, uint preferTerritory, string? zone = null, IQuestProgress? quests = null) =>
+        Find(name, preferTerritory, zone, quests)?.Spot;
 
     /// <summary>How close two NPCs of a name stand to count as one spot, in yalms.</summary>
     private const float SameSpotRange = 2f;

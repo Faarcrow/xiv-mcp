@@ -247,8 +247,8 @@ internal static class GrandCompanyTools
 
         if (!await Game.Run(() => GameWindows.Ready(ListWindow) || Svc.Objects.Any(o => o.BaseId == OfficerIds[gc] && o.IsTargetable && Game.DistanceToPlayer(o.Position) < 5)).ConfigureAwait(false))
         {
-            var territory = await Game.Run(() => (uint)Svc.ClientState.TerritoryType).ConfigureAwait(false);
-            var spot = await Task.Run(() => Npcs.FindNpc(Officers[gc], territory), ct).ConfigureAwait(false)
+            var (territory, quests) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Npcs.Snapshot())).ConfigureAwait(false);
+            var spot = await Task.Run(() => Npcs.FindNpc(Officers[gc], territory, quests: quests), ct).ConfigureAwait(false)
                        ?? throw new ToolException($"No place for the {Officers[gc]} in the game data.");
             await NavigationTools.GoToNpc(spot, steps, ct).ConfigureAwait(false);
         }
