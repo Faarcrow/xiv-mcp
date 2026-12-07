@@ -189,7 +189,7 @@ var job = mcp.StartJob("Farm, then head to a bell",
 ```
 
 - **Placeholders:** `"{{farm.kills}}"` on its own becomes that value with its type. Inside a longer string it becomes text. Paths go into objects and arrays (`{{plan.list.id}}`, `{{search.items.0.id}}`) and ignore case, so a result `new { Kills = 12 }` (sent as `{"kills": 12}`) is read by `{{farm.kills}}`.
-- **XIV MCP's own tools** are listed, with their arguments, in the [README](../README.md#tools) and in `tools/list`. For example, `new McpJobStep("sell_item", new { retainer = "{{pick.retainer}}", item = "Iron Ore" })` passes your result into one of them.
+- **XIV MCP's own tools** are listed, with their arguments, in the [README](../README.md#tools) and in `tools/list`. For example, `new McpJobStep("sell_item", new { retainer = "{{pick.retainer}}", items = new[] { new { item = "Iron Ore" } } })` passes your result into one of them.
 - **Permissions:** every step is checked against the player's settings, so a step set to *Ask* waits for the player.
 - **Control:** use `GetJob(id)`, `ListJobs()`, `PauseJob`, `ResumeJob` and `CancelJob`. Your jobs show in `/xivmcp` → **Jobs** with your plugin's name.
 - **Missing tools:** `StartJob` refuses a job if a step's tool doesn't exist, isn't available (its plugin isn't loaded or isn't enabled in XIV MCP) or is turned off. A built-in tool whose plugin is missing fails when its step runs.

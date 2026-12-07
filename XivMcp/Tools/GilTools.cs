@@ -160,6 +160,7 @@ internal static class GilTools
             where,
             yourGil = nowPlayer,
             storedGil = nowStored,
+            retainerOpen = chest ? null : await RetainerUi.OpenRetainer().ConfigureAwait(false),
         };
     }
 }

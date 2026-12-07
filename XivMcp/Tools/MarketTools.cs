@@ -821,7 +821,8 @@ internal static class MarketTools
     /// <summary>How many of the item the stack's slot holds now (0 once it is gone). Framework thread.</summary>
     private static unsafe int SlotHolds(Stack stack, uint itemId)
     {
-        var s = InventoryManager.Instance()->GetInventoryContainer(stack.Container)->GetInventorySlot(stack.Slot);
+        var c = InventoryManager.Instance()->GetInventoryContainer(stack.Container);
+        var s = c == null ? null : c->GetInventorySlot(stack.Slot);
         return s == null || s->ItemId != itemId ? 0 : (int)s->Quantity;
     }
 

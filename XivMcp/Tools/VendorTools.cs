@@ -129,8 +129,13 @@ internal static class VendorTools
                 {
                     // Through a retainer: hers named, or the one called already, with her inventory open (her menu or market list may be up).
                     var (shop, called) = await Game.RunLoggedIn(() => (GameWindows.Ready("Shop"), RetainerUi.ActiveRetainerName)).ConfigureAwait(false);
+                    if (shop && retainerName is not null)
+                        throw new ToolException("A merchant's shop is open: leave out 'retainer' to sell to the merchant, or close the shop (close_window) to sell through the retainer.");
                     if (retainerName is not null || (!shop && called is not null))
+                    {
+                        await Game.Run(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
                         await RetainerUi.GoTo(RetainerTarget.Inventory(retainerName ?? called!), compat, args.Caller, ct).ConfigureAwait(false);
+                    }
                     var (resolved, sellingRetainer) = await Game.RunLoggedIn(() =>
                     {
                         if (!CanSell()) throw new ToolException("No shop or retainer is open. Name a 'retainer' next to a summoning bell, or talk to a merchant and open its shop first (navigate_to destination npc or object), then sell.");
