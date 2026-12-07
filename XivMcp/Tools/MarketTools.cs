@@ -233,8 +233,8 @@ internal static class MarketTools
                     "retainer" => true,
                     _ => throw new ToolException("'from' must be inventory or retainer."),
                 };
-                var asked = (args.Array("items") ?? throw new ToolException("'items' is required.")).OfType<JsonObject>().Select(o => new ToolArgs(o)).ToList();
-                if (asked.Count == 0) throw new ToolException("'items' needs at least one entry.");
+                RefuseOldShape(args, "item", "hq", "quantity", "price", "allow_low_price", "min_price");
+                var asked = Entries(args, required: true).Select(o => new ToolArgs(o)).ToList();
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
                 var steps = new List<string>();
                 try
@@ -262,7 +262,7 @@ internal static class MarketTools
                         var stack = FindStack(i.Id, hq, fromRetainer)
                                     ?? throw new ToolException($"No {i.Name}{(hq == true ? " (HQ)" : "")} in {(fromRetainer ? $"{retainer}'s inventory" : "your bags")}.");
                         var quantity = Math.Clamp(i.Args.Int("quantity", stack.Quantity, 1, 9999), 1, stack.Quantity);
-                        var split = i.Args.Int("split", 1, 1, ListingSplit.MaxListings);
+                        var split = i.Args.Int("split", 1, 1, 9999);
                         if (ListingSplit.Problem(quantity, split) is { } bad) throw new ToolException($"{i.Name}: {bad}");
                         var sizes = ListingSplit.Sizes(quantity, split);
                         var price = i.Args.Node("price") is null ? (int?)null : i.Args.Int("price", 0, 1, 999_999_999);
@@ -272,10 +272,11 @@ internal static class MarketTools
                     if (ListingSplit.Room(retainer, listed, plans.Sum(p => p.Sizes.Count)) is { } full) throw new ToolException(full);
 
                     var results = new List<object>();
+                    var listedCount = 0;
+                    string? failed = null;
                     foreach (var plan in plans)
                     {
                         var listings = new List<object>();
-                        string? error = null;
                         try
                         {
                             foreach (var size in plan.Sizes)
@@ -295,12 +296,21 @@ internal static class MarketTools
                                 await Game.Run(() => { CloseAddon("RetainerSell"); CloseAddon("ItemSearchResult"); return true; }).ConfigureAwait(false);
                                 // A price that was refused is refused for the rest too.
                                 if (Action(outcome) != "listed") break;
+                                listedCount++;
+                                // The server takes the listing out of the stack before the next one comes from it.
+                                if (!await GameWindows.WaitFor(() => SlotHolds(stack, plan.Item.Id) <= stack.Quantity - quantity, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+                                    throw new ToolException($"The game did not take {quantity} {plan.Item.Name} out of the stack after listing them.");
                                 await Task.Delay(400, ct).ConfigureAwait(false);
                             }
                         }
-                        catch (ToolException e) { error = e.Message; }
-                        results.Add(new { item = plan.Item.Name, hq = plan.Stack.Hq ? true : (bool?)null, listings, error });
+                        catch (ToolException e) { failed = $"{plan.Item.Name}: {e.Message}"; }
+                        results.Add(new { item = plan.Item.Name, hq = plan.Stack.Hq ? true : (bool?)null, listings });
+                        // Whatever stopped this one (a window, the retainer) would stop the rest too.
+                        if (failed is not null) break;
                     }
+                    if (failed is not null)
+                        throw new ToolException($"Listed {listedCount} listing(s), then stopped: {failed}. Done so far: " +
+                                                System.Text.Json.JsonSerializer.Serialize(results));
                     return new { retainer, results, steps, retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
                 }
                 finally
@@ -352,7 +362,8 @@ internal static class MarketTools
             Handler = async (args, ct) =>
             {
                 RequireMarket();
-                var asked = (args.Array("items")?.OfType<JsonObject>() ?? []).Select(o => new ToolArgs(o))
+                RefuseOldShape(args, "item", "mode", "price");
+                var asked = Entries(args, required: false).Select(o => new ToolArgs(o))
                     .Select(a => (Item: a.String("item") ?? throw new ToolException("Each entry of 'items' needs 'item'."),
                                   Price: a.Node("price") is null ? (int?)null : a.Int("price", 0, 1, 999_999_999),
                                   Retainer: a.String("retainer"),
@@ -649,7 +660,7 @@ internal static class MarketTools
             return new { action = "skipped", price = currentPrice, wouldBe = newPrice, cheapest, cheapestRetainer, reason = $"below min_price {floor:N0}" };
         if (maxDropPercent is { } drop && currentPrice is { } before && newPrice < before * (100 - drop) / 100)
             return new { action = "skipped", price = before, wouldBe = newPrice, cheapest, cheapestRetainer,
-                         reason = $"cut of {100 - newPrice * 100 / before}% exceeds max_drop_percent {drop}; rerun with a higher limit or mode=set if intended" };
+                         reason = $"cut of {100 - newPrice * 100 / before}% exceeds max_drop_percent {drop}; rerun with a higher limit, or give this item a 'price' in 'items', if intended" };
         if (!allowLow && price is null && config.AllowOnlineData)
         {
             var world = await Game.Run(() => Universalis.HomeScopes().World).ConfigureAwait(false);
@@ -786,13 +797,37 @@ internal static class MarketTools
 
     private sealed record Stack(InventoryType Container, int Slot, int Quantity, bool Hq);
 
-    /// <summary>
-    /// A stack of the item: bags (and your crystals) first, then the open retainer's pages (and its crystals); HQ preferred unless
-    /// hq=false. Framework thread.
-    /// </summary>
+    /// <summary>Refuses the arguments the tool took before 'items' (saved job steps, an app's old copy of the tool list).</summary>
+    private static void RefuseOldShape(ToolArgs args, params string[] keys)
+    {
+        if (keys.FirstOrDefault(k => args.Node(k) is not null) is { } old)
+            throw new ToolException($"'{old}' now goes in an entry of 'items' ([{{ \"item\": ... }}]); nothing was done.");
+    }
+
+    /// <summary>The objects of 'items': refused when it is there but not a non-empty list of objects, so nothing is taken for "all".</summary>
+    private static List<JsonObject> Entries(ToolArgs args, bool required)
+    {
+        var node = args.Node("items");
+        if (node is null) return required ? throw new ToolException("'items' is required.") : [];
+        if (node is not JsonArray list || list.Count == 0 || list.Any(n => n is not JsonObject))
+            throw new ToolException("'items' must be a non-empty list of objects such as { \"item\": \"Wahoo\" }; nothing was done.");
+        return list.Cast<JsonObject>().ToList();
+    }
+
+    /// <summary>How many of the item the stack's slot holds now (0 once it is gone). Framework thread.</summary>
+    private static unsafe int SlotHolds(Stack stack, uint itemId)
+    {
+        var s = InventoryManager.Instance()->GetInventoryContainer(stack.Container)->GetInventorySlot(stack.Slot);
+        return s == null || s->ItemId != itemId ? 0 : (int)s->Quantity;
+    }
+
     /// <summary>The 'action' of a <see cref="PriceAndConfirm"/> outcome ("listed", "skipped", ...).</summary>
     private static string? Action(object outcome) => outcome.GetType().GetProperty("action")?.GetValue(outcome) as string;
 
+    /// <summary>
+    /// The biggest stack of the item in the bags (and your crystals), or with <paramref name="fromRetainer"/> in the open retainer's
+    /// pages (and her crystals); HQ preferred unless hq=false. Framework thread.
+    /// </summary>
     private static unsafe Stack? FindStack(uint itemId, bool? hq, bool fromRetainer)
     {
         var im = InventoryManager.Instance();

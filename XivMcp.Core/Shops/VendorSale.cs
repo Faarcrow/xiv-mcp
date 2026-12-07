@@ -35,14 +35,14 @@ public static class VendorSale
     /// Why none of an item is sold, before its stacks are picked, or null: vendors don't buy it, there is none to sell or to move
     /// (<paramref name="held"/> counts the bags and the armoury chest), a gear set uses it (so selling by name could take a piece a set
     /// equips, and moving it out of the saddlebag wouldn't help), or it is only in the saddlebag, with what to do about that. Selling
-    /// from a retainer's inventory (<paramref name="retainer"/>), <paramref name="held"/> counts its pages and the saddlebag doesn't count.
+    /// from a retainer's inventory (<paramref name="retainer"/>), <paramref name="held"/> counts its pages, and neither the saddlebag nor
+    /// gear sets count: a gear set never equips a retainer's copy.
     /// </summary>
     public static string? Refusal(bool vendorsBuy, int held, int inSaddlebag, bool inGearset, bool atShop, string? retainer = null) => retainer is not null
-        ? (vendorsBuy, held, inGearset) switch
+        ? (vendorsBuy, held) switch
         {
-            (false, _, _) => "Vendors do not buy this item.",
-            (_, 0, _) => $"None in {retainer}'s inventory.",
-            (_, _, true) => "A gear set uses it, so it is not sold.",
+            (false, _) => "Vendors do not buy this item.",
+            (_, 0) => $"None in {retainer}'s inventory.",
             _ => null,
         }
         : (vendorsBuy, held, inSaddlebag, inGearset) switch
