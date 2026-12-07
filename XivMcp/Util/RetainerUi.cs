@@ -84,12 +84,6 @@ internal static class RetainerUi
         ["ContextMenu", "ItemSearchResult", "ItemHistory", "RetainerSell", "RetainerHistory", "Bank", "RetainerTaskResult", "RetainerTaskAsk", "RetainerTaskList"];
 
     /// <summary>
-    /// Which "Sell items..." entry opened the market list shown, when XIV MCP opened it: the list looks the same either way. Cleared
-    /// when the list is gone (after the moment it takes to appear). Framework thread.
-    /// </summary>
-    private static (string Retainer, SellListKind Kind, DateTime ChosenUtc)? sellListOpenedAs;
-
-    /// <summary>
     /// When (UTC ticks) <see cref="GoTo"/> last left the bell's windows open (the list or a retainer); 0 once it went away from the bell
     /// or the player left it. A job closes what its own steps left open (see <see cref="LeftOpenStamp"/>).
     /// </summary>
@@ -268,7 +262,7 @@ internal static class RetainerUi
         var active = ActiveRetainerName;
         var atBell = AtBell;
         var sellList = Ready("RetainerSellList");
-        if (!sellList && sellListOpenedAs is { } chosen && DateTime.UtcNow - chosen.ChosenUtc > TimeSpan.FromSeconds(5)) sellListOpenedAs = null;
+        var retainerInventory = InventoryOpen;
         var nearRetainer = atBell || active is not null;
         var now = DateTime.UtcNow;
         if (walk.Picked is not null && active is not null && active.Equals(walk.Picked, StringComparison.OrdinalIgnoreCase)) walk.Picked = null;
@@ -279,10 +273,12 @@ internal static class RetainerUi
             TalkShown = Ready("Talk"),
             MenuShown = Ready("SelectString"),
             Active = active,
-            InventoryShown = InventoryOpen,
+            InventoryShown = retainerInventory,
             InventoryLoaded = RetainerInventoryLoaded,
             SellListShown = sellList,
-            SellList = sellList && sellListOpenedAs is { } opened && opened.Retainer.Equals(active, StringComparison.OrdinalIgnoreCase) ? opened.Kind : null,
+            // The game opens her inventory beside the list for "Sell items in your retainer's inventory", and yours for the other
+            // entry (seen in game 2026-12-07), so the window beside it tells which entry opened the list.
+            SellList = sellList ? retainerInventory ? SellListKind.Retainer : SellListKind.Bags : null,
             Covering = nearRetainer ? Array.Find(CoveringWindows, Ready) : null,
             YesNoShown = nearRetainer && Ready("SelectYesno"),
             SinceAction = walk.LastAction == DateTime.MinValue ? TimeSpan.MaxValue : now - walk.LastAction,
@@ -311,7 +307,6 @@ internal static class RetainerUi
                 var kind = step.Kind ?? SellListKind.Bags;
                 if (!SelectMenuEntry(kind == SellListKind.Bags ? AddonSellFromBags : AddonSellFromRetainer))
                     throw new ToolException($"The retainer menu has no \"{Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRow(kind == SellListKind.Bags ? AddonSellFromBags : AddonSellFromRetainer).Text.ExtractText()}\" entry.");
-                sellListOpenedAs = (ActiveRetainerName ?? target.Retainer!, kind, DateTime.UtcNow);
                 break;
             case RetainerAction.CloseWindow:
                 if (Addon(step.Window!) is var w && w != null) w->Close(true);
@@ -322,7 +317,6 @@ internal static class RetainerUi
                 break;
             case RetainerAction.CloseSellList:
                 if (Addon("RetainerSellList") is var list && list != null) list->Close(true);
-                sellListOpenedAs = null;
                 break;
             case RetainerAction.CloseList:
                 FireCloseList();

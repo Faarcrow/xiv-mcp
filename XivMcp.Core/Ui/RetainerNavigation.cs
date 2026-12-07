@@ -65,7 +65,7 @@ public sealed record RetainerScreen
 
     public bool SellListShown { get; init; }
 
-    /// <summary>Which entry opened the market list shown; null when not known (opened by the player or another plugin).</summary>
+    /// <summary>Which entry opened the market list shown (told by the inventory window beside it); null when no list is shown.</summary>
     public SellListKind? SellList { get; init; }
 
     /// <summary>A window in front of the retainer's menu or market list (a price being set, the price comparison, the sale history, ...).</summary>
