@@ -129,7 +129,7 @@ public static class ToolSummaries
         ["buy_item"] = "Buys items from vendors, a whole list at once. Anything but small gil buys asks you first, once.",
         ["request_spending_approval"] = "Asks you to allow spending up to an amount of one currency, so later purchases need no more asking.",
         ["revoke_approval"] = "Withdraws a spending approval you have given.",
-        ["sell_item"] = "Lists an item through a retainer, just below the cheapest offer. Prices far too low are refused.",
+        ["sell_item"] = "Lists items through a retainer, just below the cheapest offer. Prices far too low are refused.",
         ["retrieve_listing"] = "Takes market listings of an item back from a retainer, into your bags or the retainer's inventory.",
         ["sell_to_vendor"] = "Sells items for gil to a merchant or through a retainer, from your bags or a retainer's inventory.",
         ["reprice_listings"] = "Undercuts cheaper offers on your listings. Cuts of more than 30 percent are skipped.",

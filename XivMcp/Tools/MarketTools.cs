@@ -28,7 +28,6 @@ namespace XivMcp.Tools;
 internal static class MarketTools
 {
     private const uint AddonSaleHistory = 2382;       // "View sale history."
-    private const int MaxListings = 20;
 
     private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
     private static readonly InventoryType[] RetainerPages =
@@ -188,25 +187,39 @@ internal static class MarketTools
         yield return new McpTool
         {
             Name = "sell_item",
-            Description = "Sells an item on the market board through a retainer, from your bags or that retainer's inventory.\n" +
-                          "Crystals included; one stack = one listing (at most 9,999), 20 listings per retainer. Without 'price' it reads the " +
-                          "live board (\"Compare prices\") and undercuts the cheapest offer by Penny Pincher's settings if installed (amount, " +
-                          "rounding, minimum, own retainers), else 1 gil below other players. Refuses under half the recent Universalis average unless allow_low_price. Uses " +
-                          "the summoning bell within reach if the retainer list isn't open; the retainer stays open afterwards. Requires " +
-                          "'Market & purchases' in /xivmcp.",
+            Description = "Lists items on the market board through a retainer, from your bags or that retainer's inventory.\n" +
+                          "'items' lists several in one go, each from one stack: 'quantity' of it (default the whole stack), as 'split' " +
+                          "equal listings (default 1). 'from': \"inventory\" (default: bags and crystals) or \"retainer\" (her inventory and " +
+                          "crystals). At most 9,999 per listing and 20 listings per retainer, checked before anything is listed. Without " +
+                          "'price' it reads the live board (\"Compare prices\") and undercuts the cheapest offer by Penny Pincher's settings " +
+                          "if installed (amount, rounding, minimum, own retainers), else 1 gil below other players. Refuses under half the " +
+                          "recent Universalis average unless allow_low_price; under 'min_price' nothing is listed. Uses the summoning bell " +
+                          "within reach if the retainer list isn't open; the retainer stays open afterwards. Requires 'Market & purchases' " +
+                          "in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
-                    "retainer": { "type": "string" },
-                    "item": { "type": "string", "description": "Item name or id." },
-                    "hq": { "type": "boolean", "description": "Sell the HQ stack (default: HQ if you have one)." },
-                    "quantity": { "type": "integer", "description": "How many from the stack (default the whole stack)." },
-                    "price": { "type": "integer", "description": "Price per unit; omit to undercut the live market. A listing totals at most 999,999,999 gil." },
-                    "allow_low_price": { "type": "boolean", "description": "Allow a price under half the recent Universalis average (default false)." },
-                    "min_price": { "type": "integer", "description": "Lowest price per unit to accept when undercutting: below it, nothing is listed." }
+                    "retainer": { "type": "string", "description": "The retainer who lists them." },
+                    "from": { "type": "string", "enum": ["inventory", "retainer"], "description": "inventory (default): your bags; retainer: her inventory." },
+                    "items": {
+                      "type": "array", "minItems": 1, "maxItems": 20,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "item": { "type": "string", "description": "Item name or id." },
+                          "hq": { "type": "boolean", "description": "Sell the HQ stack (default: HQ if there is one)." },
+                          "quantity": { "type": "integer", "minimum": 1, "description": "How many from the stack (default the whole stack)." },
+                          "split": { "type": "integer", "minimum": 1, "maximum": 20, "description": "List them as this many equal listings (default 1)." },
+                          "price": { "type": "integer", "description": "Price per unit; omit to undercut the live market. A listing totals at most 999,999,999 gil." },
+                          "allow_low_price": { "type": "boolean", "description": "Allow a price under half the recent Universalis average (default false)." },
+                          "min_price": { "type": "integer", "description": "Lowest price per unit to accept when undercutting: below it, nothing is listed." }
+                        },
+                        "required": ["item"]
+                      }
+                    }
                   },
-                  "required": ["retainer", "item"]
+                  "required": ["retainer", "items"]
                 }
                 """,
             ReadOnly = false,
@@ -214,37 +227,81 @@ internal static class MarketTools
             {
                 RequireMarket();
                 var name = args.String("retainer") ?? throw new ToolException("'retainer' is required.");
+                var fromRetainer = args.String("from")?.ToLowerInvariant() switch
+                {
+                    null or "inventory" => false,
+                    "retainer" => true,
+                    _ => throw new ToolException("'from' must be inventory or retainer."),
+                };
+                var asked = (args.Array("items") ?? throw new ToolException("'items' is required.")).OfType<JsonObject>().Select(o => new ToolArgs(o)).ToList();
+                if (asked.Count == 0) throw new ToolException("'items' needs at least one entry.");
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
                 var steps = new List<string>();
                 try
                 {
                     await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
                     await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
-                    var plan = await Game.Run(() =>
+                    var (retainer, listed, items) = await Game.Run(() =>
                     {
-                        var item = Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."));
-                        if (item.IsUntradable) throw new ToolException($"{item.Name.ExtractText()} can't be sold on the market board.");
-                        var retainer = ResolveRetainer(name);
-                        if (RetainerListingCount(retainer) >= MaxListings) throw new ToolException($"{retainer} already has {MaxListings} listings.");
-                        return (Item: item.RowId, ItemName: item.Name.ExtractText(), Retainer: retainer);
+                        var r = ResolveRetainer(name);
+                        var resolved = asked.Select(a =>
+                        {
+                            var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each entry of 'items' needs 'item'."));
+                            if (item.IsUntradable) throw new ToolException($"{item.Name.ExtractText()} can't be sold on the market board.");
+                            return (Id: item.RowId, Name: item.Name.ExtractText(), Args: a);
+                        }).ToList();
+                        return (r, RetainerListingCount(r), resolved);
                     }).ConfigureAwait(false);
 
-                    await RetainerUi.GoTo(RetainerTarget.Menu(plan.Retainer), compat, args.Caller, ct).ConfigureAwait(false);
-                    steps.Add($"Opened {plan.Retainer}.");
-                    // Where is the stack? Bags first, then this retainer's inventory (loaded once the retainer is open).
-                    var stack = await Game.Run(() => FindStack(plan.Item, args.Node("hq") is null ? null : args.Bool("hq", false))).ConfigureAwait(false)
-                                ?? throw new ToolException($"No {plan.ItemName} in your bags or {plan.Retainer}'s inventory.");
-                    var quantity = Math.Clamp(args.Int("quantity", stack.Quantity, 1, 9999), 1, stack.Quantity);
-                    if (args.Node("price") is not null && Shops.ListingPrice.Problem(args.Int("price", 0, 1, 999_999_999), quantity) is { } tooHigh)
-                        throw new ToolException(tooHigh);
-                    await RetainerUi.GoTo(RetainerTarget.SellList(plan.Retainer, stack.FromBags ? SellListKind.Bags : SellListKind.Retainer), compat, args.Caller, ct).ConfigureAwait(false);
-                    await Game.Run(() => { unsafe { OpenRetainerSell(stack.Container, (ushort)stack.Slot); } return true; }).ConfigureAwait(false);
-                    await WaitFor("RetainerSell", ct).ConfigureAwait(false);
-                    steps.Add($"Selling {quantity}x {plan.ItemName}{(stack.Hq ? " (HQ)" : "")} from {(stack.FromBags ? "your bags" : "the retainer")}.");
+                    await RetainerUi.GoTo(RetainerTarget.Menu(retainer), compat, args.Caller, ct).ConfigureAwait(false);
+                    steps.Add($"Opened {retainer}.");
+                    // Each entry's stack and listings, all checked before anything is listed. The retainer's inventory is loaded once she is called.
+                    var plans = await Game.Run(() => items.Select(i =>
+                    {
+                        var hq = i.Args.Node("hq") is null ? (bool?)null : i.Args.Bool("hq", false);
+                        var stack = FindStack(i.Id, hq, fromRetainer)
+                                    ?? throw new ToolException($"No {i.Name}{(hq == true ? " (HQ)" : "")} in {(fromRetainer ? $"{retainer}'s inventory" : "your bags")}.");
+                        var quantity = Math.Clamp(i.Args.Int("quantity", stack.Quantity, 1, 9999), 1, stack.Quantity);
+                        var split = i.Args.Int("split", 1, 1, ListingSplit.MaxListings);
+                        if (ListingSplit.Problem(quantity, split) is { } bad) throw new ToolException($"{i.Name}: {bad}");
+                        var sizes = ListingSplit.Sizes(quantity, split);
+                        var price = i.Args.Node("price") is null ? (int?)null : i.Args.Int("price", 0, 1, 999_999_999);
+                        if (price is { } p && ListingPrice.Problem(p, sizes[0]) is { } tooHigh) throw new ToolException($"{i.Name}: {tooHigh}");
+                        return (Item: i, Stack: stack, Sizes: sizes, Price: price);
+                    }).ToList()).ConfigureAwait(false);
+                    if (ListingSplit.Room(retainer, listed, plans.Sum(p => p.Sizes.Count)) is { } full) throw new ToolException(full);
 
-                    var outcome = await PriceAndConfirm(plan.Item, stack.Hq, quantity, args.Node("price") is null ? null : args.Int("price", 0, 1, 999_999_999),
-                                                        currentPrice: null, args.Bool("allow_low_price", false), maxDropPercent: null, MinPrice(args), dryRun: false, config, steps, ct).ConfigureAwait(false);
-                    return new { retainer = plan.Retainer, item = plan.ItemName, quantity, outcome, steps, retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
+                    var results = new List<object>();
+                    foreach (var plan in plans)
+                    {
+                        var listings = new List<object>();
+                        string? error = null;
+                        try
+                        {
+                            foreach (var size in plan.Sizes)
+                            {
+                                ct.ThrowIfCancellationRequested();
+                                // The stack again: what was listed left its slot, the rest stays.
+                                var stack = await Game.Run(() => FindStack(plan.Item.Id, plan.Stack.Hq, fromRetainer)).ConfigureAwait(false)
+                                            ?? throw new ToolException($"No {plan.Item.Name} left to list.");
+                                var quantity = Math.Min(size, stack.Quantity);
+                                await RetainerUi.GoTo(RetainerTarget.SellList(retainer, fromRetainer ? SellListKind.Retainer : SellListKind.Bags), compat, args.Caller, ct).ConfigureAwait(false);
+                                await Game.Run(() => { unsafe { OpenRetainerSell(stack.Container, (ushort)stack.Slot); } return true; }).ConfigureAwait(false);
+                                await WaitFor("RetainerSell", ct).ConfigureAwait(false);
+                                steps.Add($"Selling {quantity}x {plan.Item.Name}{(stack.Hq ? " (HQ)" : "")} from {(fromRetainer ? "the retainer" : "your bags")}.");
+                                var outcome = await PriceAndConfirm(plan.Item.Id, stack.Hq, quantity, plan.Price, currentPrice: null, plan.Item.Args.Bool("allow_low_price", false),
+                                                                    maxDropPercent: null, MinPrice(plan.Item.Args), dryRun: false, config, steps, ct).ConfigureAwait(false);
+                                listings.Add(new { quantity, outcome });
+                                await Game.Run(() => { CloseAddon("RetainerSell"); CloseAddon("ItemSearchResult"); return true; }).ConfigureAwait(false);
+                                // A price that was refused is refused for the rest too.
+                                if (Action(outcome) != "listed") break;
+                                await Task.Delay(400, ct).ConfigureAwait(false);
+                            }
+                        }
+                        catch (ToolException e) { error = e.Message; }
+                        results.Add(new { item = plan.Item.Name, hq = plan.Stack.Hq ? true : (bool?)null, listings, error });
+                    }
+                    return new { retainer, results, steps, retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
                 }
                 finally
                 {
@@ -727,30 +784,33 @@ internal static class MarketTools
         return list;
     }
 
-    private sealed record Stack(InventoryType Container, int Slot, int Quantity, bool Hq, bool FromBags);
+    private sealed record Stack(InventoryType Container, int Slot, int Quantity, bool Hq);
 
     /// <summary>
     /// A stack of the item: bags (and your crystals) first, then the open retainer's pages (and its crystals); HQ preferred unless
     /// hq=false. Framework thread.
     /// </summary>
-    private static unsafe Stack? FindStack(uint itemId, bool? hq)
+    /// <summary>The 'action' of a <see cref="PriceAndConfirm"/> outcome ("listed", "skipped", ...).</summary>
+    private static string? Action(object outcome) => outcome.GetType().GetProperty("action")?.GetValue(outcome) as string;
+
+    private static unsafe Stack? FindStack(uint itemId, bool? hq, bool fromRetainer)
     {
         var im = InventoryManager.Instance();
         var found = new List<Stack>();
         // Crystals sell from your crystals or the retainer's, like any other stack.
-        foreach (var (types, fromBags) in new[] { (Bags, true), ([InventoryType.Crystals], true), (RetainerPages, false), ([InventoryType.RetainerCrystals], false) })
-            foreach (var type in types)
+        InventoryType[] types = fromRetainer ? [.. RetainerPages, InventoryType.RetainerCrystals] : [.. Bags, InventoryType.Crystals];
+        foreach (var type in types)
+        {
+            var c = im->GetInventoryContainer(type);
+            if (c == null || !c->IsLoaded) continue;
+            for (var i = 0; i < c->Size; i++)
             {
-                var c = im->GetInventoryContainer(type);
-                if (c == null || !c->IsLoaded) continue;
-                for (var i = 0; i < c->Size; i++)
-                {
-                    var s = c->GetInventorySlot(i);
-                    if (s == null || s->ItemId != itemId) continue;
-                    found.Add(new Stack(type, i, s->Quantity, s->Flags.HasFlag(InventoryItem.ItemFlags.HighQuality), fromBags));
-                }
+                var s = c->GetInventorySlot(i);
+                if (s == null || s->ItemId != itemId) continue;
+                found.Add(new Stack(type, i, s->Quantity, s->Flags.HasFlag(InventoryItem.ItemFlags.HighQuality)));
             }
-        return found.Where(s => hq is null || s.Hq == hq).OrderByDescending(s => s.FromBags).ThenByDescending(s => hq is null && s.Hq).ThenByDescending(s => s.Quantity).FirstOrDefault();
+        }
+        return found.Where(s => hq is null || s.Hq == hq).OrderByDescending(s => hq is null && s.Hq).ThenByDescending(s => s.Quantity).FirstOrDefault();
     }
 
     /// <summary>

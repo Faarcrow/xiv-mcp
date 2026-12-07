@@ -18,9 +18,9 @@ worlds' prices need 'Online lookups'. Items still missing fail the call at the e
 
 ## Selling
 Check `get_item_uses` and `list_gearsets` first. Next to a bell (`navigate_to` summoning_bell); the retainer stays open:
-- `sell_item` lists a stack from the bags or that retainer just under the live cheapest offer (Penny Pincher's rules if
-  installed). It refuses less than half the Universalis average unless 'allow_low_price'; 'min_price' sets a floor. 20
-  listings per retainer.
+- `sell_item` lists 'items' from the bags (from=retainer: hers) just under the live cheapest offer (Penny Pincher's rules
+  if installed); 'split' makes equal listings. It refuses less than half the Universalis average unless 'allow_low_price';
+  'min_price' sets a floor. 20 listings per retainer.
 - `reprice_listings` undercuts where someone is cheaper; 'dry_run' first. Cuts over 'max_drop_percent' are skipped and
   reported. 'items' limits it to those listings, and with 'price' sets each exact price: one call for many.
 - `retrieve_listing` takes listings back, to merge small ones into one stack.

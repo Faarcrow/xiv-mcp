@@ -20,7 +20,7 @@ var job = mcp.StartJob("Farm, sell, report",
     new McpJobStep("myplugin_farm", new { minutes = 60 }, Id: "farm"),
     new McpJobStep("navigate_to", new { destination = "summoning_bell" }),
     new McpJobStep("sell_item",
-        new { retainer = "My Retainer", item = "{{farm.item}}" }),
+        new { retainer = "My Retainer", items = new[] { new { item = "{{farm.item}}" } } }),
     new McpJobStep("otherplugin_announce",
         new { text = "Sold {{farm.count}} {{farm.item}}." }));
 ```
