@@ -45,7 +45,7 @@ internal static partial class NavigationTools
                           "Lifestream enters the inn room, a house, the apartment or the workshop. Without them XIV MCP flags the " +
                           "map or asks in game and waits for the player. Destinations: summoning_bell (a bell loaded nearby, else this " +
                           "zone's without teleporting, else the nearest by travel cost; bell=preferred, or no MappingTheRealm: the spot set " +
-                          "in /xivmcp, else the inn), company_chest (the nearest, as for bells; any chest opens your FC's), workshop (voyage " +
+                          "in /xivmcp, else the inn), company_chest (nearest as for bells; any opens your FC's; refused without chest access), workshop (voyage " +
                           "control panel), inn (stays put in an inn room), home, fc_house, apartment, object (by name in this zone, also " +
                           "unloaded ones its layout places, its aetherytes and aethernet shards), npc (anywhere, by name or id; when " +
                           "several unplaced NPCs share the name, one must be loaded nearby), place (map x/y, or a fishing spot by " +
@@ -439,7 +439,7 @@ internal static partial class NavigationTools
                                ?? throw new ToolException("The character is not in a free company, so there is no company chest to use.");
                 if (standing.Rights is { Chest: false })
                     throw new ToolException("Your rank in the free company has No Access to every part of the company chest (Chest Access in its authorizations).");
-                if (await WalkTo("Company Chest", IsObject(CompanyChestIds), steps, ct) is { } here) return here;
+                if (await WalkTo("Company Chest", IsCompanyChest, steps, ct) is { } here) return here;
                 // The cities' chests (Grand Company headquarters, markets): this zone's without teleporting, else the nearest by travel cost.
                 if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
                 {
@@ -451,11 +451,11 @@ internal static partial class NavigationTools
                 }
                 // Without MappingTheRealm: the company's own house (Lifestream), whose chest the house's layout doesn't place.
                 await TravelTo("fc", steps, ct).ConfigureAwait(false);
-                if (await WalkToWhenLoaded("Company Chest", IsObject(CompanyChestIds), steps, ct) is { } inHouse) return inHouse;
+                if (await WalkToWhenLoaded("Company Chest", IsCompanyChest, steps, ct) is { } inHouse) return inHouse;
                 // Many free companies keep the chest in the workshop rather than in the house itself.
                 steps.Add("No company chest in the house; looking in the workshop.");
                 await TravelTo("workshop", steps, ct).ConfigureAwait(false);
-                return await WalkToWhenLoaded("Company Chest", IsObject(CompanyChestIds), steps, ct)
+                return await WalkToWhenLoaded("Company Chest", IsCompanyChest, steps, ct)
                        ?? throw new ToolException("Neither the FC house nor its workshop has a company chest.");
             }
 
@@ -662,6 +662,6 @@ internal static partial class NavigationTools
     private static readonly Lazy<HashSet<uint>> CompanyChestIds = SameNameAs(2000470);
 
     /// <summary>A company chest: in the free company's house or workshop, or one of those the cities place. Framework thread.</summary>
-    internal static bool IsCompanyChest(IGameObject o) => CompanyChestIds.Value.Contains(o.BaseId);
+    private static bool IsCompanyChest(IGameObject o) => CompanyChestIds.Value.Contains(o.BaseId);
     internal static readonly Lazy<HashSet<uint>> VoyagePanelIds = SameNameAs(2011587);
 }

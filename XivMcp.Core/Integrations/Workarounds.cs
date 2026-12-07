@@ -117,8 +117,9 @@ public static class MappingTheRealmWorkarounds
         "1.0.0.23");
 
     // The same gap for the company chest (2026-12-07): the Grand Company headquarters and city chests serve every free company, and
-    // PathToNearestEobj would teleport to another city's although the zone has one. Still there in 1.0.0.23 with its new "Minimum
-    // teleport distance" at 200: from E'bolaff it teleported to the Gold Saucer's bell.
+    // PathToNearestEobj, the same search as for bells, would teleport to another city's although the zone has one. The search was
+    // checked with bells in 1.0.0.23: with its new "Minimum teleport distance" at 200, E'bolaff (Rhalgr's Reach) still went to the
+    // Gold Saucer's bell, since that setting only vetoes a route's first teleport inside the zone, after the pick.
     public static readonly Workaround ChestInZone = new("chest_in_zone",
         "When the zone you are in has a company chest, goes to it without teleporting.",
         "MappingTheRealm picks the nearest company chest by travel time alone, and may teleport to another city although your zone has one.",
