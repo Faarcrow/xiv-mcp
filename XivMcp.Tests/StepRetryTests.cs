@@ -25,6 +25,8 @@ public class StepRetryTests
     [InlineData("Questionable made no progress on Throw Some Rings on It after 3 restarts.")]
     // Part of the list was bought before the board failed on a later world: a retry as it was would buy that part again.
     [InlineData("Bought 2 Spiny Lobster (105 gil). Still missing: 1 Pink Shrimp. Stopped: The market board did not open.")]
+    // Some listings went up before a window failed: a retry as it was would list those again.
+    [InlineData("Listed 2 listing(s), then stopped: Koromo Octopus: The RetainerSell window did not open.. Done so far: []")]
     public void Real_problems_wait_for_the_agent(string error) => Assert.False(StepRetry.ShouldRetry(error, attempts: 1));
 
     [Fact]

@@ -31,4 +31,6 @@ conversation: the player can close the app and the job keeps going.
   with retry, skip, or new steps (append, replace_remaining), and resume it.
 - Paused: by the player, by you (`pause_job`), or by a plugin reload. `resume_job` continues it; the paused step starts over.
 - Stopped by the player in the game (Esc, their own stop): ask before resuming.
+- A job that used a summoning bell leaves it before it counts as completed (cancelled: right after); a retainer the player
+  kept for its buyback stays.
 - `cancel_job` ends it for good. Jobs from earlier sessions are still there: check `list_jobs` before starting a duplicate.

@@ -41,8 +41,9 @@ public static class StepRetry
     public static bool ShouldRetry(string error, int attempts)
     {
         if (attempts > MaxAutoRetries) return false;
-        // A purchase step that already bought part of its list says so first: running it again as it was would buy that part again.
-        if (error.StartsWith("Bought ", StringComparison.Ordinal)) return false;
+        // A purchase step that already bought part of its list says so first, and a listing step what it listed: running it again as it
+        // was would buy or list that part again.
+        if (error.StartsWith("Bought ", StringComparison.Ordinal) || error.StartsWith("Listed ", StringComparison.Ordinal)) return false;
         foreach (var s in PassingStates)
             if (error.Contains(s, StringComparison.OrdinalIgnoreCase)) return true;
         return false;

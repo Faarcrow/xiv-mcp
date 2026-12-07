@@ -517,6 +517,7 @@ internal sealed class JobManager : IDisposable, ICache
             object? result = null;
             string? error = null;
             var interrupted = false;
+            var keptRetainer = false;
             try
             {
                 if (!tools.TryGet(step.Tool, out var stepTool)) throw new ToolException($"The tool '{step.Tool}' no longer exists (its plugin was unloaded or unregistered it).");
@@ -526,13 +527,17 @@ internal sealed class JobManager : IDisposable, ICache
                 result = await gate.InvokeAsync(stepTool, new ToolArgs(args), stepCts.Token, inJob: true, caller: CallerOf(job)).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { interrupted = true; }
-            catch (ToolException ex) { error = ex.Message; }
+            catch (ToolException ex) { error = ex.Message; keptRetainer = RetainerUi.DismissalDeclined(ex); }
             catch (Exception ex) { error = $"{ex.GetType().Name}: {ex.Message}"; Svc.Log.Error(ex, $"[MCP] Job step {step.Tool} failed"); }
-            if (RetainerUi.LeftOpenStamp is var stamp && stamp != 0 && stamp >= step.StartedUtc!.Value.Ticks) job.BellStamp = stamp;
+            // The bell this step left open, for the job to leave at its end. Not during a waiting step: direct calls may use the bell then,
+            // and what they leave open is theirs. Not when the player kept a retainer for its buyback: asking again would only repeat it.
+            if (keptRetainer) job.BellStamp = 0;
+            else if (!runningPassive && RetainerUi.LeftOpenStamp is var stamp && stamp != 0 && stamp >= step.StartedUtc!.Value.Ticks) job.BellStamp = stamp;
 
             // A step that failed or was stopped can leave the character in a conversation or window that blocks everything after it.
+            // A retainer the player chose to keep (buyback) is left too: recovery would only ask the same question again.
             bool leftToPlayer;
-            lock (sync) leftToPlayer = playerInConversation || playerTookOver;
+            lock (sync) leftToPlayer = playerInConversation || playerTookOver || keptRetainer;
             var recovery = XivMcp.Jobs.StepRecovery.ShouldRecover(error is not null || interrupted, runningPassive, shutdown.IsCancellationRequested, leftToPlayer)
                 ? await Recover(job).ConfigureAwait(false) : null;
 
@@ -545,6 +550,7 @@ internal sealed class JobManager : IDisposable, ICache
             }
 
             var finishing = false;
+            var finishCt = shutdown.Token;
             lock (sync)
             {
                 if ((error is not null || interrupted) && leftToPlayer)
@@ -585,19 +591,26 @@ internal sealed class JobManager : IDisposable, ICache
                     step.Error = null;
                     step.Result = ToNode(result);
                     AddLog(job, $"Step {step.Id}: {step.Tool} done.");
-                    // The last step: the job completes once the bell its steps left open is closed.
-                    if (job.Current is null) finishing = true;
+                    // The last step: the job completes once the bell its steps left open is closed. Until then it still counts as a
+                    // running step: other acting calls and update_job wait, and pause or cancel stop the leaving.
+                    if (job.Current is null && job.BellStamp != 0)
+                    {
+                        finishing = true;
+                        runningJobId = job.Id;
+                        finishCt = stepCts?.Token ?? shutdown.Token;
+                    }
+                    else if (job.Current is null) Complete(job);
                     else if (job.State == JobState.Running) job.State = JobState.Queued;
                 }
                 Changed();
             }
             if (finishing)
             {
-                await LeaveBell(job).ConfigureAwait(false);
+                await LeaveBell(job, finishCt).ConfigureAwait(false);
                 lock (sync)
                 {
+                    runningJobId = null;
                     if (job.Current is null && !job.Finished) Complete(job);
-                    else if (job.State == JobState.Running) job.State = JobState.Queued;
                     Changed();
                 }
             }
@@ -610,19 +623,20 @@ internal sealed class JobManager : IDisposable, ICache
     /// Retainer tools leave the retainer they used open for the next one; once the job is over nothing comes after its steps, so
     /// the summoning bell they left open is closed (asking the player first, as ever, when a retainer still holds what it sold).
     /// </summary>
-    private async Task LeaveBell(Job job)
+    private async Task LeaveBell(Job job, CancellationToken? cancel = null)
     {
         if (job.BellStamp == 0) return;
         var stamp = job.BellStamp;
         job.BellStamp = 0;
+        var ct = cancel ?? shutdown.Token;
         // Retainer tools wait for this: none can open a retainer while the bell is being left.
-        try { await Tools.InventoryActionTools.Gate.WaitAsync(shutdown.Token).ConfigureAwait(false); }
+        try { await Tools.InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false); }
         catch (OperationCanceledException) { return; }
         try
         {
             // Untouched since the job's step: anything that used the bell after it (a direct call, the player) keeps it.
             if (RetainerUi.LeftOpenStamp != stamp || !await Game.Run(() => RetainerUi.AtBellAtAll).ConfigureAwait(false)) return;
-            if (await RetainerUi.GoTo(XivMcp.Ui.RetainerTarget.Away, compat, CallerOf(job), shutdown.Token).ConfigureAwait(false))
+            if (await RetainerUi.GoTo(XivMcp.Ui.RetainerTarget.Away, compat, CallerOf(job), ct).ConfigureAwait(false))
                 lock (sync) { AddLog(job, "Left the summoning bell its steps had left open."); Changed(); }
         }
         catch (OperationCanceledException) { }
