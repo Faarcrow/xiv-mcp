@@ -72,7 +72,8 @@ internal static class VendorTools
                           "As the item's context menu does: 'Sell' while a merchant's shop is open, or 'Have Retainer Sell Items' through " +
                           "a retainer at a summoning bell, which saves walking to a merchant. 'retainer' names the one to sell through (the " +
                           "bell within reach is used; she stays open); without it, the open shop or retainer. 'from': \"inventory\" " +
-                          "(default: bags, then armoury chest) or \"retainer\" (that retainer's own inventory, nothing moved to the bags). " +
+                          "(default: bags, then armoury chest) or \"retainer\" (that retainer's own inventory, nothing moved to the bags; she " +
+                          "keeps the gil). " +
                           "Whole stacks, smallest first: all of an item, at most 'quantity', or all but 'keep'. Vendors pay little (often 1 " +
                           "to 10 gil each). Items a vendor doesn't buy, and items a gear set uses (every copy you carry), are reported and left alone. " +
                           "The game doesn't sell from the saddlebag: copies there are reported with how to move them to the bags. " +
@@ -162,7 +163,8 @@ internal static class VendorTools
                     long? UnitValue(Lumina.Excel.Sheets.Item item, bool hq) =>
                         !item.IsUntradable && values.TryGetValue(item.RowId, out var v) ? (hq ? v.Hq : v.Nq) : null;
 
-                    var gilBefore = await Game.Run(Gil).ConfigureAwait(false);
+                    // A retainer selling her own items keeps the gil (seen in game 2026-12-07); items from the bags pay the player.
+                    var gilBefore = await Game.Run(() => Gil(fromRetainer)).ConfigureAwait(false);
                     var results = new List<object>();
                     foreach (var (item, stacks, pick, refused, inSaddlebag) in plans)
                     {
@@ -209,8 +211,12 @@ internal static class VendorTools
                         });
                         if (stopped is not null) break;
                     }
-                    var gilAfter = await Game.Run(Gil).ConfigureAwait(false);
-                    return new { sold = results, gilGained = gilAfter - gilBefore, gil = gilAfter, retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
+                    var gilAfter = await Game.Run(() => Gil(fromRetainer)).ConfigureAwait(false);
+                    return new
+                    {
+                        sold = results, gilGained = gilAfter - gilBefore, gil = gilAfter, gilWentTo = fromRetainer ? sellingRetainer : null,
+                        retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false),
+                    };
                 }
                 finally { InventoryActionTools.Gate.Release(); }
             },
@@ -364,7 +370,7 @@ internal static class VendorTools
     /// <summary>A merchant's shop, or a retainer's inventory (whose context menu offers "Have Retainer Sell Items"), is open.</summary>
     private static bool CanSell() => GameWindows.Ready("Shop") || RetainerUi.InventoryOpen;
 
-    private static unsafe long Gil() => InventoryManager.Instance()->GetGil();
+    private static unsafe long Gil(bool retainer) => retainer ? InventoryManager.Instance()->GetRetainerGil() : InventoryManager.Instance()->GetGil();
 
     private static unsafe List<Stack> StacksIn(IEnumerable<InventoryType> containers, uint itemId)
     {
