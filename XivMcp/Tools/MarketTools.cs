@@ -316,8 +316,8 @@ internal static class MarketTools
                 finally
                 {
                     // However the sale ended: no price window is left in front of the retainer's market list.
-                    await Game.Run(() => { CloseAddon("RetainerSell"); CloseAddon("ItemSearchResult"); return true; }).ConfigureAwait(false);
-                    InventoryActionTools.Gate.Release();
+                    try { await Game.Run(() => { CloseAddon("RetainerSell"); CloseAddon("ItemSearchResult"); return true; }).ConfigureAwait(false); }
+                    finally { InventoryActionTools.Gate.Release(); }
                 }
             },
         };
@@ -430,8 +430,8 @@ internal static class MarketTools
                 }
                 finally
                 {
-                    await Game.Run(() => { CloseAddon("RetainerSell"); return true; }).ConfigureAwait(false);
-                    InventoryActionTools.Gate.Release();
+                    try { await Game.Run(() => { CloseAddon("RetainerSell"); return true; }).ConfigureAwait(false); }
+                    finally { InventoryActionTools.Gate.Release(); }
                 }
             },
         };
@@ -509,8 +509,8 @@ internal static class MarketTools
             }
             finally
             {
-                await Game.Run(() => { CloseAddon("ContextMenu"); return true; }).ConfigureAwait(false);
-                InventoryActionTools.Gate.Release();
+                try { await Game.Run(() => { CloseAddon("ContextMenu"); return true; }).ConfigureAwait(false); }
+                finally { InventoryActionTools.Gate.Release(); }
             }
         },
     };
