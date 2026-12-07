@@ -162,14 +162,6 @@ public class RetainerNavigationTests
     }
 
     [Fact]
-    public void SomethingElseHoldingTheCharacterStopsAtOnce()
-    {
-        var step = RetainerNavigation.Next(new RetainerScreen { AtBell = true, BusyWith = "Voyage Control Panel" }, RetainerTarget.Inventory("Bram"));
-        Assert.Equal(RetainerAction.Stop, step.Action);
-        Assert.Contains("Voyage Control Panel", step.Reason);
-    }
-
-    [Fact]
     public void ABellWithoutAWindowIsGivenAMomentThenGivenUp()
     {
         var bare = new RetainerScreen { AtBell = true, BusyFor = TimeSpan.FromSeconds(2) };

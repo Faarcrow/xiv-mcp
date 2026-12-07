@@ -44,9 +44,9 @@ public sealed record RetainerTarget(RetainerPlace Place, string? Retainer = null
 public sealed record RetainerScreen
 {
     /// <summary>
-    /// The game's "occupied at a fixture" state (Dalamud's ConditionFlag.OccupiedSummoningBell). The game sets it at a summoning bell,
-    /// but also at the company chest and possibly elsewhere: on its own it only says the character is busy with some fixture, so
-    /// the windows (<see cref="ChestShown"/>, the list, a retainer) and <see cref="BusyWith"/> tell which.
+    /// The game's state Dalamud names ConditionFlag.OccupiedSummoningBell. Seen in game 2026-12-07 at a summoning bell and at the
+    /// company chest; not at an armoire, orchestrion, message book, aetherial wheel stand, voyage control panel or market board
+    /// (those set the event states). The windows (<see cref="ChestShown"/>, the list, a retainer) tell which of the two.
     /// </summary>
     public bool AtBell { get; init; }
 
@@ -55,12 +55,6 @@ public sealed record RetainerScreen
 
     /// <summary>A summoning bell stands within reach (read only while the chest is open: closing it is only worth it then).</summary>
     public bool BellInReach { get; init; }
-
-    /// <summary>
-    /// What else holds the character, by name, when <see cref="AtBell"/> is set without any bell or chest window and the object
-    /// interacted with is neither a summoning bell nor the company chest; null otherwise.
-    /// </summary>
-    public string? BusyWith { get; init; }
 
     /// <summary>How long <see cref="AtBell"/> has shown no window at all (no list, retainer, dialogue or chest).</summary>
     public TimeSpan BusyFor { get; init; }
@@ -189,12 +183,10 @@ public static class RetainerNavigation
                     RetainerPlace.Away => new(RetainerAction.CloseList),
                     _ => s.SincePick >= PickAgainAfter ? new(RetainerAction.PickRetainer) : new(RetainerAction.Wait),
                 };
-            // "At a bell" with no window: the list on its way, the bell session ending, or something else holding the character.
+            // "At a bell" with no window: the list or the chest on its way, or the bell session ending (after a disconnect it stayed so).
             if (s.AtBell)
             {
                 if (target.Place == RetainerPlace.Away) return new(RetainerAction.Wait);
-                if (s.BusyWith is { } other)
-                    return new(RetainerAction.Stop, Reason: $"The character is busy with {other}, not a summoning bell. Finish or close that first.");
                 return s.BusyFor < NoWindowWait ? new(RetainerAction.Wait)
                     : new(RetainerAction.Stop, Reason: "The game has the character at a summoning bell, but no bell window has shown for " +
                                                        $"{NoWindowWait.TotalSeconds:0} seconds. Close what is open in game (or use the bell again), then retry.");

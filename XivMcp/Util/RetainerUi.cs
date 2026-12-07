@@ -286,7 +286,6 @@ internal static class RetainerUi
             AtBell = atBell,
             ChestShown = chest,
             BellInReach = chest && BellWithinReach(),
-            BusyWith = bare ? BusyWith() : null,
             BusyFor = bare ? now - walk.BareSince : TimeSpan.Zero,
             ListOpen = listOpen,
             TalkShown = talk,
@@ -309,15 +308,6 @@ internal static class RetainerUi
     private static bool BellWithinReach() =>
         Svc.Objects.LocalPlayer is { } self && Game.NearestTargetable(Tools.InteractionTools.IsSummoningBell) is { } bell &&
         System.Numerics.Vector3.Distance(bell.Position, self.Position) <= 8;
-
-    /// <summary>
-    /// What holds the character "at a bell" with no window, by the object it is targeting, when that is neither a summoning bell nor
-    /// the company chest (whose window may still be on its way); null otherwise. Framework thread.
-    /// </summary>
-    private static string? BusyWith() =>
-        Svc.Targets.Target is { } t && !Tools.InteractionTools.IsSummoningBell(t) && !Tools.NavigationTools.IsCompanyChest(t)
-            ? (t.Name.TextValue is { Length: > 0 } n ? n : "another object")
-            : null;
 
     /// <summary>One step of <see cref="GoTo"/>. Framework thread.</summary>
     private static unsafe bool Act(RetainerStep step, RetainerTarget target, Walk walk)
