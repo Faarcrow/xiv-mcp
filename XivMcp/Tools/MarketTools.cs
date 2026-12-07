@@ -14,6 +14,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using XivMcp.Mcp;
+using XivMcp.Shops;
 using XivMcp.Ui;
 using XivMcp.Util;
 
@@ -260,17 +261,30 @@ internal static class MarketTools
             Description = "Undercuts your retainers' market board listings where someone sells cheaper, checking the live board.\n" +
                           "Per listing it opens \"Adjust price\" and \"Compare prices\" and sets your price just below the cheapest offer " +
                           "(Penny Pincher's settings if installed, else 1 gil below other players); listings already cheapest stay. A cut over " +
-                          "max_drop_percent (default 30) is skipped and reported, so one dumped listing can't crash your price. mode=set sets one " +
-                          "item's exact price. dry_run=true only reports. Uses the summoning bell within reach if the retainer list isn't open; " +
-                          "the last retainer stays open. Requires 'Market & purchases' in /xivmcp.",
+                          "max_drop_percent (default 30) is skipped and reported, so one dumped listing can't crash your price. 'items' limits " +
+                          "it to those listings, each undercut or, with 'price', set to that exact price (no checks), so one call sets many; " +
+                          "entries that match no listing are reported. Each retainer is opened once. dry_run=true only reports. Uses the " +
+                          "summoning bell within reach if the retainer list isn't open; the last retainer stays open. Requires 'Market & " +
+                          "purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
                     "retainer": { "type": "string", "description": "Only this retainer (default: every retainer with listings)." },
-                    "item": { "type": "string", "description": "Only listings of this item." },
-                    "mode": { "type": "string", "enum": ["undercut", "set"], "description": "Default undercut." },
-                    "price": { "type": "integer", "description": "For mode=set: the new price per unit." },
+                    "items": {
+                      "type": "array", "minItems": 1, "maxItems": 40,
+                      "description": "Only these listings (default: all).",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "item": { "type": "string", "description": "Item name or id." },
+                          "price": { "type": "integer", "description": "Set this exact price per unit; omit to undercut." },
+                          "retainer": { "type": "string", "description": "Only this retainer's listings of it." },
+                          "hq": { "type": "boolean", "description": "Only the HQ (true) or NQ (false) listings." }
+                        },
+                        "required": ["item"]
+                      }
+                    },
                     "max_drop_percent": { "type": "integer", "description": "Skip cuts larger than this (default 30)." },
                     "dry_run": { "type": "boolean", "description": "Only report what would change (default false)." },
                     "min_price": { "type": "integer", "description": "Never undercut below this price per unit: such cuts are skipped and reported." }
@@ -281,9 +295,12 @@ internal static class MarketTools
             Handler = async (args, ct) =>
             {
                 RequireMarket();
-                var mode = args.String("mode") ?? "undercut";
-                var setPrice = args.Node("price") is null ? (int?)null : args.Int("price", 0, 1, 999_999_999);
-                if (mode == "set" && (setPrice is null || args.String("item") is null)) throw new ToolException("mode=set needs 'item' and 'price'.");
+                var asked = (args.Array("items")?.OfType<JsonObject>() ?? []).Select(o => new ToolArgs(o))
+                    .Select(a => (Item: a.String("item") ?? throw new ToolException("Each entry of 'items' needs 'item'."),
+                                  Price: a.Node("price") is null ? (int?)null : a.Int("price", 0, 1, 999_999_999),
+                                  Retainer: a.String("retainer"),
+                                  Hq: a.Node("hq") is null ? (bool?)null : a.Bool("hq", false)))
+                    .ToList();
                 var dryRun = args.Bool("dry_run", false);
                 var maxDrop = args.Int("max_drop_percent", 30, 1, 99);
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
@@ -293,37 +310,55 @@ internal static class MarketTools
                 {
                     await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
                     await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
-                    var targets = await Game.Run(() =>
+                    var (retainers, entries) = await Game.Run(() =>
                     {
                         var only = args.String("retainer") is { } r ? ResolveRetainer(r) : null;
-                        var itemFilter = args.String("item") is { } i ? Items.Resolve(i).RowId : (uint?)null;
-                        return (Retainers: RetainersWithListings().Where(n => only is null || n == only).ToList(), Item: itemFilter);
+                        var list = asked.Select(a =>
+                        {
+                            var item = Items.Resolve(a.Item);
+                            return new RepriceEntry(item.RowId, item.Name.ExtractText(), a.Price, a.Retainer is { } ar ? ResolveRetainer(ar) : null, a.Hq);
+                        }).ToList();
+                        return (RetainersWithListings().Where(n => only is null || n == only).ToList(), list);
                     }).ConfigureAwait(false);
-                    if (targets.Retainers.Count == 0) throw new ToolException("No retainer with market listings (or the named retainer has none).");
+                    if (Repricing.Problem(entries) is { } problem) throw new ToolException(problem);
+                    var targets = Repricing.Retainers(retainers, entries);
+                    if (targets.Count == 0) throw new ToolException("No retainer with market listings (or the named retainers have none).");
 
-                    foreach (var retainer in targets.Retainers)
+                    var used = new HashSet<RepriceEntry>();
+                    foreach (var retainer in targets)
                     {
                         ct.ThrowIfCancellationRequested();
                         await RetainerUi.GoTo(RetainerTarget.SellList(retainer, SellListKind.Bags), compat, args.Caller, ct).ConfigureAwait(false);
                         await Task.Delay(500, ct).ConfigureAwait(false);
                         var listings = await Game.Run(ReadListings).ConfigureAwait(false);
-                        foreach (var listing in listings.Where(l => targets.Item is null || l.ItemId == targets.Item))
+                        foreach (var listing in listings)
                         {
                             ct.ThrowIfCancellationRequested();
+                            var entry = entries.Count == 0 ? null : Repricing.Match(entries, listing.ItemId, listing.Hq, retainer);
+                            if (entries.Count > 0 && entry is null) continue;
+                            if (entry is not null) used.Add(entry);
                             var itemName = Items.Name(listing.ItemId);
                             if (!await OpenAdjust(listing.Slot, ct).ConfigureAwait(false))
                             {
                                 results.Add(new { retainer, item = itemName, skipped = "Could not open \"Adjust price\" for this listing." });
                                 continue;
                             }
-                            var outcome = await PriceAndConfirm(listing.ItemId, listing.Hq, null, mode == "set" ? setPrice : null, listing.Price,
-                                                                allowLow: mode == "set", maxDropPercent: mode == "set" ? null : maxDrop, mode == "set" ? null : MinPrice(args), dryRun, config, steps, ct).ConfigureAwait(false);
+                            var set = entry?.Price;
+                            var outcome = await PriceAndConfirm(listing.ItemId, listing.Hq, null, set, listing.Price, allowLow: set is not null,
+                                                                maxDropPercent: set is null ? maxDrop : null, set is null ? MinPrice(args) : null, dryRun, config, steps, ct).ConfigureAwait(false);
                             results.Add(new { retainer, item = itemName, hq = listing.Hq ? true : (bool?)null, quantity = listing.Quantity, outcome });
                             await Game.Run(() => { CloseAddon("RetainerSell"); return true; }).ConfigureAwait(false);
                             await Task.Delay(400, ct).ConfigureAwait(false);
                         }
                     }
-                    return new { dryRun, rules = await Game.Run(() => Rules().Describe).ConfigureAwait(false), results, retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
+                    var notListed = entries.Where(e => !used.Contains(e))
+                                           .Select(e => e.Name + (e.Retainer is null ? "" : $" ({e.Retainer})") + (e.Hq is { } q ? q ? " HQ" : " NQ" : "")).ToList();
+                    return new
+                    {
+                        dryRun, rules = await Game.Run(() => Rules().Describe).ConfigureAwait(false), results,
+                        notListed = notListed.Count > 0 ? notListed : null,
+                        retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false),
+                    };
                 }
                 finally
                 {

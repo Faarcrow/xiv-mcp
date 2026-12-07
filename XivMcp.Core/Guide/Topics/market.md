@@ -22,7 +22,7 @@ Check `get_item_uses` and `list_gearsets` first. Next to a bell (`navigate_to` s
   installed). It refuses less than half the Universalis average unless 'allow_low_price'; 'min_price' sets a floor. 20
   listings per retainer.
 - `reprice_listings` undercuts where someone is cheaper; 'dry_run' first. Cuts over 'max_drop_percent' are skipped and
-  reported; mode=set sets one price.
+  reported. 'items' limits it to those listings, and with 'price' sets each exact price: one call for many.
 - `retrieve_listing` takes listings back, to merge small ones into one stack.
 - `get_sale_history`: a retainer's last 20 sales, with buyers.
 
