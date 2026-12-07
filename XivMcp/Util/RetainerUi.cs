@@ -128,8 +128,9 @@ internal static class RetainerUi
     /// and the game asks before dismissing it: the player is asked in game first when they are worth more than the limit in /xivmcp
     /// or their value is unknown (see <see cref="Buyback"/>); if they decline, the retainer stays open and this throws.
     /// <paramref name="caller"/> (null: the assistant) is who the player is told asks, and whose answers for the session count.
+    /// Returns whether it had anything to do (false: the windows were there already).
     /// </summary>
-    public static async Task GoTo(RetainerTarget target, PluginCompat? compat, Permissions.Caller? caller, CancellationToken ct)
+    public static async Task<bool> GoTo(RetainerTarget target, PluginCompat? compat, Permissions.Caller? caller, CancellationToken ct)
     {
         // Leaving needs no hold on the bell (and must work while AutoRetainer is busy elsewhere).
         if (target.Place != RetainerPlace.Away)
@@ -158,7 +159,7 @@ internal static class RetainerUi
             if (step.Action == RetainerAction.Done)
             {
                 Interlocked.Exchange(ref leftOpenTicks, target.Place == RetainerPlace.Away ? 0 : DateTime.UtcNow.Ticks);
-                return;
+                return walk.LastAction != DateTime.MinValue;
             }
             if (DateTime.UtcNow > deadline)
                 throw new ToolException($"Timed out getting to {Describe(target)} at the summoning bell (open: {await Svc.Framework.RunOnFrameworkThread(OpenWindows).ConfigureAwait(false)}). " +

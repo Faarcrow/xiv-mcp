@@ -81,8 +81,7 @@ internal static class Recovery
         {
             try
             {
-                await RetainerUi.GoTo(Ui.RetainerTarget.Away, null, caller, ct).ConfigureAwait(false);
-                actions.Add("Left the summoning bell.");
+                if (await RetainerUi.GoTo(Ui.RetainerTarget.Away, null, caller, ct).ConfigureAwait(false)) actions.Add("Left the summoning bell.");
             }
             catch (Mcp.ToolException e) when (RetainerUi.DismissalDeclined(e)) { return new Result(false, actions, e.Message); }
             catch (Mcp.ToolException) { }

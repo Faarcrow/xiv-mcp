@@ -622,8 +622,8 @@ internal sealed class JobManager : IDisposable, ICache
         {
             // Untouched since the job's step: anything that used the bell after it (a direct call, the player) keeps it.
             if (RetainerUi.LeftOpenStamp != stamp || !await Game.Run(() => RetainerUi.AtBellAtAll).ConfigureAwait(false)) return;
-            await RetainerUi.GoTo(XivMcp.Ui.RetainerTarget.Away, compat, CallerOf(job), shutdown.Token).ConfigureAwait(false);
-            lock (sync) { AddLog(job, "Left the summoning bell its steps had left open."); Changed(); }
+            if (await RetainerUi.GoTo(XivMcp.Ui.RetainerTarget.Away, compat, CallerOf(job), shutdown.Token).ConfigureAwait(false))
+                lock (sync) { AddLog(job, "Left the summoning bell its steps had left open."); Changed(); }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
