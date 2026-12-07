@@ -43,8 +43,27 @@ public sealed record RetainerTarget(RetainerPlace Place, string? Retainer = null
 /// <summary>What the bell's windows show right now.</summary>
 public sealed record RetainerScreen
 {
-    /// <summary>The game has the player at a summoning bell.</summary>
+    /// <summary>
+    /// The game's "occupied at a fixture" state (Dalamud's ConditionFlag.OccupiedSummoningBell). The game sets it at a summoning bell,
+    /// but also at the company chest and possibly elsewhere: on its own it only says the character is busy with some fixture, so
+    /// the windows (<see cref="ChestShown"/>, the list, a retainer) and <see cref="BusyWith"/> tell which.
+    /// </summary>
     public bool AtBell { get; init; }
+
+    /// <summary>The company chest's window is open (it sets <see cref="AtBell"/> too).</summary>
+    public bool ChestShown { get; init; }
+
+    /// <summary>A summoning bell stands within reach (read only while the chest is open: closing it is only worth it then).</summary>
+    public bool BellInReach { get; init; }
+
+    /// <summary>
+    /// What else holds the character, by name, when <see cref="AtBell"/> is set without any bell or chest window and the object
+    /// interacted with is neither a summoning bell nor the company chest; null otherwise.
+    /// </summary>
+    public string? BusyWith { get; init; }
+
+    /// <summary>How long <see cref="AtBell"/> has shown no window at all (no list, retainer, dialogue or chest).</summary>
+    public TimeSpan BusyFor { get; init; }
 
     /// <summary>The retainer list is shown and its retainers are known.</summary>
     public bool ListOpen { get; init; }
@@ -117,9 +136,15 @@ public enum RetainerAction
 
     /// <summary>A yes/no question is shown: answer it if it is the expected one, else stop.</summary>
     AnswerYesNo,
+
+    /// <summary>Close the company chest (a summoning bell is within reach).</summary>
+    CloseChest,
+
+    /// <summary>The target can't be reached from here: give up with <see cref="RetainerStep.Reason"/>, touching nothing.</summary>
+    Stop,
 }
 
-public sealed record RetainerStep(RetainerAction Action, string? Window = null, SellListKind? Kind = null);
+public sealed record RetainerStep(RetainerAction Action, string? Window = null, SellListKind? Kind = null, string? Reason = null);
 
 /// <summary>
 /// Getting the summoning bell's windows to a place from wherever they are: the bell used when the list isn't open, windows in front
@@ -134,11 +159,22 @@ public static class RetainerNavigation
     /// <summary>How long the list may stay up after a retainer was picked before picking it again.</summary>
     public static readonly TimeSpan PickAgainAfter = TimeSpan.FromSeconds(3);
 
+    /// <summary>
+    /// How long the game may say "at a bell" with no window before giving up: between a retainer's goodbye and the list, or the bell's
+    /// list on its way, it is a moment.
+    /// </summary>
+    public static readonly TimeSpan NoWindowWait = TimeSpan.FromSeconds(5);
+
     public static RetainerStep Next(RetainerScreen s, RetainerTarget target)
     {
         if (target.NeedsRetainer && string.IsNullOrEmpty(target.Retainer)) throw new ArgumentException("This place needs a retainer.", nameof(target));
         if (Reached(s, target)) return new(RetainerAction.Done);
         if (s.SinceAction < Pace) return new(RetainerAction.Wait);
+        // The chest and the bell can't be used at once. Closing the chest loses nothing, but is only worth it when a bell is there.
+        if (s.ChestShown)
+            return s.BellInReach ? new(RetainerAction.CloseChest)
+                : new(RetainerAction.Stop, Reason: "The company chest is open and no summoning bell is within reach: the chest was left open. " +
+                                                   "Close it and go to a bell (navigate_to summoning_bell) first.");
         if (s.YesNoShown) return new(RetainerAction.AnswerYesNo);
         if (s.Covering is { } window) return new(RetainerAction.CloseWindow, window);
 
@@ -153,8 +189,16 @@ public static class RetainerNavigation
                     RetainerPlace.Away => new(RetainerAction.CloseList),
                     _ => s.SincePick >= PickAgainAfter ? new(RetainerAction.PickRetainer) : new(RetainerAction.Wait),
                 };
-            // At the bell without the list: it is on its way (or the bell session is ending).
-            if (s.AtBell) return new(RetainerAction.Wait);
+            // "At a bell" with no window: the list on its way, the bell session ending, or something else holding the character.
+            if (s.AtBell)
+            {
+                if (target.Place == RetainerPlace.Away) return new(RetainerAction.Wait);
+                if (s.BusyWith is { } other)
+                    return new(RetainerAction.Stop, Reason: $"The character is busy with {other}, not a summoning bell. Finish or close that first.");
+                return s.BusyFor < NoWindowWait ? new(RetainerAction.Wait)
+                    : new(RetainerAction.Stop, Reason: "The game has the character at a summoning bell, but no bell window has shown for " +
+                                                       $"{NoWindowWait.TotalSeconds:0} seconds. Close what is open in game (or use the bell again), then retry.");
+            }
             return new(RetainerAction.UseBell);
         }
 
@@ -178,11 +222,13 @@ public static class RetainerNavigation
     /// <summary>Whether the screen is at the target, nothing in front of it.</summary>
     public static bool Reached(RetainerScreen s, RetainerTarget target)
     {
+        if (target.Place == RetainerPlace.Away && s.ChestShown && !s.ListOpen && s.Active is null) return true;
         if (s.YesNoShown || s.Covering is not null || s.TalkShown) return false;
         switch (target.Place)
         {
             case RetainerPlace.Away:
-                return !s.AtBell && !s.ListOpen && s.Active is null;
+                // The company chest is not the bell: XIV MCP didn't open it, so leaving the bell leaves it alone.
+                return (!s.AtBell || s.ChestShown) && !s.ListOpen && s.Active is null;
             case RetainerPlace.List:
                 return s.ListOpen && s.Active is null;
         }

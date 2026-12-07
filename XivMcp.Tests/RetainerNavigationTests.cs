@@ -141,4 +141,41 @@ public class RetainerNavigationTests
     [Fact]
     public void AGoodbyeWithoutARetainerIsAdvanced() =>
         Assert.Equal(RetainerAction.AdvanceTalk, Next(new RetainerScreen { AtBell = true, TalkShown = true }, RetainerTarget.List));
+
+    private static readonly RetainerScreen AtChest = new() { AtBell = true, ChestShown = true };
+
+    [Fact]
+    public void TheChestIsClosedOnlyWithABellWithinReach()
+    {
+        Assert.Equal(RetainerAction.CloseChest, Next(AtChest with { BellInReach = true }, RetainerTarget.Menu("Ada")));
+        var step = RetainerNavigation.Next(AtChest, RetainerTarget.Menu("Ada"));
+        Assert.Equal(RetainerAction.Stop, step.Action);
+        Assert.Contains("left open", step.Reason);
+        Assert.Equal(RetainerAction.Stop, Next(AtChest, RetainerTarget.List));
+    }
+
+    [Fact]
+    public void LeavingTheBellLeavesTheChestAlone()
+    {
+        Assert.Equal(RetainerAction.Done, Next(AtChest, RetainerTarget.Away));
+        Assert.Equal(RetainerAction.Done, Next(AtChest with { Covering = "ContextMenu", BellInReach = true }, RetainerTarget.Away));
+    }
+
+    [Fact]
+    public void SomethingElseHoldingTheCharacterStopsAtOnce()
+    {
+        var step = RetainerNavigation.Next(new RetainerScreen { AtBell = true, BusyWith = "Voyage Control Panel" }, RetainerTarget.Inventory("Bram"));
+        Assert.Equal(RetainerAction.Stop, step.Action);
+        Assert.Contains("Voyage Control Panel", step.Reason);
+    }
+
+    [Fact]
+    public void ABellWithoutAWindowIsGivenAMomentThenGivenUp()
+    {
+        var bare = new RetainerScreen { AtBell = true, BusyFor = TimeSpan.FromSeconds(2) };
+        Assert.Equal(RetainerAction.Wait, Next(bare, RetainerTarget.Menu("Ada")));
+        Assert.Equal(RetainerAction.Stop, Next(bare with { BusyFor = TimeSpan.FromSeconds(6) }, RetainerTarget.Menu("Ada")));
+        // Leaving waits for the game to let go, as before.
+        Assert.Equal(RetainerAction.Wait, Next(bare with { BusyFor = TimeSpan.FromSeconds(6) }, RetainerTarget.Away));
+    }
 }

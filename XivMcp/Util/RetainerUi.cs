@@ -131,7 +131,6 @@ internal static class RetainerUi
     /// </summary>
     public static async Task GoTo(RetainerTarget target, PluginCompat? compat, Permissions.Caller? caller, CancellationToken ct)
     {
-        await CloseCompanyChest(ct).ConfigureAwait(false);
         // Leaving needs no hold on the bell (and must work while AutoRetainer is busy elsewhere).
         if (target.Place != RetainerPlace.Away)
             await Svc.Framework.RunOnFrameworkThread(() =>
@@ -171,6 +170,13 @@ internal static class RetainerUi
             {
                 case RetainerAction.Wait:
                     break;
+                case RetainerAction.Stop:
+                    throw new ToolException(step.Reason ?? $"Can't get to {Describe(target)} from here.");
+                case RetainerAction.CloseChest:
+                    await CloseChest(ct).ConfigureAwait(false);
+                    walk.Acted();
+                    deadline = DateTime.UtcNow.AddSeconds(30);
+                    continue;
                 case RetainerAction.UseBell:
                     // Twice at most: a list that keeps closing (the player, another plugin) is not reopened forever.
                     if (++walk.BellUses > 2) throw new ToolException("The retainer list keeps closing after the summoning bell opened it; stopped.");
@@ -204,12 +210,11 @@ internal static class RetainerUi
     }
 
     /// <summary>
-    /// Closes the company chest when it is open: the game reports the player "at the summoning bell" there too, so the bell's list
-    /// would be waited for in vain. FCCH, if it is moving items, is waited for first. Closing the chest loses nothing.
+    /// Closes the company chest (the navigator asks only with a bell within reach): the game has the character "at a bell" there
+    /// too, and the bell can't be used while the chest is. FCCH, if it is moving items, is waited for first. Closing it loses nothing.
     /// </summary>
-    private static async Task CloseCompanyChest(CancellationToken ct)
+    private static async Task CloseChest(CancellationToken ct)
     {
-        if (!await Svc.Framework.RunOnFrameworkThread(() => Ready("FreeCompanyChest")).ConfigureAwait(false)) return;
         await PluginCompat.WaitForFcch(TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
         await Svc.Framework.RunOnFrameworkThread(() =>
         {
@@ -253,6 +258,8 @@ internal static class RetainerUi
         public bool DiscardBuyback;
         public bool QuitWithBuyback;
         public int BellUses;
+        /// <summary>Since when the game has said "at a bell" with no window (none: MinValue).</summary>
+        public DateTime BareSince = DateTime.MinValue;
         public void Acted() => LastAction = DateTime.UtcNow;
     }
 
@@ -263,14 +270,25 @@ internal static class RetainerUi
         var atBell = AtBell;
         var sellList = Ready("RetainerSellList");
         var retainerInventory = InventoryOpen;
-        var nearRetainer = atBell || active is not null;
+        var chest = Ready("FreeCompanyChest");
+        // Windows in front of the chest are the chest's.
+        var nearRetainer = !chest && (atBell || active is not null);
+        var listOpen = RetainerListReady();
+        var talk = Ready("Talk");
         var now = DateTime.UtcNow;
         if (walk.Picked is not null && active is not null && active.Equals(walk.Picked, StringComparison.OrdinalIgnoreCase)) walk.Picked = null;
+        var bare = atBell && !chest && !listOpen && !talk && active is null;
+        if (!bare) walk.BareSince = DateTime.MinValue;
+        else if (walk.BareSince == DateTime.MinValue) walk.BareSince = now;
         return new RetainerScreen
         {
             AtBell = atBell,
-            ListOpen = RetainerListReady(),
-            TalkShown = Ready("Talk"),
+            ChestShown = chest,
+            BellInReach = chest && BellWithinReach(),
+            BusyWith = bare ? BusyWith() : null,
+            BusyFor = bare ? now - walk.BareSince : TimeSpan.Zero,
+            ListOpen = listOpen,
+            TalkShown = talk,
             MenuShown = Ready("SelectString"),
             Active = active,
             InventoryShown = retainerInventory,
@@ -285,6 +303,20 @@ internal static class RetainerUi
             SincePick = walk.LastPick == DateTime.MinValue ? TimeSpan.MaxValue : now - walk.LastPick,
         };
     }
+
+    /// <summary>The nearest summoning bell is close enough to use (as <see cref="UseBell"/> requires). Framework thread.</summary>
+    private static bool BellWithinReach() =>
+        Svc.Objects.LocalPlayer is { } self && Game.NearestTargetable(Tools.InteractionTools.IsSummoningBell) is { } bell &&
+        System.Numerics.Vector3.Distance(bell.Position, self.Position) <= 8;
+
+    /// <summary>
+    /// What holds the character "at a bell" with no window, by the object it is targeting, when that is neither a summoning bell nor
+    /// the company chest (whose window may still be on its way); null otherwise. Framework thread.
+    /// </summary>
+    private static string? BusyWith() =>
+        Svc.Targets.Target is { } t && !Tools.InteractionTools.IsSummoningBell(t) && !Tools.NavigationTools.IsCompanyChest(t)
+            ? (t.Name.TextValue is { Length: > 0 } n ? n : "another object")
+            : null;
 
     /// <summary>One step of <see cref="GoTo"/>. Framework thread.</summary>
     private static unsafe bool Act(RetainerStep step, RetainerTarget target, Walk walk)
