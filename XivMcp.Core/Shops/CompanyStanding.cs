@@ -5,13 +5,14 @@ using System.Linq;
 namespace XivMcp.Shops;
 
 /// <summary>
-/// What the character's rank in the free company may do, of what buying with company credits needs: spend the credits ("Company
-/// Credits", Basic Settings) and enter the company's house ("Estate Hall Access", Housing), where the workshop's mammet stands.
+/// What the character's rank in the free company may do, of what XIV MCP needs: spend the credits ("Company Credits", Basic
+/// Settings), enter the company's house ("Estate Hall Access", Housing), where the workshop's mammet stands, and use the company
+/// chest at all (<paramref name="Chest"/>: some Chest Access other than "No Access" for a compartment, the crystals or the gil).
 /// </summary>
-public sealed record CompanyRights(bool SpendCredits, bool EstateHall)
+public sealed record CompanyRights(bool SpendCredits, bool EstateHall, bool Chest)
 {
     /// <summary>Everything: the company master's rank (id 0) has no permission entry and may do all.</summary>
-    public static readonly CompanyRights All = new(true, true);
+    public static readonly CompanyRights All = new(true, true, true);
 
     /// <summary>
     /// A rank's ten permission bytes as the client keeps them (FFXIVClientStructs' InfoProxyFreeCompany.RankData layout): Basic
@@ -21,8 +22,29 @@ public sealed record CompanyRights(bool SpendCredits, bool EstateHall)
     public static CompanyRights FromPermissions(ReadOnlySpan<byte> permissions)
     {
         if (permissions.Length < 10) throw new ArgumentException("A rank has ten permission bytes.", nameof(permissions));
-        return new CompanyRights((permissions[1] & 0x10) != 0, (permissions[5] & 0x08) != 0);
+        return new CompanyRights((permissions[1] & 0x10) != 0, (permissions[5] & 0x08) != 0, UsesChest(permissions));
     }
+
+    /// <summary>"No Access" in a Chest Access value; the others are View Only 2, Full Access 4 and Deposit Only 8, one bit each.</summary>
+    private const int NoAccess = 1;
+
+    /// <summary>
+    /// The Chest Access of the five compartments, the crystals and the gil, as FFXIVClientStructs' InfoProxyFreeCompany.RankData reads
+    /// them (with the parentheses its helpers lack; aers/FFXIVClientStructs#2047). The ranks read on 2026-12-05 give one bit each.
+    /// </summary>
+    public static int[] ChestAccess(ReadOnlySpan<byte> p) =>
+    [
+        ((p[2] & 0x03) << 1) + ((p[1] & 0x80) >> 7) + ((p[4] & 0x10) >> 1),
+        ((p[2] & 0x1C) >> 2) + ((p[4] & 0x20) >> 2),
+        ((p[2] & 0xE0) >> 5) + ((p[4] & 0x40) >> 3),
+        (p[3] & 0x07) + ((p[4] & 0x80) >> 4),
+        ((p[3] & 0x38) >> 3) + ((p[5] & 0x01) << 3),
+        ((p[4] & 0x01) << 2) + ((p[3] & 0xC0) >> 6) + ((p[5] & 0x02) << 2),
+        ((p[4] & 0x0E) >> 1) + ((p[5] & 0x04) << 1),
+    ];
+
+    /// <summary>The chest is closed to the rank only when every part of it says "No Access"; anything else (or unreadable values) is left to the game.</summary>
+    private static bool UsesChest(ReadOnlySpan<byte> permissions) => !ChestAccess(permissions).All(a => a == NoAccess);
 
     /// <summary>
     /// The character's rights from the copy of their rank's permissions the client keeps apart (<paramref name="own"/>), trusted only

@@ -45,7 +45,7 @@ internal static partial class NavigationTools
                           "Lifestream enters the inn room, a house, the apartment or the workshop. Without them XIV MCP flags the " +
                           "map or asks in game and waits for the player. Destinations: summoning_bell (a bell loaded nearby, else this " +
                           "zone's without teleporting, else the nearest by travel cost; bell=preferred, or no MappingTheRealm: the spot set " +
-                          "in /xivmcp, else the inn), company_chest (FC house, or the workshop if the chest stands there), workshop (voyage " +
+                          "in /xivmcp, else the inn), company_chest (the nearest, as for bells; any chest opens your FC's), workshop (voyage " +
                           "control panel), inn (stays put in an inn room), home, fc_house, apartment, object (by name in this zone, also " +
                           "unloaded ones its layout places, its aetherytes and aethernet shards), npc (anywhere, by name or id; when " +
                           "several unplaced NPCs share the name, one must be loaded nearby), place (map x/y, or a fishing spot by " +
@@ -170,22 +170,23 @@ internal static partial class NavigationTools
     // ------------------------------------------------------------------ flow
 
     /// <summary>
-    /// To the nearest summoning bell the current zone's layout places (by MappingTheRealm's travel cost when there are several, else by
-    /// distance), without teleporting. Null when the zone has none or MappingTheRealm finds no way there without a teleport.
+    /// To the nearest of the objects the current zone's layout places (by MappingTheRealm's travel cost when there are several, else by
+    /// distance), without teleporting: a summoning bell, a company chest. Null when the zone has none or MappingTheRealm finds no way
+    /// there without a teleport. <paramref name="workaround"/> is the gap in MappingTheRealm's nearest search this fills.
     /// </summary>
-    private static async Task<object?> ZoneBell(Integrations.WorkaroundLog workarounds, List<string> steps, CancellationToken ct)
+    private static async Task<object?> InZone(IReadOnlySet<uint> ids, string name, Func<IGameObject, bool> isIt, Integrations.Workaround workaround,
+                                              Integrations.WorkaroundLog workarounds, List<string> steps, CancellationToken ct)
     {
         var (here, at) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Svc.Objects.LocalPlayer?.Position ?? default)).ConfigureAwait(false);
-        var ids = InteractionTools.BellObjectIds.ToHashSet();
-        var bells = await Task.Run(() => ZoneLayout.EventObjects(here, ids.Contains), ct).ConfigureAwait(false);
-        if (bells.Count == 0) return null;
-        workarounds.Used(Integrations.MappingTheRealmWorkarounds.BellInZone);
-        var pick = bells.Count == 1 ? 0 : await MappingTheRealmBridge.Closest(bells.Select(b => (here, b.Position)).ToArray(), ct).ConfigureAwait(false);
-        if (pick < 0) pick = bells.Select((b, i) => (Distance: Vector3.Distance(b.Position, at), i)).Min().i;
-        var bell = bells[pick];
+        var placed = await Task.Run(() => ZoneLayout.EventObjects(here, ids.Contains), ct).ConfigureAwait(false);
+        if (placed.Count == 0) return null;
+        workarounds.Used(workaround);
+        var pick = placed.Count == 1 ? 0 : await MappingTheRealmBridge.Closest(placed.Select(b => (here, b.Position)).ToArray(), ct).ConfigureAwait(false);
+        if (pick < 0) pick = placed.Select((b, i) => (Distance: Vector3.Distance(b.Position, at), i)).Min().i;
+        var target = placed[pick];
         try
         {
-            await RouteWith("this zone's summoning bell", c => MappingTheRealmBridge.ToInteractable(here, bell.Position, bell.BaseId,
+            await RouteWith($"this zone's {name.ToLowerInvariant()}", c => MappingTheRealmBridge.ToInteractable(here, target.Position, target.BaseId,
                 MappingTheRealmBridge.InteractionRange, c, teleports: false), steps, ct).ConfigureAwait(false);
         }
         catch (ToolException e) when (!ct.IsCancellationRequested)
@@ -193,8 +194,12 @@ internal static partial class NavigationTools
             steps.Add($"{e.Message} Allowing teleports.");
             return null;
         }
-        return await WalkToWhenLoaded("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct).ConfigureAwait(false);
+        return await WalkToWhenLoaded(name, isIt, steps, ct).ConfigureAwait(false);
     }
+
+    private static Task<object?> ZoneBell(Integrations.WorkaroundLog workarounds, List<string> steps, CancellationToken ct) =>
+        InZone(InteractionTools.BellObjectIds.ToHashSet(), "Summoning Bell", InteractionTools.IsSummoningBell,
+               Integrations.MappingTheRealmWorkarounds.BellInZone, workarounds, steps, ct);
 
     /// <summary>A housing district (Mist, The Lavender Beds, The Goblet, Shirogane, Empyreum) by name or territory id. Framework thread.</summary>
     private static uint HousingDistrict(string name)
@@ -428,7 +433,23 @@ internal static partial class NavigationTools
 
             case "company_chest":
             {
+                // Every free company's chest opens at any company chest (a Twin Adder headquarters' opened a Maelstrom company's,
+                // 2026-12-07); the rank's Chest Access decides what may be done there.
+                var standing = await Shopping.CompanyStatus.Read(open: false, ct).ConfigureAwait(false)
+                               ?? throw new ToolException("The character is not in a free company, so there is no company chest to use.");
+                if (standing.Rights is { Chest: false })
+                    throw new ToolException("Your rank in the free company has No Access to every part of the company chest (Chest Access in its authorizations).");
                 if (await WalkTo("Company Chest", IsObject(CompanyChestIds), steps, ct) is { } here) return here;
+                // The cities' chests (Grand Company headquarters, markets): this zone's without teleporting, else the nearest by travel cost.
+                if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
+                {
+                    if (await InZone(CompanyChestIds.Value, "Company Chest", IsCompanyChest, Integrations.MappingTheRealmWorkarounds.ChestInZone,
+                                     workarounds, steps, ct).ConfigureAwait(false) is { } inZone) return inZone;
+                    if (await TravelToNearest([.. CompanyChestIds.Value], "the nearest company chest", steps, ct).ConfigureAwait(false) &&
+                        await WalkToWhenLoaded("Company Chest", IsCompanyChest, steps, ct).ConfigureAwait(false) is { } nearest)
+                        return nearest;
+                }
+                // Without MappingTheRealm: the company's own house (Lifestream), whose chest the house's layout doesn't place.
                 await TravelTo("fc", steps, ct).ConfigureAwait(false);
                 if (await WalkToWhenLoaded("Company Chest", IsObject(CompanyChestIds), steps, ct) is { } inHouse) return inHouse;
                 // Many free companies keep the chest in the workshop rather than in the house itself.
@@ -639,5 +660,8 @@ internal static partial class NavigationTools
     });
 
     private static readonly Lazy<HashSet<uint>> CompanyChestIds = SameNameAs(2000470);
+
+    /// <summary>A company chest: in the free company's house or workshop, or one of those the cities place. Framework thread.</summary>
+    internal static bool IsCompanyChest(IGameObject o) => CompanyChestIds.Value.Contains(o.BaseId);
     internal static readonly Lazy<HashSet<uint>> VoyagePanelIds = SameNameAs(2011587);
 }

@@ -116,5 +116,12 @@ public static class MappingTheRealmWorkarounds
         "MappingTheRealm picks the nearest bell by travel time alone, and may teleport to another town although your zone has a bell.",
         "1.0.0.19");
 
-    public static IReadOnlyList<Workaround> All { get; } = [NearestVendor, BellInZone];
+    // The same gap for the company chest (2026-12-07, 1.0.0.21): the Grand Company headquarters and city chests serve every free
+    // company, and PathToNearestEobj would teleport to another city's although the zone has one.
+    public static readonly Workaround ChestInZone = new("chest_in_zone",
+        "When the zone you are in has a company chest, goes to it without teleporting.",
+        "MappingTheRealm picks the nearest company chest by travel time alone, and may teleport to another city although your zone has one.",
+        "1.0.0.21");
+
+    public static IReadOnlyList<Workaround> All { get; } = [NearestVendor, BellInZone, ChestInZone];
 }

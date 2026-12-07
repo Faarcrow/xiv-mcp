@@ -33,8 +33,8 @@ route, `collect_submersible` first (rank and sectors change), then deploy with t
 Repair Materials; `recall_submersible` ends a voyage without loot or refund. Fuel: `buy_item` Ceruleum Tank (company credits).
 
 ## FC chest
-`get_fc_chest` shows the last snapshot anywhere. At the chest (`navigate_to` company_chest, `interact_with_object` "Company
-Chest") it reads live, and `move_items` (FreeCompanyPage1-5) and `move_gil` with where=fc_chest work. FC rank decides gil
+`get_fc_chest` shows the last snapshot anywhere. At a chest (`navigate_to` company_chest goes to the nearest: any city's
+serves every FC; `interact_with_object` "Company Chest") it reads live, and `move_items` (FreeCompanyPage1-5) and `move_gil` with where=fc_chest work. FC rank decides gil
 withdrawals.
 
 Changes need 'Items & retainers'; walking to a bell 'Game & navigation'.
