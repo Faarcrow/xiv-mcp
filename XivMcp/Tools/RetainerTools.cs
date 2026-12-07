@@ -121,8 +121,8 @@ internal static class RetainerTools
         {
             Name = "close_retainer",
             Description = "Closes the open retainer, back to the retainer list; close_list=true also leaves the summoning bell.\n" +
-                          "Retainer tools leave the retainer open for the next one: call this when done at the bell. Closes the windows in " +
-                          "front of the retainer's menu, then \"Quit\". Leaving the bell resumes a paused retainer automation plugin. A retainer that sold items to a vendor for you (sell_to_vendor) can buy them back only until " +
+                          "Retainer tools leave the retainer open for the next one. Closes the windows in front of the retainer's menu, " +
+                          "then \"Quit\". Leaving the bell resumes a paused retainer automation plugin. A retainer that sold items to a vendor for you (sell_to_vendor) can buy them back only until " +
                           "it is dismissed: the player is asked in game first, and if they decline, the retainer stays open. Requires " +
                           "'Items & retainers' in /xivmcp.",
             InputSchema = """
@@ -274,7 +274,12 @@ internal static class RetainerTools
                         await Task.Delay(config.NextMoveDelay(), ct).ConfigureAwait(false);
                     }
                     // A declined dismissal stays declined: leaving the bell would only show the player the same question again.
-                    if (closeBell && !declined) await RetainerUi.GoTo(RetainerTarget.Away, compat, args.Caller, ct).ConfigureAwait(false);
+                    string? bellLeftOpen = closeBell && declined ? "the player kept the retainer (buyback)" : null;
+                    if (closeBell && !declined)
+                    {
+                        try { await RetainerUi.GoTo(RetainerTarget.Away, compat, args.Caller, ct).ConfigureAwait(false); }
+                        catch (ToolException ex) { bellLeftOpen = ex.Message; }
+                    }
 
                     return new
                     {
@@ -282,7 +287,8 @@ internal static class RetainerTools
                         selected = targets.Count,
                         skipped = character.Retainers.Count - targets.Count,
                         results,
-                        bellClosed = closeBell && !declined,
+                        bellClosed = closeBell && bellLeftOpen is null,
+                        bellLeftOpen,
                         retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false),
                     };
                 }

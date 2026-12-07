@@ -90,14 +90,22 @@ internal static class RetainerUi
     private static (string Retainer, SellListKind Kind, DateTime ChosenUtc)? sellListOpenedAs;
 
     /// <summary>
-    /// When <see cref="GoTo"/> last left the bell's windows open (the list or a retainer); null once it went away from the bell. A job
-    /// closes what its steps left open (see <see cref="LeftOpenSince"/>).
+    /// When (UTC ticks) <see cref="GoTo"/> last left the bell's windows open (the list or a retainer); 0 once it went away from the bell
+    /// or the player left it. A job closes what its own steps left open (see <see cref="LeftOpenStamp"/>).
     /// </summary>
-    private static DateTime? leftOpenUtc;
+    private static long leftOpenTicks;
 
-    /// <summary>Whether XIV MCP left the retainer list or a retainer open after <paramref name="sinceUtc"/>, and the player is still there.</summary>
-    public static bool LeftOpenSince(DateTime sinceUtc) =>
-        leftOpenUtc is { } t && t >= sinceUtc && (AtBell || RetainerListOpen || ActiveRetainerName is not null);
+    /// <summary>
+    /// Which walk last left the bell open (UTC ticks), 0 when none did or the bell was left since. Unchanged while nothing else
+    /// walks there, so whoever recorded it can tell the bell is still as they left it.
+    /// </summary>
+    public static long LeftOpenStamp => Interlocked.Read(ref leftOpenTicks);
+
+    /// <summary>The player left the bell (seen by <see cref="PluginCompat"/>): what XIV MCP left open there is gone.</summary>
+    public static void ForgetLeftOpen() => Interlocked.Exchange(ref leftOpenTicks, 0);
+
+    /// <summary>The player is at a summoning bell: its list, a retainer, or the game's "at the bell" state. Framework thread.</summary>
+    public static bool AtBellAtAll => AtBell || RetainerListOpen || ActiveRetainerName is not null;
 
     /// <summary>The retainer being talked to, for tool results ('retainerOpen'): retainer tools leave it open for the next one.</summary>
     public static Task<string?> OpenRetainer() => Svc.Framework.RunOnFrameworkThread(() => ActiveRetainerName);
@@ -127,9 +135,16 @@ internal static class RetainerUi
     /// or their value is unknown (see <see cref="Buyback"/>); if they decline, the retainer stays open and this throws.
     /// <paramref name="caller"/> (null: the assistant) is who the player is told asks, and whose answers for the session count.
     /// </summary>
-    public static async Task GoTo(RetainerTarget target, PluginCompat compat, Permissions.Caller? caller, CancellationToken ct)
+    public static async Task GoTo(RetainerTarget target, PluginCompat? compat, Permissions.Caller? caller, CancellationToken ct)
     {
-        await Svc.Framework.RunOnFrameworkThread(() => { compat.AcquireBell(); return true; }).ConfigureAwait(false);
+        // Leaving needs no hold on the bell (and must work while AutoRetainer is busy elsewhere).
+        if (target.Place != RetainerPlace.Away)
+            await Svc.Framework.RunOnFrameworkThread(() =>
+            {
+                if (Ready("FreeCompanyChest")) throw new ToolException("The company chest is open: close it first (close_window), then use the summoning bell.");
+                (compat ?? throw new ToolException("No plugin compatibility helper to hold the bell.")).AcquireBell();
+                return true;
+            }).ConfigureAwait(false);
         // The exact name, once the retainer data is known (away from the bell it arrives with the list).
         var resolved = !target.NeedsRetainer;
         var walk = new Walk();
@@ -149,7 +164,7 @@ internal static class RetainerUi
             }).ConfigureAwait(false);
             if (step.Action == RetainerAction.Done)
             {
-                leftOpenUtc = target.Place == RetainerPlace.Away ? null : DateTime.UtcNow;
+                Interlocked.Exchange(ref leftOpenTicks, target.Place == RetainerPlace.Away ? 0 : DateTime.UtcNow.Ticks);
                 return;
             }
             if (DateTime.UtcNow > deadline)
@@ -163,7 +178,9 @@ internal static class RetainerUi
                 case RetainerAction.Wait:
                     break;
                 case RetainerAction.UseBell:
-                    await UseBell(compat, ct).ConfigureAwait(false);
+                    // Twice at most: a list that keeps closing (the player, another plugin) is not reopened forever.
+                    if (++walk.BellUses > 2) throw new ToolException("The retainer list keeps closing after the summoning bell opened it; stopped.");
+                    await UseBell(compat!, ct).ConfigureAwait(false);
                     walk.Acted();
                     deadline = DateTime.UtcNow.AddSeconds(30);
                     continue;
@@ -174,6 +191,7 @@ internal static class RetainerUi
                         walk.DiscardBuyback = true;
                         walk.QuitWithBuyback = true;
                         deadline = DateTime.UtcNow.AddSeconds(30);
+                        continue; // the question may have taken minutes: look again before quitting
                     }
                     await Svc.Framework.RunOnFrameworkThread(() =>
                     {
@@ -223,6 +241,7 @@ internal static class RetainerUi
         public string? Picked;
         public bool DiscardBuyback;
         public bool QuitWithBuyback;
+        public int BellUses;
         public void Acted() => LastAction = DateTime.UtcNow;
     }
 
@@ -293,9 +312,10 @@ internal static class RetainerUi
                 break;
             case RetainerAction.AnswerYesNo:
                 var prompt = GameWindows.YesNoPrompt() ?? "";
-                var expected = walk.QuitWithBuyback && QuitWithBuybackPrompts.Any(p => Ui.PromptTemplate.Matches(prompt, [p]));
-                Fire(Addon("SelectYesno"), true, expected ? 0 : 1);
-                if (!expected) throw new ToolException($"An unexpected question came up at the summoning bell: \"{prompt}\". It was answered No.");
+                // Only the question quitting a retainer with buyback asks is answered; any other is the player's.
+                if (!(walk.QuitWithBuyback && QuitWithBuybackPrompts.Any(p => Ui.PromptTemplate.Matches(prompt, [p]))))
+                    throw new ToolException($"A question is open at the summoning bell: \"{prompt}\". It was left for the player to answer.");
+                Fire(Addon("SelectYesno"), true, 0);
                 break;
         }
         return true;

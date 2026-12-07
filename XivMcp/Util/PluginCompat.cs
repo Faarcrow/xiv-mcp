@@ -207,7 +207,11 @@ internal sealed class PluginCompat : IDisposable
         if (atBell) { bellLeftSince = DateTime.MaxValue; return; }
         if (bellLeftSince == DateTime.MaxValue) bellLeftSince = DateTime.UtcNow;
         // A grace period: an interaction that is retried, or a retainer being switched, leaves the bell for a moment.
-        else if (DateTime.UtcNow - bellLeftSince > TimeSpan.FromSeconds(10)) ReleaseBell("bell closed");
+        else if (DateTime.UtcNow - bellLeftSince > TimeSpan.FromSeconds(10))
+        {
+            ReleaseBell("bell closed");
+            RetainerUi.ForgetLeftOpen();
+        }
     }
 
     public sealed record Info(bool AutoRetainer, bool? AutoRetainerBusy, bool? AutoRetainerSuppressed, bool SuppressedByUs,

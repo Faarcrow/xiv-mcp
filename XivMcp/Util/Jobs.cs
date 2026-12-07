@@ -59,6 +59,13 @@ internal sealed class JobManager : IDisposable, ICache
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
         public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
         public List<Step> Steps { get; set; } = [];
+
+        /// <summary>
+        /// Set when a step left the summoning bell open (<see cref="RetainerUi.LeftOpenStamp"/> then): the job closes it when it ends,
+        /// unless something else used the bell since. Not saved: after a plugin reload the bell is the player's.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public long BellStamp { get; set; }
         public List<string> Log { get; set; } = [];
 
         /// <summary>Cancelled while finally steps were left: the other steps are skipped, these run, and then the job is cancelled.</summary>
@@ -95,6 +102,9 @@ internal sealed class JobManager : IDisposable, ICache
     private readonly Func<string?> account;
 
     private readonly PluginCompat compat;
+
+    /// <summary>Jobs that ended outside the runner (cancelled, completed by update_job) and may still have to leave the bell.</summary>
+    private readonly Queue<Job> leaveBell = new();
 
     /// <summary>A job this client shows and runs: its account's, or one without an owner.</summary>
     private bool Mine(Job j) => j.Owner is null || j.Owner == account();
@@ -389,6 +399,7 @@ internal sealed class JobManager : IDisposable, ICache
                 job.Reason = "Cancelled.";
                 AddLog(job, "Cancelled.");
                 if (runningJobId == job.Id) stepCts?.Cancel();
+                else leaveBell.Enqueue(job);
                 Changed();
             }
         }
@@ -436,7 +447,12 @@ internal sealed class JobManager : IDisposable, ICache
             }
             if (resume) { job.State = JobState.Queued; job.Reason = null; }
             else if (job.State != JobState.Paused) { job.State = JobState.Pending; job.Reason ??= "Changed; resume_job to continue."; }
-            if (job.Current is null && job.State == JobState.Queued) Complete(job);
+            if (job.Current is null && job.State == JobState.Queued)
+            {
+                Complete(job);
+                leaveBell.Enqueue(job);
+                wake.Release();
+            }
             Changed();
             if (resume) wake.Release();
             return job;
@@ -452,6 +468,14 @@ internal sealed class JobManager : IDisposable, ICache
             try { await wake.WaitAsync(TimeSpan.FromSeconds(5), shutdown.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
 
+            while (true)
+            {
+                Job? ended;
+                lock (sync) ended = leaveBell.Count > 0 ? leaveBell.Dequeue() : null;
+                if (ended is null) break;
+                await LeaveBell(ended).ConfigureAwait(false);
+            }
+
             Job? job;
             Step? step;
             JsonObject args;
@@ -460,7 +484,7 @@ internal sealed class JobManager : IDisposable, ICache
                 job = jobs.Where(j => Mine(j) && j.State is JobState.Queued or JobState.Running).OrderBy(j => j.CreatedUtc).FirstOrDefault();
                 if (job is null) continue;
                 step = job.Current;
-                if (step is null) { Complete(job); Changed(); args = new JsonObject(); }
+                if (step is null) args = new JsonObject(); // completed below, once the bell its steps left open is closed
                 else
                 {
                     try { args = Resolve(job, step.Args); }
@@ -482,6 +506,11 @@ internal sealed class JobManager : IDisposable, ICache
             if (step is null)
             {
                 await LeaveBell(job).ConfigureAwait(false);
+                lock (sync)
+                {
+                    if (job.Current is null && job.State is JobState.Queued or JobState.Running) Complete(job);
+                    Changed();
+                }
                 continue;
             }
 
@@ -499,6 +528,7 @@ internal sealed class JobManager : IDisposable, ICache
             catch (OperationCanceledException) { interrupted = true; }
             catch (ToolException ex) { error = ex.Message; }
             catch (Exception ex) { error = $"{ex.GetType().Name}: {ex.Message}"; Svc.Log.Error(ex, $"[MCP] Job step {step.Tool} failed"); }
+            if (RetainerUi.LeftOpenStamp is var stamp && stamp != 0 && stamp >= step.StartedUtc!.Value.Ticks) job.BellStamp = stamp;
 
             // A step that failed or was stopped can leave the character in a conversation or window that blocks everything after it.
             bool leftToPlayer;
@@ -514,6 +544,7 @@ internal sealed class JobManager : IDisposable, ICache
                 catch (OperationCanceledException) { return; }
             }
 
+            var finishing = false;
             lock (sync)
             {
                 if ((error is not null || interrupted) && leftToPlayer)
@@ -554,12 +585,23 @@ internal sealed class JobManager : IDisposable, ICache
                     step.Error = null;
                     step.Result = ToNode(result);
                     AddLog(job, $"Step {step.Id}: {step.Tool} done.");
-                    if (job.Current is null) Complete(job);
+                    // The last step: the job completes once the bell its steps left open is closed.
+                    if (job.Current is null) finishing = true;
                     else if (job.State == JobState.Running) job.State = JobState.Queued;
                 }
                 Changed();
             }
-            if (job.Finished) await LeaveBell(job).ConfigureAwait(false);
+            if (finishing)
+            {
+                await LeaveBell(job).ConfigureAwait(false);
+                lock (sync)
+                {
+                    if (job.Current is null && !job.Finished) Complete(job);
+                    else if (job.State == JobState.Running) job.State = JobState.Queued;
+                    Changed();
+                }
+            }
+            else if (job.Finished) await LeaveBell(job).ConfigureAwait(false);
             wake.Release();
         }
     }
@@ -570,9 +612,16 @@ internal sealed class JobManager : IDisposable, ICache
     /// </summary>
     private async Task LeaveBell(Job job)
     {
+        if (job.BellStamp == 0) return;
+        var stamp = job.BellStamp;
+        job.BellStamp = 0;
+        // Retainer tools wait for this: none can open a retainer while the bell is being left.
+        try { await Tools.InventoryActionTools.Gate.WaitAsync(shutdown.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return; }
         try
         {
-            if (!await Game.Run(() => RetainerUi.LeftOpenSince(job.CreatedUtc)).ConfigureAwait(false)) return;
+            // Untouched since the job's step: anything that used the bell after it (a direct call, the player) keeps it.
+            if (RetainerUi.LeftOpenStamp != stamp || !await Game.Run(() => RetainerUi.AtBellAtAll).ConfigureAwait(false)) return;
             await RetainerUi.GoTo(XivMcp.Ui.RetainerTarget.Away, compat, CallerOf(job), shutdown.Token).ConfigureAwait(false);
             lock (sync) { AddLog(job, "Left the summoning bell its steps had left open."); Changed(); }
         }
@@ -581,6 +630,7 @@ internal sealed class JobManager : IDisposable, ICache
         {
             lock (sync) { AddLog(job, $"The summoning bell its steps left open is still open: {ex.Message}"); Changed(); }
         }
+        finally { Tools.InventoryActionTools.Gate.Release(); }
     }
 
     /// <summary>Waits (up to 90 s) while the character is between zones or worlds.</summary>

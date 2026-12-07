@@ -602,9 +602,8 @@ internal static partial class FashionTools
         var innVisit = stored.Count > 0 || looks.Count > 0;
         void FromRetainers(string where)
         {
-            // transfer_retainer_items needs the retainer list open; closing it afterwards lets a paused retainer plugin go on.
+            // transfer_retainer_items uses the bell it stands at; closing it afterwards lets a paused retainer plugin go on.
             Add("navigate_to", new JsonObject { ["destination"] = "summoning_bell" }, where);
-            Add("interact_with_object", new JsonObject { ["name"] = "summoning_bell" }, "Opens the retainer list");
             foreach (var group in fromRetainers)
             {
                 var transfers = new JsonArray(group.Select(c => (JsonNode)new JsonObject { ["item_id"] = c.Piece!.ItemId, ["from"] = group.Key, ["to"] = "player", ["stacks"] = 1 }).ToArray());

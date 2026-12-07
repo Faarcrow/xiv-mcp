@@ -75,6 +75,18 @@ internal static class Recovery
             // The game drops the idle camera's WatchingCutscene a frame later.
             await GameWindows.WaitFor(() => !Svc.Condition[ConditionFlag.WatchingCutscene], TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
         }
+        // At a summoning bell (retainer tools leave a retainer open): left as they would, asking first when a retainer still holds
+        // what it sold. Anything the navigator can't handle is left to the general recovery below.
+        if (await Game.Run(() => RetainerUi.AtBellAtAll && !RetainerUi.Ready("FreeCompanyChest")).ConfigureAwait(false))
+        {
+            try
+            {
+                await RetainerUi.GoTo(Ui.RetainerTarget.Away, null, caller, ct).ConfigureAwait(false);
+                actions.Add("Left the summoning bell.");
+            }
+            catch (Mcp.ToolException e) when (RetainerUi.DismissalDeclined(e)) { return new Result(false, actions, e.Message); }
+            catch (Mcp.ToolException) { }
+        }
         while (true)
         {
             ct.ThrowIfCancellationRequested();
