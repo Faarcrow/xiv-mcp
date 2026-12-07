@@ -177,8 +177,6 @@ internal static partial class NavigationTools
     private static async Task<object?> InZone(IReadOnlySet<uint> ids, string name, Func<IGameObject, bool> isIt, Integrations.Workaround workaround,
                                               Integrations.WorkaroundLog workarounds, List<string> steps, CancellationToken ct)
     {
-        // With the player's Minimum teleport distance set, MappingTheRealm decides itself when to stay in the zone.
-        if (MappingTheRealmBridge.MinimumTeleportDistance() > 0) return null;
         var (here, at) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Svc.Objects.LocalPlayer?.Position ?? default)).ConfigureAwait(false);
         var placed = await Task.Run(() => ZoneLayout.EventObjects(here, ids.Contains), ct).ConfigureAwait(false);
         if (placed.Count == 0) return null;

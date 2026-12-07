@@ -52,16 +52,6 @@ internal static class MappingTheRealmBridge
         return new MovementOptions { UseAetherytes = teleports ? null : false, MinimumGilReserve = reserve };
     }
 
-    /// <summary>
-    /// The player's "Minimum teleport distance" (MappingTheRealm 1.0.0.23): within the zone, a walk or flight shorter than this is
-    /// taken instead of a teleport. 0 (off) when unset or unreadable. Read from its settings file, never changed.
-    /// </summary>
-    public static uint MinimumTeleportDistance()
-    {
-        try { return Tools.PluginTools.ReadPluginJson(InternalName, null)["MinimumTeleportDistance"]?.GetValue<uint>() ?? 0; }
-        catch (Exception) { return 0; }
-    }
-
     /// <summary>Loaded and answering on its IPC with API 6 or newer; an older one is not used. Framework thread.</summary>
     public static bool Available => ApiVersion >= Api;
 
