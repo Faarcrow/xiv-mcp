@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using XivMcp.Mcp;
 using XivMcp.Transfers;
+using XivMcp.Ui;
 using XivMcp.Util;
 
 namespace XivMcp.Tools;
@@ -27,8 +28,8 @@ internal static class GilTools
             Name = "move_gil",
             Description = "Moves gil between the character and a retainer or the free company chest, with the game's Gil Transfer window.\n" +
                           "'direction' is deposit (character → retainer or chest) or withdraw (→ character); 'amount' is a number (1200, " +
-                          "15k, 1.5m), a percentage (50%) or all. Retainer: at a summoning bell, with 'retainer' naming it (or the one that " +
-                          "is open). FC chest: standing at it with its window open; FCCH, if installed, is waited for first. Checks the gil " +
+                          "15k, 1.5m), a percentage (50%) or all. Retainer: at a summoning bell (used if within reach), with 'retainer' naming " +
+                          "it (or the one that is open); it stays open afterwards. FC chest: standing at it with its window open; FCCH, if installed, is waited for first. Checks the gil " +
                           "before and after. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
@@ -68,15 +69,12 @@ internal static class GilTools
 
     private static async Task<object> Retainer(bool deposit, string amountText, string? name, PluginCompat compat, Permissions.Caller? caller, CancellationToken ct)
     {
-        await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); compat.AcquireBell(); return true; }).ConfigureAwait(false);
-        var active = await Game.Run(() => RetainerUi.ActiveRetainerName).ConfigureAwait(false);
+        await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
+        var active = await RetainerUi.OpenRetainer().ConfigureAwait(false);
         name ??= active ?? throw new ToolException("No retainer is open. Name one with 'retainer' (at a summoning bell).");
-        // The gil entry is in the retainer's menu: go back to it if its inventory is open, or open the retainer.
-        if (active is not null && (!active.Equals(name, StringComparison.OrdinalIgnoreCase) || !await Game.Run(() => RetainerUi.Ready("SelectString")).ConfigureAwait(false)))
-            await RetainerUi.Close(caller, ct).ConfigureAwait(false);
-        if (!await Game.Run(() => RetainerUi.Ready("SelectString") && RetainerUi.ActiveRetainerName is not null).ConfigureAwait(false))
-            await RetainerUi.OpenMenu(name, caller, ct).ConfigureAwait(false);
-        var retainer = await Game.Run(() => RetainerUi.ActiveRetainerName).ConfigureAwait(false) ?? name;
+        // The gil entry is in the retainer's menu.
+        await RetainerUi.GoTo(RetainerTarget.Menu(name), compat, caller, ct).ConfigureAwait(false);
+        var retainer = await RetainerUi.OpenRetainer().ConfigureAwait(false) ?? name;
 
         var (player, stored) = await Game.Run(Balances(chest: false)).ConfigureAwait(false);
         var amount = Amount(deposit, amountText, player, stored);

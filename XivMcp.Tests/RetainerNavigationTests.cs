@@ -1,0 +1,144 @@
+using System;
+using XivMcp.Ui;
+
+namespace XivMcp.Tests;
+
+public class RetainerNavigationTests
+{
+    private static readonly RetainerScreen Away = new();
+    private static readonly RetainerScreen List = new() { AtBell = true, ListOpen = true };
+
+    private static RetainerScreen Menu(string retainer) => new() { AtBell = true, Active = retainer, MenuShown = true };
+
+    private static RetainerScreen Inventory(string retainer, bool loaded = true) =>
+        new() { AtBell = true, Active = retainer, InventoryShown = true, InventoryLoaded = loaded };
+
+    private static RetainerScreen SellList(string retainer, SellListKind? kind) =>
+        new() { AtBell = true, Active = retainer, SellListShown = true, SellList = kind };
+
+    private static RetainerAction Next(RetainerScreen s, RetainerTarget t) => RetainerNavigation.Next(s, t).Action;
+
+    [Fact]
+    public void AwayFromTheBellTheBellIsUsed()
+    {
+        Assert.Equal(RetainerAction.UseBell, Next(Away, RetainerTarget.List));
+        Assert.Equal(RetainerAction.UseBell, Next(Away, RetainerTarget.Menu("Ada")));
+    }
+
+    [Fact]
+    public void AwayIsReachedAwayFromTheBell() => Assert.Equal(RetainerAction.Done, Next(Away, RetainerTarget.Away));
+
+    [Fact]
+    public void AtTheBellWithoutTheListItsArrivalIsAwaited()
+    {
+        var opening = new RetainerScreen { AtBell = true };
+        Assert.Equal(RetainerAction.Wait, Next(opening, RetainerTarget.List));
+        Assert.Equal(RetainerAction.Wait, Next(opening, RetainerTarget.Inventory("Bram")));
+        Assert.Equal(RetainerAction.Wait, Next(opening, RetainerTarget.Away));
+    }
+
+    [Fact]
+    public void FromTheListTheRetainerIsPicked() => Assert.Equal(RetainerAction.PickRetainer, Next(List, RetainerTarget.Inventory("Ada")));
+
+    [Fact]
+    public void APickIsRepeatedOnlyWhenTheListStaysUp()
+    {
+        Assert.Equal(RetainerAction.Wait, Next(List with { SincePick = TimeSpan.FromSeconds(1) }, RetainerTarget.Menu("Ada")));
+        Assert.Equal(RetainerAction.PickRetainer, Next(List with { SincePick = TimeSpan.FromSeconds(3.5) }, RetainerTarget.Menu("Ada")));
+    }
+
+    [Fact]
+    public void TheListIsClosedToLeave() => Assert.Equal(RetainerAction.CloseList, Next(List, RetainerTarget.Away));
+
+    [Fact]
+    public void TheGreetingIsAdvanced() =>
+        Assert.Equal(RetainerAction.AdvanceTalk, Next(new RetainerScreen { AtBell = true, Active = "Ada", TalkShown = true }, RetainerTarget.Inventory("Ada")));
+
+    [Fact]
+    public void TheMenuOpensTheInventory() => Assert.Equal(RetainerAction.OpenInventory, Next(Menu("Ada"), RetainerTarget.Inventory("Ada")));
+
+    [Fact]
+    public void AnInventoryStillLoadingIsAwaited() => Assert.Equal(RetainerAction.Wait, Next(Inventory("Ada", loaded: false), RetainerTarget.Inventory("Ada")));
+
+    [Fact]
+    public void TheOpenInventoryIsReached() => Assert.Equal(RetainerAction.Done, Next(Inventory("Ada"), RetainerTarget.Inventory("Ada")));
+
+    [Fact]
+    public void AskingForTheMenuWithTheInventoryOpenClosesTheInventory()
+    {
+        // The bug this replaces: the old opener took "her inventory is open" for "her menu is shown".
+        Assert.Equal(RetainerAction.CloseInventory, Next(Inventory("Ada"), RetainerTarget.Menu("Ada")));
+        Assert.Equal(RetainerAction.CloseInventory, Next(Inventory("Ada"), RetainerTarget.SellList("Ada", SellListKind.Bags)));
+    }
+
+    [Fact]
+    public void TheMenuOpensTheSellListWithTheAskedEntry()
+    {
+        var step = RetainerNavigation.Next(Menu("Bram"), RetainerTarget.SellList("Bram", SellListKind.Retainer));
+        Assert.Equal(RetainerAction.OpenSellList, step.Action);
+        Assert.Equal(SellListKind.Retainer, step.Kind);
+    }
+
+    [Fact]
+    public void TheSellListIsKeptWhenItIsTheOneAskedFor() =>
+        Assert.Equal(RetainerAction.Done, Next(SellList("Bram", SellListKind.Bags), RetainerTarget.SellList("Bram", SellListKind.Bags)));
+
+    [Fact]
+    public void AnotherOrUnknownSellListIsClosedFirst()
+    {
+        Assert.Equal(RetainerAction.CloseSellList, Next(SellList("Bram", SellListKind.Retainer), RetainerTarget.SellList("Bram", SellListKind.Bags)));
+        Assert.Equal(RetainerAction.CloseSellList, Next(SellList("Bram", null), RetainerTarget.SellList("Bram", SellListKind.Bags)));
+        Assert.Equal(RetainerAction.CloseSellList, Next(SellList("Bram", SellListKind.Bags), RetainerTarget.Menu("Bram")));
+        Assert.Equal(RetainerAction.CloseSellList, Next(SellList("Bram", SellListKind.Bags), RetainerTarget.Inventory("Bram")));
+    }
+
+    [Fact]
+    public void AWindowInFrontIsClosedFirst()
+    {
+        var pricing = SellList("Ada", SellListKind.Bags) with { Covering = "RetainerSell" };
+        var step = RetainerNavigation.Next(pricing, RetainerTarget.SellList("Ada", SellListKind.Bags));
+        Assert.Equal(RetainerAction.CloseWindow, step.Action);
+        Assert.Equal("RetainerSell", step.Window);
+    }
+
+    [Fact]
+    public void AnotherRetainerIsDismissedOnTheWay()
+    {
+        var target = RetainerTarget.Inventory("Bram");
+        Assert.Equal(RetainerAction.CloseSellList, Next(SellList("Ada", SellListKind.Bags), target));
+        Assert.Equal(RetainerAction.CloseInventory, Next(Inventory("Ada"), target));
+        Assert.Equal(RetainerAction.Quit, Next(Menu("Ada"), target));
+        Assert.Equal(RetainerAction.AdvanceTalk, Next(new RetainerScreen { AtBell = true, Active = "Ada", TalkShown = true }, target));
+        Assert.Equal(RetainerAction.PickRetainer, Next(List, target));
+    }
+
+    [Fact]
+    public void LeavingTheBellDismissesTheRetainerFirst()
+    {
+        Assert.Equal(RetainerAction.CloseInventory, Next(Inventory("Ada"), RetainerTarget.Away));
+        Assert.Equal(RetainerAction.Quit, Next(Menu("Ada"), RetainerTarget.List));
+    }
+
+    [Fact]
+    public void RetainerNamesMatchWhateverTheCase() => Assert.Equal(RetainerAction.Done, Next(Menu("Ada"), RetainerTarget.Menu("ada")));
+
+    [Fact]
+    public void AQuestionIsAnsweredBeforeAnythingElse() =>
+        Assert.Equal(RetainerAction.AnswerYesNo, Next(Menu("Ada") with { YesNoShown = true, MenuShown = false }, RetainerTarget.List));
+
+    [Fact]
+    public void NothingIsDoneFasterThanAPlayer()
+    {
+        var justActed = Menu("Ada") with { SinceAction = TimeSpan.FromMilliseconds(300) };
+        Assert.Equal(RetainerAction.Wait, Next(justActed, RetainerTarget.Inventory("Ada")));
+        Assert.Equal(RetainerAction.Done, Next(justActed, RetainerTarget.Menu("Ada")));
+    }
+
+    [Fact]
+    public void ARetainerPlaceNeedsARetainer() =>
+        Assert.Throws<ArgumentException>(() => RetainerNavigation.Next(List, new RetainerTarget(RetainerPlace.Menu)));
+
+    [Fact]
+    public void AGoodbyeWithoutARetainerIsAdvanced() =>
+        Assert.Equal(RetainerAction.AdvanceTalk, Next(new RetainerScreen { AtBell = true, TalkShown = true }, RetainerTarget.List));
+}

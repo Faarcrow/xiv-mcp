@@ -94,14 +94,17 @@ internal sealed class JobManager : IDisposable, ICache
 
     private readonly Func<string?> account;
 
+    private readonly PluginCompat compat;
+
     /// <summary>A job this client shows and runs: its account's, or one without an owner.</summary>
     private bool Mine(Job j) => j.Owner is null || j.Owner == account();
 
-    public JobManager(ToolRegistry tools, XivMcp.Permissions.ToolGate gate, Func<string?> account)
+    public JobManager(ToolRegistry tools, XivMcp.Permissions.ToolGate gate, Func<string?> account, PluginCompat compat)
     {
         this.tools = tools;
         this.gate = gate;
         this.account = account;
+        this.compat = compat;
         try { jobs = File.Exists(file) ? JsonSerializer.Deserialize<List<Job>>(File.ReadAllText(file), JsonOptions) ?? [] : []; }
         catch (Exception ex) { Svc.Log.Warning($"[MCP] jobs.json unreadable, starting empty: {ex.Message}"); jobs = []; }
         // Steps saved under a tool's old name run as the tool now (XivMcp.Mcp.ToolRenames).
@@ -457,21 +460,29 @@ internal sealed class JobManager : IDisposable, ICache
                 job = jobs.Where(j => Mine(j) && j.State is JobState.Queued or JobState.Running).OrderBy(j => j.CreatedUtc).FirstOrDefault();
                 if (job is null) continue;
                 step = job.Current;
-                if (step is null) { Complete(job); Changed(); continue; }
-                try { args = Resolve(job, step.Args); }
-                catch (ToolException ex) { Fail(job, step, ex.Message); Changed(); continue; }
-                job.State = JobState.Running;
-                job.Reason = null;
-                step.State = StepState.Running;
-                step.StartedUtc = DateTime.UtcNow;
-                step.Attempts++;
-                runningJobId = job.Id;
-                runningPassive = PassiveTools.Contains(step.Tool);
-                playerInConversation = false;
-                playerTookOver = false;
-                stepCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
-                AddLog(job, $"Step {step.Id}: {step.Tool} started.");
-                Changed();
+                if (step is null) { Complete(job); Changed(); args = new JsonObject(); }
+                else
+                {
+                    try { args = Resolve(job, step.Args); }
+                    catch (ToolException ex) { Fail(job, step, ex.Message); Changed(); continue; }
+                    job.State = JobState.Running;
+                    job.Reason = null;
+                    step.State = StepState.Running;
+                    step.StartedUtc = DateTime.UtcNow;
+                    step.Attempts++;
+                    runningJobId = job.Id;
+                    runningPassive = PassiveTools.Contains(step.Tool);
+                    playerInConversation = false;
+                    playerTookOver = false;
+                    stepCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
+                    AddLog(job, $"Step {step.Id}: {step.Tool} started.");
+                    Changed();
+                }
+            }
+            if (step is null)
+            {
+                await LeaveBell(job).ConfigureAwait(false);
+                continue;
             }
 
             object? result = null;
@@ -548,7 +559,27 @@ internal sealed class JobManager : IDisposable, ICache
                 }
                 Changed();
             }
+            if (job.Finished) await LeaveBell(job).ConfigureAwait(false);
             wake.Release();
+        }
+    }
+
+    /// <summary>
+    /// Retainer tools leave the retainer they used open for the next one; once the job is over nothing comes after its steps, so
+    /// the summoning bell they left open is closed (asking the player first, as ever, when a retainer still holds what it sold).
+    /// </summary>
+    private async Task LeaveBell(Job job)
+    {
+        try
+        {
+            if (!await Game.Run(() => RetainerUi.LeftOpenSince(job.CreatedUtc)).ConfigureAwait(false)) return;
+            await RetainerUi.GoTo(XivMcp.Ui.RetainerTarget.Away, compat, CallerOf(job), shutdown.Token).ConfigureAwait(false);
+            lock (sync) { AddLog(job, "Left the summoning bell its steps had left open."); Changed(); }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            lock (sync) { AddLog(job, $"The summoning bell its steps left open is still open: {ex.Message}"); Changed(); }
         }
     }
 

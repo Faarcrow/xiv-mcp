@@ -14,6 +14,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using XivMcp.Mcp;
+using XivMcp.Ui;
 using XivMcp.Util;
 
 namespace XivMcp.Tools;
@@ -25,8 +26,6 @@ namespace XivMcp.Tools;
 /// </summary>
 internal static class MarketTools
 {
-    private const uint AddonSellFromBags = 2380;      // "Sell items in your inventory on the market."
-    private const uint AddonSellFromRetainer = 2381;  // "Sell items in your retainer's inventory on the market."
     private const uint AddonSaleHistory = 2382;       // "View sale history."
     private const int MaxListings = 20;
 
@@ -148,7 +147,8 @@ internal static class MarketTools
         {
             Name = "get_sale_history",
             Description = "Reads a retainer's market sale history at a summoning bell: the last 20 sales, with item, price, buyer, date.\n" +
-                          "The retainer list must be open. Requires 'Market & purchases' in /xivmcp.",
+                          "Uses the summoning bell within reach if the retainer list isn't open; the retainer stays open afterwards. Requires " +
+                          "'Market & purchases' in /xivmcp.",
             InputSchema = """
                 { "type": "object", "properties": { "retainer": { "type": "string" } }, "required": ["retainer"] }
                 """,
@@ -160,8 +160,10 @@ internal static class MarketTools
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    var retainer = await Game.RunLoggedIn(() => { RequireBell(); compat.AcquireBell(); return ResolveRetainer(name); }).ConfigureAwait(false);
-                    await RetainerUi.OpenMenu(retainer, args.Caller, ct).ConfigureAwait(false);
+                    await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
+                    await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
+                    var retainer = await Game.Run(() => ResolveRetainer(name)).ConfigureAwait(false);
+                    await RetainerUi.GoTo(RetainerTarget.Menu(retainer), compat, args.Caller, ct).ConfigureAwait(false);
                     await SelectAndWait(AddonSaleHistory, "RetainerHistory", ct).ConfigureAwait(false);
                     // The rows arrive from the server, sometimes after several seconds: read until some show up. A retainer
                     // that never sold anything keeps an empty list, so give up after a while.
@@ -173,8 +175,7 @@ internal static class MarketTools
                         rows = await Game.Run(ReadHistory).ConfigureAwait(false);
                     } while (rows.Count == 0 && DateTime.UtcNow < until);
                     await Game.Run(() => { CloseAddon("RetainerHistory"); return true; }).ConfigureAwait(false);
-                    await RetainerUi.Close(args.Caller, ct).ConfigureAwait(false);
-                    return new { retainer, sales = rows, count = rows.Count };
+                    return new { retainer, sales = rows, count = rows.Count, retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
                 }
                 finally
                 {
@@ -189,7 +190,8 @@ internal static class MarketTools
             Description = "Sells an item on the market board through a retainer, from your bags or that retainer's inventory.\n" +
                           "Crystals included; one stack = one listing (at most 9,999), 20 listings per retainer. Without 'price' it reads the " +
                           "live board (\"Compare prices\") and undercuts the cheapest offer by Penny Pincher's settings if installed (amount, " +
-                          "rounding, minimum, own retainers), else 1 gil below other players. Refuses under half the recent Universalis average unless allow_low_price. The retainer list must be open. Requires " +
+                          "rounding, minimum, own retainers), else 1 gil below other players. Refuses under half the recent Universalis average unless allow_low_price. Uses " +
+                          "the summoning bell within reach if the retainer list isn't open; the retainer stays open afterwards. Requires " +
                           "'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
@@ -215,19 +217,18 @@ internal static class MarketTools
                 var steps = new List<string>();
                 try
                 {
-                    var plan = await Game.RunLoggedIn(() =>
+                    await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
+                    await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
+                    var plan = await Game.Run(() =>
                     {
-                        RequireBell();
-                        InventoryActionTools.EnsureNotBusy();
                         var item = Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."));
                         if (item.IsUntradable) throw new ToolException($"{item.Name.ExtractText()} can't be sold on the market board.");
                         var retainer = ResolveRetainer(name);
                         if (RetainerListingCount(retainer) >= MaxListings) throw new ToolException($"{retainer} already has {MaxListings} listings.");
-                        compat.AcquireBell();
                         return (Item: item.RowId, ItemName: item.Name.ExtractText(), Retainer: retainer);
                     }).ConfigureAwait(false);
 
-                    await RetainerUi.OpenMenu(plan.Retainer, args.Caller, ct).ConfigureAwait(false);
+                    await RetainerUi.GoTo(RetainerTarget.Menu(plan.Retainer), compat, args.Caller, ct).ConfigureAwait(false);
                     steps.Add($"Opened {plan.Retainer}.");
                     // Where is the stack? Bags first, then this retainer's inventory (loaded once the retainer is open).
                     var stack = await Game.Run(() => FindStack(plan.Item, args.Node("hq") is null ? null : args.Bool("hq", false))).ConfigureAwait(false)
@@ -235,21 +236,19 @@ internal static class MarketTools
                     var quantity = Math.Clamp(args.Int("quantity", stack.Quantity, 1, 9999), 1, stack.Quantity);
                     if (args.Node("price") is not null && Shops.ListingPrice.Problem(args.Int("price", 0, 1, 999_999_999), quantity) is { } tooHigh)
                         throw new ToolException(tooHigh);
-                    await SelectAndWait(stack.FromBags ? AddonSellFromBags : AddonSellFromRetainer, "RetainerSellList", ct).ConfigureAwait(false);
+                    await RetainerUi.GoTo(RetainerTarget.SellList(plan.Retainer, stack.FromBags ? SellListKind.Bags : SellListKind.Retainer), compat, args.Caller, ct).ConfigureAwait(false);
                     await Game.Run(() => { unsafe { OpenRetainerSell(stack.Container, (ushort)stack.Slot); } return true; }).ConfigureAwait(false);
                     await WaitFor("RetainerSell", ct).ConfigureAwait(false);
                     steps.Add($"Selling {quantity}x {plan.ItemName}{(stack.Hq ? " (HQ)" : "")} from {(stack.FromBags ? "your bags" : "the retainer")}.");
 
                     var outcome = await PriceAndConfirm(plan.Item, stack.Hq, quantity, args.Node("price") is null ? null : args.Int("price", 0, 1, 999_999_999),
                                                         currentPrice: null, args.Bool("allow_low_price", false), maxDropPercent: null, MinPrice(args), dryRun: false, config, steps, ct).ConfigureAwait(false);
-                    await Game.Run(() => { CloseAddon("RetainerSellList"); return true; }).ConfigureAwait(false);
-                    await RetainerUi.Close(args.Caller, ct).ConfigureAwait(false);
-                    return new { retainer = plan.Retainer, item = plan.ItemName, quantity, outcome, steps };
+                    return new { retainer = plan.Retainer, item = plan.ItemName, quantity, outcome, steps, retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
                 }
                 finally
                 {
-                    // However the sale ended: no sell window or market list is left in front of the retainer's menu.
-                    await Game.Run(() => { CloseAddon("RetainerSell"); CloseAddon("ItemSearchResult"); CloseAddon("RetainerSellList"); return true; }).ConfigureAwait(false);
+                    // However the sale ended: no price window is left in front of the retainer's market list.
+                    await Game.Run(() => { CloseAddon("RetainerSell"); CloseAddon("ItemSearchResult"); return true; }).ConfigureAwait(false);
                     InventoryActionTools.Gate.Release();
                 }
             },
@@ -262,7 +261,8 @@ internal static class MarketTools
                           "Per listing it opens \"Adjust price\" and \"Compare prices\" and sets your price just below the cheapest offer " +
                           "(Penny Pincher's settings if installed, else 1 gil below other players); listings already cheapest stay. A cut over " +
                           "max_drop_percent (default 30) is skipped and reported, so one dumped listing can't crash your price. mode=set sets one " +
-                          "item's exact price. dry_run=true only reports. The retainer list must be open. Requires 'Market & purchases' in /xivmcp.",
+                          "item's exact price. dry_run=true only reports. Uses the summoning bell within reach if the retainer list isn't open; " +
+                          "the last retainer stays open. Requires 'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -291,11 +291,10 @@ internal static class MarketTools
                 var steps = new List<string>();
                 try
                 {
-                    var targets = await Game.RunLoggedIn(() =>
+                    await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
+                    await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
+                    var targets = await Game.Run(() =>
                     {
-                        RequireBell();
-                        InventoryActionTools.EnsureNotBusy();
-                        compat.AcquireBell();
                         var only = args.String("retainer") is { } r ? ResolveRetainer(r) : null;
                         var itemFilter = args.String("item") is { } i ? Items.Resolve(i).RowId : (uint?)null;
                         return (Retainers: RetainersWithListings().Where(n => only is null || n == only).ToList(), Item: itemFilter);
@@ -305,8 +304,7 @@ internal static class MarketTools
                     foreach (var retainer in targets.Retainers)
                     {
                         ct.ThrowIfCancellationRequested();
-                        await RetainerUi.OpenMenu(retainer, args.Caller, ct).ConfigureAwait(false);
-                        await SelectAndWait(AddonSellFromBags, "RetainerSellList", ct).ConfigureAwait(false);
+                        await RetainerUi.GoTo(RetainerTarget.SellList(retainer, SellListKind.Bags), compat, args.Caller, ct).ConfigureAwait(false);
                         await Task.Delay(500, ct).ConfigureAwait(false);
                         var listings = await Game.Run(ReadListings).ConfigureAwait(false);
                         foreach (var listing in listings.Where(l => targets.Item is null || l.ItemId == targets.Item))
@@ -324,10 +322,8 @@ internal static class MarketTools
                             await Game.Run(() => { CloseAddon("RetainerSell"); return true; }).ConfigureAwait(false);
                             await Task.Delay(400, ct).ConfigureAwait(false);
                         }
-                        await Game.Run(() => { CloseAddon("RetainerSellList"); return true; }).ConfigureAwait(false);
-                        await RetainerUi.Close(args.Caller, ct).ConfigureAwait(false);
                     }
-                    return new { dryRun, rules = await Game.Run(() => Rules().Describe).ConfigureAwait(false), results };
+                    return new { dryRun, rules = await Game.Run(() => Rules().Describe).ConfigureAwait(false), results, retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
                 }
                 finally
                 {
@@ -348,7 +344,8 @@ internal static class MarketTools
         Description = "Takes an item's market board listings back from a retainer, into your bags or the retainer's inventory.\n" +
                       "As the listing's \"Return Items to Inventory\" (or \"Return to Retainer\") does; crystals go to your crystals. " +
                       "Listings go one at a time, smallest first, while they fit (a crystal slot holds at most 9,999), up to 'max_quantity' " +
-                      "in total. The retainer list must be open. Requires 'Market & purchases' in /xivmcp.",
+                      "in total. Uses the summoning bell within reach if the retainer list isn't open; the retainer stays open afterwards. " +
+                      "Requires 'Market & purchases' in /xivmcp.",
         InputSchema = """
             {
               "type": "object",
@@ -373,18 +370,16 @@ internal static class MarketTools
             var skipped = new List<string>();
             try
             {
-                var plan = await Game.RunLoggedIn(() =>
+                await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
+                await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
+                var plan = await Game.Run(() =>
                 {
-                    RequireBell();
-                    InventoryActionTools.EnsureNotBusy();
                     var item = Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."));
                     var retainer = ResolveRetainer(name);
-                    compat.AcquireBell();
                     return (Item: item.RowId, ItemName: item.Name.ExtractText(), Retainer: retainer);
                 }).ConfigureAwait(false);
 
-                await RetainerUi.OpenMenu(plan.Retainer, args.Caller, ct).ConfigureAwait(false);
-                await SelectAndWait(AddonSellFromBags, "RetainerSellList", ct).ConfigureAwait(false);
+                await RetainerUi.GoTo(RetainerTarget.SellList(plan.Retainer, SellListKind.Bags), compat, args.Caller, ct).ConfigureAwait(false);
                 await Task.Delay(500, ct).ConfigureAwait(false);
                 var total = 0;
                 var listings = (await Game.Run(ReadListings).ConfigureAwait(false)).Where(l => l.ItemId == plan.Item).OrderBy(l => l.Quantity).ToList();
@@ -406,13 +401,12 @@ internal static class MarketTools
                     taken.Add(new { quantity = listing.Quantity, price = listing.Price });
                     await Task.Delay(Random.Shared.Next(500, 800), ct).ConfigureAwait(false);
                 }
-                await Game.Run(() => { CloseAddon("RetainerSellList"); return true; }).ConfigureAwait(false);
-                await RetainerUi.Close(args.Caller, ct).ConfigureAwait(false);
-                return new { retainer = plan.Retainer, item = plan.ItemName, to = toRetainer ? "retainer" : "inventory", total, taken, skipped };
+                return new { retainer = plan.Retainer, item = plan.ItemName, to = toRetainer ? "retainer" : "inventory", total, taken, skipped,
+                             retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
             }
             finally
             {
-                await Game.Run(() => { CloseAddon("ContextMenu"); CloseAddon("RetainerSellList"); return true; }).ConfigureAwait(false);
+                await Game.Run(() => { CloseAddon("ContextMenu"); return true; }).ConfigureAwait(false);
                 InventoryActionTools.Gate.Release();
             }
         },
@@ -814,12 +808,6 @@ internal static class MarketTools
         s is null ? null : long.TryParse(Regex.Replace(s, @"[^\d]", ""), NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : null;
 
     // ------------------------------------------------------------------ helpers
-
-    private static void RequireBell()
-    {
-        if (!RetainerUi.RetainerListOpen && RetainerUi.ActiveRetainerName is null)
-            throw new ToolException("The retainer list is not open. Use a summoning bell first (navigate_to summoning_bell, then interact_with_object).");
-    }
 
     private static unsafe string ResolveRetainer(string name)
     {

@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using XivMcp.Mcp;
+using XivMcp.Ui;
 using XivMcp.Util;
 
 namespace XivMcp.Tools;
@@ -97,7 +98,7 @@ internal static class VentureTools
         {
             Name = "assign_venture",
             Description = "Sends a retainer on a venture, by the item it should bring or venture id (venture_id 395 = quick exploration).\n" +
-                          "To the named retainer, or else a free one that can take it. The retainer list must be open (at a summoning bell). A " +
+                          "To the named retainer, or else a free one that can take it. Uses the summoning bell within reach if the retainer list isn't open. A " +
                           "finished report is collected first (its items go to the retainer, as usual). Running ventures are never interrupted: " +
                           "when all suitable retainers are busy it says so and suggests which venture to recall (quick ones first, then the long " +
                           "18-24 hour ones); recalling is recall_venture, which the player must approve in game. Costs venture tokens like " +
@@ -122,23 +123,22 @@ internal static class VentureTools
                 var steps = new List<string>();
                 try
                 {
-                    var plan = await Game.RunLoggedIn(() =>
+                    await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
+                    await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
+                    var plan = await Game.Run(() =>
                     {
-                        InventoryActionTools.EnsureNotBusy();
-                        if (!RetainerUi.RetainerListOpen && RetainerUi.ActiveRetainerName is null)
-                            throw new ToolException("The retainer list is not open. Use a summoning bell first (navigate_to summoning_bell, then interact_with_object).");
                         var (retainer, task) = ChooseRetainer(name, args.String("item"), args.UInt("venture_id"));
                         if (Owned(VentureToken) < task.VentureCost)
                             throw new ToolException($"Not enough venture tokens: {task.VentureCost} needed, {Owned(VentureToken)} owned.");
-                        compat.AcquireBell();
                         return (Retainer: retainer.Name, Task: task, HasReport: retainer.VentureId != 0, Previous: (uint)retainer.VentureId,
                                 Category: CategoryFor(task, retainer.ClassJob));
                     }).ConfigureAwait(false);
 
-                    await RetainerUi.OpenMenu(plan.Retainer, args.Caller, ct).ConfigureAwait(false);
+                    await RetainerUi.GoTo(RetainerTarget.Menu(plan.Retainer), compat, args.Caller, ct).ConfigureAwait(false);
                     steps.Add($"Opened {plan.Retainer}.");
                     await Assign(plan.Task, plan.Category, plan.HasReport, plan.Previous, steps, ct).ConfigureAwait(false);
-                    await RetainerUi.Close(args.Caller, ct).ConfigureAwait(false);
+                    // Back at the list, which carries the retainer's new venture.
+                    await RetainerUi.Close(compat, args.Caller, ct).ConfigureAwait(false);
 
                     var after = await Game.Run(() => FindRetainer(plan.Retainer)).ConfigureAwait(false);
                     if (after.VentureId != plan.Task.RowId)
@@ -168,8 +168,8 @@ internal static class VentureTools
         Name = "recall_venture",
         Description = "Recalls a retainer from a running venture early (the venture report's \"Recall\"), losing the venture's progress.\n" +
                       "Then it can take another one. Never done on the assistant's own: every recall shows an approval popup in game and only " +
-                      "happens when the player clicks Approve. Prefer recalling quick ventures over long 18-24 hour ones. The retainer list must be " +
-                      "open. Requires 'Items & retainers' in /xivmcp.",
+                      "happens when the player clicks Approve. Prefer recalling quick ventures over long 18-24 hour ones. Uses the summoning bell " +
+                      "within reach if the retainer list isn't open. Requires 'Items & retainers' in /xivmcp.",
         InputSchema = """
             { "type": "object", "properties": { "retainer": { "type": "string", "description": "Retainer name." } }, "required": ["retainer"] }
             """,
@@ -184,11 +184,10 @@ internal static class VentureTools
             var steps = new List<string>();
             try
             {
-                var target = await Game.RunLoggedIn(() =>
+                await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
+                await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
+                var target = await Game.Run(() =>
                 {
-                    InventoryActionTools.EnsureNotBusy();
-                    if (!RetainerUi.RetainerListOpen && RetainerUi.ActiveRetainerName is null)
-                        throw new ToolException("The retainer list is not open. Use a summoning bell first.");
                     var r = FindRetainer(name);
                     if (!r.Running) throw new ToolException($"{r.Name} is not on a running venture ({VentureState(r.VentureId, r.VentureComplete)}).");
                     var task = Svc.Data.GetExcelSheet<RetainerTask>().GetRowOrDefault(r.VentureId);
@@ -202,11 +201,11 @@ internal static class VentureTools
                     ], TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
                 steps.Add("Approved in game.");
 
-                await Game.Run(() => { compat.AcquireBell(); return true; }).ConfigureAwait(false);
-                await RetainerUi.OpenMenu(target.Retainer.Name, args.Caller, ct).ConfigureAwait(false);
+                await RetainerUi.GoTo(RetainerTarget.Menu(target.Retainer.Name), compat, args.Caller, ct).ConfigureAwait(false);
                 steps.Add($"Opened {target.Retainer.Name}.");
                 await Recall(steps, ct).ConfigureAwait(false);
-                await RetainerUi.Close(args.Caller, ct).ConfigureAwait(false);
+                // Back at the list, which carries the retainer's venture state.
+                await RetainerUi.Close(compat, args.Caller, ct).ConfigureAwait(false);
 
                 var after = await Game.Run(() => FindRetainer(target.Retainer.Name)).ConfigureAwait(false);
                 if (after.Running) throw new ToolException($"{target.Retainer.Name} is still on the venture. Steps: {string.Join(" → ", steps)}");

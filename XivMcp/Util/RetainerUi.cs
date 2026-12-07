@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using XivMcp.Mcp;
 using XivMcp.Shops;
+using XivMcp.Ui;
 
 namespace XivMcp.Util;
 
@@ -27,7 +28,8 @@ internal static class RetainerUi
 
     /// <summary>Windows shown while a retainer is being talked to (by the player or an automation plugin).</summary>
     private static readonly string[] RetainerWindows =
-        ["SelectString", "Talk", "RetainerTaskAsk", "RetainerTaskResult", "RetainerTaskList", "RetainerSellList", "RetainerSell"];
+        ["SelectString", "Talk", "RetainerTaskAsk", "RetainerTaskResult", "RetainerTaskList", "RetainerSellList", "RetainerSell",
+         "RetainerHistory", "ItemSearchResult", "ItemHistory"];
 
     internal static Dalamud.Game.NativeWrapper.AtkUnitBasePtr Ptr(string name) => Svc.GameGui.GetAddonByName(name, 1);
     private static unsafe AtkUnitBase* Addon(string name) => Svc.GameGui.GetAddonByName<AtkUnitBase>(name, 1);
@@ -71,86 +73,292 @@ internal static class RetainerUi
         }
     }
 
+    private const uint AddonSellFromBags = 2380;      // "Sell items in your inventory on the market."
+    private const uint AddonSellFromRetainer = 2381;  // "Sell items in your retainer's inventory on the market."
+
     /// <summary>
-    /// Opens the inventory of the named retainer. The retainer list (summoning bell) or another retainer must be open. Another
-    /// retainer is dismissed first (see <see cref="Close"/>), so <paramref name="caller"/> is who the player is told asks for that.
+    /// Windows that sit in front of a retainer's menu or market list, the innermost first: a price being set, the price comparison,
+    /// the sale history, the gil window, a venture's windows, an item's context menu.
     /// </summary>
-    public static Task Open(string name, Permissions.Caller? caller, CancellationToken ct) => Open(name, false, caller, ct);
+    private static readonly string[] CoveringWindows =
+        ["ContextMenu", "ItemSearchResult", "ItemHistory", "RetainerSell", "RetainerHistory", "Bank", "RetainerTaskResult", "RetainerTaskAsk", "RetainerTaskList"];
 
-    /// <summary>Selects the named retainer and stops at its menu (instead of opening the inventory), as <see cref="Open(string, Permissions.Caller?, CancellationToken)"/> does.</summary>
-    public static Task OpenMenu(string name, Permissions.Caller? caller, CancellationToken ct) => Open(name, true, caller, ct);
+    /// <summary>
+    /// Which "Sell items..." entry opened the market list shown, when XIV MCP opened it: the list looks the same either way. Cleared
+    /// when the list is gone. Framework thread.
+    /// </summary>
+    private static (string Retainer, SellListKind Kind)? sellListOpenedAs;
 
-    private static async Task Open(string name, bool menuOnly, Permissions.Caller? caller, CancellationToken ct)
+    /// <summary>
+    /// When <see cref="GoTo"/> last left the bell's windows open (the list or a retainer); null once it went away from the bell. A job
+    /// closes what its steps left open (see <see cref="LeftOpenSince"/>).
+    /// </summary>
+    private static DateTime? leftOpenUtc;
+
+    /// <summary>Whether XIV MCP left the retainer list or a retainer open after <paramref name="sinceUtc"/>, and the player is still there.</summary>
+    public static bool LeftOpenSince(DateTime sinceUtc) =>
+        leftOpenUtc is { } t && t >= sinceUtc && (AtBell || RetainerListOpen || ActiveRetainerName is not null);
+
+    /// <summary>The retainer being talked to, for tool results ('retainerOpen'): retainer tools leave it open for the next one.</summary>
+    public static Task<string?> OpenRetainer() => Svc.Framework.RunOnFrameworkThread(() => ActiveRetainerName);
+
+    /// <summary>
+    /// The exact name of a retainer (a unique start of the name is enough). The retainer data must be known: call
+    /// <see cref="EnsureBell"/> first. Framework thread.
+    /// </summary>
+    public static string ResolveName(string name) => ResolveSortedIndex(name).Name;
+
+    /// <summary>
+    /// Makes sure the player is at a summoning bell: the retainer list or a retainer is open, else the bell within reach is used.
+    /// Whatever retainer is open stays open.
+    /// </summary>
+    public static async Task EnsureBell(PluginCompat compat, Permissions.Caller? caller, CancellationToken ct)
     {
-        // Right after using the bell the list (and the retainer data) can still be on its way.
-        var waitUntil = DateTime.UtcNow.AddSeconds(10);
-        while (DateTime.UtcNow < waitUntil && await Svc.Framework.RunOnFrameworkThread(() => AtBell && !RetainerDataReady).ConfigureAwait(false))
-            await Task.Delay(200, ct).ConfigureAwait(false);
-        var target = await Svc.Framework.RunOnFrameworkThread(() => ResolveSortedIndex(name)).ConfigureAwait(false);
-        var current = await Svc.Framework.RunOnFrameworkThread(() => ActiveRetainerName).ConfigureAwait(false);
-        if (current is not null && !current.Equals(target.Name, StringComparison.Ordinal))
-            await Close(caller, ct).ConfigureAwait(false);
+        await Svc.Framework.RunOnFrameworkThread(() => { compat.AcquireBell(); return true; }).ConfigureAwait(false);
+        if (await Svc.Framework.RunOnFrameworkThread(() => RetainerListReady() || ActiveRetainerName is not null).ConfigureAwait(false)) return;
+        await GoTo(RetainerTarget.List, compat, caller, ct).ConfigureAwait(false);
+    }
 
-        var state = new StepState();
-        var deadline = DateTime.UtcNow.AddSeconds(20);
+    /// <summary>
+    /// Gets the bell's windows to <paramref name="target"/> from wherever they are (see <see cref="RetainerNavigation"/>): uses the
+    /// summoning bell within reach when the list isn't open, closes windows in front of the retainer's menu, dismisses another
+    /// retainer, advances the greeting. A retainer that sold items to a vendor for you can buy them back only until it is dismissed,
+    /// and the game asks before dismissing it: the player is asked in game first when they are worth more than the limit in /xivmcp
+    /// or their value is unknown (see <see cref="Buyback"/>); if they decline, the retainer stays open and this throws.
+    /// <paramref name="caller"/> (null: the assistant) is who the player is told asks, and whose answers for the session count.
+    /// </summary>
+    public static async Task GoTo(RetainerTarget target, PluginCompat compat, Permissions.Caller? caller, CancellationToken ct)
+    {
+        await Svc.Framework.RunOnFrameworkThread(() => { compat.AcquireBell(); return true; }).ConfigureAwait(false);
+        // The exact name, once the retainer data is known (away from the bell it arrives with the list).
+        var resolved = !target.NeedsRetainer;
+        var walk = new Walk();
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            if (DateTime.UtcNow > deadline) throw new ToolException($"Timed out opening retainer {target.Name}. Current windows may need manual attention.");
-            if (await Svc.Framework.RunOnFrameworkThread(() => OpenStep(target.Index, target.Name, menuOnly, state)).ConfigureAwait(false)) return;
+            var (screen, step) = await Svc.Framework.RunOnFrameworkThread(() =>
+            {
+                if (!resolved && RetainerDataReady)
+                {
+                    target = target with { Retainer = ResolveName(target.Retainer!) };
+                    resolved = true;
+                }
+                var s = Read(walk);
+                return (s, resolved ? RetainerNavigation.Next(s, target) : NextBeforeNames(s));
+            }).ConfigureAwait(false);
+            if (step.Action == RetainerAction.Done)
+            {
+                leftOpenUtc = target.Place == RetainerPlace.Away ? null : DateTime.UtcNow;
+                return;
+            }
+            if (DateTime.UtcNow > deadline)
+                throw new ToolException($"Timed out getting to {Describe(target)} at the summoning bell (open: {await Svc.Framework.RunOnFrameworkThread(OpenWindows).ConfigureAwait(false)}). " +
+                                        "The windows may need the player's attention.");
+            if (walk.Picked is { } picked && screen.Active is { } active && !active.Equals(picked, StringComparison.OrdinalIgnoreCase))
+                throw new ToolException($"Retainer {active} opened instead of {picked}; stopped.");
+
+            switch (step.Action)
+            {
+                case RetainerAction.Wait:
+                    break;
+                case RetainerAction.UseBell:
+                    await UseBell(compat, ct).ConfigureAwait(false);
+                    walk.Acted();
+                    deadline = DateTime.UtcNow.AddSeconds(30);
+                    continue;
+                case RetainerAction.Quit:
+                    if (!walk.DiscardBuyback && await Svc.Framework.RunOnFrameworkThread(() => HasMenuEntry(AddonItemBuyback)).ConfigureAwait(false))
+                    {
+                        await ApproveDismissal(screen.Active ?? "The retainer", caller, ct).ConfigureAwait(false);
+                        walk.DiscardBuyback = true;
+                        walk.QuitWithBuyback = true;
+                        deadline = DateTime.UtcNow.AddSeconds(30);
+                    }
+                    await Svc.Framework.RunOnFrameworkThread(() =>
+                    {
+                        if (!SelectMenuEntry(AddonQuit)) throw new ToolException("Could not find \"Quit\" in the retainer menu.");
+                        return true;
+                    }).ConfigureAwait(false);
+                    walk.Acted();
+                    break;
+                default:
+                    await Svc.Framework.RunOnFrameworkThread(() => Act(step, target, walk)).ConfigureAwait(false);
+                    walk.Acted();
+                    break;
+            }
             await Task.Delay(150, ct).ConfigureAwait(false);
         }
     }
 
-    /// <summary>
-    /// Closes the current retainer and returns to the retainer list. No-op if no retainer is open. A retainer that sold items to
-    /// a vendor for you can buy them back only until it is dismissed, and the game asks before dismissing it: the player is asked
-    /// in game first when they are worth more than the limit in /xivmcp or their value is unknown (see <see cref="Buyback"/>), and if
-    /// they decline, the retainer stays open and this throws. <paramref name="caller"/> (null: the assistant)
-    /// is who the player is told asks, and whose answers for the session count: a plugin's dismissal never rides on the assistant's.
-    /// </summary>
-    public static async Task Close(Permissions.Caller? caller, CancellationToken ct)
+    /// <summary>Gets back to the retainer list (the bell stays open): <see cref="GoTo"/> with <see cref="RetainerTarget.List"/>, if at the bell at all.</summary>
+    public static async Task Close(PluginCompat compat, Permissions.Caller? caller, CancellationToken ct)
     {
-        var state = new StepState();
-        var deadline = DateTime.UtcNow.AddSeconds(20);
-        while (true)
+        if (await Svc.Framework.RunOnFrameworkThread(() => RetainerListOpen || ActiveRetainerName is not null || AtBell).ConfigureAwait(false))
+            await GoTo(RetainerTarget.List, compat, caller, ct).ConfigureAwait(false);
+    }
+
+    private static string Describe(RetainerTarget t) => t.Place switch
+    {
+        RetainerPlace.Away => "away from the bell",
+        RetainerPlace.List => "the retainer list",
+        RetainerPlace.Menu => $"{t.Retainer}'s menu",
+        RetainerPlace.Inventory => $"{t.Retainer}'s inventory",
+        _ => $"{t.Retainer}'s market list",
+    };
+
+    /// <summary>Until the retainer data is known (no list yet): get to the list first.</summary>
+    private static RetainerStep NextBeforeNames(RetainerScreen s)
+    {
+        var step = RetainerNavigation.Next(s, RetainerTarget.List);
+        return step.Action == RetainerAction.Done ? new RetainerStep(RetainerAction.Wait) : step;
+    }
+
+    /// <summary>What one walk to a place remembers between steps.</summary>
+    private sealed class Walk
+    {
+        public DateTime LastAction = DateTime.MinValue;
+        public DateTime LastPick = DateTime.MinValue;
+        /// <summary>The retainer picked from the list, until it answers.</summary>
+        public string? Picked;
+        public bool DiscardBuyback;
+        public bool QuitWithBuyback;
+        public void Acted() => LastAction = DateTime.UtcNow;
+    }
+
+    /// <summary>The bell's windows now. Framework thread.</summary>
+    private static RetainerScreen Read(Walk walk)
+    {
+        var active = ActiveRetainerName;
+        var atBell = AtBell;
+        var sellList = Ready("RetainerSellList");
+        if (!sellList) sellListOpenedAs = null;
+        var nearRetainer = atBell || active is not null;
+        var now = DateTime.UtcNow;
+        if (walk.Picked is not null && active is not null && active.Equals(walk.Picked, StringComparison.OrdinalIgnoreCase)) walk.Picked = null;
+        return new RetainerScreen
         {
-            ct.ThrowIfCancellationRequested();
-            if (DateTime.UtcNow > deadline) throw new ToolException("Timed out closing the retainer. Current windows may need manual attention.");
-            if (await Svc.Framework.RunOnFrameworkThread(() => CloseStep(state)).ConfigureAwait(false)) return;
-            if (state.BuybackHeldBy is { } retainer && !state.DiscardBuyback)
-            {
-                // Asked only when what XIV MCP sold through this retainer is worth more than the player's limit, or its value is unknown
-                // (also when the player sold things themselves, which XIV MCP knows nothing about). A limit of 0 never asks.
-                var check = Buyback.CheckRetainer(retainer);
-                if (!check.Ask)
-                {
-                    state.DiscardBuyback = true;
-                    continue;
-                }
-                var details = new List<string> { $"{retainer} still holds items sold to a vendor for you (\"Item buyback\" in the retainer's menu)." };
-                if (check.Sales.Count > 0) details.AddRange(BuybackRule.Describe(check.Sales, check.Total));
-                details.Add("Once the retainer is dismissed, they can no longer be bought back.");
-                Consent.Request Request(bool offerSession) => new($"Dismiss {retainer}?", details)
-                {
-                    Deadline = DateTime.UtcNow + BuybackConsentTimeout,
-                    Source = caller?.Name ?? "your AI assistant",
-                    Warning = "Can't be undone.",
-                    Risk = Permissions.RiskLevel.High,
-                    OfferSession = offerSession,
-                };
-                // Kept (and audited) as close_retainer's question, whichever tool dismisses the retainer.
-                if (!await Consent.AskDuringCall("close_retainer", ["dismiss_with_buyback"], caller, Request, BuybackConsentTimeout, ct).ConfigureAwait(false))
-                {
-                    var declined = new ToolException($"{retainer} still holds items it sold for you, which can be bought back (\"Item buyback\" in its menu) " +
-                                                     "only until it is dismissed, and the player did not approve dismissing it in game. The retainer stays open.");
-                    declined.Data[DismissalDeclinedKey] = true;
-                    throw declined;
-                }
-                state.DiscardBuyback = true;
-                deadline = DateTime.UtcNow.AddSeconds(20);
-            }
-            await Task.Delay(150, ct).ConfigureAwait(false);
+            AtBell = atBell,
+            ListOpen = RetainerListReady(),
+            TalkShown = Ready("Talk"),
+            MenuShown = Ready("SelectString"),
+            Active = active,
+            InventoryShown = InventoryOpen,
+            InventoryLoaded = RetainerInventoryLoaded,
+            SellListShown = sellList,
+            SellList = sellList && sellListOpenedAs is { } opened && opened.Retainer == active ? opened.Kind : null,
+            Covering = nearRetainer ? Array.Find(CoveringWindows, Ready) : null,
+            YesNoShown = nearRetainer && Ready("SelectYesno"),
+            SinceAction = walk.LastAction == DateTime.MinValue ? TimeSpan.MaxValue : now - walk.LastAction,
+            SincePick = walk.LastPick == DateTime.MinValue ? TimeSpan.MaxValue : now - walk.LastPick,
+        };
+    }
+
+    /// <summary>One step of <see cref="GoTo"/>. Framework thread.</summary>
+    private static unsafe bool Act(RetainerStep step, RetainerTarget target, Walk walk)
+    {
+        switch (step.Action)
+        {
+            case RetainerAction.PickRetainer:
+                var (index, name) = ResolveSortedIndex(target.Retainer!);
+                Fire(Addon("RetainerList"), true, 2, (uint)index, null, null);
+                walk.Picked = name;
+                walk.LastPick = DateTime.UtcNow;
+                break;
+            case RetainerAction.AdvanceTalk:
+                ClickTalk();
+                break;
+            case RetainerAction.OpenInventory:
+                if (!SelectMenuEntry(AddonEntrustOrWithdraw)) throw new ToolException("Could not find \"Entrust or withdraw items\" in the retainer menu.");
+                break;
+            case RetainerAction.OpenSellList:
+                var kind = step.Kind ?? SellListKind.Bags;
+                if (!SelectMenuEntry(kind == SellListKind.Bags ? AddonSellFromBags : AddonSellFromRetainer))
+                    throw new ToolException($"The retainer menu has no \"{Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRow(kind == SellListKind.Bags ? AddonSellFromBags : AddonSellFromRetainer).Text.ExtractText()}\" entry.");
+                sellListOpenedAs = (ActiveRetainerName ?? target.Retainer!, kind);
+                break;
+            case RetainerAction.CloseWindow:
+                if (Addon(step.Window!) is var w && w != null) w->Close(true);
+                break;
+            case RetainerAction.CloseInventory:
+                foreach (var addon in InventoryAddons)
+                    if (Ready(addon)) Addon(addon)->Close(true);
+                break;
+            case RetainerAction.CloseSellList:
+                if (Addon("RetainerSellList") is var list && list != null) list->Close(true);
+                sellListOpenedAs = null;
+                break;
+            case RetainerAction.CloseList:
+                FireCloseList();
+                break;
+            case RetainerAction.AnswerYesNo:
+                var prompt = GameWindows.YesNoPrompt() ?? "";
+                var expected = walk.QuitWithBuyback && QuitWithBuybackPrompts.Any(p => Ui.PromptTemplate.Matches(prompt, [p]));
+                Fire(Addon("SelectYesno"), true, expected ? 0 : 1);
+                if (!expected) throw new ToolException($"An unexpected question came up at the summoning bell: \"{prompt}\". It was answered No.");
+                break;
+        }
+        return true;
+    }
+
+    /// <summary>Uses the summoning bell within reach and waits for the retainer list (advancing the dialogues some bells show first).</summary>
+    private static async Task UseBell(PluginCompat compat, CancellationToken ct)
+    {
+        var bell = await Svc.Framework.RunOnFrameworkThread(() =>
+        {
+            compat.AcquireBell();
+            return InteractWithNearestBell();
+        }).ConfigureAwait(false);
+        var (open, said) = await WaitForList(() =>
+        {
+            compat.AcquireBell();
+            Tools.InteractionTools.Interact(bell);
+            return true;
+        }, ct).ConfigureAwait(false);
+        if (!open)
+            throw new ToolException("The summoning bell did not open the retainer list" +
+                                    (said.Count > 0 ? $"; the bell said: \"{string.Join(" / ", said)}\"" : "") +
+                                    ". Stand within ~3 yalms of the bell and try again.");
+    }
+
+    /// <summary>Targets and uses the nearest summoning bell within reach; returns its address. Framework thread.</summary>
+    private static nint InteractWithNearestBell()
+    {
+        var self = Svc.Objects.LocalPlayer ?? throw new ToolException("No character is logged in.");
+        var bell = Game.NearestTargetable(Tools.InteractionTools.IsSummoningBell)
+                   ?? throw new ToolException("The retainer list is not open and no summoning bell is nearby: navigate_to summoning_bell first.");
+        var distance = System.Numerics.Vector3.Distance(bell.Position, self.Position);
+        if (distance > 8) throw new ToolException($"The retainer list is not open and the nearest summoning bell is {distance:0.#} yalms away: walk within ~3 yalms (navigate_to summoning_bell).");
+        Tools.InteractionTools.Interact(bell.Address);
+        return bell.Address;
+    }
+
+    /// <summary>
+    /// Asked only when what XIV MCP sold through this retainer is worth more than the player's limit, or its value is unknown (also
+    /// when the player sold things themselves, which XIV MCP knows nothing about). A limit of 0 never asks. Throws when declined.
+    /// </summary>
+    private static async Task ApproveDismissal(string retainer, Permissions.Caller? caller, CancellationToken ct)
+    {
+        var check = Buyback.CheckRetainer(retainer);
+        if (!check.Ask) return;
+        var details = new List<string> { $"{retainer} still holds items sold to a vendor for you (\"Item buyback\" in the retainer's menu)." };
+        if (check.Sales.Count > 0) details.AddRange(BuybackRule.Describe(check.Sales, check.Total));
+        details.Add("Once the retainer is dismissed, they can no longer be bought back.");
+        Consent.Request Request(bool offerSession) => new($"Dismiss {retainer}?", details)
+        {
+            Deadline = DateTime.UtcNow + BuybackConsentTimeout,
+            Source = caller?.Name ?? "your AI assistant",
+            Warning = "Can't be undone.",
+            Risk = Permissions.RiskLevel.High,
+            OfferSession = offerSession,
+        };
+        // Kept (and audited) as close_retainer's question, whichever tool dismisses the retainer.
+        if (!await Consent.AskDuringCall("close_retainer", ["dismiss_with_buyback"], caller, Request, BuybackConsentTimeout, ct).ConfigureAwait(false))
+        {
+            var declined = new ToolException($"{retainer} still holds items it sold for you, which can be bought back (\"Item buyback\" in its menu) " +
+                                             "only until it is dismissed, and the player did not approve dismissing it in game. The retainer stays open.");
+            declined.Data[DismissalDeclinedKey] = true;
+            throw declined;
         }
     }
 
@@ -159,8 +367,8 @@ internal static class RetainerUi
     private const string DismissalDeclinedKey = "XivMcp.RetainerUi.DismissalDeclined";
 
     /// <summary>
-    /// Whether <paramref name="e"/> is <see cref="Close"/> giving up because the player declined dismissing a retainer that can still
-    /// buy back what it sold: trying to close it again would only ask the same question again.
+    /// Whether <paramref name="e"/> is <see cref="GoTo"/> giving up because the player declined dismissing a retainer that can still
+    /// buy back what it sold: trying again would only ask the same question again.
     /// </summary>
     public static bool DismissalDeclined(Exception e) => e.Data.Contains(DismissalDeclinedKey);
 
@@ -173,130 +381,12 @@ internal static class RetainerUi
             .Select(r => Svc.Data.GetExcelSheet<Tools.QuestDialogueText>(name: r.Item1)?.GetRowOrDefault(r.Item2)?.Value.ExtractText())
             .OfType<string>().Where(t => t.Length > 0);
 
-    private sealed class StepState
+    /// <summary>The bell's windows that are open, for error messages. Framework thread.</summary>
+    private static string OpenWindows()
     {
-        public DateTime LastAction = DateTime.MinValue;
-        public bool DiscardBuyback;
-        public bool QuitWithBuyback;
-        /// <summary>Set when the retainer menu shows "Item buyback." and the player hasn't approved giving it up yet.</summary>
-        public string? BuybackHeldBy;
-        public bool Throttled => DateTime.UtcNow - LastAction < TimeSpan.FromMilliseconds(800);
-        public void Acted() => LastAction = DateTime.UtcNow;
-    }
-
-    /// <summary>One framework tick of opening a retainer. Returns true once its inventory is open and loaded.</summary>
-    private static unsafe bool OpenStep(int index, string name, bool menuOnly, StepState state)
-    {
-        var active = ActiveRetainerName;
-        if (active == name && InventoryOpen && RetainerInventoryLoaded) return true;
-        if (menuOnly && (active == name || (active is null && state.LastAction != DateTime.MinValue && !RetainerListOpen)) && Ready("SelectString") && !Ready("Talk")) return true;
-        if (active is not null && active != name) throw new ToolException($"Retainer {active} opened instead of {name}; aborting.");
-        if (state.Throttled) return false;
-
-        // Market windows left open (an earlier sale that stopped halfway) hide the retainer's menu: close them first.
-        if (MarketWindows.FirstOrDefault(Ready) is { } market)
-        {
-            Addon(market)->Close(true);
-            state.Acted();
-            return false;
-        }
-
-        // After selecting from the list, the retainer menu belongs to the retainer we selected.
-        if ((active == name || (active is null && state.LastAction != DateTime.MinValue && !RetainerListOpen)) && Ready("SelectString"))
-        {
-            if (!SelectMenuEntry(AddonEntrustOrWithdraw)) throw new ToolException("Could not find \"Entrust or withdraw items\" in the retainer menu.");
-            state.Acted();
-        }
-        else if (Ready("Talk"))
-        {
-            ClickTalk();
-            state.Acted();
-        }
-        else if (active is null && RetainerListOpen && DateTime.UtcNow - state.LastAction > TimeSpan.FromSeconds(3))
-        {
-            Fire(Addon("RetainerList"), true, 2, (uint)index, null, null);
-            state.Acted();
-        }
-        else if (active is null && !RetainerListOpen && state.LastAction == DateTime.MinValue)
-        {
-            throw new ToolException("The retainer list is not open. Use a summoning bell first.");
-        }
-        return false;
-    }
-
-    /// <summary>One framework tick of closing a retainer. Returns true once back at the retainer list (or nothing is open).</summary>
-    /// <summary>Market windows over a retainer's menu, the innermost first.</summary>
-    private static readonly string[] MarketWindows = ["ItemSearchResult", "ItemHistory", "RetainerSell", "RetainerSellList"];
-
-    private static unsafe bool CloseStep(StepState state)
-    {
-        // Done once no retainer window is left AND we are either back at the retainer list or no longer at the bell.
-        // (After "Quit." the goodbye text plays and the list only reappears a moment later.)
-        if (ActiveRetainerName is null && !InventoryOpen && !Ready("SelectString") && !Ready("Talk") &&
-            (RetainerListOpen || !AtBell)) return true;
-        if (state.Throttled) return false;
-
-        // The market windows (a retainer's sale list, a price being set, the price comparison) sit in front of the retainer's menu.
-        if (MarketWindows.FirstOrDefault(Ready) is { } market)
-        {
-            Addon(market)->Close(true);
-            state.Acted();
-        }
-        else if (InventoryOpen)
-        {
-            foreach (var addon in InventoryAddons)
-                if (Ready(addon)) Addon(addon)->Close(true);
-            state.Acted();
-        }
-        else if (state.QuitWithBuyback && Ready("SelectYesno"))
-        {
-            var prompt = GameWindows.YesNoPrompt() ?? "";
-            var expected = QuitWithBuybackPrompts.Any(p => Ui.PromptTemplate.Matches(prompt, [p]));
-            Fire(Addon("SelectYesno"), true, expected ? 0 : 1);
-            if (!expected) throw new ToolException($"Quitting the retainer showed an unexpected prompt: \"{prompt}\". It was answered No.");
-            state.Acted();
-        }
-        else if (Ready("SelectString"))
-        {
-            if (HasMenuEntry(AddonItemBuyback))
-            {
-                if (!state.DiscardBuyback)
-                {
-                    state.BuybackHeldBy = ActiveRetainerName ?? "The retainer"; // Close asks the player, then comes back here
-                    return false;
-                }
-                state.QuitWithBuyback = true;
-            }
-            if (!SelectMenuEntry(AddonQuit)) throw new ToolException("Could not find \"Quit\" in the retainer menu.");
-            state.Acted();
-        }
-        else if (Ready("Talk"))
-        {
-            ClickTalk();
-            state.Acted();
-        }
-        return false;
-    }
-
-    /// <summary>Closes the retainer list (leaves the summoning bell). Call after <see cref="Close"/>.</summary>
-    public static async Task CloseList(CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        var lastAction = DateTime.MinValue;
-        // The bell session is over only when the game no longer considers the player at the bell; the list may still be
-        // about to reappear, so keep watching until then.
-        while (await Svc.Framework.RunOnFrameworkThread(() => RetainerListOpen || AtBell).ConfigureAwait(false))
-        {
-            ct.ThrowIfCancellationRequested();
-            if (DateTime.UtcNow > deadline)
-                throw new ToolException("Timed out closing the retainer list; the game still reports the player at the bell. Close the window in game.");
-            if (DateTime.UtcNow - lastAction > TimeSpan.FromSeconds(1) && await Svc.Framework.RunOnFrameworkThread(() => RetainerListOpen).ConfigureAwait(false))
-            {
-                await Svc.Framework.RunOnFrameworkThread(FireCloseList).ConfigureAwait(false);
-                lastAction = DateTime.UtcNow;
-            }
-            await Task.Delay(150, ct).ConfigureAwait(false);
-        }
+        var names = new[] { "RetainerList", "Talk", "SelectString", "SelectYesno", "RetainerSellList" }.Concat(InventoryAddons).Concat(CoveringWindows)
+            .Where(Ready).ToList();
+        return names.Count == 0 ? "none" : string.Join(", ", names);
     }
 
     /// <summary>

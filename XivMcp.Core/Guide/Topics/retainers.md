@@ -10,12 +10,13 @@ retainer once; or the player opens one while `wait_for_cache_refresh` waits (cac
 every cache.
 
 ## At the summoning bell
-`navigate_to` summoning_bell, then `interact_with_object` summoning_bell opens the retainer list. Then:
+Next to a bell (`navigate_to` summoning_bell), retainer tools use it themselves, get past whatever window is open, and leave
+the retainer open for the next call ('retainerOpen' in results). Then:
 - `transfer_retainer_items`: whole stacks between retainers, or retainer and bags (needs free bag slots).
 - Part stacks or crystals: `open_retainer`, then `move_items` (RetainerPage1-7, RetainerCrystals).
 - `move_gil` moves gil.
-- `close_retainer` when done (close_list=true leaves the bell). After `sell_to_vendor` through it the player may be asked
-  first; a decline keeps it open.
+- Done at the bell: `close_retainer` with close_list=true (a job does it when it ends). After `sell_to_vendor` through a
+  retainer the player may be asked first; a decline keeps it open.
 
 ## Ventures
 - `find_ventures`: which venture brings an item, and which retainer can take it.
@@ -36,4 +37,4 @@ Repair Materials; `recall_submersible` ends a voyage without loot or refund. Fue
 Chest") it reads live, and `move_items` (FreeCompanyPage1-5) and `move_gil` with where=fc_chest work. FC rank decides gil
 withdrawals.
 
-Changes need 'Items & retainers'; the bell and refresh also 'Game & navigation'.
+Changes need 'Items & retainers'; walking to a bell 'Game & navigation'.

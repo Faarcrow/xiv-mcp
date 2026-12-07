@@ -160,7 +160,7 @@ public sealed class Plugin : IDalamudPlugin
         Buyback.Start(Config);
         MappingTheRealmBridge.GilReserve = () => Config.ShopReserves.TryGetValue(1, out var gil) && gil > 0 ? (int)Math.Min(gil, int.MaxValue) : null;
 
-        jobs = new JobManager(registry, gate, () => roster.CurrentAccount);
+        jobs = new JobManager(registry, gate, () => roster.CurrentAccount, compat);
         caches.Add(jobs);
         System.Threading.Tasks.Task.Run(() =>
         {

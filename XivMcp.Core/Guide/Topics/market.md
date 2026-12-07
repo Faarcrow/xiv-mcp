@@ -17,8 +17,7 @@ more than 10 items, is refused: run it as a job step, or pass 'this_world_only' 
 worlds' prices need 'Online lookups'. Items still missing fail the call at the end; a job then waits.
 
 ## Selling
-Check `get_item_uses` and `list_gearsets` first. At a bell (`navigate_to` summoning_bell, `interact_with_object`
-summoning_bell):
+Check `get_item_uses` and `list_gearsets` first. Next to a bell (`navigate_to` summoning_bell); the retainer stays open:
 - `sell_item` lists a stack from the bags or that retainer just under the live cheapest offer (Penny Pincher's rules if
   installed). It refuses less than half the Universalis average unless 'allow_low_price'; 'min_price' sets a floor. 20
   listings per retainer.

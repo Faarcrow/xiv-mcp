@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Dalamud.Game.Inventory;
 using Lumina.Excel.Sheets;
 using XivMcp.Mcp;
+using XivMcp.Ui;
 using XivMcp.Util;
 
 namespace XivMcp.Tools;
@@ -84,10 +85,10 @@ internal static class RetainerTools
         yield return new McpTool
         {
             Name = "open_retainer",
-            Description = "Opens a retainer's inventory at a summoning bell, from the retainer list.\n" +
-                          "Selects it, clicks through the greeting and chooses \"Entrust or withdraw items\". The retainer list must be open, " +
-                          "or another retainer (closed first). Opening refreshes that retainer's cached inventory. Requires 'Items & " +
-                          "retainers' in /xivmcp.",
+            Description = "Opens a retainer's inventory at a summoning bell, or her menu with menu_only.\n" +
+                          "Uses the bell within reach if the retainer list isn't open, closes windows in front of her menu, and dismisses " +
+                          "another retainer first. Clicks through the greeting and chooses \"Entrust or withdraw items\". Opening refreshes " +
+                          "that retainer's cached inventory. The retainer stays open afterwards. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -107,11 +108,10 @@ internal static class RetainerTools
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); compat.AcquireBell(); return true; }).ConfigureAwait(false);
-                    if (menuOnly) await RetainerUi.OpenMenu(name, args.Caller, ct).ConfigureAwait(false);
-                    else await RetainerUi.Open(name, args.Caller, ct).ConfigureAwait(false);
+                    await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
+                    await RetainerUi.GoTo(menuOnly ? RetainerTarget.Menu(name) : RetainerTarget.Inventory(name), compat, args.Caller, ct).ConfigureAwait(false);
                     await Task.Delay(1200, ct).ConfigureAwait(false); // give the tracker a poll to capture the inventory
-                    return new { opened = await Svc.Framework.RunOnFrameworkThread(() => RetainerUi.ActiveRetainerName).ConfigureAwait(false) };
+                    return new { opened = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
                 }
                 finally { InventoryActionTools.Gate.Release(); }
             },
@@ -121,8 +121,8 @@ internal static class RetainerTools
         {
             Name = "close_retainer",
             Description = "Closes the open retainer, back to the retainer list; close_list=true also leaves the summoning bell.\n" +
-                          "Closes the inventory window, then \"Quit\" in the retainer menu. Leaving the bell resumes a paused retainer " +
-                          "automation plugin. A retainer that sold items to a vendor for you (sell_to_vendor) can buy them back only until " +
+                          "Retainer tools leave the retainer open for the next one: call this when done at the bell. Closes the windows in " +
+                          "front of the retainer's menu, then \"Quit\". Leaving the bell resumes a paused retainer automation plugin. A retainer that sold items to a vendor for you (sell_to_vendor) can buy them back only until " +
                           "it is dismissed: the player is asked in game first, and if they decline, the retainer stays open. Requires " +
                           "'Items & retainers' in /xivmcp.",
             InputSchema = """
@@ -135,10 +135,10 @@ internal static class RetainerTools
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    var name = await Svc.Framework.RunOnFrameworkThread(() => RetainerUi.ActiveRetainerName).ConfigureAwait(false);
-                    await RetainerUi.Close(args.Caller, ct).ConfigureAwait(false);
+                    var name = await RetainerUi.OpenRetainer().ConfigureAwait(false);
                     var closeList = args.Bool("close_list", false);
-                    if (closeList) await RetainerUi.CloseList(ct).ConfigureAwait(false);
+                    if (closeList) await RetainerUi.GoTo(RetainerTarget.Away, compat, args.Caller, ct).ConfigureAwait(false);
+                    else await RetainerUi.Close(compat, args.Caller, ct).ConfigureAwait(false);
                     return new { closed = name, retainerListClosed = closeList };
                 }
                 finally { InventoryActionTools.Gate.Release(); }
@@ -151,8 +151,8 @@ internal static class RetainerTools
             Description = "Moves whole item stacks between retainers, or between a retainer and your bags, at a summoning bell.\n" +
                           "Each transfer is { item_id, from, to, stacks?, hq? }; from/to is a retainer name or \"player\". Retainer to " +
                           "retainer goes through the bags (the game has no direct transfer), so it needs free bag slots for the stacks in " +
-                          "flight. The retainer list must be open. Each move is confirmed by the server before the next. Requires 'Items & " +
-                          "retainers' in /xivmcp.",
+                          "flight. Uses the bell within reach if the retainer list isn't open; the last retainer stays open. Each move is " +
+                          "confirmed by the server before the next. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -171,8 +171,7 @@ internal static class RetainerTools
                         },
                         "required": ["item_id", "from", "to"]
                       }
-                    },
-                    "close_when_done": { "type": "boolean", "description": "Close the last opened retainer at the end (default true)." }
+                    }
                   },
                   "required": ["transfers"]
                 }
@@ -184,29 +183,25 @@ internal static class RetainerTools
                 if (args.Node("transfers") is not JsonArray list || list.Count == 0) throw new ToolException("'transfers' must be a non-empty array.");
                 if (list.Count > 50) throw new ToolException("At most 50 transfers per call.");
                 var transfers = list.Select((n, i) => Transfer.Parse(n as JsonObject, i)).ToList();
-                var closeWhenDone = args.Bool("close_when_done", true);
 
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    await Game.RunLoggedIn(() =>
-                    {
-                        InventoryActionTools.EnsureNotBusy();
-                        compat.AcquireBell();
-                        if (!RetainerUi.RetainerListOpen && RetainerUi.ActiveRetainerName is null)
-                            throw new ToolException("Open the retainer list at a summoning bell first.");
-                        return true;
-                    }).ConfigureAwait(false);
+                    await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
+                    await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
 
                     var results = new List<object>();
                     foreach (var t in transfers)
                     {
-                        var result = await RunTransfer(t, config, args.Caller, ct).ConfigureAwait(false);
+                        var result = await RunTransfer(t, config, compat, args.Caller, ct).ConfigureAwait(false);
                         results.Add(result);
                         if (!result.Ok) break;
                     }
-                    if (closeWhenDone) await RetainerUi.Close(args.Caller, ct).ConfigureAwait(false);
-                    return new { completed = results.Cast<TransferResult>().Count(r => r.Ok), requested = transfers.Count, results };
+                    return new
+                    {
+                        completed = results.Cast<TransferResult>().Count(r => r.Ok), requested = transfers.Count, results,
+                        retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false),
+                    };
                 }
                 finally { InventoryActionTools.Gate.Release(); }
             },
@@ -216,26 +211,24 @@ internal static class RetainerTools
         {
             Name = "refresh_retainer_inventories",
             Description = "Refreshes the cached retainer inventories by opening each retainer once at a summoning bell.\n" +
-                          "The game only sends a retainer's inventory when it is opened (automation plugins usually don't open it). Opens the " +
-                          "nearest bell itself if the retainer list isn't open (stand within ~8 yalms). Only opens and closes windows, never " +
+                          "The game only sends a retainer's inventory when it is opened (automation plugins usually don't open it). Uses the " +
+                          "bell within reach if the retainer list isn't open (stand within ~8 yalms). Only opens and closes windows, never " +
                           "moves items. Pick retainers by name, or those whose snapshot is older than older_than_hours. Retainer automation " +
-                          "and dialogue-skipping plugins are paused while it runs. Requires 'Items & retainers' and 'Game & navigation' in " +
-                          "/xivmcp.",
+                          "and dialogue-skipping plugins are paused while it runs. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
                     "retainers": { "type": "array", "items": { "type": "string" }, "description": "Retainer names (default: all)." },
                     "older_than_hours": { "type": "number", "description": "Only retainers whose snapshot is older than this (or missing)." },
-                    "close_bell": { "type": "boolean", "description": "Close the retainer list at the end (default true)." }
+                    "close_bell": { "type": "boolean", "description": "Leave the bell at the end (default true); false leaves the last retainer open." }
                   }
                 }
                 """,
             ReadOnly = false,
             Handler = async (args, ct) =>
             {
-                if (!config.AllowGameNavigation)
-                    throw new ToolException("Refreshing retainers needs \"Game & navigation\" in the XIV MCP settings window (/xivmcp) in game.");
+                RequireEnabled();
                 var wanted = args.StringList("retainers");
                 var olderThan = args.Float("older_than_hours");
                 var closeBell = args.Bool("close_bell", true);
@@ -243,28 +236,9 @@ internal static class RetainerTools
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    // At the bell: open it ourselves if needed (with AutoRetainer etc. paused first).
-                    var bell = await Game.RunLoggedIn(() =>
-                    {
-                        InventoryActionTools.EnsureNotBusy();
-                        compat.AcquireBell();
-                        if (RetainerUi.RetainerListOpen || RetainerUi.ActiveRetainerName is not null) return (nint)0;
-                        return InteractWithNearestBell();
-                    }).ConfigureAwait(false);
-                    if (bell != 0)
-                    {
-                        // Some bells (the Mizzenmast Inn's) show one or two dialogue boxes before the list: advance them while waiting.
-                        var (open, said) = await RetainerUi.WaitForList(() =>
-                        {
-                            compat.AcquireBell();
-                            InteractionTools.Interact(bell);
-                            return true;
-                        }, ct).ConfigureAwait(false);
-                        if (!open)
-                            throw new ToolException("The summoning bell did not open the retainer list" +
-                                                    (said.Count > 0 ? $"; the bell said: \"{string.Join(" / ", said)}\"" : "") +
-                                                    ". Stand within ~3 yalms of the bell and try again.");
-                    }
+                    // At the bell: use it ourselves if needed (with AutoRetainer etc. paused first).
+                    await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
+                    await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
                     await Task.Delay(1500, ct).ConfigureAwait(false); // the retainer list data arrives right after opening
 
                     var character = await Game.RunLoggedIn(() => tracker.Get(Svc.PlayerState.ContentId)).ConfigureAwait(false)
@@ -278,30 +252,29 @@ internal static class RetainerTools
                         throw new ToolException($"No retainer named '{w}'.");
 
                     var results = new List<RefreshResult>();
+                    var declined = false;
                     foreach (var name in targets)
                     {
                         ct.ThrowIfCancellationRequested();
                         var started = DateTime.UtcNow;
                         try
                         {
-                            await RetainerUi.Open(name, args.Caller, ct).ConfigureAwait(false);
+                            await RetainerUi.GoTo(RetainerTarget.Inventory(name), compat, args.Caller, ct).ConfigureAwait(false);
                             var captured = await WaitFor(() => tracker.Get(Svc.PlayerState.ContentId)?.Retainers
                                 .FirstOrDefault(r => r.Name == name)?.InventoryCapturedUtc > started, TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
                             var snap = tracker.Get(Svc.PlayerState.ContentId)?.Retainers.FirstOrDefault(r => r.Name == name);
                             results.Add(new RefreshResult(name, captured, snap?.Items.Count, snap?.Market.Count, null));
-                            await RetainerUi.Close(args.Caller, ct).ConfigureAwait(false);
                         }
                         catch (ToolException ex)
                         {
                             results.Add(new RefreshResult(name, false, null, null, ex.Message));
-                            // A declined dismissal stays declined: closing again would only show the player the same question twice.
-                            if (!RetainerUi.DismissalDeclined(ex))
-                                try { await RetainerUi.Close(args.Caller, ct).ConfigureAwait(false); } catch (ToolException) { /* report the original problem */ }
+                            declined = RetainerUi.DismissalDeclined(ex);
                             break;
                         }
                         await Task.Delay(config.NextMoveDelay(), ct).ConfigureAwait(false);
                     }
-                    if (closeBell) await RetainerUi.CloseList(ct).ConfigureAwait(false);
+                    // A declined dismissal stays declined: leaving the bell would only show the player the same question again.
+                    if (closeBell && !declined) await RetainerUi.GoTo(RetainerTarget.Away, compat, args.Caller, ct).ConfigureAwait(false);
 
                     return new
                     {
@@ -309,7 +282,8 @@ internal static class RetainerTools
                         selected = targets.Count,
                         skipped = character.Retainers.Count - targets.Count,
                         results,
-                        bellClosed = closeBell,
+                        bellClosed = closeBell && !declined,
+                        retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false),
                     };
                 }
                 finally { InventoryActionTools.Gate.Release(); }
@@ -318,17 +292,6 @@ internal static class RetainerTools
     }
 
     private sealed record RefreshResult(string Retainer, bool Refreshed, int? Items, int? Market, string? Error);
-
-    /// <summary>Targets and interacts with the nearest summoning bell within reach; returns its address. Framework thread.</summary>
-    private static nint InteractWithNearestBell()
-    {
-        var self = Svc.Objects.LocalPlayer!;
-        var bell = Game.NearestTargetable(InteractionTools.IsSummoningBell) ?? throw new ToolException("No summoning bell nearby.");
-        var distance = System.Numerics.Vector3.Distance(bell.Position, self.Position);
-        if (distance > 8) throw new ToolException($"The nearest summoning bell is {distance:0.#} yalms away; walk within ~8 yalms (3 is safe).");
-        InteractionTools.Interact(bell.Address);
-        return bell.Address;
-    }
 
     private static async Task<bool> WaitFor(Func<bool> condition, TimeSpan timeout, CancellationToken ct)
     {
@@ -357,7 +320,7 @@ internal static class RetainerTools
 
     private sealed record TransferResult(int Index, bool Ok, string Item, string From, string To, int StacksMoved, int QuantityMoved, string? Error, List<InventoryActionTools.MoveResult> Moves);
 
-    private static async Task<TransferResult> RunTransfer(Transfer t, Configuration config, Permissions.Caller? caller, CancellationToken ct)
+    private static async Task<TransferResult> RunTransfer(Transfer t, Configuration config, PluginCompat compat, Permissions.Caller? caller, CancellationToken ct)
     {
         var itemName = InventoryTools.ItemName(t.ItemId) ?? t.ItemId.ToString();
         var moves = new List<InventoryActionTools.MoveResult>();
@@ -379,7 +342,7 @@ internal static class RetainerTools
             }
             else
             {
-                await RetainerUi.Open(t.From, caller, ct).ConfigureAwait(false);
+                await RetainerUi.GoTo(RetainerTarget.Inventory(t.From), compat, caller, ct).ConfigureAwait(false);
                 var stacks = await Svc.Framework.RunOnFrameworkThread(() => FindStacks(RetainerPages, t.ItemId, t.Hq, t.Stacks)).ConfigureAwait(false);
                 if (stacks.Count == 0) return Fail($"{t.From} has no {itemName}.");
                 var free = await Svc.Framework.RunOnFrameworkThread(() => CountEmpty(Bags)).ConfigureAwait(false);
@@ -401,7 +364,7 @@ internal static class RetainerTools
             }
 
             // 2) Entrust the stacks to the target retainer.
-            await RetainerUi.Open(t.To, caller, ct).ConfigureAwait(false);
+            await RetainerUi.GoTo(RetainerTarget.Inventory(t.To), compat, caller, ct).ConfigureAwait(false);
             var entrusted = 0;
             var quantity = 0;
             foreach (var b in inBags)
