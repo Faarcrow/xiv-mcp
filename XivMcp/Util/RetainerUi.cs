@@ -85,9 +85,9 @@ internal static class RetainerUi
 
     /// <summary>
     /// Which "Sell items..." entry opened the market list shown, when XIV MCP opened it: the list looks the same either way. Cleared
-    /// when the list is gone. Framework thread.
+    /// when the list is gone (after the moment it takes to appear). Framework thread.
     /// </summary>
-    private static (string Retainer, SellListKind Kind)? sellListOpenedAs;
+    private static (string Retainer, SellListKind Kind, DateTime ChosenUtc)? sellListOpenedAs;
 
     /// <summary>
     /// When <see cref="GoTo"/> last left the bell's windows open (the list or a retainer); null once it went away from the bell. A job
@@ -232,7 +232,7 @@ internal static class RetainerUi
         var active = ActiveRetainerName;
         var atBell = AtBell;
         var sellList = Ready("RetainerSellList");
-        if (!sellList) sellListOpenedAs = null;
+        if (!sellList && sellListOpenedAs is { } chosen && DateTime.UtcNow - chosen.ChosenUtc > TimeSpan.FromSeconds(5)) sellListOpenedAs = null;
         var nearRetainer = atBell || active is not null;
         var now = DateTime.UtcNow;
         if (walk.Picked is not null && active is not null && active.Equals(walk.Picked, StringComparison.OrdinalIgnoreCase)) walk.Picked = null;
@@ -246,7 +246,7 @@ internal static class RetainerUi
             InventoryShown = InventoryOpen,
             InventoryLoaded = RetainerInventoryLoaded,
             SellListShown = sellList,
-            SellList = sellList && sellListOpenedAs is { } opened && opened.Retainer == active ? opened.Kind : null,
+            SellList = sellList && sellListOpenedAs is { } opened && opened.Retainer.Equals(active, StringComparison.OrdinalIgnoreCase) ? opened.Kind : null,
             Covering = nearRetainer ? Array.Find(CoveringWindows, Ready) : null,
             YesNoShown = nearRetainer && Ready("SelectYesno"),
             SinceAction = walk.LastAction == DateTime.MinValue ? TimeSpan.MaxValue : now - walk.LastAction,
@@ -275,7 +275,7 @@ internal static class RetainerUi
                 var kind = step.Kind ?? SellListKind.Bags;
                 if (!SelectMenuEntry(kind == SellListKind.Bags ? AddonSellFromBags : AddonSellFromRetainer))
                     throw new ToolException($"The retainer menu has no \"{Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRow(kind == SellListKind.Bags ? AddonSellFromBags : AddonSellFromRetainer).Text.ExtractText()}\" entry.");
-                sellListOpenedAs = (ActiveRetainerName ?? target.Retainer!, kind);
+                sellListOpenedAs = (ActiveRetainerName ?? target.Retainer!, kind, DateTime.UtcNow);
                 break;
             case RetainerAction.CloseWindow:
                 if (Addon(step.Window!) is var w && w != null) w->Close(true);
