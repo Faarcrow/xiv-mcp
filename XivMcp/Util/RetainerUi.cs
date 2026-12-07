@@ -137,11 +137,11 @@ internal static class RetainerUi
     /// </summary>
     public static async Task GoTo(RetainerTarget target, PluginCompat? compat, Permissions.Caller? caller, CancellationToken ct)
     {
+        await CloseCompanyChest(ct).ConfigureAwait(false);
         // Leaving needs no hold on the bell (and must work while AutoRetainer is busy elsewhere).
         if (target.Place != RetainerPlace.Away)
             await Svc.Framework.RunOnFrameworkThread(() =>
             {
-                if (Ready("FreeCompanyChest")) throw new ToolException("The company chest is open: close it first (close_window), then use the summoning bell.");
                 (compat ?? throw new ToolException("No plugin compatibility helper to hold the bell.")).AcquireBell();
                 return true;
             }).ConfigureAwait(false);
@@ -207,6 +207,23 @@ internal static class RetainerUi
             }
             await Task.Delay(150, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Closes the company chest when it is open: the game reports the player "at the summoning bell" there too, so the bell's list
+    /// would be waited for in vain. FCCH, if it is moving items, is waited for first. Closing the chest loses nothing.
+    /// </summary>
+    private static async Task CloseCompanyChest(CancellationToken ct)
+    {
+        if (!await Svc.Framework.RunOnFrameworkThread(() => Ready("FreeCompanyChest")).ConfigureAwait(false)) return;
+        await PluginCompat.WaitForFcch(TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
+        await Svc.Framework.RunOnFrameworkThread(() =>
+        {
+            unsafe { if (Addon("FreeCompanyChest") is var chest && chest != null) chest->Close(true); }
+            return true;
+        }).ConfigureAwait(false);
+        if (!await GameWindows.WaitFor(() => !Ready("FreeCompanyChest") && !AtBell, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+            throw new ToolException("The company chest did not close; close it in game, then use the summoning bell.");
     }
 
     /// <summary>Gets back to the retainer list (the bell stays open): <see cref="GoTo"/> with <see cref="RetainerTarget.List"/>, if at the bell at all.</summary>

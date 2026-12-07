@@ -97,7 +97,7 @@ The game's sorting only stores a display order. So `get_inventory` lists items a
 Stand next to a bell (`navigate_to` with destination `summoning_bell` walks you there) and every retainer tool takes it from there:
 
 - **The bell:** if the retainer list isn't open, the tool uses the bell within reach (about 8 yalms) itself.
-- **Wherever the windows are:** it gets from what is open to what it needs. A price window, the price comparison or the sale history in front of the retainer's menu is closed, her inventory or market list is closed when the menu is needed, and another retainer is dismissed first. Dismissing a retainer that still holds items it sold for you asks you first, as `close_retainer` does.
+- **Wherever the windows are:** it gets from what is open to what it needs. A price window, the price comparison or the sale history in front of the retainer's menu is closed, her inventory or market list is closed when the menu is needed, and another retainer is dismissed first. Dismissing a retainer that still holds items it sold for you asks you first, as `close_retainer` does. An open company chest is closed first (after FCCH, if it is moving items), since the game counts you as at a bell there too.
 - **The retainer stays open:** when a tool is done, the retainer it used stays where it is, so the next one (selling, then repricing, then moving gil) starts right away. Results say which one is open (`retainerOpen`). When you are done at the bell, your assistant closes it with `close_retainer` and `close_list`; a job does that by itself when it ends, also when it is cancelled.
 
 ## Retainers and AutoRetainer

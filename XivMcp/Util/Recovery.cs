@@ -77,7 +77,7 @@ internal static class Recovery
         }
         // At a summoning bell (retainer tools leave a retainer open): left as they would, asking first when a retainer still holds
         // what it sold. Anything the navigator can't handle is left to the general recovery below.
-        if (await Game.Run(() => RetainerUi.AtBellAtAll && !RetainerUi.Ready("FreeCompanyChest")).ConfigureAwait(false))
+        if (await Game.Run(() => RetainerUi.AtBellAtAll && !RetainerUi.Ready("FreeCompanyChest")).ConfigureAwait(false)) // the chest is recovery's own
         {
             try
             {
