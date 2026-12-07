@@ -626,7 +626,11 @@ internal static class MarketTools
         long? cheapest = null;
         string? cheapestRetainer = null;
         long newPrice;
-        if (price is { } p) newPrice = p;
+        if (price is { } p)
+        {
+            if (currentPrice == p) return new { action = "kept", price = p, reason = "already at that price" };
+            newPrice = p;
+        }
         else
         {
             var offers = await ComparePrices(itemId, ct).ConfigureAwait(false);
