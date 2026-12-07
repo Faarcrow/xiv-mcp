@@ -9,14 +9,15 @@ using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using XivMcp.Mcp;
 using XivMcp.Shops;
+using XivMcp.Ui;
 using XivMcp.Util;
 
 namespace XivMcp.Tools;
 
 /// <summary>
 /// Selling items for gil, as a player does with a merchant's shop open (the context menu's "Sell") or with a retainer's
-/// inventory open at a summoning bell ("Have Retainer Sell Items"), and the game's own confirmation where it asks. Whole
-/// stacks only (the game sells the stack the menu was opened on).
+/// inventory open at a summoning bell ("Have Retainer Sell Items", on items in the bags and on the retainer's own), and the game's
+/// own confirmation where it asks. Whole stacks only (the game sells the stack the menu was opened on).
 /// </summary>
 internal static class VendorTools
 {
@@ -56,28 +57,36 @@ internal static class VendorTools
         new(Items.Armoury, ["ArmouryBoard"]),
     ];
 
-    public static IEnumerable<McpTool> Create(Configuration config)
+    /// <summary>The open retainer's inventory, whose items' menus offer "Have Retainer Sell Items" too (seen in game 2026-12-07).</summary>
+    private static readonly Source RetainerSource = new(
+        [InventoryType.RetainerPage1, InventoryType.RetainerPage2, InventoryType.RetainerPage3, InventoryType.RetainerPage4,
+         InventoryType.RetainerPage5, InventoryType.RetainerPage6, InventoryType.RetainerPage7],
+        ["InventoryRetainerLarge", "InventoryRetainer"]);
+
+    public static IEnumerable<McpTool> Create(Configuration config, PluginCompat compat)
     {
         yield return new McpTool
         {
             Name = "sell_to_vendor",
-            Description = "Sells items from the bags or armoury chest for gil to an NPC merchant, or through a retainer at a bell.\n" +
-                          "As the item's context menu does: 'Sell' while a merchant's shop is open, or 'Have Retainer Sell Items' while a " +
-                          "retainer's inventory is open at a summoning bell (open_retainer), which saves walking to a merchant. Whole " +
-                          "stacks, smallest first: all of an item, at most 'quantity', or all but 'keep'. Vendors pay little (often 1 to 10 " +
-                          "gil each). Items a vendor doesn't buy, and items a gear set uses (every copy), are reported and left alone. The " +
-                          "game doesn't sell from the saddlebag: copies there are reported with how to move them to the bags (at a shop, " +
-                          "close it first: the saddlebag won't open then). Untradable items are sold only after the player approves them in " +
-                          "game (one question per call); declined ones stay. A stack moved or changed meanwhile is left alone and reported " +
-                          "under 'skipped'. Sold items can be bought back from a merchant's buyback tab until the shop closes, or the " +
-                          "retainer's \"Item buyback\" until it is dismissed. Before XIV MCP closes that shop or dismisses that retainer, " +
-                          "the player is asked in game when what was sold there is worth more than their market board limit (default " +
-                          "15,000 gil) or its value is unknown; if they decline, it stays open and the closing tool fails. Requires " +
-                          "'Market & purchases' in /xivmcp.",
+            Description = "Sells items for gil to an NPC merchant or through a retainer, from your bags or a retainer's inventory.\n" +
+                          "As the item's context menu does: 'Sell' while a merchant's shop is open, or 'Have Retainer Sell Items' through " +
+                          "a retainer at a summoning bell, which saves walking to a merchant. 'retainer' names the one to sell through (the " +
+                          "bell within reach is used; she stays open); without it, the open shop or retainer. 'from': \"inventory\" " +
+                          "(default: bags, then armoury chest) or \"retainer\" (that retainer's own inventory, nothing moved to the bags). " +
+                          "Whole stacks, smallest first: all of an item, at most 'quantity', or all but 'keep'. Vendors pay little (often 1 " +
+                          "to 10 gil each). Items a vendor doesn't buy, and items a gear set uses (every copy), are reported and left alone. " +
+                          "The game doesn't sell from the saddlebag: copies there are reported with how to move them to the bags. " +
+                          "Untradable items are sold only after the player approves them in game (one question per call). A stack moved " +
+                          "or changed meanwhile is left alone and reported under 'skipped'. Sold items can be bought back from a merchant's " +
+                          "buyback tab until the shop closes, or the retainer's \"Item buyback\" until it is dismissed; before XIV MCP " +
+                          "closes that shop or dismisses that retainer, the player is asked in game when they are worth more than their " +
+                          "market board limit (default 15,000 gil) or their value is unknown. Requires 'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
                   "properties": {
+                    "retainer": { "type": "string", "description": "Sell through this retainer (opened at the bell within reach); default: the open shop or retainer." },
+                    "from": { "type": "string", "enum": ["inventory", "retainer"], "description": "inventory (default): bags and armoury chest; retainer: the retainer's own inventory." },
                     "items": {
                       "type": "array", "minItems": 1, "maxItems": 50,
                       "items": {
@@ -106,24 +115,40 @@ internal static class VendorTools
                                   Quantity: a.Node("quantity") is null ? (int?)null : a.Int("quantity", 1, 1),
                                   Keep: a.Int("keep", 0, 0)))
                     .ToList();
+                var fromRetainer = args.String("from")?.ToLowerInvariant() switch
+                {
+                    null or "inventory" => false,
+                    "retainer" => true,
+                    _ => throw new ToolException("'from' must be inventory or retainer."),
+                };
+                var retainerName = args.String("retainer");
 
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    var resolved = await Game.RunLoggedIn(() =>
+                    // Through a retainer: hers named, or the one called already, with her inventory open (her menu or market list may be up).
+                    var (shop, called) = await Game.RunLoggedIn(() => (GameWindows.Ready("Shop"), RetainerUi.ActiveRetainerName)).ConfigureAwait(false);
+                    if (retainerName is not null || (!shop && called is not null))
+                        await RetainerUi.GoTo(RetainerTarget.Inventory(retainerName ?? called!), compat, args.Caller, ct).ConfigureAwait(false);
+                    var (resolved, sellingRetainer) = await Game.RunLoggedIn(() =>
                     {
-                        if (!CanSell()) throw new ToolException("No shop or retainer inventory is open. Talk to a merchant and open its shop first (navigate_to destination npc or object), or open a retainer at a summoning bell (open_retainer), then sell.");
-                        return wanted.Select(w => (Item: Items.Resolve(w.Query), w.Quantity, w.Keep)).ToList();
+                        if (!CanSell()) throw new ToolException("No shop or retainer is open. Name a 'retainer' next to a summoning bell, or talk to a merchant and open its shop first (navigate_to destination npc or object), then sell.");
+                        var through = GameWindows.Ready("Shop") ? null : RetainerUi.ActiveRetainerName;
+                        if (fromRetainer && through is null) throw new ToolException("from=retainer sells a retainer's own items: name the 'retainer' (next to a summoning bell).");
+                        return (wanted.Select(w => (Item: Items.Resolve(w.Query), w.Quantity, w.Keep)).ToList(), through);
                     }).ConfigureAwait(false);
+                    Source[] sources = fromRetainer ? [RetainerSource] : Sources;
                     var plans = new List<(Lumina.Excel.Sheets.Item Item, List<Stack> Stacks, IReadOnlyList<int> Pick, string? Refused, int InSaddlebag)>();
                     var gearsets = await Game.Run(Gearsets.ItemIds).ConfigureAwait(false);
                     // What to do with saddlebag copies depends on it: a merchant's shop keeps the saddlebag from opening.
                     var atShop = await Game.Run(() => Buyback.ShopOpen).ConfigureAwait(false);
                     foreach (var (item, quantity, keep) in resolved)
                     {
-                        var (stacks, inSaddlebag) = await Game.Run(() => (StacksOf(item.RowId), StacksIn(Saddlebag, item.RowId).Sum(s => s.Quantity)))
+                        var (stacks, inSaddlebag) = await Game.Run(() => (StacksIn(sources.SelectMany(s => s.Containers), item.RowId),
+                                                                           fromRetainer ? 0 : StacksIn(Saddlebag, item.RowId).Sum(s => s.Quantity)))
                                                               .ConfigureAwait(false);
-                        var refused = VendorSale.Refusal(item.PriceLow > 0, stacks.Sum(s => s.Quantity), inSaddlebag, gearsets.Contains(item.RowId), atShop);
+                        var refused = VendorSale.Refusal(item.PriceLow > 0, stacks.Sum(s => s.Quantity), inSaddlebag, gearsets.Contains(item.RowId), atShop,
+                                                         fromRetainer ? sellingRetainer : null);
                         try { plans.Add((item, stacks, refused is null ? VendorSale.Pick(stacks.Select(s => s.Quantity).ToList(), quantity, keep) : [], refused, inSaddlebag)); }
                         catch (ArgumentOutOfRangeException e) { throw new ToolException($"{item.Name.ExtractText()}: {e.Message}"); }
                     }
@@ -185,7 +210,7 @@ internal static class VendorTools
                         if (stopped is not null) break;
                     }
                     var gilAfter = await Game.Run(Gil).ConfigureAwait(false);
-                    return new { sold = results, gilGained = gilAfter - gilBefore, gil = gilAfter };
+                    return new { sold = results, gilGained = gilAfter - gilBefore, gil = gilAfter, retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
                 }
                 finally { InventoryActionTools.Gate.Release(); }
             },
@@ -307,7 +332,7 @@ internal static class VendorTools
     private static unsafe void OpenContextMenu(Stack stack, bool withOwner = true)
     {
         AtkUnitBase* owner = null;
-        var owners = Sources.First(s => s.Containers.Contains(stack.Container)).Windows;
+        var owners = Sources.Append(RetainerSource).First(s => s.Containers.Contains(stack.Container)).Windows;
         foreach (var name in withOwner ? owners : [])
         {
             var a = GameWindows.Addon(name);
@@ -340,8 +365,6 @@ internal static class VendorTools
     private static bool CanSell() => GameWindows.Ready("Shop") || RetainerUi.InventoryOpen;
 
     private static unsafe long Gil() => InventoryManager.Instance()->GetGil();
-
-    private static List<Stack> StacksOf(uint itemId) => StacksIn(Sources.SelectMany(s => s.Containers), itemId);
 
     private static unsafe List<Stack> StacksIn(IEnumerable<InventoryType> containers, uint itemId)
     {

@@ -30,8 +30,9 @@ Anywhere: `get_market_listings` (from the cache; compare=true flags undercut one
 MCP ran).
 
 ## Selling to a vendor
-`sell_to_vendor` needs a merchant's shop or a retainer open (`open_retainer`). Vendors pay little: compare the vendor price
-(`get_item_uses`) with `get_market_prices`. Gear-set pieces are skipped, untradables need the player's OK in game, saddlebag
+`sell_to_vendor` sells at a merchant's open shop, or through the 'retainer' named next to a bell; from=retainer sells that
+retainer's own items, nothing moved to the bags. Vendors pay little: compare the vendor price (`get_item_uses`) with
+`get_market_prices`. Gear-set pieces are skipped, untradables need the player's OK in game, saddlebag
 copies must be moved to the bags. Closing that shop or retainer may ask the player about buyback; if declined,
 `close_retainer` or `close_window` fails.
 
