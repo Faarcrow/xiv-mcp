@@ -291,6 +291,8 @@ internal static class RetainerUi
             ChestShown = chest,
             BellInReach = chest && BellWithinReach(),
             BareFor = bare ? now - walk.BareSince : TimeSpan.Zero,
+            VisitingWorld = Visiting(),
+            HomeWorld = Excel.Name(Svc.PlayerState.HomeWorld),
             ListOpen = listOpen,
             TalkShown = talk,
             MenuShown = Ready("SelectString"),
@@ -306,6 +308,14 @@ internal static class RetainerUi
             SinceAction = walk.LastAction == DateTime.MinValue ? TimeSpan.MaxValue : now - walk.LastAction,
             SincePick = walk.LastPick == DateTime.MinValue ? TimeSpan.MaxValue : now - walk.LastPick,
         };
+    }
+
+    /// <summary>The world the character visits, or null on its home world (or when not known). Framework thread.</summary>
+    internal static string? Visiting()
+    {
+        var ps = Svc.PlayerState;
+        if (!ps.IsLoaded || ps.CurrentWorld.RowId == 0 || ps.CurrentWorld.RowId == ps.HomeWorld.RowId) return null;
+        return Excel.Name(ps.CurrentWorld) ?? $"world {ps.CurrentWorld.RowId}";
     }
 
     /// <summary>The nearest summoning bell is close enough to use (as <see cref="UseBell"/> requires). Framework thread.</summary>

@@ -400,6 +400,8 @@ internal static partial class NavigationTools
 
             case "summoning_bell":
             {
+                if (await Game.Run(RetainerUi.Visiting).ConfigureAwait(false) is { } visiting)
+                    throw new ToolException(XivMcp.Ui.RetainerNavigation.AwayFromHome(visiting, await Game.Run(() => Excel.Name(Svc.PlayerState.HomeWorld)).ConfigureAwait(false)));
                 if (await WalkTo("Summoning Bell", InteractionTools.IsSummoningBell, steps, ct) is { } here) return here;
                 // This zone's nearest bell without teleporting, else the nearest anywhere by travel cost (bell_in_zone: MappingTheRealm's
                 // nearest bell has no "this zone only" choice and, without teleports, rides across zone borders; the zone's layout knows

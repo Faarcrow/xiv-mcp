@@ -56,6 +56,11 @@ public sealed record RetainerScreen
     /// <summary>A summoning bell stands within reach (read only while the chest is open: closing it is only worth it then).</summary>
     public bool BellInReach { get; init; }
 
+    /// <summary>The world the character is visiting (World Visit), null on the home world <see cref="HomeWorld"/>.</summary>
+    public string? VisitingWorld { get; init; }
+
+    public string? HomeWorld { get; init; }
+
     /// <summary>How long <see cref="AtBell"/> has shown no window at all (no list, retainer, dialogue or chest).</summary>
     public TimeSpan BareFor { get; init; }
 
@@ -172,6 +177,8 @@ public static class RetainerNavigation
     {
         if (target.NeedsRetainer && string.IsNullOrEmpty(target.Retainer)) throw new ArgumentException("This place needs a retainer.", nameof(target));
         if (Reached(s, target)) return new(RetainerAction.Done);
+        // On another world the bell only answers "This feature is only available to characters on their Home World." in the chat.
+        if (target.Place != RetainerPlace.Away && s.VisitingWorld is { } visiting) return new(RetainerAction.Stop, Reason: AwayFromHome(visiting, s.HomeWorld));
         if (s.SinceAction < Pace) return new(RetainerAction.Wait);
         // The chest and the bell can't be used at once. Closing the chest loses nothing, but is only worth it when a bell is there.
         if (s.ChestShown)
@@ -222,6 +229,11 @@ public static class RetainerNavigation
                : new(RetainerAction.Wait),
         };
     }
+
+    /// <summary>Why a summoning bell can't be used while visiting another world (seen in game 2026-12-07).</summary>
+    public static string AwayFromHome(string visiting, string? home) =>
+        $"Summoning bells only work on your home world{(home is null ? "" : $" ({home})")}, and you are visiting {visiting}. " +
+        "Go home first (visit_world), then use the bell.";
 
     /// <summary>Whether the screen is at the target, nothing in front of it.</summary>
     public static bool Reached(RetainerScreen s, RetainerTarget target)

@@ -188,4 +188,15 @@ public class RetainerNavigationTests
         Assert.Equal(RetainerAction.Wait, Next(justOpened, RetainerTarget.SellList("Bram", SellListKind.Retainer)));
         Assert.Equal(RetainerAction.CloseSellList, Next(justOpened with { SinceAction = TimeSpan.FromSeconds(3) }, RetainerTarget.SellList("Bram", SellListKind.Retainer)));
     }
+
+    [Fact]
+    public void OnAnotherWorldTheBellIsNotUsed()
+    {
+        var visiting = new RetainerScreen { VisitingWorld = "Twintania", HomeWorld = "Odin" };
+        var step = RetainerNavigation.Next(visiting, RetainerTarget.Menu("Ada"));
+        Assert.Equal(RetainerAction.Stop, step.Action);
+        Assert.Contains("home world (Odin)", step.Reason);
+        Assert.Contains("visiting Twintania", step.Reason);
+        Assert.Equal(RetainerAction.Done, Next(visiting, RetainerTarget.Away));
+    }
 }

@@ -10,8 +10,8 @@ retainer once; or the player opens one while `wait_for_cache_refresh` waits (cac
 every cache.
 
 ## At the summoning bell
-Next to a bell (`navigate_to` summoning_bell), retainer tools use it themselves, get past whatever window is open, and leave
-the retainer open for the next call ('retainerOpen' in results). Then:
+Next to a bell (`navigate_to` summoning_bell; home world only), retainer tools use it themselves, get past whatever window
+is open, and leave the retainer open for the next call ('retainerOpen' in results). Then:
 - `transfer_retainer_items`: whole stacks between retainers, or retainer and bags (needs free bag slots).
 - Part stacks or crystals: `open_retainer`, then `move_items` (RetainerPage1-7, RetainerCrystals).
 - `move_gil` moves gil.

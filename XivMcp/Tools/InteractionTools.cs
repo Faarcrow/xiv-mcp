@@ -192,6 +192,8 @@ internal static class InteractionTools
                     InventoryActionTools.EnsureNotBusy();
                     var obj = name?.Equals("summoning_bell", StringComparison.OrdinalIgnoreCase) == true ? NearestBell() : FindObject(name, id);
                     var isBell = IsSummoningBell(obj);
+                    if (isBell && RetainerUi.Visiting() is { } visiting)
+                        throw new ToolException(Ui.RetainerNavigation.AwayFromHome(visiting, Excel.Name(Svc.PlayerState.HomeWorld)));
                     if (isBell && Svc.Condition[ConditionFlag.OccupiedSummoningBell])
                     {
                         compat.AcquireBell();
