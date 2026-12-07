@@ -104,11 +104,8 @@ internal static class RetainerUi
     /// <summary>The retainer being talked to, for tool results ('retainerOpen'): retainer tools leave it open for the next one.</summary>
     public static Task<string?> OpenRetainer() => Svc.Framework.RunOnFrameworkThread(() => ActiveRetainerName);
 
-    /// <summary>
-    /// The exact name of a retainer (a unique start of the name is enough). The retainer data must be known: call
-    /// <see cref="EnsureBell"/> first. Framework thread.
-    /// </summary>
-    public static string ResolveName(string name) => ResolveSortedIndex(name).Name;
+    /// <summary>The exact name of a retainer (a unique start of the name is enough), once the retainer data is known. Framework thread.</summary>
+    private static string ResolveName(string name) => ResolveSortedIndex(name).Name;
 
     /// <summary>
     /// Makes sure the player is at a summoning bell: the retainer list or a retainer is open, else the bell within reach is used.
@@ -132,8 +129,9 @@ internal static class RetainerUi
     /// </summary>
     public static async Task<bool> GoTo(RetainerTarget target, PluginCompat? compat, Permissions.Caller? caller, CancellationToken ct)
     {
-        // Leaving needs no hold on the bell (and must work while AutoRetainer is busy elsewhere).
-        if (target.Place != RetainerPlace.Away)
+        // Only calling a retainer holds AutoRetainer back here; leaving or going back to the list needs no hold (and must work while
+        // AutoRetainer runs), and using the bell holds it in UseBell.
+        if (target.NeedsRetainer)
             await Svc.Framework.RunOnFrameworkThread(() =>
             {
                 (compat ?? throw new ToolException("No plugin compatibility helper to hold the bell.")).AcquireBell();
@@ -174,6 +172,8 @@ internal static class RetainerUi
                 case RetainerAction.Stop:
                     throw new ToolException(step.Reason ?? $"Can't get to {Describe(target)} from here.");
                 case RetainerAction.CloseChest:
+                    // Twice at most, as with the bell: a chest that keeps opening again is left to the player.
+                    if (++walk.ChestCloses > 2) throw new ToolException("The company chest keeps opening again; stopped.");
                     await CloseChest(ct).ConfigureAwait(false);
                     walk.Acted();
                     deadline = DateTime.UtcNow.AddSeconds(30);
@@ -226,10 +226,13 @@ internal static class RetainerUi
             throw new ToolException("The company chest did not close; close it in game, then use the summoning bell.");
     }
 
-    /// <summary>Gets back to the retainer list (the bell stays open): <see cref="GoTo"/> with <see cref="RetainerTarget.List"/>, if at the bell at all.</summary>
+    /// <summary>
+    /// Dismisses the retainer being talked to, back to the retainer list (the bell stays open). Does nothing without one: the game's
+    /// "at the bell" state alone may be the company chest, which this leaves alone.
+    /// </summary>
     public static async Task Close(PluginCompat compat, Permissions.Caller? caller, CancellationToken ct)
     {
-        if (await Svc.Framework.RunOnFrameworkThread(() => RetainerListOpen || ActiveRetainerName is not null || AtBell).ConfigureAwait(false))
+        if (await Svc.Framework.RunOnFrameworkThread(() => ActiveRetainerName is not null).ConfigureAwait(false))
             await GoTo(RetainerTarget.List, compat, caller, ct).ConfigureAwait(false);
     }
 
@@ -259,6 +262,7 @@ internal static class RetainerUi
         public bool DiscardBuyback;
         public bool QuitWithBuyback;
         public int BellUses;
+        public int ChestCloses;
         /// <summary>Since when the game has said "at a bell" with no window (none: MinValue).</summary>
         public DateTime BareSince = DateTime.MinValue;
         public void Acted() => LastAction = DateTime.UtcNow;
@@ -286,7 +290,7 @@ internal static class RetainerUi
             AtBell = atBell,
             ChestShown = chest,
             BellInReach = chest && BellWithinReach(),
-            BusyFor = bare ? now - walk.BareSince : TimeSpan.Zero,
+            BareFor = bare ? now - walk.BareSince : TimeSpan.Zero,
             ListOpen = listOpen,
             TalkShown = talk,
             MenuShown = Ready("SelectString"),

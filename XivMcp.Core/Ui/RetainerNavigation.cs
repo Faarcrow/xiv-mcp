@@ -57,13 +57,16 @@ public sealed record RetainerScreen
     public bool BellInReach { get; init; }
 
     /// <summary>How long <see cref="AtBell"/> has shown no window at all (no list, retainer, dialogue or chest).</summary>
-    public TimeSpan BusyFor { get; init; }
+    public TimeSpan BareFor { get; init; }
 
     /// <summary>The retainer list is shown and its retainers are known.</summary>
     public bool ListOpen { get; init; }
 
-    /// <summary>A dialogue box (a retainer's greeting or goodbye).</summary>
+    /// <summary>A dialogue box. Only one at the bell (a retainer's greeting or goodbye) is the navigator's: see <see cref="BellTalk"/>.</summary>
     public bool TalkShown { get; init; }
+
+    /// <summary>A dialogue box at the bell: anywhere else it belongs to someone else (a story NPC) and is never clicked through.</summary>
+    public bool BellTalk => TalkShown && (AtBell || Active is not null);
 
     /// <summary>A retainer's menu (SelectString).</summary>
     public bool MenuShown { get; init; }
@@ -159,6 +162,12 @@ public static class RetainerNavigation
     /// </summary>
     public static readonly TimeSpan NoWindowWait = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// How long a market list just opened may wait for the inventory window the game opens beside it, which tells which list it is,
+    /// before it counts as the wrong one.
+    /// </summary>
+    public static readonly TimeSpan SideWindowWait = TimeSpan.FromSeconds(2);
+
     public static RetainerStep Next(RetainerScreen s, RetainerTarget target)
     {
         if (target.NeedsRetainer && string.IsNullOrEmpty(target.Retainer)) throw new ArgumentException("This place needs a retainer.", nameof(target));
@@ -176,7 +185,7 @@ public static class RetainerNavigation
         if (s.Active is not null && !mine) return BackOut(s);
         if (s.Active is null)
         {
-            if (s.TalkShown) return new(RetainerAction.AdvanceTalk);
+            if (s.BellTalk) return new(RetainerAction.AdvanceTalk);
             if (s.ListOpen)
                 return target.Place switch
                 {
@@ -184,17 +193,20 @@ public static class RetainerNavigation
                     _ => s.SincePick >= PickAgainAfter ? new(RetainerAction.PickRetainer) : new(RetainerAction.Wait),
                 };
             // "At a bell" with no window: the list or the chest on its way, or the bell session ending (after a disconnect it stayed so).
+            // Leaving then gives up too, so recovery can press Escape.
             if (s.AtBell)
             {
-                if (target.Place == RetainerPlace.Away) return new(RetainerAction.Wait);
-                return s.BusyFor < NoWindowWait ? new(RetainerAction.Wait)
+                if (target.Place == RetainerPlace.Away)
+                    return s.BareFor < NoWindowWait ? new(RetainerAction.Wait)
+                        : new(RetainerAction.Stop, Reason: $"The game still has the character at the summoning bell, with no window open, after {NoWindowWait.TotalSeconds:0} seconds.");
+                return s.BareFor < NoWindowWait ? new(RetainerAction.Wait)
                     : new(RetainerAction.Stop, Reason: "The game has the character at a summoning bell, but no bell window has shown for " +
                                                        $"{NoWindowWait.TotalSeconds:0} seconds. Close what is open in game (or use the bell again), then retry.");
             }
             return new(RetainerAction.UseBell);
         }
 
-        if (s.TalkShown) return new(RetainerAction.AdvanceTalk);
+        if (s.BellTalk) return new(RetainerAction.AdvanceTalk);
         return target.Place switch
         {
             RetainerPlace.Menu => s.SellListShown ? new(RetainerAction.CloseSellList)
@@ -204,7 +216,7 @@ public static class RetainerNavigation
                                      : s.InventoryShown ? new(RetainerAction.Wait)
                                      : s.MenuShown ? new(RetainerAction.OpenInventory)
                                      : new(RetainerAction.Wait),
-            _ => s.SellListShown ? new(RetainerAction.CloseSellList)
+            _ => s.SellListShown ? s.SinceAction < SideWindowWait ? new(RetainerAction.Wait) : new(RetainerAction.CloseSellList)
                : s.InventoryShown ? new(RetainerAction.CloseInventory)
                : s.MenuShown ? new(RetainerAction.OpenSellList, Kind: target.Kind)
                : new(RetainerAction.Wait),
@@ -215,7 +227,7 @@ public static class RetainerNavigation
     public static bool Reached(RetainerScreen s, RetainerTarget target)
     {
         if (target.Place == RetainerPlace.Away && s.ChestShown && !s.ListOpen && s.Active is null) return true;
-        if (s.YesNoShown || s.Covering is not null || s.TalkShown) return false;
+        if (s.YesNoShown || s.Covering is not null || s.BellTalk) return false;
         switch (target.Place)
         {
             case RetainerPlace.Away:
@@ -235,7 +247,7 @@ public static class RetainerNavigation
 
     /// <summary>One step away from the retainer being talked to, toward the list.</summary>
     private static RetainerStep BackOut(RetainerScreen s) =>
-        s.TalkShown ? new(RetainerAction.AdvanceTalk)
+        s.BellTalk ? new(RetainerAction.AdvanceTalk)
         : s.SellListShown ? new(RetainerAction.CloseSellList)
         : s.InventoryShown ? new(RetainerAction.CloseInventory)
         : s.MenuShown ? new(RetainerAction.Quit)

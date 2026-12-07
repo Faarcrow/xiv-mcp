@@ -13,8 +13,9 @@ public class RetainerNavigationTests
     private static RetainerScreen Inventory(string retainer, bool loaded = true) =>
         new() { AtBell = true, Active = retainer, InventoryShown = true, InventoryLoaded = loaded };
 
-    private static RetainerScreen SellList(string retainer, SellListKind? kind) =>
-        new() { AtBell = true, Active = retainer, SellListShown = true, SellList = kind };
+    // As the game shows them: her inventory beside the list of her items, the player's (not a retainer window) beside the other.
+    private static RetainerScreen SellList(string retainer, SellListKind kind) =>
+        new() { AtBell = true, Active = retainer, SellListShown = true, SellList = kind, InventoryShown = kind == SellListKind.Retainer, InventoryLoaded = true };
 
     private static RetainerAction Next(RetainerScreen s, RetainerTarget t) => RetainerNavigation.Next(s, t).Action;
 
@@ -84,10 +85,9 @@ public class RetainerNavigationTests
         Assert.Equal(RetainerAction.Done, Next(SellList("Bram", SellListKind.Bags), RetainerTarget.SellList("Bram", SellListKind.Bags)));
 
     [Fact]
-    public void AnotherOrUnknownSellListIsClosedFirst()
+    public void AnotherSellListIsClosedFirst()
     {
         Assert.Equal(RetainerAction.CloseSellList, Next(SellList("Bram", SellListKind.Retainer), RetainerTarget.SellList("Bram", SellListKind.Bags)));
-        Assert.Equal(RetainerAction.CloseSellList, Next(SellList("Bram", null), RetainerTarget.SellList("Bram", SellListKind.Bags)));
         Assert.Equal(RetainerAction.CloseSellList, Next(SellList("Bram", SellListKind.Bags), RetainerTarget.Menu("Bram")));
         Assert.Equal(RetainerAction.CloseSellList, Next(SellList("Bram", SellListKind.Bags), RetainerTarget.Inventory("Bram")));
     }
@@ -164,10 +164,28 @@ public class RetainerNavigationTests
     [Fact]
     public void ABellWithoutAWindowIsGivenAMomentThenGivenUp()
     {
-        var bare = new RetainerScreen { AtBell = true, BusyFor = TimeSpan.FromSeconds(2) };
+        var bare = new RetainerScreen { AtBell = true, BareFor = TimeSpan.FromSeconds(2) };
         Assert.Equal(RetainerAction.Wait, Next(bare, RetainerTarget.Menu("Ada")));
-        Assert.Equal(RetainerAction.Stop, Next(bare with { BusyFor = TimeSpan.FromSeconds(6) }, RetainerTarget.Menu("Ada")));
-        // Leaving waits for the game to let go, as before.
-        Assert.Equal(RetainerAction.Wait, Next(bare with { BusyFor = TimeSpan.FromSeconds(6) }, RetainerTarget.Away));
+        Assert.Equal(RetainerAction.Stop, Next(bare with { BareFor = TimeSpan.FromSeconds(6) }, RetainerTarget.Menu("Ada")));
+        // Leaving waits as long for the game to let go, then leaves the rest to recovery.
+        Assert.Equal(RetainerAction.Wait, Next(bare, RetainerTarget.Away));
+        Assert.Equal(RetainerAction.Stop, Next(bare with { BareFor = TimeSpan.FromSeconds(6) }, RetainerTarget.Away));
+    }
+
+    [Fact]
+    public void ADialogueAwayFromTheBellIsNeverClickedThrough()
+    {
+        var story = new RetainerScreen { TalkShown = true };
+        Assert.Equal(RetainerAction.UseBell, Next(story, RetainerTarget.List));
+        Assert.Equal(RetainerAction.Done, Next(story, RetainerTarget.Away));
+    }
+
+    [Fact]
+    public void AMarketListJustOpenedWaitsForTheWindowBesideIt()
+    {
+        // "Sell items in your retainer's inventory" picked; her inventory not shown yet, so it reads as the bags' list.
+        var justOpened = SellList("Bram", SellListKind.Bags) with { SinceAction = TimeSpan.FromSeconds(1) };
+        Assert.Equal(RetainerAction.Wait, Next(justOpened, RetainerTarget.SellList("Bram", SellListKind.Retainer)));
+        Assert.Equal(RetainerAction.CloseSellList, Next(justOpened with { SinceAction = TimeSpan.FromSeconds(3) }, RetainerTarget.SellList("Bram", SellListKind.Retainer)));
     }
 }

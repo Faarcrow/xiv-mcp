@@ -199,17 +199,20 @@ internal sealed class PluginCompat : IDisposable
         if (holdingBell || suppressedAutoRetainer) ReleaseBell("handed to AutoRetainer");
     }
 
-    /// <summary>Releases the bell once the player has left it for a few seconds (the bell session is over).</summary>
+    /// <summary>
+    /// Once the player has left the bell for a few seconds (the bell session is over): releases it, and forgets what XIV MCP left open
+    /// there (also after the bell was handed to AutoRetainer), so a later bell session isn't taken for that one.
+    /// </summary>
     private void OnUpdate(IFramework framework)
     {
-        if (!holdingBell) return;
+        if (!holdingBell && RetainerUi.LeftOpenStamp == 0) return;
         var atBell = Svc.Condition[ConditionFlag.OccupiedSummoningBell] || RetainerUi.RetainerListOpen || RetainerUi.InventoryOpen;
         if (atBell) { bellLeftSince = DateTime.MaxValue; return; }
         if (bellLeftSince == DateTime.MaxValue) bellLeftSince = DateTime.UtcNow;
         // A grace period: an interaction that is retried, or a retainer being switched, leaves the bell for a moment.
         else if (DateTime.UtcNow - bellLeftSince > TimeSpan.FromSeconds(10))
         {
-            ReleaseBell("bell closed");
+            if (holdingBell) ReleaseBell("bell closed");
             RetainerUi.ForgetLeftOpen();
         }
     }

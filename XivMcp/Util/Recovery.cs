@@ -85,6 +85,8 @@ internal static class Recovery
             }
             catch (Mcp.ToolException e) when (RetainerUi.DismissalDeclined(e)) { return new Result(false, actions, e.Message); }
             catch (Mcp.ToolException) { }
+            // The navigator's time is not recovery's: the general recovery below gets its full time.
+            deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(20));
         }
         while (true)
         {
