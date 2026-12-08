@@ -223,6 +223,37 @@ internal static class DalamudInternals
                 .Where(n => n.Length > 0).ToList())))
         .ToList();
 
+    /// <summary>
+    /// The collections and installed plugins as Dalamud weighs them when it applies collections (ProfileManager.ApplyAllWantStatesAsync):
+    /// each collection on or off and whether it applies to this character, each install by its working id with the collections that
+    /// want it. For <see cref="XivMcp.Integrations.CollectionChange"/>.
+    /// </summary>
+    public static (List<XivMcp.Integrations.CollectionState> Collections, List<XivMcp.Integrations.CollectionPlugin> Plugins) CollectionWants()
+    {
+        var manager = ProfileManager;
+        var character = manager.GetType().GetMethod("FindApplicableContentIdFromGameState", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                            ?.Invoke(null, null) as ulong? ?? 0;
+        var profiles = ((IEnumerable)Prop(manager, "Profiles")!).Cast<object>().ToList();
+        var collections = new List<XivMcp.Integrations.CollectionState>();
+        var wants = new List<(string Name, HashSet<Guid> Ids)>();
+        foreach (var p in profiles)
+        {
+            var name = Prop(p, "Name") as string ?? "";
+            var forCharacter = p.GetType().GetMethod("CheckWantsActiveFromGameState", Any)?.Invoke(p, [character]) is not false;
+            collections.Add(new(name, Prop(p, "IsEnabled") is true, forCharacter));
+            var wantsPlugin = p.GetType().GetMethod("WantsPlugin", Any)!;
+            wants.Add((name, ((IEnumerable)Prop(p, "Plugins")!).Cast<object>().Select(e => (Guid)Prop(e, "WorkingPluginId")!)
+                                .Where(id => wantsPlugin.Invoke(p, [id]) is true).ToHashSet()));
+        }
+        var plugins = InstalledPlugins().Select(plugin =>
+        {
+            var id = (Guid)Prop(plugin, "EffectiveWorkingPluginId")!;
+            return new XivMcp.Integrations.CollectionPlugin(id.ToString(), Name(plugin), InternalName(plugin), IsLoaded(plugin),
+                Prop(plugin, "ApplicableForAutomaticLoads") is not false, wants.Where(w => w.Ids.Contains(id)).Select(w => w.Name).ToList());
+        }).ToList();
+        return (collections, plugins);
+    }
+
     /// <summary>Turns a collection on or off and applies it, like its switch in the plugin installer: its plugins load or unload.</summary>
     public static async Task SetCollectionEnabled(object profile, bool enabled)
     {

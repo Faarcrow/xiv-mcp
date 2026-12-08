@@ -298,18 +298,34 @@ internal static class PluginTools
                 XivMcp.Integrations.PluginCollection target;
                 try { target = XivMcp.Integrations.PluginCollection.Find(all.Select(c => c.Info).ToList(), name); }
                 catch (ArgumentException ex) { throw new ToolException(ex.Message); }
-                if (XivMcp.Integrations.PluginCollection.Refusal(target, enabled, all.Select(c => c.Info).ToList(), Svc.PluginInterface.InternalName) is { } refusal)
-                    throw new ToolException(refusal);
                 if (target.Enabled == enabled) return new { collection = target.Name, enabled, changed = false };
+                // Exactly what would load and unload, worked out as Dalamud will apply it.
+                var (states, installed) = DalamudInternals.CollectionWants();
+                var change = XivMcp.Integrations.CollectionChange.Of(states, installed, target.Name, enabled);
+                if (XivMcp.Integrations.PluginCollection.Refusal(target, enabled, change, Svc.PluginInterface.InternalName) is { } refusal)
+                    throw new ToolException(refusal);
 
                 // A collection turns many plugins on or off at once, automation among them: the player decides each time, unless allowed for good.
                 if (!config.TogglePluginsWithoutAsking)
+                {
+                    static List<Permissions.PromptCell> Cells(IEnumerable<XivMcp.Integrations.CollectionPlugin> plugins) =>
+                        plugins.Select(p => Permissions.PromptCell.OfPlugin(p.Name, p.InternalName)).ToList();
+                    var keptBy = change.KeptBy.Count == 1 ? change.KeptBy[0] : string.Join(", ", change.KeptBy.SkipLast(1)) + " and " + change.KeptBy.LastOrDefault();
+                    var sections = new List<Permissions.PromptSection>();
+                    if (change.Loads.Count > 0) sections.Add(new Permissions.PromptList(Cells(change.Loads), "Loads"));
+                    if (change.Unloads.Count > 0) sections.Add(new Permissions.PromptList(Cells(change.Unloads), "Unloads"));
+                    if (change.WontLoad.Count > 0) sections.Add(new Permissions.PromptList(Cells(change.WontLoad), "Dalamud won't load these by itself"));
                     (await Consent.Ask(new Permissions.ApprovalPrompt
                     {
                         Title = $"Turn {(enabled ? "on" : "off")} the plugin collection {target.Name}?",
-                        Sections = [new Permissions.PromptList(target.Plugins.Select(Shown).ToList(), enabled ? "Loads" : "Unloads, unless another collection keeps them")],
+                        Context = !change.ForThisCharacter ? "It's limited to other characters: nothing changes on this one."
+                                : change.Kept > 0 ? $"{keptBy} {(change.KeptBy.Count == 1 ? "keeps" : "keep")} {change.Kept} of its plugins loaded."
+                                : change.Nothing && change.WontLoad.Count == 0 ? (enabled ? "Its plugins are loaded already." : "None of its plugins are loaded.")
+                                : null,
+                        Sections = sections,
                         Source = args.Caller?.Name,
                     }, default).ConfigureAwait(false)).OrThrow();
+                }
 
                 await Gate.WaitAsync().ConfigureAwait(false);
                 try
@@ -583,11 +599,6 @@ internal static class PluginTools
     /// <summary>A plugin as the approval windows name it: its shown name, with its icon.</summary>
     private static Permissions.PromptCell Shown(object plugin) =>
         Permissions.PromptCell.OfPlugin(DalamudInternals.Name(plugin), DalamudInternals.InternalName(plugin));
-
-    /// <summary>An installed plugin by internal name, as <see cref="Shown(object)"/>; just the name when it isn't installed.</summary>
-    private static Permissions.PromptCell Shown(string internalName) =>
-        DalamudInternals.InstalledPlugins().FirstOrDefault(p => DalamudInternals.InternalName(p).Equals(internalName, StringComparison.OrdinalIgnoreCase)) is { } plugin
-            ? Shown(plugin) : internalName;
 
     /// <summary>A setting changed by <see cref="ApplyChanges"/> (the property names are the tool's result).</summary>
     private sealed record SettingChange(string path, JsonNode? before, JsonNode? after, bool added);

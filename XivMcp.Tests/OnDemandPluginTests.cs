@@ -103,27 +103,90 @@ public class PluginCollectionTests
         Assert.Throws<ArgumentException>(() => PluginCollection.Find([Default, Automate], "Raids"));
     }
 
+    // Default (always on) wants SimpleTweaks and XIV MCP; Automate (off) wants AutoRetainer, Questionable and vnavmesh, which
+    // Gathering (on) shares; Raids is on but limited to another character.
+    private static readonly CollectionState[] States =
+        [new("Default", true, true), new("Automate", false, true), new("Gathering", true, true), new("Raids", true, false)];
+
+    private static CollectionPlugin Plugin(string name, bool loaded, params string[] wantedBy) => new(name, name, name, loaded, Loadable: true, wantedBy);
+
+    private static readonly CollectionPlugin[] Installed =
+    [
+        Plugin("XivMcp", true, "Default"), Plugin("SimpleTweaks", true, "Default"),
+        Plugin("AutoRetainer", false, "Automate"), Plugin("Questionable", false, "Automate"), Plugin("vnavmesh", true, "Automate", "Gathering"),
+        Plugin("BossMod", false, "Raids"),
+    ];
+
+    private static string[] Names(IEnumerable<CollectionPlugin> plugins) => plugins.Select(p => p.Name).ToArray();
+
     [Fact]
-    public void Turning_a_collection_on_or_off_is_fine()
+    public void Turning_a_collection_on_loads_only_what_is_not_loaded_yet()
     {
-        Assert.Null(PluginCollection.Refusal(Automate, enable: true, [Default, Automate], self: "XivMcp"));
-        Assert.Null(PluginCollection.Refusal(Automate with { Enabled = true }, enable: false, [Default, Automate with { Enabled = true }], self: "XivMcp"));
+        var change = CollectionChange.Of(States, Installed, "Automate", enable: true);
+        Assert.Equal(["AutoRetainer", "Questionable"], Names(change.Loads));
+        Assert.Empty(change.Unloads);
+        Assert.Null(PluginCollection.Refusal(Automate, true, change, self: "XivMcp"));
+    }
+
+    [Fact]
+    public void Turning_a_collection_off_unloads_only_what_no_other_collection_keeps()
+    {
+        var on = States.Select(c => c.Name == "Automate" ? c with { Enabled = true } : c).ToArray();
+        var loaded = Installed.Select(p => p.WantedBy.Contains("Automate") ? p with { Loaded = true } : p).ToArray();
+        var change = CollectionChange.Of(on, loaded, "Automate", enable: false);
+        Assert.Equal(["AutoRetainer", "Questionable"], Names(change.Unloads));
+        Assert.Equal(1, change.Kept);
+        Assert.Equal(["Gathering"], change.KeptBy);
+    }
+
+    [Fact]
+    public void A_collection_for_other_characters_changes_nothing_here()
+    {
+        var change = CollectionChange.Of(States.Select(c => c.Name == "Automate" ? c with { ForThisCharacter = false } : c).ToArray(), Installed, "Automate", true);
+        Assert.True(change.Nothing);
+        Assert.False(change.ForThisCharacter);
+    }
+
+    [Fact]
+    public void What_Dalamud_will_not_load_by_itself_is_said_apart()
+    {
+        var installed = Installed.Select(p => p.Name == "Questionable" ? p with { Loadable = false } : p).ToArray();
+        var change = CollectionChange.Of(States, installed, "Automate", true);
+        Assert.Equal(["AutoRetainer"], Names(change.Loads));
+        Assert.Equal(["Questionable"], Names(change.WontLoad));
+    }
+
+    [Fact]
+    public void A_loaded_plugin_nothing_wants_unloads_whatever_collection_is_switched()
+    {
+        // Applying collections settles every plugin, not just the switched collection's.
+        var change = CollectionChange.Of(States, [.. Installed, Plugin("Stray", true)], "Automate", true);
+        Assert.Equal(["Stray"], Names(change.Unloads));
+    }
+
+    [Fact]
+    public void Installs_with_one_internal_name_are_told_apart()
+    {
+        // A dev build of XIV MCP (loaded, wanted by Default) next to the released one (in no collection, not loaded).
+        CollectionPlugin[] installed = [new("dev", "XIV MCP", "XivMcp", true, true, ["Default"]), new("release", "XIV MCP", "XivMcp", false, true, [])];
+        Assert.True(CollectionChange.Of(States, installed, "Automate", true).Nothing);
     }
 
     [Fact]
     public void The_default_collection_is_always_on()
     {
-        Assert.NotNull(PluginCollection.Refusal(Default, enable: false, [Default, Automate], self: "XivMcp"));
+        Assert.NotNull(PluginCollection.Refusal(Default, false, CollectionChange.Of(States, Installed, "Default", false), self: "XivMcp"));
     }
 
     [Fact]
-    public void A_collection_that_alone_keeps_XIV_MCP_loaded_stays_on()
+    public void A_change_that_unloads_XIV_MCP_is_refused()
     {
         var mine = new PluginCollection("Mine", Enabled: true, IsDefault: false, ["XivMcp"]);
-        var others = new[] { Default with { Plugins = ["SimpleTweaks"] }, mine };
-        Assert.NotNull(PluginCollection.Refusal(mine, enable: false, others, self: "XivMcp"));
+        CollectionState[] states = [new("Default", true, true), new("Mine", true, true)];
+        var change = CollectionChange.Of(states, [Plugin("XivMcp", true, "Mine")], "Mine", false);
+        Assert.Contains("unload XIV MCP itself", PluginCollection.Refusal(mine, false, change, self: "XivMcp"));
         // Also in the default collection: switching this one off doesn't unload it.
-        Assert.Null(PluginCollection.Refusal(mine, enable: false, [Default, mine], self: "XivMcp"));
+        Assert.Null(PluginCollection.Refusal(mine, false, CollectionChange.Of(states, [Plugin("XivMcp", true, "Mine", "Default")], "Mine", false), self: "XivMcp"));
     }
 }
 
