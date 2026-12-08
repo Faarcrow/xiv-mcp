@@ -78,6 +78,16 @@ public class TradeCheckTests
     }
 
     [Fact]
+    public void Lists_an_offer_for_the_window_one_per_line_with_counts_and_icons()
+    {
+        var cells = Give.Cells(Name);
+        Assert.Equal(["3x Potion", "1x Ether (HQ)", "1,000"], cells.Select(c => c.Plain));
+        Assert.Equal([4u, 5u, 1u], cells.Select(c => c.Item));
+        Assert.True(cells[1].Hq);
+        Assert.Equal("nothing", Assert.Single(TradeOffer.Empty.Cells(Name)).Plain);
+    }
+
+    [Fact]
     public void Only_one_side_can_put_gil_in()
     {
         Assert.Null(TradeCheck.PlanProblem(new TradeOffer([], 100), null));

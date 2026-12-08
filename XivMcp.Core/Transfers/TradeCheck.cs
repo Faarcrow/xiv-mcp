@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using XivMcp.Permissions;
 
 namespace XivMcp.Transfers;
 
@@ -30,11 +31,10 @@ public sealed record TradeOffer(IReadOnlyList<TradeItem> Items, long Gil)
         Items.GroupBy(i => (i.ItemId, i.Hq)).ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
 
     /// <summary>"3 Potion, 1 Ether (HQ) and 1,000 gil".</summary>
-    /// <param name="gil">How gil is written; "1,234 gil" for the assistant when left out (the approval window passes its own).</param>
-    public string Describe(Func<uint, string> name, Func<long, string>? gil = null)
+    public string Describe(Func<uint, string> name)
     {
         var parts = Totals().Select(kv => $"{kv.Value} {Label(kv.Key, name)}").ToList();
-        if (Gil > 0) parts.Add(gil?.Invoke(Gil) ?? $"{Gil:N0} gil");
+        if (Gil > 0) parts.Add($"{Gil:N0} gil");
         return parts.Count switch
         {
             0 => "nothing",
@@ -42,6 +42,20 @@ public sealed record TradeOffer(IReadOnlyList<TradeItem> Items, long Gil)
             _ => $"{string.Join(", ", parts.Take(parts.Count - 1))} and {parts[^1]}",
         };
     }
+
+    /// <summary>
+    /// The side as the approval window lists it, one per line: "3x [icon] Potion", "1x [icon] Ether (HQ)", and gil as the game shows
+    /// a currency, its coin then the amount ("[icon] 1,000"); "nothing" for an empty side.
+    /// </summary>
+    public IReadOnlyList<PromptCell> Cells(Func<uint, string> name)
+    {
+        var cells = Totals().Select(kv => new PromptCell(Label(kv.Key, name), kv.Key.ItemId, kv.Key.Hq, kv.Value)).ToList();
+        if (Gil > 0) cells.Add(new PromptCell(PromptText.Number(Gil), GilItem));
+        return cells.Count > 0 ? cells : [new PromptCell("nothing")];
+    }
+
+    /// <summary>Gil's item id, for its coin icon.</summary>
+    private const uint GilItem = 1;
 
     internal static string Label((uint ItemId, bool Hq) key, Func<uint, string> name) => key.Hq ? $"{name(key.ItemId)} (HQ)" : name(key.ItemId);
 }
