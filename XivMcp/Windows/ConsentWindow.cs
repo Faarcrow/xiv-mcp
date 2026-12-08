@@ -78,59 +78,63 @@ internal sealed class ConsentWindow : Window
         using (Ui.IconFont())
             ImGui.TextColored(color, (high ? FontAwesomeIcon.ExclamationTriangle : FontAwesomeIcon.QuestionCircle).ToIconString());
         ImGui.SameLine();
-        ImGui.PushTextWrapPos(wrap);
-        Ui.Paragraph(p.Title.Runs, wrap, color);
+        // Popped however the drawing ends: a wrap position left pushed would wrap every window drawn after this one.
+        using (new Ui.Popper(ImGui.PopTextWrapPos))
+        {
+            ImGui.PushTextWrapPos(wrap);
+            Ui.Paragraph(p.Title.Runs, wrap, color);
 
-        if (p.Context is { } context && !string.IsNullOrWhiteSpace(context.Plain)) Ui.Paragraph(context.Runs, wrap);
-        if (p.Facts.Count > 0)
-        {
-            ImGui.Spacing();
-            Pairs("##facts", p.Facts.Select(f => (f.Label, f.Value)).ToList(), wrap);
-        }
-        for (var s = 0; s < p.Sections.Count; s++)
-        {
-            ImGui.Spacing();
-            using var sid = ImRaii.PushId($"section{s}");
-            if (p.Sections[s].Heading is { Length: > 0 } heading) ImGui.TextColored(Accent, heading);
-            switch (p.Sections[s])
+            if (p.Context is { } context && !string.IsNullOrWhiteSpace(context.Plain)) Ui.Paragraph(context.Runs, wrap);
+            if (p.Facts.Count > 0)
             {
-                case PromptFacts facts: Pairs("##facts", facts.Facts.Select(f => (f.Label, f.Value)).ToList(), wrap); break;
-                case PromptList list: List(list, wrap); break;
-                case PromptTable table:
-                    Table(table, wrap);
-                    if (table.Note is { Length: > 0 } note) ImGui.TextColored(Muted, note);
-                    break;
-                case PromptPicks picks:
-                    Picks(request, picks, wrap);
-                    if (picks.Items.Any(i => i.Choice is { } c && request.Chosen[c] < 0)) ImGui.TextColored(Muted, "Choose one for each highlighted item to approve.");
-                    if (picks.Note is { Length: > 0 } pickNote) ImGui.TextColored(Muted, pickNote);
-                    break;
+                ImGui.Spacing();
+                Pairs("##facts", p.Facts.Select(f => (f.Label, f.Value)).ToList(), wrap);
             }
-        }
-        // The choices a pick table answers are not asked again below it.
-        var inTables = p.Sections.OfType<PromptPicks>().SelectMany(t => t.Items).Select(i => i.Choice).OfType<int>().ToHashSet();
-        for (var q = 0; q < p.Choices.Count; q++)
-        {
-            if (inTables.Contains(q)) continue;
+            for (var s = 0; s < p.Sections.Count; s++)
+            {
+                ImGui.Spacing();
+                using var sid = ImRaii.PushId($"section{s}");
+                if (p.Sections[s].Heading is { Length: > 0 } heading) ImGui.TextColored(Accent, heading);
+                switch (p.Sections[s])
+                {
+                    case PromptFacts facts: Pairs("##facts", facts.Facts.Select(f => (f.Label, f.Value)).ToList(), wrap); break;
+                    case PromptList list: List(list, wrap); break;
+                    case PromptTable table:
+                        Table(table, wrap);
+                        if (table.Note is { Length: > 0 } note) ImGui.TextColored(Muted, note);
+                        break;
+                    case PromptPicks picks:
+                        Picks(request, picks, wrap);
+                        if (picks.Items.Any(i => i.Choice is { } c && request.Chosen[c] < 0)) ImGui.TextColored(Muted, "Choose one for each highlighted item to approve.");
+                        if (picks.Note is { Length: > 0 } pickNote) ImGui.TextColored(Muted, pickNote);
+                        break;
+                }
+            }
+            // The choices a pick table answers are not asked again below it.
+            for (var q = 0; q < p.Choices.Count; q++)
+            {
+                if (inPicks.Contains(q)) continue;
+                ImGui.Spacing();
+                Choice(request, q, wrap);
+            }
+            if (!string.IsNullOrWhiteSpace(p.Warning) || p.Irreversible) ImGui.Spacing();
+            if (p.Irreversible) ImGui.TextColored(Red, ApprovalPrompt.CantBeUndone);
+            if (!string.IsNullOrWhiteSpace(p.Warning)) ImGui.TextColored(high ? Red : Amber, p.Warning);
+
+            // What each answer does, when it says more than the title and the buttons do (declining that does nothing goes unsaid). A
+            // button with its own label leads its line by that label.
+            if (!string.IsNullOrWhiteSpace(p.IfApproved) || !string.IsNullOrWhiteSpace(p.IfDeclined)) ImGui.Spacing();
+            if (!string.IsNullOrWhiteSpace(p.IfApproved))
+                using (ImRaii.PushId("approved")) Outcome(p.ApprovedLead, p.IfApproved, p.IfApprovedItems, wrap);
+            if (!string.IsNullOrWhiteSpace(p.IfDeclined))
+                using (ImRaii.PushId("declined")) Outcome(p.DeclinedLead, p.IfDeclined, p.IfDeclinedItems, wrap);
+
             ImGui.Spacing();
-            Choice(request, q, wrap);
+            var left = Math.Max(0, (request.Deadline - DateTime.UtcNow).TotalSeconds);
+            ImGui.TextColored(Muted, p.Preview ? $"Preview for {p.Asker}: nothing happens whatever you answer. Closes in {left:0} s."
+                : string.IsNullOrWhiteSpace(p.DeclineLabel) ? $"Requested by {p.Asker}. Declines automatically in {left:0} s."
+                : $"Requested by {p.Asker}. Without an answer in {left:0} s: \"{p.DeclineText}\".");
         }
-        if (!string.IsNullOrWhiteSpace(p.Warning) || p.Irreversible) ImGui.Spacing();
-        if (p.Irreversible) ImGui.TextColored(Red, ApprovalPrompt.CantBeUndone);
-        if (!string.IsNullOrWhiteSpace(p.Warning)) ImGui.TextColored(high ? Red : Amber, p.Warning);
-
-        // What each answer does, when it says more than the title and the buttons do (declining that does nothing goes unsaid). A
-        // button with its own label leads its line by that label.
-        if (!string.IsNullOrWhiteSpace(p.IfApproved) || !string.IsNullOrWhiteSpace(p.IfDeclined)) ImGui.Spacing();
-        if (!string.IsNullOrWhiteSpace(p.IfApproved)) Outcome(p.ApprovedLead, p.IfApproved, p.IfApprovedItems, wrap);
-        if (!string.IsNullOrWhiteSpace(p.IfDeclined)) Outcome(p.DeclinedLead, p.IfDeclined, p.IfDeclinedItems, wrap);
-
-        ImGui.Spacing();
-        var left = Math.Max(0, (request.Deadline - DateTime.UtcNow).TotalSeconds);
-        ImGui.TextColored(Muted, p.Preview ? $"Preview for {p.Asker}: nothing happens whatever you answer. Closes in {left:0} s."
-            : string.IsNullOrWhiteSpace(p.DeclineLabel) ? $"Requested by {p.Asker}. Declines automatically in {left:0} s."
-            : $"Requested by {p.Asker}. Without an answer in {left:0} s: \"{p.DeclineText}\".");
-        ImGui.PopTextWrapPos();
         ImGui.Spacing();
         Buttons(request, wrap);
     }

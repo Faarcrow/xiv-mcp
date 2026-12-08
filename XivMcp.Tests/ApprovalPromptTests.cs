@@ -22,14 +22,18 @@ public class ApprovalPromptTests
     public void A_calls_arguments_are_one_fact_each()
     {
         var args = System.Text.Json.Nodes.JsonNode.Parse("""
-            { "collection": "Questionable", "enabled": false, "items": [{ "item": "Hi-Potion", "quantity": 3 }], "note": null, "long": "%LONG%" }
-            """.Replace("%LONG%", new string('a', 100)))!.AsObject();
+            { "collection": "Questionable", "enabled": false, "items": [{ "item": "Hi-Potion", "quantity": 3 }], "note": null, "long": "%LONG%",
+              "lines": "one\ntwo\tthree", "%KEY%": 1 }
+            """.Replace("%LONG%", new string('a', 300)).Replace("%KEY%", new string('k', 60)))!.AsObject();
         var facts = PromptText.Arguments(args);
-        Assert.Equal(["collection", "enabled", "items", "note", "long"], facts.Select(f => f.Label));
+        Assert.Equal(["collection", "enabled", "items", "note", "long", "lines"], facts.Take(6).Select(f => f.Label));
         // Strings as they are, anything else as compact JSON.
         Assert.Equal(["Questionable", "false", """[{"item":"Hi-Potion","quantity":3}]""", "null"], facts.Take(4).Select(f => f.Value));
         Assert.Equal(PromptText.ArgumentMax, facts[4].Value.Length);
         Assert.EndsWith("…", facts[4].Value);
+        // The call writes them: no line breaks or tabs in the window, and no name wider than the window.
+        Assert.Equal("one two three", facts[5].Value);
+        Assert.Equal(PromptText.ArgumentNameMax, facts[6].Label.Length);
     }
 
     [Fact]
@@ -122,7 +126,15 @@ public class ApprovalPromptTests
             Assert.Throws<ArgumentException>((ok with { Sections = [new PromptPicks(columns, [one with { Ways = [["Gil"]] }])] }).Check).Message);
         Assert.Contains("picked in two places",
             Assert.Throws<ArgumentException>((ok with { Sections = [new PromptPicks(columns, [two, two])] }).Check).Message);
+        // Rows are laid out by the first item's lead cells: every item has as many.
+        var shortLead = new PromptPickItem(["Dark Matter"], [["3", "Gil", "840"]]);
+        Assert.Contains("different numbers of lead cells",
+            Assert.Throws<ArgumentException>((ok with { Sections = [new PromptPicks(columns, [one, shortLead])] }).Check).Message);
     }
+
+    [Fact]
+    public void A_facts_section_has_facts() =>
+        Assert.Contains("have none", Assert.Throws<ArgumentException>((Plain with { Sections = [new PromptFacts([], "Arguments")] }).Check).Message);
 
     [Fact]
     public void Button_labels_cant_carry_an_imgui_id() =>

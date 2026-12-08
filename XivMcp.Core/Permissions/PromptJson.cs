@@ -12,6 +12,12 @@ internal sealed record PromptLimits(int? Title = null, int? Context = null, int?
                                     int? FactValue = null, int? Items = null, int? Item = null, int? Columns = null, int? Rows = null, int? Cell = null,
                                     int? Outcome = null, int? Heading = null)
 {
+    /// <summary>
+    /// Whether cells may show a plugin's icon or a color swatch: XIV MCP's own windows only, so a third-party plugin can't put another
+    /// plugin's (or XIV MCP's) icon beside its text.
+    /// </summary>
+    public bool OwnCells { get; init; } = true;
+
     public static readonly PromptLimits None = new();
 }
 
@@ -82,7 +88,7 @@ internal static class PromptJson
         var o = node as JsonObject ?? throw new ToolException($"{what} is {{ heading?, items }}.");
         var items = o["items"] as JsonArray ?? throw new ToolException($"{what} needs 'items', a list of strings.");
         Count(items.Count, limits.Items, what, "items");
-        return new PromptList(items.Select(i => Cell(i, limits.Item, "list item", false)).ToList(), Text(o, "heading", limits.Heading));
+        return new PromptList(items.Select(i => Cell(i, limits.Item, "list item", false, own: limits.OwnCells)).ToList(), Text(o, "heading", limits.Heading));
     }
 
     public static PromptTable Table(JsonNode node, PromptLimits limits, string what)
@@ -93,7 +99,7 @@ internal static class PromptJson
         {
             var cells = r as JsonArray ?? throw new ToolException($"A {kind} is a list of cells, one per column.");
             if (cells.Count != columns.Count) throw new ToolException($"A {kind} has {cells.Count} cells for {columns.Count} columns.");
-            return cells.Select(c => Cell(c, limits.Cell, "cell", true)).ToList();
+            return cells.Select(c => Cell(c, limits.Cell, "cell", true, own: limits.OwnCells)).ToList();
         }
         var rows = (o["rows"] as JsonArray ?? throw new ToolException($"{what} needs 'rows'.")).Select(r => Row(r, "row")).ToList();
         Count(rows.Count, limits.Rows, what, "rows");
@@ -124,13 +130,18 @@ internal static class PromptJson
     {
         var array = node as JsonArray ?? throw new ToolException($"{what} is a list of cells.");
         if (cells is { } n && array.Count != n) throw new ToolException($"{what} has {array.Count} cells for {n} columns.");
-        return array.Select(c => Cell(c, limits.Cell, "cell", true)).ToList();
+        return array.Select(c => Cell(c, limits.Cell, "cell", true, own: limits.OwnCells)).ToList();
     }
 
-    /// <summary>A table cell or list item: its text, or { text, item?, hq?, count? } with the item whose game icon goes before the text, and how many.</summary>
-    public static PromptCell Cell(JsonNode? node, int? max, string what, bool emptyOk, bool trim = true)
+    /// <summary>
+    /// A table cell or list item: its text, or { text, item?, hq?, count? } with the item whose game icon goes before the text, and how
+    /// many; with <paramref name="own"/> (XIV MCP's windows) also plugin? (a plugin's icon) and swatch? (a color).
+    /// </summary>
+    public static PromptCell Cell(JsonNode? node, int? max, string what, bool emptyOk, bool trim = true, bool own = true)
     {
         if (node is not JsonObject cell) return new PromptCell(Clean(node, what, max, emptyOk, keepLines: !trim, trim: trim));
+        if (!own && (cell["plugin"] is not null || cell["swatch"] is not null))
+            throw new ToolException($"A {what} can't have 'plugin' or 'swatch' here: only 'text', 'item', 'hq' and 'count'.");
         var item = cell["item"] switch
         {
             null => (uint?)null,
@@ -145,7 +156,7 @@ internal static class PromptJson
         };
         return new PromptCell(cell["text"] is { } text ? Clean(text, what, max, emptyOk, keepLines: !trim, trim: trim) : "", item, Bool(cell, "hq"), count)
         {
-            Plugin = Text(cell, "plugin", null),
+            Plugin = Text(cell, "plugin", 64),
             Swatch = cell["swatch"] switch
             {
                 null => null,

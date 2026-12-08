@@ -20,15 +20,20 @@ public static class PromptText
     public static string Gil(long n) => $"{Number(n)} {GilIcon}";
 
     /// <summary>
-    /// A tool call's arguments as facts, one per argument: a string as it is, anything else as compact JSON, each cut to
-    /// <see cref="ArgumentMax"/> characters.
+    /// A tool call's arguments as facts, one per argument: a string as it is, anything else as compact JSON. The call writes them, so
+    /// line breaks and other control characters become spaces (they can't lay out the window), names are cut to
+    /// <see cref="ArgumentNameMax"/> characters and values to <see cref="ArgumentMax"/> (a list of items wraps over a few lines).
     /// </summary>
     public static IReadOnlyList<PromptFact> Arguments(JsonObject args) =>
-        args.Select(a => new PromptFact(a.Key, Cut(a.Value is JsonValue v && v.TryGetValue<string>(out var s) ? s : a.Value?.ToJsonString() ?? "null"))).ToList();
+        args.Select(a => new PromptFact(Cut(Clean(a.Key), ArgumentNameMax),
+                                        Cut(Clean(a.Value is JsonValue v && v.TryGetValue<string>(out var s) ? s : a.Value?.ToJsonString() ?? "null"), ArgumentMax))).ToList();
 
-    public const int ArgumentMax = 80;
+    public const int ArgumentMax = 200;
+    public const int ArgumentNameMax = 40;
 
-    private static string Cut(string text) => text.Length <= ArgumentMax ? text : text[..(ArgumentMax - 1)] + "…";
+    private static string Clean(string text) => string.Concat(text.Select(c => char.IsControl(c) ? ' ' : c));
+
+    private static string Cut(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
 
     /// <summary>A span of time as windows write it: "42 min", "17 h", "3 days" (cut down, not rounded).</summary>
     public static string Duration(TimeSpan t) =>

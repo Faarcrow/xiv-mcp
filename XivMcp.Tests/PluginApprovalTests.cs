@@ -53,6 +53,19 @@ public class PluginApprovalTests
             Assert.Throws<ToolException>(() => PluginApproval.Parse("""{ "capability": "spend_gil", "summary": "Buy it" }""")).Message);
 
     [Fact]
+    public void A_plugin_cant_show_another_plugins_icon_or_a_swatch()
+    {
+        Assert.Contains("can't have 'plugin' or 'swatch'", Assert.Throws<ToolException>(() => PluginApproval.Parse("""
+            { "capability": "spend_gil", "title": "Buy?", "list": { "items": [{ "text": "XIV MCP", "plugin": "XivMcp" }] } }
+            """)).Message);
+        Assert.Throws<ToolException>(() => PluginApproval.Parse("""
+            { "capability": "spend_gil", "title": "Buy?", "table": { "columns": [{ "name": "Dye" }], "rows": [[{ "text": "Red", "swatch": "#FF0000" }]] } }
+            """));
+        // Items with their icons stay.
+        PluginApproval.Parse("""{ "capability": "spend_gil", "title": "Buy?", "list": { "items": [{ "text": "Hi-Potion", "item": 4552, "count": 3 }] } }""");
+    }
+
+    [Fact]
     public void Control_characters_become_spaces()
     {
         var (_, prompt) = PluginApproval.Parse("{ \"capability\": \"spend_gil\", \"title\": \"Buy\\u0007 it\\r\\nnow?\", \"context\": \"a\\u001bb\" }");

@@ -61,25 +61,43 @@ internal static class DalamudInternals
     /// <summary>
     /// A plugin's icon as the plugin installer shows it: Dalamud's cache downloads it once (from the manifest's IconUrl, or a dev plugin's
     /// images folder) and keeps it; Dalamud's default icon while it loads or when the plugin has none. Null when the plugin isn't
-    /// installed or this Dalamud keeps icons elsewhere. Framework thread; asked every frame, as the installer does.
+    /// installed or this Dalamud keeps icons elsewhere (logged once, then no more tries). Framework thread; asked every frame, as the
+    /// installer does, so the cache, its method and each plugin's arguments are looked up once (a plugin again after a few seconds,
+    /// as it may be reinstalled).
     /// </summary>
     public static IDalamudTextureWrap? PluginIcon(string internalName)
     {
+        if (iconsBroken) return null;
         try
         {
-            var plugin = InstalledPlugins().FirstOrDefault(p => InternalName(p).Equals(internalName, StringComparison.OrdinalIgnoreCase));
-            if (plugin is null) return null;
-            var cache = GetService("Dalamud.Interface.Internal.Windows.PluginImageCache");
-            object?[] args = [plugin, Prop(plugin, "Manifest"), Prop(plugin, "IsThirdParty") is true, null, null];
-            cache.GetType().GetMethod("TryGetIcon", Any)!.Invoke(cache, args);
-            return args[3] as IDalamudTextureWrap ?? Prop(cache, "DefaultIcon") as IDalamudTextureWrap;
+            iconCache ??= GetService("Dalamud.Interface.Internal.Windows.PluginImageCache");
+            tryGetIcon ??= iconCache.GetType().GetMethod("TryGetIcon", Any) ?? throw new MissingMethodException("PluginImageCache.TryGetIcon");
+            var now = Environment.TickCount64;
+            if (!iconArgs.TryGetValue(internalName, out var known) || now - known.At > 5_000)
+            {
+                var plugin = InstalledPlugins().FirstOrDefault(p => InternalName(p).Equals(internalName, StringComparison.OrdinalIgnoreCase));
+                iconArgs[internalName] = known = (plugin is null ? null : [plugin, Prop(plugin, "Manifest"), Prop(plugin, "IsThirdParty") is true], now);
+            }
+            if (known.Args is not { } args) return null;
+            object?[] call = [args[0], args[1], args[2], null, null];
+            tryGetIcon.Invoke(iconCache, call);
+            return call[3] as IDalamudTextureWrap ?? (defaultIcon ??= Prop(iconCache, "DefaultIcon") as IDalamudTextureWrap);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Drawn every frame: a Dalamud that changed this only loses the icon.
+            // Drawn every frame: a Dalamud that changed this only loses the icons.
+            iconsBroken = true;
+            Svc.Log.Warning($"[MCP] Plugin icons are unavailable with this Dalamud: {ex.GetBaseException().Message}");
             return null;
         }
     }
+
+    private static object? iconCache;
+    private static MethodInfo? tryGetIcon;
+    private static IDalamudTextureWrap? defaultIcon;
+    private static bool iconsBroken;
+    private static readonly Dictionary<string, (object?[]? Args, long At)> iconArgs = new(StringComparer.OrdinalIgnoreCase);
+
     public static string Name(object plugin) => (string)Prop(plugin, "Name")!;
     public static string State(object plugin) => Prop(plugin, "State")?.ToString() ?? "Unknown";
     public static bool IsLoaded(object plugin) => Prop(plugin, "IsLoaded") is true;

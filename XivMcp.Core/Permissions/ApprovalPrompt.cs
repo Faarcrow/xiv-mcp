@@ -108,6 +108,9 @@ public sealed record ApprovalPrompt
                 throw new ArgumentException($"The table '{p.Heading}' picks in way cell {p.PickAt}, which its ways don't have.");
             if (p.Total is { } total && total.Count != p.Columns.Count)
                 throw new ArgumentException($"The total of the table '{p.Heading}' has {total.Count} cells for {p.Columns.Count} columns.");
+            // The window lays every row out by the first item's lead cells.
+            if (p.Items.Select(i => i.Lead.Count).Distinct().Count() > 1)
+                throw new ArgumentException($"The items of the table '{p.Heading}' have different numbers of lead cells.");
             foreach (var item in p.Items)
             {
                 if (item.Ways.Count == 0) throw new ArgumentException($"An item of the table '{p.Heading}' has no way.");
@@ -122,7 +125,8 @@ public sealed record ApprovalPrompt
             }
         }
         foreach (var section in Sections)
-            if (section is PromptTable t)
+            if (section is PromptFacts { Facts.Count: 0 }) throw new ArgumentException($"The facts '{section.Heading}' have none.");
+            else if (section is PromptTable t)
             {
                 if (t.Columns.Count == 0) throw new ArgumentException($"The table '{t.Heading}' has no columns.");
                 if (t.Rows.FirstOrDefault(r => r.Count != t.Columns.Count) is { } row)

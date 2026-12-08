@@ -15,7 +15,7 @@ public static class PluginApproval
                      ColumnsMax = 6, RowsMax = 30, CellMax = 80, OutcomeMax = 300, HeadingMax = 60;
 
     private static readonly PromptLimits Limits = new(TitleMax, ContextMax, ContextLinesMax, FactsMax, FactLabelMax, FactValueMax, ItemsMax, ItemMax,
-                                                      ColumnsMax, RowsMax, CellMax, OutcomeMax, HeadingMax);
+                                                      ColumnsMax, RowsMax, CellMax, OutcomeMax, HeadingMax) { OwnCells = false };
 
     private static readonly string[] Keys = ["capability", "title", "context", "facts", "list", "table", "ifApproved", "ifDeclined"];
 
