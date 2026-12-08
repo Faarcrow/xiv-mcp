@@ -494,13 +494,15 @@ internal static class PluginTools
                     {
                         Title = Permissions.PromptParagraph.Of($"Change {applied.Count} setting{(applied.Count == 1 ? "" : "s")} of ",
                                                                plugin is null ? internalName : Shown(plugin), "?"),
-                        Facts = [new("File", RelativeName(file))],
+                        // The plugin's own settings file goes without saying; another of its files is named.
+                        Facts = file.FullName.Equals(Path.Combine(Path.GetFullPath(ConfigRoot()), internalName + ".json"), StringComparison.OrdinalIgnoreCase)
+                            ? [] : [new("File", RelativeName(file))],
                         Sections =
                         [
                             new Permissions.PromptTable([new("Setting"), new("Now"), new("New")],
                                 applied.Select(c => (IReadOnlyList<Permissions.PromptCell>)[c.path, Value(c.before, c.added), Value(c.after, false)]).ToList()),
                         ],
-                        IfApproved = wasLoaded && reload ? "The plugin is unloaded while the file is written, then loaded again." : null,
+                        IfApproved = wasLoaded && reload ? "The plugin reloads to read them." : null,
                         Warning = wasLoaded && !reload ? "The plugin is running: it may write its own settings over these." : null,
                         Source = args.Caller?.Name,
                     }, default).ConfigureAwait(false)).OrThrow();
