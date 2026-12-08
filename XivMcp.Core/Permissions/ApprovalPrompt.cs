@@ -1,0 +1,174 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using XivMcp.Mcp;
+
+namespace XivMcp.Permissions;
+
+/// <summary>
+/// What the in-game approval window asks, part by part. The window always draws the parts in the same order and skips the empty
+/// ones: the question (<see cref="Title"/>), why it is asked now (<see cref="Context"/>), the numbers (<see cref="Facts"/>), what is
+/// involved (<see cref="Sections"/>), the player's picks (<see cref="Choices"/>), what can't be undone, what each answer does
+/// (<see cref="IfApproved"/>, <see cref="IfDeclined"/>), then who asks and the buttons. Who asks is said only there, never in the parts.
+/// </summary>
+public sealed record ApprovalPrompt
+{
+    public const string Assistant = "your AI assistant";
+    public const string NothingIsDone = "Nothing is done.";
+    public const string CantBeUndone = "This can't be undone.";
+    public const string NothingWasDone = "nothing was done";
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(2);
+
+    /// <summary>The question, starting with what would be done: "Buy 3 items?".</summary>
+    public required string Title { get; init; }
+
+    /// <summary>A short paragraph: why the question comes now, what changed.</summary>
+    public string? Context { get; init; }
+
+    /// <summary>Label and value pairs, drawn in two aligned columns: "Cost" / "1,200 gil".</summary>
+    public IReadOnlyList<PromptFact> Facts { get; init; } = [];
+
+    /// <summary>What is involved: bullet lists, tables and further facts, in this order.</summary>
+    public IReadOnlyList<PromptSection> Sections { get; init; } = [];
+
+    /// <summary>Questions answered before approving, one option each; approving needs every one answered.</summary>
+    public IReadOnlyList<PromptChoice> Choices { get; init; } = [];
+
+    /// <summary>Adds <see cref="CantBeUndone"/>, in red.</summary>
+    public bool Irreversible { get; init; }
+
+    /// <summary>Anything else the player must not miss, highlighted.</summary>
+    public string? Warning { get; init; }
+
+    /// <summary>What approving does, when the title alone doesn't say it all.</summary>
+    public string? IfApproved { get; init; }
+
+    /// <summary>What declining (or not answering) does; <see cref="NothingIsDone"/> when not set.</summary>
+    public string? IfDeclined { get; init; }
+
+    /// <summary>The approve button's label instead of "Approve once". XIV MCP's own tools only.</summary>
+    public string? ApproveLabel { get; init; }
+
+    /// <summary>The decline button's label instead of "Decline". It stays the decline button: same place, and what no answer does.</summary>
+    public string? DeclineLabel { get; init; }
+
+    public RiskLevel Risk { get; init; } = RiskLevel.Medium;
+
+    /// <summary>Offer "Approve for this session" (never for critical capabilities).</summary>
+    public bool OfferSession { get; init; }
+
+    /// <summary>Offer "Always allow" (sets the capabilities to Allow for that plugin; critical ones excluded).</summary>
+    public bool OfferAlways { get; init; }
+
+    /// <summary>Who asks, as the player reads it: "your AI assistant (Claude)", a plugin's name. The assistant when not set.</summary>
+    public string? Source { get; init; }
+
+    /// <summary>How long the question waits; no answer by then counts as declined.</summary>
+    public TimeSpan Timeout { get; init; } = DefaultTimeout;
+
+    public string Asker => string.IsNullOrWhiteSpace(Source) ? Assistant : Source;
+
+    public string Declined => string.IsNullOrWhiteSpace(IfDeclined) ? NothingIsDone : IfDeclined;
+
+    public string ApproveText => string.IsNullOrWhiteSpace(ApproveLabel) ? "Approve once" : ApproveLabel;
+
+    public string DeclineText => string.IsNullOrWhiteSpace(DeclineLabel) ? "Decline" : DeclineLabel;
+
+    /// <summary>
+    /// Throws <see cref="ArgumentException"/> for a prompt that can't be drawn as meant: no title, a table row or total with another
+    /// number of cells than columns, a choice without options, a button label with ImGui's "##".
+    /// </summary>
+    public void Check()
+    {
+        if (string.IsNullOrWhiteSpace(Title)) throw new ArgumentException("An approval needs a title.");
+        foreach (var section in Sections)
+            if (section is PromptTable t)
+            {
+                if (t.Columns.Count == 0) throw new ArgumentException($"The table '{t.Heading}' has no columns.");
+                if (t.Rows.FirstOrDefault(r => r.Count != t.Columns.Count) is { } row)
+                    throw new ArgumentException($"A row of the table '{t.Heading}' has {row.Count} cells for {t.Columns.Count} columns.");
+                if (t.Total is { } total && total.Count != t.Columns.Count)
+                    throw new ArgumentException($"The total of the table '{t.Heading}' has {total.Count} cells for {t.Columns.Count} columns.");
+            }
+        if (Choices.FirstOrDefault(c => c.Options.Count == 0) is { } empty) throw new ArgumentException($"The choice '{empty.Label}' has no options.");
+        if ((ApproveLabel ?? "").Contains("##") || (DeclineLabel ?? "").Contains("##")) throw new ArgumentException("Button labels can't contain '##'.");
+    }
+
+    /// <summary>
+    /// What the tool says when the player declined or didn't answer: "The player declined in game; <paramref name="otherwise"/>." or
+    /// the same with no answer within the timeout. <paramref name="otherwise"/> says what was left undone, without a final period.
+    /// </summary>
+    public string Refusal(bool timedOut, string otherwise = NothingWasDone) => timedOut
+        ? $"No answer in game within {Timeout.TotalSeconds:0} s; {otherwise}. Ask the player to watch for the XIV MCP approval window."
+        : $"The player declined in game; {otherwise}.";
+
+    /// <summary>The whole question as plain text, for the log or for telling the assistant what the player saw.</summary>
+    public string Describe()
+    {
+        var parts = new List<string> { Title };
+        if (!string.IsNullOrWhiteSpace(Context)) parts.Add(Context);
+        parts.AddRange(Facts.Select(f => $"{f.Label}: {f.Value}."));
+        foreach (var section in Sections)
+            parts.Add(section switch
+            {
+                PromptList l => (l.Heading is null ? "" : l.Heading + ": ") + string.Join("; ", l.Items) + ".",
+                PromptFacts f => (f.Heading is null ? "" : f.Heading + ": ") + string.Join("; ", f.Facts.Select(x => $"{x.Label}: {x.Value}")) + ".",
+                PromptTable t => (t.Heading is null ? "" : t.Heading + ": ") +
+                                 string.Join("; ", (t.Total is null ? t.Rows : t.Rows.Append(t.Total)).Select(r => string.Join(", ", r.Where(c => c.Length > 0)))) + ".",
+                _ => "",
+            });
+        if (Irreversible) parts.Add(CantBeUndone);
+        if (!string.IsNullOrWhiteSpace(Warning)) parts.Add(Warning);
+        if (!string.IsNullOrWhiteSpace(IfApproved)) parts.Add($"If approved: {IfApproved}");
+        parts.Add($"If declined: {Declined}");
+        return string.Join(" ", parts.Where(p => p.Length > 0));
+    }
+}
+
+/// <summary>One line of <see cref="ApprovalPrompt.Facts"/>.</summary>
+public sealed record PromptFact(string Label, string Value);
+
+/// <summary>A part of <see cref="ApprovalPrompt.Sections"/>, under an optional heading.</summary>
+public abstract record PromptSection(string? Heading);
+
+/// <summary>Things named one per bullet.</summary>
+public sealed record PromptList(IReadOnlyList<string> Items, string? Heading = null) : PromptSection(Heading);
+
+/// <summary>More label and value pairs, under their own heading: a third-party plugin's, kept apart from XIV MCP's own facts.</summary>
+public sealed record PromptFacts(IReadOnlyList<PromptFact> Facts, string? Heading = null) : PromptSection(Heading);
+
+public enum PromptAlign { Left, Right }
+
+/// <summary>A table column; numbers go right-aligned.</summary>
+public sealed record PromptColumn(string Name, PromptAlign Align = PromptAlign.Left);
+
+/// <summary>
+/// A table: muted headers with a line under them, no borders. <paramref name="Total"/> is a last row set apart by a line. Long tables
+/// scroll under their headers, so every row stays reachable.
+/// </summary>
+public sealed record PromptTable(IReadOnlyList<PromptColumn> Columns, IReadOnlyList<IReadOnlyList<string>> Rows, string? Heading = null,
+                                 IReadOnlyList<string>? Total = null) : PromptSection(Heading)
+{
+    /// <summary>Rows shown before the table scrolls.</summary>
+    public const int VisibleRows = 12;
+
+    /// <summary>From this many rows on, every other row is faintly striped so a row can be followed across.</summary>
+    public const int StripedFrom = 6;
+}
+
+/// <summary>A question of <see cref="ApprovalPrompt.Choices"/>: its label and the options to pick one from.</summary>
+public sealed record PromptChoice(string Label, IReadOnlyList<string> Options);
+
+/// <summary>The player's answer to an <see cref="ApprovalPrompt"/>: the decision, the option picked per choice, whether time ran out.</summary>
+public sealed record PromptAnswer(ApprovalDecision Decision, IReadOnlyList<int> Picks, bool TimedOut, ApprovalPrompt Prompt)
+{
+    public bool Approved => Decision != ApprovalDecision.Denied;
+
+    /// <summary>
+    /// This answer when approved; otherwise throws the standard <see cref="ApprovalPrompt.Refusal"/>, saying what was left undone
+    /// (<paramref name="otherwise"/>), then <paramref name="note"/> if given.
+    /// </summary>
+    public PromptAnswer OrThrow(string otherwise = ApprovalPrompt.NothingWasDone, string? note = null) => Approved
+        ? this
+        : throw new ToolException(Prompt.Refusal(TimedOut, otherwise) + (note is null ? "" : " " + note));
+}

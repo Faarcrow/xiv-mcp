@@ -437,18 +437,9 @@ internal static partial class FashionTools
     private static async Task ApproveUnready(ReportStatus status, IReadOnlyList<string> outfit, string? spend, Permissions.Caller? caller, CancellationToken ct)
     {
         // The plan needs this week's hints, not the site's ready-made set.
-        var reasons = FashionApproval.Reasons(status, outfit, setNeeded: false, spend);
-        if (reasons.Count == 0) return;
-        var request = new Consent.Request(FashionApproval.Title, reasons)
-        {
-            Deadline = DateTime.UtcNow + ConsentTimeout,
-            Source = caller?.Name ?? "your AI assistant",
-        };
-        if (await Consent.Ask(request, ConsentTimeout, ct).ConfigureAwait(false) != ApprovalDecision.Denied) return;
-        var told = $"The approval said: {string.Join(" ", reasons)}";
-        throw new ToolException(DateTime.UtcNow >= request.Deadline
-            ? $"No answer in game within {ConsentTimeout.TotalSeconds:0} s; nothing was done. Ask the player to watch for the XIV MCP approval window. {told}"
-            : $"The player declined in game; nothing was done. {told}");
+        if (FashionApproval.Prompt(status, outfit, setNeeded: false, spend) is not { } prompt) return;
+        prompt = prompt with { Source = caller?.Name, Timeout = ConsentTimeout };
+        (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow(note: $"The approval said: {prompt.Describe()}");
     }
 
     private static unsafe bool Unlocked() => QuestManager.IsQuestComplete(UnlockQuest);
@@ -853,9 +844,15 @@ internal static partial class FashionTools
             try
             {
                 var names = await Game.Run(() => discard.Select(Items.Name).ToList()).ConfigureAwait(false);
-                await Consent.Require($"Throw away {names.Count} piece{(names.Count == 1 ? "" : "s")} bought for the Fashion Report?",
-                    [.. names, $"Only pieces worth up to {maxValue:N0} gil are thrown away; the others stay.", "This can't be undone."],
-                    TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
+                (await Consent.Ask(new ApprovalPrompt
+                {
+                    Title = $"Throw away {names.Count} piece{(names.Count == 1 ? "" : "s")} bought for the Fashion Report?",
+                    Context = $"Only pieces worth up to {maxValue:N0} gil are thrown away; the others stay.",
+                    Sections = [new PromptList(names)],
+                    Irreversible = true,
+                    Risk = RiskLevel.High,
+                    IfDeclined = "Nothing is thrown away.",
+                }, ct).ConfigureAwait(false)).OrThrow("the pieces were kept");
             }
             catch (ToolException ex)
             {

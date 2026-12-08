@@ -14,7 +14,7 @@ For plugins that do not use `XivMcpClient.cs`.
 
 | Gate | Signature | Returns / does |
 |---|---|---|
-| `ApiVersion` | `Func<int>{:csharp}` | `2` |
+| `ApiVersion` | `Func<int>{:csharp}` | `3` |
 | `IsReady` | `Func<bool>{:csharp}` | True while loaded |
 | `ListCapabilities` | `Func<string>{:csharp}` | `{"capabilities":[{"id","risk","title","description","default"}]}{:json}` |
 | `RegisterTool` | `Func<string owner, string definitionJson, string>{:csharp}` | `{"name","enabled","awaitingConsent","state","capabilities":[{"id","mode"}]}{:json}` |
@@ -23,7 +23,7 @@ For plugins that do not use `XivMcpClient.cs`.
 | `GetStatus` | `Func<string owner, string>{:csharp}` | `{"state","canRun","suspendReason","tools":[{"name","mode","own"}],"capabilities":[{"id","mode"}],"dependencies":[…]}{:json}` |
 | `DeclareDependencies` | `Func<string owner, string json, string>{:csharp}` | Declares the tools your jobs use (see below); returns `{"dependencies":[…]}` |
 | `CheckPermission` | `Func<string owner, string capability, string>{:csharp}` | `{"mode":"allow"\|"ask"\|"deny","enabled","suspended","state"}{:json}` |
-| `RequestApproval` | `Func<string callId, string requestJson, string>{:csharp}` | Request `{"capability","summary"}`; returns `{"approvalId","state"}` |
+| `RequestApproval` | `Func<string callId, string requestJson, string>{:csharp}` | The [approval request](#approval-request); returns `{"approvalId","state"}` |
 | `GetApproval` | `Func<string approvalId, string>{:csharp}` | `{"state":"pending"\|"approved"\|"denied"}{:json}` |
 | `CompleteCall` | `Func<string callId, string resultJson, string>{:csharp}` | Finishes a pending call |
 | `FailCall` | `Func<string callId, string message, string>{:csharp}` | Fails a pending call |
@@ -50,6 +50,28 @@ For plugins that do not use `XivMcpClient.cs`.
 ```
 
 `capabilities` is required unless `readOnly`. `readOnly` and `destructive` cannot both be true, and unknown capability ids are rejected.
+
+### Approval request
+
+```json
+{
+  "capability": "spend_gil",
+  "title": "Buy 3 Hi-Potions for 1,200 gil?",
+  "context": "Your potions ran out during the last duty.",
+  "facts": [{ "label": "Gil left after", "value": "48,300" }],
+  "list": { "heading": "Also", "items": ["Repairs first"] },
+  "table": {
+    "heading": "The basket",
+    "columns": [{ "name": "Item" }, { "name": "Qty", "align": "right" }, { "name": "Gil", "align": "right" }],
+    "rows": [["Hi-Potion", "3", "1,200"]],
+    "total": ["Total", "", "1,200"]
+  },
+  "ifApproved": "Buys them from the nearest vendor.",
+  "ifDeclined": "Nothing is bought."
+}
+```
+
+`capability` and `title` are required, the rest optional. Rows and `total` have one string per column. Other keys are refused (`summary` was API 2). Limits: title 120 characters, context 600 in at most 5 lines (blank lines dropped), 8 facts, 30 list items, 6 columns and 30 rows; over a limit, the request fails with the limit named. See [approvals during a call](/docs/developer/plugin-api/approvals) for how the window shows it.
 
 ### Dependencies
 
@@ -117,7 +139,7 @@ Each entry of `dependencies` in the reply and in `GetStatus`:
     Y->>X: ReportProgress("c1", "12 kills")
   end
   opt at the risky moment
-    Y->>X: RequestApproval("c1", capability and summary)
+    Y->>X: RequestApproval("c1", capability and question)
     X-->>Y: approvalId a7, pending
     loop every 250 ms
       Y->>X: GetApproval("a7")
@@ -135,6 +157,6 @@ Each entry of `dependencies` in the reply and in `GetStatus`:
   end`}
 />
 
-`CompleteCall` takes the result itself, not wrapped in `{"result": …}`. The approval request is `{"capability": "spend_gil", "summary": "Repair for 3,200 gil"}`.
+`CompleteCall` takes the result itself, not wrapped in `{"result": …}`. The smallest approval request is `{"capability": "spend_gil", "title": "Repair for 3,200 gil?"}`.
 
 XIV MCP sets no time limit of its own on pending calls. When an AI app calls your tool directly, the app's own [time limit](/docs/developer/plugin-api/time-limits) applies, often a minute; when it gives up, you get `Cancel`. Approval windows decline after two minutes, and after a `Cancel` XIV MCP waits up to two minutes for your `CompleteCall` or `FailCall`.

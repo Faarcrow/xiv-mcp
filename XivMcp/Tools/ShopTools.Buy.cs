@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Lumina.Excel.Sheets;
 using XivMcp.Mcp;
+using XivMcp.Permissions;
 using XivMcp.Shopping;
 using XivMcp.Shops;
 using XivMcp.Util;
@@ -153,19 +154,31 @@ internal static partial class ShopTools
         if (ask)
         {
             string Describe(PaymentOption o, int need) => PaymentPlan.Describe(o, need, Items.Name);
-            var details = lines.Where(l => l.Active).Select(l => $"{l.Need}x {l.Name}: {Describe(l.Way!, l.Need)}" + (l.UsesApproval ? " (standing approval)" : "")).ToList();
-            if (lines.Count(l => l.Active) > 1)
-                details.Add("In all: " + string.Join(", ", ShoppingPlan.Totals(Planned(lines)).Select(t => $"{t.Value:N0} {Items.Name(t.Key)}")) +
-                            (choosing.Count > 0 ? ", and the items you choose how to pay for below." : "."));
-            details.AddRange(lines.Where(l => l.Left is not null).Select(l => $"Not bought: {l.Name}. {l.Left}"));
-            details.Add(choosing.Count > 0 ? "Pick how to pay for the items below, then approve. Asked before going to the vendors."
-                                           : "Asked before going to the vendors.");
-            if (rehearse) details.Insert(0, "Rehearsal: XIV MCP goes to the vendors and opens the shops, but buys nothing. Teleports cost gil as usual.");
-            var title = (rehearse ? "Rehearse: " : "") + (single ? $"Buy {lines[0].Name}?" : $"Buy {lines.Count(l => l.Active) + choosing.Count} items?");
+            var active = lines.Where(l => l.Active).ToList();
+            var sections = new List<PromptSection>();
+            if (active.Count > 0)
+                sections.Add(new PromptTable([new("Item"), new("Qty", PromptAlign.Right), new("Paid with")],
+                    active.Select(l => (IReadOnlyList<string>)[l.Name, $"{l.Need:N0}", Describe(l.Way!, l.Need) + (l.UsesApproval ? " (standing approval)" : "")]).ToList(),
+                    "To buy"));
+            if (lines.Any(l => l.Left is not null))
+                sections.Add(new PromptList(lines.Where(l => l.Left is not null).Select(l => $"{l.Name}: {l.Left}").ToList(), "Not bought"));
+            var prompt = new ApprovalPrompt
+            {
+                Title = (rehearse ? "Rehearse: " : "") + (single ? $"Buy {lines[0].Name}?" : $"Buy {active.Count + choosing.Count} items?"),
+                Facts = active.Count > 1
+                    ? [new("In all", string.Join(", ", ShoppingPlan.Totals(Planned(lines)).Select(t => $"{t.Value:N0} {Items.Name(t.Key)}")) +
+                                     (choosing.Count > 0 ? ", and the items you choose how to pay for below" : ""))]
+                    : [],
+                Sections = sections,
+                Choices = choosing.Select(l => new PromptChoice($"{l.Need}x {l.Name}: how to pay?", l.Decision!.Options.Select(o => Describe(o, l.Need)).ToList())).ToList(),
+                IfApproved = rehearse
+                    ? "XIV MCP goes to the vendors and opens the shops, but buys nothing. Teleports cost gil as usual."
+                    : "XIV MCP goes to the vendors and buys them.",
+                Source = args.Caller?.Name,
+                Timeout = ConsentTimeout,
+            };
             steps.Add("Waiting for approval in game.");
-            var picks = await Consent.Choose(title, details,
-                choosing.Select(l => new Consent.Choice($"{l.Need}x {l.Name}: how to pay?", l.Decision!.Options.Select(o => Describe(o, l.Need)).ToList())).ToList(),
-                ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
+            var picks = (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow().Picks;
             for (var i = 0; i < choosing.Count; i++)
             {
                 choosing[i].Way = choosing[i].Decision!.Options[picks[i]];
@@ -473,13 +486,19 @@ internal static partial class ShopTools
                 var gil = window.PaysGil ? (long)(Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(line.ItemId)?.PriceMid ?? 0) * line.Need : 0;
                 if (args.MustAsk || !window.PaysGil || (config.AskAboveGil > 0 && gil > config.AskAboveGil))
                 {
-                    var details = new List<string>
-                    {
-                        $"Buy {line.Need}x {line.Name} in the shop that is open now.",
-                        window.PaysGil ? $"About {gil:N0} gil." : costLine ?? "This shop is not paid with gil: the price is shown in the shop window.",
-                    };
                     steps.Add("Waiting for approval in game.");
-                    await Consent.Require($"Buy {line.Name}?", details, ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
+                    (await Consent.Ask(new ApprovalPrompt
+                    {
+                        Title = $"Buy {line.Name}?",
+                        Context = "In the shop that is open now.",
+                        Facts =
+                        [
+                            new("Quantity", $"{line.Need:N0}"),
+                            new("Cost", window.PaysGil ? $"about {gil:N0} gil" : costLine ?? "shown in the shop window (not paid with gil)"),
+                        ],
+                        Source = args.Caller?.Name,
+                        Timeout = ConsentTimeout,
+                    }, ct).ConfigureAwait(false)).OrThrow();
                     steps.Add("Approved in game.");
                 }
                 await window.Show(line.ItemId, data.Index.ShopsSelling(line.ItemId), steps, ct).ConfigureAwait(false);

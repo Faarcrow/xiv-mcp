@@ -1,6 +1,6 @@
 # XIV MCP plugin API
 
-Offer your Dalamud plugin's features to AI assistants through XIV MCP: register tools the assistant can call, ask the player for approval at risky moments, and start background jobs. This guide covers **API version 2**. If you only want to use XIV MCP, see the [README](../README.md). The same guide, split into pages, is in the [developer docs](https://individualgather.github.io/xiv-mcp/docs/developer/plugin-api/).
+Offer your Dalamud plugin's features to AI assistants through XIV MCP: register tools the assistant can call, ask the player for approval at risky moments, and start background jobs. This guide covers **API version 3**. If you only want to use XIV MCP, see the [README](../README.md). The same guide, split into pages, is in the [developer docs](https://individualgather.github.io/xiv-mcp/docs/developer/plugin-api/).
 
 - [Quick start](#quick-start)
 - [How to …](#how-to-)
@@ -147,10 +147,29 @@ When the real cost is only known during the call, ask then, with the numbers:
 
 ```csharp
 var basket = await Framework.RunOnFrameworkThread(PlanPurchase);
-if (!await call.RequestApprovalAsync(McpCapabilities.SpendGil, $"Buy {basket.Summary} for {basket.Gil:N0} gil"))
+if (!await call.RequestApprovalAsync(McpCapabilities.SpendGil, $"Buy {basket.Summary} for {basket.Gil:N0} gil?"))
     throw new McpToolException("The player declined the purchase; nothing was bought.");
 ```
 
+A title alone is often enough. When the player needs more to decide, pass an `McpApproval` with the parts XIV MCP's own questions use:
+
+```csharp
+var approval = new McpApproval($"Buy {basket.Items.Count} items for {basket.Gil:N0} gil?")
+{
+    Context = "Your potions ran out during the last duty.",
+    Facts = [("Gil left after", $"{gilAfter:N0}")],
+    Table = new McpApprovalTable([("Item", false), ("Qty", true), ("Gil", true)],
+                                 basket.Items.Select(i => (IReadOnlyList<string>)[i.Name, $"{i.Count}", $"{i.Gil:N0}"]).ToList(),
+                                 "The basket", Total: ["Total", "", $"{basket.Gil:N0}"]),
+    IfDeclined = "Nothing is bought; the duty queue waits.",
+};
+if (!await call.RequestApprovalAsync(McpCapabilities.SpendGil, approval)) ...
+```
+
+- **The window's order is fixed:** your plugin's name and title, your context, the tool and capability (XIV MCP's lines, which you can't change), your facts under "From &lt;your plugin&gt;", your list and table, and what approving and declining do. Empty parts are skipped. Without `IfDeclined`, *If you decline* reads "&lt;your plugin&gt; is told you declined."
+- **Write the title as a question** with the real numbers. Put numbers in `Facts` or the table rather than in sentences, and right-align number columns.
+- **The buttons are XIV MCP's.** Plugins can't relabel them or add choices; say what each answer does in `IfApproved` and `IfDeclined`.
+- **Limits:** title 120 characters, context 600 in at most 5 lines, 8 facts, a list of 30 items, a table of 6 columns and 30 rows. A request over a limit is refused (the call fails with the limit named), never cut.
 - Returns `true` right away if the player allows the capability (or set this tool to *Allow* on its own), `false` if it's denied, and otherwise shows an approval window and waits (two minutes, then `false`).
 - **For a capability set to *Ask*, the player is asked twice:** before the call, and again here. The exception is if they chose *Approve for this session* or *Always allow* the first time. So only ask here when your question adds something, like the price.
 - **A "no" is final for this call.** Throw and say what wasn't done. If the assistant calls again, the player is asked again, and can set the capability to *Deny* to stop that.
@@ -272,7 +291,7 @@ Every call, decision and approval is listed under your plugin in `/xivmcp` → *
 | `StartJob(name, params steps)` | Starts a job; returns it as JSON (`id`, `state`, …). |
 | `GetJob(id)` / `ListJobs()` | A job, or the jobs your plugin started. |
 | `PauseJob(id)` / `ResumeJob(id)` / `CancelJob(id)` | Job control. |
-| `IsAvailable` | XIV MCP is loaded and speaks this API version. |
+| `IsAvailable` | XIV MCP is loaded and speaks this API version (not an older or newer one: versions only change for breaking changes). |
 | `RegistrationFailed` | Event with XIV MCP's message when a definition is rejected. Log it. |
 | `Dispose()` | Unregisters everything; call it in your plugin's `Dispose`. |
 
@@ -294,12 +313,14 @@ Every call, decision and approval is listed under your plugin in `/xivmcp` → *
 | `Args` | The arguments (`JsonObject`). |
 | `Cancellation` | Fires when the job is paused or cancelled. |
 | `Progress(text)` | Adds a line to the job log. |
-| `RequestApprovalAsync(capability, summary)` | Asks the player now; `true` if approved. |
+| `RequestApprovalAsync(capability, title)` | Asks the player now; `true` if approved. |
+| `RequestApprovalAsync(capability, McpApproval)` | The same, with context, facts, a list, a table and what each answer does. |
 | `Id`, `Tool` | The call's id and tool name. |
 
 ### Other types
 
 - **`McpToolException(message)`:** an error the assistant sees as-is.
+- **`McpApproval(Title)`:** an approval question: `Context`, `Facts` (label and value), `List` with `ListHeading`, `Table` (`McpApprovalTable`: columns with right alignment for numbers, rows, heading, total), `IfApproved`, `IfDeclined`.
 - **`McpJobStep(Tool, Args, Id, Note, Finally)`:** one job step. A `Finally` step runs after the others, and also when the job is cancelled.
 - **`McpPermission`:** `Allow`, `Ask` or `Deny`.
 - **`McpPluginState`:** `Unavailable`, `Undecided`, `KeptDisabled`, `Enabled`, `AwaitingConsent` or `Suspended`.
@@ -359,7 +380,7 @@ For plugins that don't use `XivMcpClient.cs`. XIV MCP's gates are named `XivMcp.
 
 | Gate | Signature | Returns / does |
 |---|---|---|
-| `ApiVersion` | `Func<int>` | `2` |
+| `ApiVersion` | `Func<int>` | `3` |
 | `IsReady` | `Func<bool>` | True while loaded |
 | `ListCapabilities` | `Func<string>` | `{"capabilities":[{"id","risk","title","description","default"}]}` |
 | `RegisterTool` | `Func<string owner, string definitionJson, string>` | `{"name","enabled","awaitingConsent","state","capabilities":[{"id","mode"}]}` |
@@ -368,7 +389,7 @@ For plugins that don't use `XivMcpClient.cs`. XIV MCP's gates are named `XivMcp.
 | `GetStatus` | `Func<string owner, string>` | `{"state","canRun","suspendReason","tools":[{"name","mode","own"}],"capabilities":[{"id","mode"}],"dependencies":[{"tool","plugin","state","message","install"}]}` |
 | `DeclareDependencies` | `Func<string owner, string json, string>` | `{"tools":[{"tool"}, {"tool","plugin","name","repo","minVersion"}]}`; returns `{"dependencies":[…]}` |
 | `CheckPermission` | `Func<string owner, string capability, string>` | `{"mode":"allow"\|"ask"\|"deny","enabled","suspended","state"}` |
-| `RequestApproval` | `Func<string callId, string requestJson, string>` | Request `{"capability","summary"}`; returns `{"approvalId","state"}` |
+| `RequestApproval` | `Func<string callId, string requestJson, string>` | Request below; returns `{"approvalId","state"}` |
 | `GetApproval` | `Func<string approvalId, string>` | `{"state":"pending"\|"approved"\|"denied"}` |
 | `CompleteCall` | `Func<string callId, string resultJson, string>` | Finishes a pending call |
 | `FailCall` | `Func<string callId, string message, string>` | Fails a pending call |
@@ -379,6 +400,28 @@ For plugins that don't use `XivMcpClient.cs`. XIV MCP's gates are named `XivMcp.
 | `Ready` / `Disposing` | messages | Register on `Ready`; stop running calls on `Disposing` |
 
 `state` is one of `undecided`, `kept_disabled`, `enabled`, `awaiting_consent` or `suspended`.
+
+### Approval request
+
+```json
+{
+  "capability": "spend_gil",
+  "title": "Buy 3 Hi-Potions for 1,200 gil?",
+  "context": "Your potions ran out during the last duty.",
+  "facts": [{ "label": "Gil left after", "value": "48,300" }],
+  "list": { "heading": "Also", "items": ["Repairs first"] },
+  "table": {
+    "heading": "The basket",
+    "columns": [{ "name": "Item" }, { "name": "Qty", "align": "right" }, { "name": "Gil", "align": "right" }],
+    "rows": [["Hi-Potion", "3", "1,200"]],
+    "total": ["Total", "", "1,200"]
+  },
+  "ifApproved": "Buys them from the nearest vendor.",
+  "ifDeclined": "Nothing is bought."
+}
+```
+
+`capability` and `title` are required, the rest optional. Rows and `total` have one string per column. Other keys are refused (`summary` was API 2). Limits: title 120 characters, context 600 in at most 5 lines (blank lines dropped), 8 facts, 30 list items, 6 columns and 30 rows; over a limit, the request fails with the limit named.
 
 ### Tool definition
 
@@ -410,7 +453,7 @@ A call that takes a minute:
 XivMcp → you   Invoke("c1", "myplugin_farm", "{\"minutes\":1}")
 you → XivMcp   reply {"pending": true}                         (start the work, return at once)
 you → XivMcp   ReportProgress("c1", "12 kills")                 (any number of times)
-you → XivMcp   RequestApproval("c1", "{\"capability\":\"spend_gil\",\"summary\":\"Repair for 3,200 gil\"}")
+you → XivMcp   RequestApproval("c1", "{\"capability\":\"spend_gil\",\"title\":\"Repair for 3,200 gil?\"}")
                 → {"approvalId":"a7","state":"pending"}; poll GetApproval("a7") every ~250 ms until approved or denied
 XivMcp → you   Cancel("c1")                                     (only if the job is paused or cancelled: stop safely)
 you → XivMcp   CompleteCall("c1", "{\"kills\":31}")             (the result itself, not wrapped in {"result": …})

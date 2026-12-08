@@ -38,8 +38,8 @@ They open an approval window in the game, and nothing happens until you answer.
 <Screenshot src="approval.png" alt="The approval window, asking whether to allow a tool call, with approve and decline buttons" caption="The approval window says who asks, what for, and with which arguments." width={560} />
 
 - **Who asks:** your assistant, or a named plugin.
-- **What:** the tool, what it wants to do and its arguments. The window is highlighted by risk.
-- **Your answer:** approve once, approve for this session (that tool is approved until the game or XIV MCP restarts), always allow (which sets the setting to *Allow*), or decline. For a third-party action that cannot be undone, the window asks every time and only offers *once*.
+- **What:** the question, then the details in the same order every time: why it asks now, the numbers, what is involved (as a list or a table), anything that can't be undone, and what approving and declining each do. The window is highlighted by risk.
+- **Your answer:** approve once, approve for this session (that tool is approved until the game or XIV MCP restarts), always allow (which sets the setting to *Allow*), or decline. For a third-party action that cannot be undone, the window asks every time and only offers *once*. Some of XIV MCP's own questions name their buttons after what they do, such as *Visit Zodiark* and *Stay on Ragnarok*; the right-hand button is always the one that declines, and no answer does the same.
 - **No answer** within two minutes counts as declined.
 - **You notice it** even in another window: the game's taskbar button flashes while an approval waits.
 

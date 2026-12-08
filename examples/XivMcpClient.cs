@@ -1,4 +1,4 @@
-// XivMcpClient.cs: a drop-in client for the XIV MCP plugin API (API version 2).
+// XivMcpClient.cs: a drop-in client for the XIV MCP plugin API (API version 3).
 //
 // Copy this file into your Dalamud plugin. It has no dependencies besides Dalamud and System.Text.Json, and
 // it works whether or not XIV MCP is installed: tools are (re)registered whenever XIV MCP loads.
@@ -15,6 +15,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -162,15 +163,19 @@ public sealed class McpCall
     public void Progress(string text) => client.Call(XivMcpClient.Prefix + "ReportProgress", Id, text);
 
     /// <summary>
-    /// Asks whether this call may do something it declared right now, with a summary the player decides on ("Buy 3 Hi-Potions for 1,200
-    /// gil"). Allowed capabilities return true at once and denied ones false; "ask" shows XIV MCP's approval window and waits for the
-    /// player (declined after two minutes without an answer). Asking for a capability the tool didn't declare is refused and flagged.
-    /// Call it right before the risky step, with the real numbers.
+    /// Asks whether this call may do something it declared right now, with a question the player decides on ("Buy 3 Hi-Potions for
+    /// 1,200 gil?"). Allowed capabilities return true at once and denied ones false; "ask" shows XIV MCP's approval window and waits
+    /// for the player (declined after two minutes without an answer). Asking for a capability the tool didn't declare is refused and
+    /// flagged. Call it right before the risky step, with the real numbers.
     /// </summary>
-    public async Task<bool> RequestApprovalAsync(string capability, string summary)
+    public Task<bool> RequestApprovalAsync(string capability, string title) => RequestApprovalAsync(capability, new McpApproval(title));
+
+    /// <summary>The same, with more of the window: why now, the numbers, what is involved, what each answer does (see <see cref="McpApproval"/>).</summary>
+    public async Task<bool> RequestApprovalAsync(string capability, McpApproval approval)
     {
-        var request = new JsonObject { ["capability"] = capability, ["summary"] = summary }.ToJsonString();
-        var reply = client.Call(XivMcpClient.Prefix + "RequestApproval", Id, request);
+        var request = approval.ToJson();
+        request["capability"] = capability;
+        var reply = client.Call(XivMcpClient.Prefix + "RequestApproval", Id, request.ToJsonString());
         var id = reply["approvalId"]!.GetValue<string>();
         var state = reply["state"]!.GetValue<string>();
         while (state == "pending")
@@ -183,6 +188,51 @@ public sealed class McpCall
 }
 
 /// <summary>
+/// What XIV MCP's approval window shows for <see cref="McpCall.RequestApprovalAsync(string, McpApproval)"/>. The window draws the
+/// parts in a fixed order and skips the empty ones: the question (<see cref="Title"/>), why it comes now (<see cref="Context"/>), the
+/// numbers (<see cref="Facts"/>, label and value), what is involved (<see cref="List"/> and <see cref="Table"/>), then what approving
+/// and declining do. XIV MCP adds your plugin's name before the title and the tool and capability after your context (your facts
+/// follow under your plugin's name); the buttons are XIV MCP's own. Limits: title 120 characters, context 600 in at most 5 lines,
+/// 8 facts, 30 list items, 6 columns and 30 rows; a request over a limit is refused with the limit named.
+/// </summary>
+public sealed record McpApproval(string Title)
+{
+    public string? Context { get; init; }
+    public IReadOnlyList<(string Label, string Value)> Facts { get; init; } = [];
+    public string? ListHeading { get; init; }
+    public IReadOnlyList<string> List { get; init; } = [];
+    public McpApprovalTable? Table { get; init; }
+    public string? IfApproved { get; init; }
+    public string? IfDeclined { get; init; }
+
+    internal JsonObject ToJson()
+    {
+        var json = new JsonObject { ["title"] = Title };
+        if (Context is not null) json["context"] = Context;
+        if (Facts.Count > 0) json["facts"] = new JsonArray(Facts.Select(f => (JsonNode)new JsonObject { ["label"] = f.Label, ["value"] = f.Value }).ToArray());
+        if (List.Count > 0) json["list"] = new JsonObject { ["heading"] = ListHeading, ["items"] = new JsonArray(List.Select(i => (JsonNode)JsonValue.Create(i)).ToArray()) };
+        if (Table is { } t)
+        {
+            static JsonArray Cells(IEnumerable<string> cells) => new(cells.Select(c => (JsonNode)JsonValue.Create(c)).ToArray());
+            json["table"] = new JsonObject
+            {
+                ["heading"] = t.Heading,
+                ["columns"] = new JsonArray(t.Columns.Select(c => (JsonNode)new JsonObject { ["name"] = c.Name, ["align"] = c.AlignRight ? "right" : "left" }).ToArray()),
+                ["rows"] = new JsonArray(t.Rows.Select(r => (JsonNode)Cells(r)).ToArray()),
+                ["total"] = t.Total is null ? null : Cells(t.Total),
+            };
+        }
+        if (IfApproved is not null) json["ifApproved"] = IfApproved;
+        if (IfDeclined is not null) json["ifDeclined"] = IfDeclined;
+        return json;
+    }
+}
+
+/// <summary>A table in the approval window. Right-align numbers; <paramref name="Total"/> is a last row set apart by a line.</summary>
+public sealed record McpApprovalTable(IReadOnlyList<(string Name, bool AlignRight)> Columns, IReadOnlyList<IReadOnlyList<string>> Rows,
+                                      string? Heading = null, IReadOnlyList<string>? Total = null);
+
+/// <summary>
 /// A step of a job: a tool (built-in or any plugin's) and its arguments. Arguments may use "{{stepId.path}}" placeholders. Declare
 /// the tools your jobs use with <see cref="XivMcpClient.UsesTools"/>, so the player sees what they need. A <paramref name="Finally"/> step
 /// runs after the others, and also when the job is cancelled, to put back what the job changed.
@@ -192,7 +242,7 @@ public sealed record McpJobStep(string Tool, object? Args = null, string? Id = n
 public sealed class XivMcpClient : IDisposable
 {
     internal const string Prefix = "XivMcp.";
-    public const int ApiVersion = 2;
+    public const int ApiVersion = 3;
 
     private readonly IDalamudPluginInterface pi;
     private readonly string owner;
@@ -221,12 +271,12 @@ public sealed class XivMcpClient : IDisposable
         disposingSub.Subscribe(OnXivMcpDisposing);
     }
 
-    /// <summary>True while XIV MCP is loaded and speaks this API version.</summary>
+    /// <summary>True while XIV MCP is loaded and speaks this API version (it only goes up for breaking changes, so a newer one is not this one).</summary>
     public bool IsAvailable
     {
         get
         {
-            try { return pi.GetIpcSubscriber<int>(Prefix + "ApiVersion").InvokeFunc() >= ApiVersion; }
+            try { return pi.GetIpcSubscriber<int>(Prefix + "ApiVersion").InvokeFunc() == ApiVersion; }
             catch { return false; }
         }
     }

@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using XivMcp.Mcp;
+using XivMcp.Permissions;
 using XivMcp.Shops;
 using XivMcp.Util;
 
@@ -183,30 +184,26 @@ internal static partial class MarketBoardTools
             else if (fitting.Count > 1 || args.MustAsk || (config.AskAboveGil > 0 && fitting[0].Gil > config.AskAboveGil))
             {
                 asked = true;
-                var details = lines.Select(l => $"{l.Wanted}x {l.Name}{(l.Hq is { } hq ? hq ? " (HQ)" : " (NQ)" : "")}, at most {l.Max:N0} gil each.").ToList();
-                if (setup.Base.Id != here)
-                    details.Add($"The trip ends on {WorldName(setup.Base.Id)}. Prices on other worlds are from Universalis and are checked on arrival.");
-                else if (fitting.Any(o => o.ExtraWorlds.Count > 0))
-                    details.Add($"Other worlds are reached by World Visit, and the trip comes back to {WorldName(here)}. Their prices are from Universalis and are checked on arrival.");
-                var title = $"Buy {lines.Count} item(s) on the market board?";
-                if (fitting.Count == 1)
+                // One plan: approving is choosing it. Several: the player picks one.
+                var one = fitting.Count == 1;
+                var travels = setup.Base.Id != here || fitting.Any(o => o.ExtraWorlds.Count > 0);
+                var prompt = new ApprovalPrompt
                 {
-                    // One plan: approving is choosing it.
-                    details.Add($"Plan: {Describe(fitting[0], here, setup.Base.Id, uploaded, WorldName)}.");
-                    steps.Add("Waiting for approval in game.");
-                    await Consent.Require(title, details, ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
-                    chosen = fitting[0];
-                    steps.Add($"You approved: {Describe(chosen, here, setup.Base.Id, uploaded, WorldName)}.");
-                }
-                else
-                {
-                    steps.Add("Waiting for the plan to be picked in game.");
-                    var pick = await Consent.Choose(title, details,
-                        [new Consent.Choice("Which plan?", fitting.Select(o => Describe(o, here, setup.Base.Id, uploaded, WorldName)).ToList())],
-                        ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
-                    chosen = fitting[pick[0]];
-                    steps.Add($"You picked: {Describe(chosen, here, setup.Base.Id, uploaded, WorldName)}.");
-                }
+                    Title = lines.Count == 1 ? $"Buy {lines[0].Wanted}x {lines[0].Name} on the market board?" : $"Buy {lines.Count} items on the market board?",
+                    Context = !travels ? null
+                            : setup.Base.Id != here ? $"The trip ends on {WorldName(setup.Base.Id)}. Prices on other worlds are from Universalis and are checked on arrival."
+                            : $"Other worlds are reached by World Visit, and the trip comes back to {WorldName(here)}. Their prices are from Universalis and are checked on arrival.",
+                    Sections = [one ? PlanTable(fitting[0], lines, WorldName, "The plan") : WantedTable(lines)],
+                    Choices = one ? [] : [new PromptChoice("Which plan?", fitting.Select(o => Describe(o, here, setup.Base.Id, uploaded, WorldName)).ToList())],
+                    IfApproved = one ? $"{Describe(fitting[0], here, setup.Base.Id, uploaded, WorldName)}." : null,
+                    IfDeclined = "Nothing is bought.",
+                    Source = args.Caller?.Name,
+                    Timeout = ConsentTimeout,
+                };
+                steps.Add(one ? "Waiting for approval in game." : "Waiting for the plan to be picked in game.");
+                var answer = (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow("nothing was bought");
+                chosen = one ? fitting[0] : fitting[answer.Picks[0]];
+                steps.Add($"You {(one ? "approved" : "picked")}: {Describe(chosen, here, setup.Base.Id, uploaded, WorldName)}.");
             }
             else chosen = fitting[0];
             var approvedWorlds = chosen.ExtraWorlds.ToHashSet();
@@ -215,6 +212,8 @@ internal static partial class MarketBoardTools
             var cap = setup.Approval is { } standing && !asked ? standing.Remaining
                     : asked ? chosen.Gil
                     : config.AskAboveGil > 0 ? Math.Max(config.AskAboveGil, chosen.Gil) : long.MaxValue;
+            // Whether the cap is gil the player approved in a window (else a standing approval's rest, the ask-above setting, or none).
+            var capApproved = asked;
             var planned = chosen.ExtraWorlds;
 
             // 5. Stop by stop: this world first, then the worlds the plan goes to (this data center first), the base world last.
@@ -235,7 +234,7 @@ internal static partial class MarketBoardTools
                     }
                     atStart = false;
                     var last = here == setup.Base.Id && planned.All(w => visited.Contains(w) || unreachable.Contains(w) || w == here);
-                    (cap, spent, planned) = await BuyHere(config, lines, here, setup.Base.Id, last, known, vanished, visited, unreachable, approvedWorlds, cap, spent,
+                    (cap, capApproved, spent, planned) = await BuyHere(config, lines, here, setup.Base.Id, last, known, vanished, visited, unreachable, approvedWorlds, cap, capApproved, spent,
                                                           reserve, setup.Approval, owner, worldCost, thisWorldOnly, uploaded, WorldName, setup.Own,
                                                           () => { var v = devVanishPending; devVanishPending = false; return v; }, args, steps, replans, ct).ConfigureAwait(false);
                     visited.Add(here);
@@ -313,21 +312,25 @@ internal static partial class MarketBoardTools
     /// reads each item once more right before buying (the game keeps only the last item's listings). A listing gone or changed means
     /// a new plan, at most <see cref="ChangesPerItem"/> times per item here. When the plan within what the player approved misses
     /// items other worlds have, or costs more gil than approved, the player is asked once per world (choices that fit the gil and
-    /// bags only); declined, the trip keeps to what was approved. A standing approval caps only the gil. Returns the gil cap, what was
-    /// spent, and the worlds the latest plan still goes to.
+    /// bags only); declined, the trip keeps to what was approved. A standing approval caps only the gil. Returns the gil cap, whether
+    /// the player approved it in a window, what was spent, and the worlds the latest plan still goes to.
     /// </summary>
-    private static async Task<(long Cap, long Spent, IReadOnlyList<uint> Planned)> BuyHere(Configuration config, List<Line> lines, uint here, uint baseWorld, bool last,
-        Dictionary<uint, List<TripListing>> known, HashSet<ulong> vanished, HashSet<uint> visited, HashSet<uint> unreachable, HashSet<uint> approvedWorlds,
-        long cap, long spent, long reserve, Approvals.Approval? approval, string owner, long worldCost, bool thisWorldOnly, Dictionary<uint, Dictionary<uint, DateTime>> uploaded,
+    private static async Task<(long Cap, bool CapApproved, long Spent, IReadOnlyList<uint> Planned)> BuyHere(Configuration config, List<Line> lines, uint here,
+        uint baseWorld, bool last, Dictionary<uint, List<TripListing>> known, HashSet<ulong> vanished, HashSet<uint> visited, HashSet<uint> unreachable,
+        HashSet<uint> approvedWorlds, long cap, bool capApproved, long spent, long reserve, Approvals.Approval? approval, string owner, long worldCost, bool thisWorldOnly, Dictionary<uint, Dictionary<uint, DateTime>> uploaded,
         Func<uint, string> worldName, HashSet<ulong> own, Func<bool> devVanish, ToolArgs args, List<string> steps, List<string> replans, CancellationToken ct)
     {
         var changes = new Dictionary<uint, int>();
         var asked = false;
+        // Where this round's log lines start: what the previous round noted (a listing gone or changed) is why it plans again.
+        var roundStart = replans.Count;
         IReadOnlyList<uint> planned = [];
         // On the last stop, and with this_world_only, the plan can only use this world.
         var nowhere = new HashSet<uint>();
         while (lines.Any(l => l.Need > 0))
         {
+            var cause = replans.Skip(roundStart).LastOrDefault(r => r.EndsWith("; planning again.", StringComparison.Ordinal));
+            roundStart = replans.Count;
             var excluded = visited.Concat(unreachable).Where(w => w != here).ToHashSet();
             // Items that changed too often here are left to other worlds.
             var listings = All(known).Where(l => l.World != here || changes.GetValueOrDefault(l.ItemId) < ChangesPerItem).ToList();
@@ -351,32 +354,18 @@ internal static partial class MarketBoardTools
                 if (fits.Count > 0)
                 {
                     asked = true;
-                    var reason = dearer ? $"The listings left cost more than you approved ({spent:N0} gil spent, {cap:N0} approved)."
-                                        : "Listings planned on the worlds you picked are gone, and other worlds have what is missing.";
-                    var keep = dearer ? "Decline to keep to the gil you approved: what does not fit stays missing."
-                             : withinPicked.Buys.Count > 0 ? $"Decline to keep to what you approved: {Describe(withinPicked, here, baseWorld, uploaded, worldName)}."
-                             : "Decline to keep to what you approved: nothing more is bought, and the rest stays missing.";
-                    try
+                    var prompt = ReplanPrompt(lines, fits, withinPicked, dearer, cap, capApproved, spent, here, baseWorld, approvedWorlds, visited, unreachable, uploaded, worldName, cause)
+                                 with { Source = args.Caller?.Name, Timeout = ConsentTimeout };
+                    var answer = await Consent.Ask(prompt, ct).ConfigureAwait(false);
+                    if (answer.Approved)
                     {
-                        if (fits.Count == 1)
-                        {
-                            // One plan: approving is choosing it.
-                            await Consent.Require("Change the market board plan?",
-                                [reason, $"New plan: {Describe(fits[0], here, baseWorld, uploaded, worldName)}.", keep], ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
-                            plan = fits[0];
-                        }
-                        else
-                        {
-                            var pick = await Consent.Choose("Change the market board plan?", [reason, keep],
-                                [new Consent.Choice("Which plan?", fits.Select(o => Describe(o, here, baseWorld, uploaded, worldName)).ToList())],
-                                ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
-                            plan = fits[pick[0]];
-                        }
+                        plan = fits.Count == 1 ? fits[0] : fits[answer.Picks[0]];
                         approvedWorlds.UnionWith(plan.ExtraWorlds);
                         cap = spent + plan.Gil;
+                        capApproved = true;
                         replans.Add($"You approved a new plan: {Describe(plan, here, baseWorld, uploaded, worldName)}.");
                     }
-                    catch (ToolException) { replans.Add("The new plan was declined; keeping to what you approved."); }
+                    else replans.Add(answer.TimedOut ? "The new plan was not answered in time; keeping to what you approved." : "The new plan was declined; keeping to what you approved.");
                 }
             }
 
@@ -384,7 +373,7 @@ internal static partial class MarketBoardTools
             if (approval is not null) approvedWorlds.UnionWith(plan.ExtraWorlds);
             planned = plan.ExtraWorlds;
             var share = plan.Buys.Where(b => b.World == here).GroupBy(b => b.ItemId).ToList();
-            if (share.Count == 0) return (cap, spent, planned);
+            if (share.Count == 0) return (cap, capApproved, spent, planned);
             var changed = false;
             foreach (var group in share)
             {
@@ -455,9 +444,9 @@ internal static partial class MarketBoardTools
             }
             // Nothing bought, changed or stopped here this round: the plan has nothing more for this world.
             if (!changed && share.All(g => lines.First(l => l.ItemId == g.Key) is var l && (l.Need == 0 || l.Stopped is not null))) continue;
-            if (!changed) return (cap, spent, planned);
+            if (!changed) return (cap, capApproved, spent, planned);
         }
-        return (cap, spent, planned);
+        return (cap, capApproved, spent, planned);
     }
 
     /// <summary>Bag slots a plan needs, per item and NQ/HQ (they never share a stack). Framework thread.</summary>
@@ -490,19 +479,140 @@ internal static partial class MarketBoardTools
 
     private static unsafe long Gil() => FFXIVClientStructs.FFXIV.Client.Game.InventoryManager.Instance()->GetGil();
 
-    /// <summary>A plan as the player reads it: where, what it costs, how fresh the other worlds' prices are, what it leaves missing.</summary>
+    /// <summary>
+    /// A plan as the player reads it: the worlds it goes to (this one first, the base world last), how fresh the other worlds' prices
+    /// are, what it costs, what it leaves missing.
+    /// </summary>
     private static string Describe(TripOption o, uint here, uint baseWorld, Dictionary<uint, Dictionary<uint, DateTime>> uploaded, Func<uint, string> worldName)
     {
-        var where = o.ExtraWorlds.Count == 0
-            ? baseWorld == here ? $"Only {worldName(here)}" : $"{worldName(here)} and {worldName(baseWorld)}"
-            : "+ " + string.Join(", ", o.ExtraWorlds.Select(w =>
-            {
-                var ages = o.Buys.Where(b => b.World == w).Select(b => uploaded.GetValueOrDefault(b.ItemId)?.GetValueOrDefault(w)).OfType<DateTime>().ToList();
-                return ages.Count == 0 ? worldName(w) : $"{worldName(w)} (prices {Age(DateTime.UtcNow - ages.Min())} old)";
-            }));
+        var worlds = new List<string> { worldName(here) };
+        worlds.AddRange(o.ExtraWorlds.Select(w => WithAge(o, w, uploaded, worldName)));
+        var where = worlds.Count == 1 && baseWorld == here ? $"Only {worlds[0]}"
+                  : string.Join(", ", worlds) + (baseWorld == here ? ", back to " + worldName(here) : $", ending on {worldName(baseWorld)}");
         var missing = o.Missing > 0 ? $", {o.Missing} still missing" : "";
         return $"{where}: {o.Gil:N0} gil{missing}";
     }
+
+    /// <summary>A world of a plan, with how old the Universalis prices the plan uses there are.</summary>
+    private static string WithAge(TripOption o, uint world, Dictionary<uint, Dictionary<uint, DateTime>> uploaded, Func<uint, string> worldName)
+    {
+        var ages = o.Buys.Where(b => b.World == world).Select(b => uploaded.GetValueOrDefault(b.ItemId)?.GetValueOrDefault(world)).OfType<DateTime>().ToList();
+        return ages.Count == 0 ? worldName(world) : $"{worldName(world)} (prices {Age(DateTime.UtcNow - ages.Min())} old)";
+    }
+
+    /// <summary>"A", "A and B", "A, B and C".</summary>
+    private static string Names(IReadOnlyList<string> names) =>
+        names.Count <= 1 ? string.Concat(names) : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
+
+    /// <summary>What a plan buys, per item and world, with the gil, a total row, and the units it can't find.</summary>
+    private static PromptTable PlanTable(TripOption o, List<Line> lines, Func<uint, string> worldName, string heading)
+    {
+        var rows = new List<IReadOnlyList<string>>();
+        foreach (var line in lines.Where(l => o.Items.Any(i => i.ItemId == l.ItemId)))
+        {
+            var name = line.Name + (line.Hq is { } hq ? hq ? " (HQ)" : " (NQ)" : "");
+            foreach (var world in o.Buys.Where(b => b.ItemId == line.ItemId).GroupBy(b => b.World))
+                rows.Add([name, $"{world.Sum(b => (long)b.Quantity):N0}", worldName(world.Key), $"{world.Sum(b => b.Cost):N0}"]);
+            if (o.Items.First(i => i.ItemId == line.ItemId).Missing is > 0 and var missing)
+                rows.Add([name, $"{missing:N0}", "not found", ""]);
+        }
+        return new PromptTable([new("Item"), new("Qty", PromptAlign.Right), new("World"), new("Gil", PromptAlign.Right)], rows, heading,
+                               ["Total", "", "", $"{o.Gil:N0}"]);
+    }
+
+    /// <summary>The list as asked: how many of each, and the most per item.</summary>
+    private static PromptTable WantedTable(List<Line> lines) => new(
+        [new("Item"), new("Qty", PromptAlign.Right), new("At most each", PromptAlign.Right)],
+        lines.Where(l => l.Need > 0).Select(l => (IReadOnlyList<string>)[l.Name + (l.Hq is { } hq ? hq ? " (HQ)" : " (NQ)" : ""), $"{l.Need:N0}", $"{l.Max:N0}"]).ToList(),
+        "To buy");
+
+    /// <summary>
+    /// The question during a trip when the plan within what was approved misses items other worlds have, or costs more gil than was
+    /// approved. <paramref name="fits"/> are the plans offered (with the approved worlds' own plan first when it only costs more).
+    /// The title says what approving changes: more gil, more worlds, or both; declining keeps to what was approved, and says what
+    /// that leaves missing. <paramref name="capApproved"/>: the cap is gil the player approved in a window; else it is the
+    /// "Ask for gil purchases above" setting, or none (<see cref="long.MaxValue"/>), and the window says so.
+    /// </summary>
+    private static ApprovalPrompt ReplanPrompt(List<Line> lines, List<TripOption> fits, TripOption within, bool dearer, long cap, bool capApproved, long spent,
+        uint here, uint baseWorld, HashSet<uint> approvedWorlds, HashSet<uint> visited, HashSet<uint> unreachable,
+        Dictionary<uint, Dictionary<uint, DateTime>> uploaded, Func<uint, string> worldName, string? cause)
+    {
+        var capped = cap != long.MaxValue;
+        var left = capped ? Math.Max(0, cap - spent) : long.MaxValue;
+        var needed = lines.Sum(l => l.Need);
+        // The worlds the trip keeps to: the player's choice when they approved it, else the plan XIV MCP made.
+        var theWorlds = capApproved ? "the worlds you approved" : "the planned worlds";
+        var thanLimit = capApproved ? "than you approved" : "than your \"ask above\" limit";
+        static string Items(int n) => n == 1 ? "1 item" : $"{n} items";
+        List<uint> NewWorlds(TripOption o) => o.ExtraWorlds.Where(w => !approvedWorlds.Contains(w)).ToList();
+        string Option(TripOption o) =>
+            (NewWorlds(o) is { Count: > 0 } added ? $"Also {Names(added.Select(w => WithAge(o, w, uploaded, worldName)).ToList())}" : $"Only {theWorlds}") +
+            $": {o.Gil:N0} gil for the rest, {spent + o.Gil:N0} in all" + (o.Missing > 0 ? $", {o.Missing} still missing" : "");
+
+        var context = new List<string>();
+        if (cause is not null) context.Add(cause[..^"; planning again.".Length] + ".");
+        // Only what the offered plans really do better: more items found, or the same for less gil.
+        var found = within.Missing - fits.Min(o => o.Missing);
+        var saved = within.Gil - fits.Where(o => o.Missing == within.Missing).Select(o => o.Gil).DefaultIfEmpty(within.Gil).Min();
+        context.Add(dearer
+            ? $"The rest of the list costs {within.Gil:N0} gil on {theWorlds}, more than the {left:N0} gil left."
+            : found > 0 ? $"{Capital(theWorlds)} don't have {Items(within.Missing)} still needed; other worlds have {(found == within.Missing ? "them" : found.ToString())}."
+            : $"Other worlds have the rest of the list for {saved:N0} gil less.");
+
+        // What declining does: the plan within the approval, cheapest listings first while the gil left lasts.
+        var bought = 0;
+        long cost = 0;
+        var still = lines.ToDictionary(l => l.ItemId, l => l.Need);
+        foreach (var b in within.Buys.OrderBy(b => (double)b.Cost / b.Quantity))
+        {
+            if (cost + b.Cost > left || still.GetValueOrDefault(b.ItemId) <= 0) continue;
+            cost += b.Cost;
+            var units = Math.Min((int)b.Quantity, still[b.ItemId]);
+            still[b.ItemId] -= units;
+            bought += units;
+        }
+        var stay = approvedWorlds.Where(w => !visited.Contains(w) && !unreachable.Contains(w)).Append(here).Append(baseWorld).Distinct().ToList();
+        var ifDeclined = within.Buys.Count == 0 ? $"Nothing more is bought; {Items(needed)} stay missing."
+                       : dearer ? $"Stays on {theWorlds} and buys what fits in the {left:N0} gil left: about {Items(needed - bought)} stay missing."
+                       : $"Stays on {theWorlds}: {within.Gil:N0} gil, {within.Missing} still missing.";
+        IReadOnlyList<PromptFact> facts = !capped ? [new("Spent so far", $"{spent:N0} gil")]
+            : [new(capApproved ? "Approved" : "Ask above", $"{cap:N0} gil"), new("Spent so far", $"{spent:N0} gil"), new("Left", $"{left:N0} gil")];
+        var keep = capApproved ? "Keep to what I approved" : "Keep to the plan";
+
+        if (fits.Count == 1)
+        {
+            var o = fits[0];
+            var over = capped ? spent + o.Gil - cap : 0;
+            var added = NewWorlds(o);
+            var addedNames = added.Select(worldName).ToList();
+            return new ApprovalPrompt
+            {
+                Title = over > 0 ? $"Spend {over:N0} gil more {thanLimit}?" : added.Count > 0 ? $"Also visit {Names(addedNames)}?" : "Change the market board plan?",
+                Context = string.Join(" ", context),
+                Facts = facts,
+                Sections = [PlanTable(o, lines, worldName, "Still to buy")],
+                IfApproved = (added.Count > 0
+                                 ? $"Also visits {Names(added.Select(w => WithAge(o, w, uploaded, worldName)).ToList())}: prices from Universalis, checked on arrival. "
+                                 : "") + $"{spent + o.Gil:N0} gil in all" + (o.Missing > 0 ? $"; {o.Missing} still missing." : "."),
+                IfDeclined = ifDeclined,
+                ApproveLabel = added.Count > 0 ? $"Visit {string.Join(" + ", addedNames)}" + (over > 0 ? $" (+{over:N0} gil)" : "")
+                             : over > 0 ? $"Spend {over:N0} gil more" : null,
+                DeclineLabel = added.Count > 0 && stay.Count == 1 ? $"Stay on {worldName(stay[0])}" : keep,
+            };
+        }
+        return new ApprovalPrompt
+        {
+            Title = dearer ? $"Spend more {thanLimit}?" : found > 0 ? "Visit more worlds for the missing items?" : "Visit other worlds to spend less?",
+            Context = string.Join(" ", context),
+            Facts = facts,
+            Sections = [WantedTable(lines) with { Heading = "Still to buy" }],
+            Choices = [new PromptChoice("Which plan?", fits.Select(Option).ToList())],
+            IfDeclined = ifDeclined,
+            DeclineLabel = keep,
+        };
+    }
+
+    private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
     /// <summary>With this_world_only: what the best trip would do better than buying here only, or null when it would not.</summary>
     private static string? TripWouldSave(TripOption? hereOnly, TripOption trip, uint here, uint home, Dictionary<uint, Dictionary<uint, DateTime>> uploaded,

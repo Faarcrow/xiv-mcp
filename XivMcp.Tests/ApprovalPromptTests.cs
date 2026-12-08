@@ -1,0 +1,102 @@
+using System;
+using XivMcp.Mcp;
+using XivMcp.Permissions;
+using Xunit;
+
+namespace XivMcp.Tests;
+
+public class ApprovalPromptTests
+{
+    private static readonly ApprovalPrompt Plain = new() { Title = "Buy 3 items?" };
+
+    [Fact]
+    public void Defaults_say_who_asks_and_that_declining_does_nothing()
+    {
+        Assert.Equal("your AI assistant", Plain.Asker);
+        Assert.Equal("Nothing is done.", Plain.Declined);
+        Assert.Equal("Approve once", Plain.ApproveText);
+        Assert.Equal("Decline", Plain.DeclineText);
+        Assert.Equal(TimeSpan.FromMinutes(2), Plain.Timeout);
+    }
+
+    [Fact]
+    public void Custom_labels_only_change_the_words()
+    {
+        var p = Plain with { ApproveLabel = "Visit Zodiark + Cerberus", DeclineLabel = "Stay on Ragnarok" };
+        Assert.Equal("Visit Zodiark + Cerberus", p.ApproveText);
+        Assert.Equal("Stay on Ragnarok", p.DeclineText);
+        // A "no" under any label is still a refusal, with the standard message.
+        var answer = new PromptAnswer(ApprovalDecision.Denied, [], TimedOut: false, p);
+        Assert.False(answer.Approved);
+        Assert.Equal("The player declined in game; nothing was done.", Assert.Throws<ToolException>(() => answer.OrThrow()).Message);
+    }
+
+    [Fact]
+    public void No_answer_says_how_long_it_waited_and_what_was_left_undone()
+    {
+        var answer = new PromptAnswer(ApprovalDecision.Denied, [], TimedOut: true, Plain with { Timeout = TimeSpan.FromSeconds(90) });
+        Assert.Equal("No answer in game within 90 s; the shop stays open. Ask the player to watch for the XIV MCP approval window. It holds 3 items.",
+            Assert.Throws<ToolException>(() => answer.OrThrow("the shop stays open", "It holds 3 items.")).Message);
+    }
+
+    [Fact]
+    public void An_approval_passes_through_with_its_picks()
+    {
+        var answer = new PromptAnswer(ApprovalDecision.ApprovedOnce, [1], TimedOut: false, Plain);
+        Assert.Same(answer, answer.OrThrow());
+        Assert.Equal([1], answer.OrThrow().Picks);
+    }
+
+    [Fact]
+    public void A_table_row_with_the_wrong_number_of_cells_is_refused()
+    {
+        var p = Plain with
+        {
+            Sections = [new PromptTable([new("Item"), new("Qty", PromptAlign.Right)], [["Lignum Vitae Log", "10"], ["Manganese Ore"]], "Still to buy")],
+        };
+        Assert.Contains("1 cells for 2 columns", Assert.Throws<ArgumentException>(p.Check).Message);
+    }
+
+    [Fact]
+    public void A_total_must_fill_the_columns_too()
+    {
+        var p = Plain with { Sections = [new PromptTable([new("Item"), new("Gil", PromptAlign.Right)], [["Ore", "10"]], Total: ["Total"])] };
+        Assert.Throws<ArgumentException>(p.Check);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void A_prompt_needs_a_title(string title) => Assert.Throws<ArgumentException>((Plain with { Title = title }).Check);
+
+    [Fact]
+    public void A_choice_needs_options() =>
+        Assert.Throws<ArgumentException>((Plain with { Choices = [new PromptChoice("How to pay?", [])] }).Check);
+
+    [Fact]
+    public void Button_labels_cant_carry_an_imgui_id() =>
+        Assert.Throws<ArgumentException>((Plain with { DeclineLabel = "Decline##approve" }).Check);
+
+    [Fact]
+    public void Described_as_plain_text_in_window_order()
+    {
+        var p = new ApprovalPrompt
+        {
+            Title = "Spend 524 gil more than you approved?",
+            Context = "Two listings on Ragnarok sold.",
+            Facts = [new("Spent so far", "7,372 gil"), new("Left", "7,433 gil")],
+            Sections =
+            [
+                new PromptTable([new("Item"), new("Qty", PromptAlign.Right)], [["Lignum Vitae Log", "10"]], "Still to buy", ["Total", ""]),
+                new PromptList(["Zodiark", "Cerberus"], "Worlds"),
+            ],
+            Irreversible = true,
+            IfApproved = "Also visits Zodiark.",
+            DeclineLabel = "Stay on Ragnarok",
+        };
+        p.Check();
+        Assert.Equal("Spend 524 gil more than you approved? Two listings on Ragnarok sold. Spent so far: 7,372 gil. Left: 7,433 gil. " +
+                     "Still to buy: Lignum Vitae Log, 10; Total. Worlds: Zodiark; Cerberus. This can't be undone. If approved: Also visits Zodiark. " +
+                     "If declined: Nothing is done.", p.Describe());
+    }
+}

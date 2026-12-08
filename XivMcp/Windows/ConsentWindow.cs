@@ -1,8 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using XivMcp.Permissions;
@@ -10,7 +11,11 @@ using XivMcp.Util;
 
 namespace XivMcp.Windows;
 
-/// <summary>The in-game approval popup for <see cref="Consent"/> requests. Opens itself when a request arrives.</summary>
+/// <summary>
+/// The in-game approval popup for <see cref="Consent"/> requests. Opens itself when a request arrives. Every question is drawn the
+/// same way, part by part (see <see cref="ApprovalPrompt"/>): title, context, facts, lists and tables, choices, what can't be undone,
+/// what each answer does, who asks, the buttons.
+/// </summary>
 internal sealed class ConsentWindow : Window
 {
     /// <summary>How long after a request appears its approve buttons start working.</summary>
@@ -20,6 +25,11 @@ internal sealed class ConsentWindow : Window
     private static readonly Vector4 Muted = new(0.62f, 0.64f, 0.70f, 1);
     private static readonly Vector4 Amber = new(0.91f, 0.70f, 0.29f, 1);
     private static readonly Vector4 Red = new(0.88f, 0.42f, 0.42f, 1);
+    private static readonly Vector4 Rule = new(0.62f, 0.64f, 0.70f, 0.45f);
+    private static readonly Vector4 Stripe = new(1, 1, 1, 0.035f);
+
+    /// <summary>Content width: wider when a table needs the room.</summary>
+    private const float NarrowWidth = 460, WideWidth = 560;
 
     public ConsentWindow() : base("XIV MCP — approval needed###XivMcpConsent", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse)
     {
@@ -41,49 +51,228 @@ internal sealed class ConsentWindow : Window
         foreach (var request in open)
         {
             using var id = ImRaii.PushId(request.Id.ToString());
-            var color = request.Risk >= RiskLevel.High ? Red : Accent;
-            using (Ui.IconFont())
-                ImGui.TextColored(color, (request.Risk >= RiskLevel.High ? FontAwesomeIcon.ExclamationTriangle : FontAwesomeIcon.QuestionCircle).ToIconString());
-            ImGui.SameLine();
-            ImGui.TextColored(color, request.Title);
-            ImGui.PushTextWrapPos(460 * Ui.Scale);
-            foreach (var line in request.Details) ImGui.BulletText(line);
-            if (request.Warning is not null) ImGui.TextColored(request.Risk >= RiskLevel.High ? Red : Amber, request.Warning);
-            for (var q = 0; q < request.Choices.Count; q++)
-            {
-                var choice = request.Choices[q];
-                ImGui.Spacing();
-                ImGui.TextColored(Accent, choice.Label);
-                for (var i = 0; i < choice.Options.Count; i++)
-                    if (ImGui.RadioButton($"{choice.Options[i]}##choice{q}_{i}", request.Chosen[q] == i)) request.Chosen[q] = i;
-            }
-            ImGui.PopTextWrapPos();
-            var left = request.Deadline - DateTime.UtcNow;
-            ImGui.TextColored(Muted, $"Requested by {request.Source}. Declines automatically in {Math.Max(0, left.TotalSeconds):0} s.");
-            ImGui.Spacing();
-            var w = new Vector2(150 * Ui.Scale, 0);
-            // The approve buttons wake up a moment after the request appears (a click meant for the game can't approve it); Decline
-            // always works.
-            // With options, approving needs one picked.
-            var armed = DateTime.UtcNow - request.AskedUtc >= ArmDelay && request.AllChosen;
-            using (ImRaii.Disabled(!armed))
-            {
-                if (ImGui.Button("Approve once", w) && armed) Consent.Answer(request, ApprovalDecision.ApprovedOnce);
-                if (request.OfferSession)
-                {
-                    ImGui.SameLine();
-                    if (ImGui.Button("Approve for this session", w) && armed) Consent.Answer(request, ApprovalDecision.ApprovedForSession);
-                }
-                if (request.OfferAlways)
-                {
-                    ImGui.SameLine();
-                    if (ImGui.Button("Always allow", w) && armed) Consent.Answer(request, ApprovalDecision.AlwaysAllow);
-                    if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sets these capabilities to Allow for this plugin (change it in /xivmcp → Third-party plugins). Destroying items is never always allowed.");
-                }
-            }
-            ImGui.SameLine();
-            if (ImGui.Button("Decline", w)) Consent.Answer(request, ApprovalDecision.Denied);
+            DrawRequest(request);
             ImGui.Separator();
         }
+    }
+
+    private static void DrawRequest(Consent.Request request)
+    {
+        var p = request.Prompt;
+        var high = p.Risk >= RiskLevel.High;
+        var color = high ? Red : Accent;
+        var wrap = (p.Sections.Any(s => s is PromptTable) ? WideWidth : NarrowWidth) * Ui.Scale;
+        using (Ui.IconFont())
+            ImGui.TextColored(color, (high ? FontAwesomeIcon.ExclamationTriangle : FontAwesomeIcon.QuestionCircle).ToIconString());
+        ImGui.SameLine();
+        ImGui.PushTextWrapPos(wrap);
+        ImGui.TextColored(color, p.Title);
+
+        if (!string.IsNullOrWhiteSpace(p.Context)) ImGui.TextWrapped(p.Context);
+        if (p.Facts.Count > 0)
+        {
+            ImGui.Spacing();
+            Pairs("##facts", p.Facts.Select(f => (f.Label, f.Value)).ToList(), wrap);
+        }
+        for (var s = 0; s < p.Sections.Count; s++)
+        {
+            ImGui.Spacing();
+            using var sid = ImRaii.PushId($"section{s}");
+            if (p.Sections[s].Heading is { Length: > 0 } heading) ImGui.TextColored(Accent, heading);
+            switch (p.Sections[s])
+            {
+                case PromptFacts facts: Pairs("##facts", facts.Facts.Select(f => (f.Label, f.Value)).ToList(), wrap); break;
+                case PromptList list: List(list, wrap); break;
+                case PromptTable table: Table(table, wrap); break;
+            }
+        }
+        for (var q = 0; q < p.Choices.Count; q++)
+        {
+            var choice = p.Choices[q];
+            ImGui.Spacing();
+            ImGui.TextColored(Accent, choice.Label);
+            // The option's text beside the button wraps like the rest of the window (a radio button's own label never wraps), and a
+            // click on it picks the option too.
+            for (var i = 0; i < choice.Options.Count; i++)
+            {
+                if (ImGui.RadioButton($"##choice{q}_{i}", request.Chosen[q] == i)) request.Chosen[q] = i;
+                ImGui.SameLine();
+                ImGui.TextUnformatted(choice.Options[i]);
+                if (ImGui.IsItemClicked()) request.Chosen[q] = i;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(p.Warning) || p.Irreversible) ImGui.Spacing();
+        if (p.Irreversible) ImGui.TextColored(Red, ApprovalPrompt.CantBeUndone);
+        if (!string.IsNullOrWhiteSpace(p.Warning)) ImGui.TextColored(high ? Red : Amber, p.Warning);
+
+        ImGui.Spacing();
+        var outcomes = new List<(string, string)>();
+        if (!string.IsNullOrWhiteSpace(p.IfApproved)) outcomes.Add(("If you approve", p.IfApproved));
+        outcomes.Add(("If you decline", p.Declined));
+        Pairs("##outcomes", outcomes, wrap);
+
+        ImGui.Spacing();
+        var left = Math.Max(0, (request.Deadline - DateTime.UtcNow).TotalSeconds);
+        ImGui.TextColored(Muted, string.IsNullOrWhiteSpace(p.DeclineLabel)
+            ? $"Requested by {p.Asker}. Declines automatically in {left:0} s."
+            : $"Requested by {p.Asker}. Without an answer in {left:0} s: \"{p.DeclineText}\".");
+        ImGui.PopTextWrapPos();
+        ImGui.Spacing();
+        Buttons(request);
+    }
+
+    /// <summary>Label and value pairs in two columns: labels muted and never wrapped, values wrapped beside them.</summary>
+    private static void Pairs(string id, IReadOnlyList<(string Label, string Value)> pairs, float wrap)
+    {
+        using var table = ImRaii.Table(id, 2, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX, new Vector2(wrap - ImGui.GetCursorPosX(), 0));
+        if (!table) return;
+        // A fixed column fits what it drew last frame: give it the labels' width up front, so it never starts narrow.
+        ImGui.TableSetupColumn("label", ImGuiTableColumnFlags.WidthFixed, pairs.Max(p => ImGui.CalcTextSize(p.Label).X));
+        ImGui.TableSetupColumn("value", ImGuiTableColumnFlags.WidthStretch);
+        foreach (var (label, value) in pairs)
+        {
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            ImGui.TextColored(Muted, label);
+            ImGui.TableNextColumn();
+            ImGui.PushTextWrapPos(0);
+            ImGui.TextUnformatted(value);
+            ImGui.PopTextWrapPos();
+        }
+    }
+
+    /// <summary>A bullet per item, wrapped; a long list scrolls, so the buttons stay on screen.</summary>
+    private static void List(PromptList list, float wrap)
+    {
+        static void Items(PromptList list)
+        {
+            // BulletText never wraps: a bullet, then the text wrapped beside it (at the window's wrap, or a scrolling child's edge).
+            foreach (var item in list.Items)
+            {
+                ImGui.Bullet();
+                ImGui.SameLine();
+                ImGui.TextWrapped(item);
+            }
+        }
+        if (list.Items.Count <= PromptTable.VisibleRows)
+        {
+            Items(list);
+            return;
+        }
+        using var child = ImRaii.Child("##list", new Vector2(wrap - ImGui.GetCursorPosX(), PromptTable.VisibleRows * ImGui.GetTextLineHeightWithSpacing()), false);
+        Items(list);
+    }
+
+    /// <summary>
+    /// The game-list style: muted headers with one line under them, no borders, numbers right-aligned, faint stripes on long tables,
+    /// the total set apart by a line. More rows than <see cref="PromptTable.VisibleRows"/> scroll under the headers.
+    /// </summary>
+    private static void Table(PromptTable t, float wrap)
+    {
+        var rows = t.Total is null ? t.Rows.Count : t.Rows.Count + 1;
+        var scroll = rows > PromptTable.VisibleRows;
+        var width = wrap - ImGui.GetCursorPosX();
+        var padding = ImGui.GetStyle().CellPadding;
+        var rowHeight = ImGui.GetTextLineHeight() + padding.Y * 2;
+        var flags = ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX | (scroll ? ImGuiTableFlags.ScrollY : 0);
+        var x = ImGui.GetCursorScreenPos().X;
+        using var table = ImRaii.Table("##table", t.Columns.Count, flags, new Vector2(width, scroll ? rowHeight * (PromptTable.VisibleRows + 1) : 0));
+        if (!table) return;
+        // Number columns get the width of their widest text (header, rows, total) up front and never wrap: a fixed column only fits
+        // what it drew last frame, so wrapped text would keep it narrow. Text columns share the rest and wrap.
+        for (var c = 0; c < t.Columns.Count; c++)
+        {
+            var column = t.Columns[c];
+            if (column.Align == PromptAlign.Right)
+            {
+                var texts = t.Rows.Select(r => r[c]).Append(column.Name).Concat(t.Total is { } tot ? new[] { tot[c] } : Array.Empty<string>());
+                ImGui.TableSetupColumn(column.Name, ImGuiTableColumnFlags.WidthFixed, texts.Max(s => ImGui.CalcTextSize(s).X));
+            }
+            else ImGui.TableSetupColumn(column.Name, ImGuiTableColumnFlags.WidthStretch);
+        }
+        if (scroll) ImGui.TableSetupScrollFreeze(0, 1);
+
+        ImGui.TableNextRow();
+        var headerBottom = 0f;
+        for (var c = 0; c < t.Columns.Count; c++)
+        {
+            ImGui.TableNextColumn();
+            Cell(t.Columns[c].Name, t.Columns[c].Align, Muted);
+            headerBottom = Math.Max(headerBottom, ImGui.GetItemRectMax().Y);
+        }
+        Line(x, width, headerBottom + padding.Y);
+        for (var r = 0; r < t.Rows.Count; r++)
+        {
+            ImGui.TableNextRow();
+            if (t.Rows.Count >= PromptTable.StripedFrom && r % 2 == 1) ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(Stripe));
+            for (var c = 0; c < t.Columns.Count; c++)
+            {
+                ImGui.TableNextColumn();
+                Cell(t.Rows[r][c], t.Columns[c].Align, null);
+            }
+        }
+        if (t.Total is { } total)
+        {
+            ImGui.TableNextRow();
+            for (var c = 0; c < t.Columns.Count; c++)
+            {
+                ImGui.TableNextColumn();
+                if (c == 0) Line(x, width, ImGui.GetCursorScreenPos().Y - padding.Y);
+                Cell(total[c], t.Columns[c].Align, null);
+            }
+        }
+    }
+
+    private static void Cell(string text, PromptAlign align, Vector4? color)
+    {
+        var right = align == PromptAlign.Right;
+        if (right)
+        {
+            var room = ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize(text).X;
+            if (room > 0) ImGui.SetCursorPosX(ImGui.GetCursorPosX() + room);
+        }
+        // Numbers stay on one line; text wraps at the column's edge.
+        ImGui.PushTextWrapPos(right ? -1 : 0);
+        if (color is { } c) ImGui.TextColored(c, text);
+        else ImGui.TextUnformatted(text);
+        ImGui.PopTextWrapPos();
+    }
+
+    /// <summary>A thin rule across the table at <paramref name="y"/>, drawn past the column's clipping (inside the table's own area).</summary>
+    private static void Line(float x, float width, float y)
+    {
+        var pos = ImGui.GetWindowPos();
+        ImGui.PushClipRect(pos, pos + ImGui.GetWindowSize(), false);
+        ImGui.GetWindowDrawList().AddLine(new Vector2(x, y), new Vector2(x + width, y), ImGui.GetColorU32(Rule));
+        ImGui.PopClipRect();
+    }
+
+    private static void Buttons(Consent.Request request)
+    {
+        var p = request.Prompt;
+        float Width(string label) => Math.Max(150 * Ui.Scale, ImGui.CalcTextSize(label).X + ImGui.GetStyle().FramePadding.X * 2);
+        // The approve buttons wake up a moment after the request appears (a click meant for the game can't approve it); Decline
+        // always works. With choices, approving needs every one answered.
+        var armed = DateTime.UtcNow - request.AskedUtc >= ArmDelay && request.AllChosen;
+        using (ImRaii.Disabled(!armed))
+        {
+            if (ImGui.Button($"{p.ApproveText}##approve", new Vector2(Width(p.ApproveText), 0)) && armed) Consent.Answer(request, ApprovalDecision.ApprovedOnce);
+            if (p.OfferSession)
+            {
+                ImGui.SameLine();
+                const string session = "Approve for this session";
+                if (ImGui.Button(session, new Vector2(Width(session), 0)) && armed) Consent.Answer(request, ApprovalDecision.ApprovedForSession);
+            }
+            if (p.OfferAlways)
+            {
+                ImGui.SameLine();
+                const string always = "Always allow";
+                if (ImGui.Button(always, new Vector2(Width(always), 0)) && armed) Consent.Answer(request, ApprovalDecision.AlwaysAllow);
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sets these capabilities to Allow for this plugin (change it in /xivmcp → Third-party plugins). Destroying items is never always allowed.");
+            }
+        }
+        // Decline stays last, whatever its label says.
+        ImGui.SameLine();
+        if (ImGui.Button($"{p.DeclineText}##decline", new Vector2(Width(p.DeclineText), 0))) Consent.Answer(request, ApprovalDecision.Denied);
     }
 }

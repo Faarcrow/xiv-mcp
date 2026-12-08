@@ -205,23 +205,30 @@ internal static partial class ShopTools
                 var (currency, items) = await Game.Run(() => (Items.Resolve(args.String("currency") ?? throw new ToolException("'currency' is required.")).RowId,
                                                                args.StringList("items").Select(i => Items.Resolve(i).RowId).ToList())).ConfigureAwait(false);
                 var purpose = args.String("purpose") ?? "Purchases by your assistant";
-                var details = new List<string>
+                var held = await Game.Run(() => ShopOffers.Held(currency, false, 0)).ConfigureAwait(false);
+                var prompt = new ApprovalPrompt
                 {
-                    purpose,
-                    $"Spend up to {max:N0} {Items.Name(currency)} in total (you have {await Game.Run(() => ShopOffers.Held(currency, false, 0)).ConfigureAwait(false):N0})",
-                    items.Count == 0 ? "On any item" : "Only on: " + string.Join(", ", items.Select(Items.Name)),
-                    $"Valid for {hours} hours; you can revoke it any time in /xivmcp → Jobs.",
+                    Title = $"Approve spending {Items.Name(currency)}?",
+                    Context = purpose,
+                    Facts =
+                    [
+                        new("Up to", $"{max:N0} {Items.Name(currency)} in total"),
+                        new("You have", $"{held:N0}"),
+                        new("On", items.Count == 0 ? "any item" : string.Join(", ", items.Select(Items.Name))),
+                        new("Valid for", $"{hours} hours"),
+                    ],
+                    IfApproved = "Your assistant can name it when buying, within these limits, until it runs out or expires. You can revoke it any time in /xivmcp → Jobs.",
+                    Source = args.Caller?.Name,
+                    Timeout = ApprovalQuestionTimeout,
                 };
                 // The question stays up for minutes, longer than a client waits for a tool's answer: ask in the background, wait a
                 // little, and return either the answer or the waiting request (list_approvals shows how it was answered).
                 var validFor = TimeSpan.FromHours(hours);
                 var approval = Approvals.Add(purpose, currency, max, items, validFor, args.Caller?.ApprovalOwner ?? "assistant");
-                var request = new Consent.Request($"Approve spending {Items.Name(currency)}?", details) { Deadline = DateTime.UtcNow + ApprovalQuestionTimeout };
                 var answered = Task.Run(async () =>
                 {
-                    var decision = await Consent.Ask(request, ApprovalQuestionTimeout, CancellationToken.None).ConfigureAwait(false);
-                    Approvals.SetAnswer(approval.Id, decision != ApprovalDecision.Denied ? ApprovalAnswer.Approved
-                        : DateTime.UtcNow >= request.Deadline ? ApprovalAnswer.Unanswered : ApprovalAnswer.Declined, validFor);
+                    var answer = await Consent.Ask(prompt, CancellationToken.None).ConfigureAwait(false);
+                    Approvals.SetAnswer(approval.Id, answer.Approved ? ApprovalAnswer.Approved : answer.TimedOut ? ApprovalAnswer.Unanswered : ApprovalAnswer.Declined, validFor);
                 });
                 await Task.WhenAny(answered, Task.Delay(TimeSpan.FromSeconds(20), ct)).ConfigureAwait(false);
                 var now = Approvals.Find(approval.Id) ?? approval;

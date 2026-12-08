@@ -89,9 +89,12 @@ internal static class PluginTools
                 DalamudInternals.EnsureNotSelf(plugin);
                 // Turning plugins on or off can switch off protections of their own: the player decides each time, unless they allowed it for good.
                 if (!config.TogglePluginsWithoutAsking)
-                    await Consent.Require($"{(enabled ? "Enable" : "Disable")} the plugin {DalamudInternals.Name(plugin)}?",
-                    [$"Asked by {args.Caller?.Name ?? "your AI assistant"}.", enabled ? "It loads now and on the next start." : "It unloads now and stays off."],
-                    TimeSpan.FromMinutes(2), default).ConfigureAwait(false);
+                    (await Consent.Ask(new Permissions.ApprovalPrompt
+                    {
+                        Title = $"{(enabled ? "Enable" : "Disable")} the plugin {DalamudInternals.Name(plugin)}?",
+                        IfApproved = enabled ? "It loads now." : "It unloads now.",
+                        Source = args.Caller?.Name,
+                    }, default).ConfigureAwait(false)).OrThrow();
 
                 await Gate.WaitAsync().ConfigureAwait(false);
                 try
@@ -140,8 +143,12 @@ internal static class PluginTools
                 RequireEnabled();
                 var plugin = DalamudInternals.Find(XivMcp.Api.PluginNames.Clean(args.String("plugin") ?? throw new ToolException("'plugin' is required.")));
                 DalamudInternals.EnsureNotSelf(plugin);
-                await Consent.Require($"Reload the plugin {DalamudInternals.Name(plugin)}?", [$"Asked by {args.Caller?.Name ?? "your AI assistant"}."],
-                    TimeSpan.FromMinutes(2), default).ConfigureAwait(false);
+                (await Consent.Ask(new Permissions.ApprovalPrompt
+                {
+                    Title = $"Reload the plugin {DalamudInternals.Name(plugin)}?",
+                    IfApproved = "It unloads and loads again now.",
+                    Source = args.Caller?.Name,
+                }, default).ConfigureAwait(false)).OrThrow();
 
                 await Gate.WaitAsync().ConfigureAwait(false);
                 try
@@ -198,9 +205,22 @@ internal static class PluginTools
                     return new { available, updated = Array.Empty<object>(), note = updates.Count == 0 ? "Everything is up to date." : null };
 
                 if (!config.TogglePluginsWithoutAsking)
-                    await Consent.Require($"Update {updates.Count} plugin(s)?",
-                        [$"Asked by {args.Caller?.Name ?? "your AI assistant"}.", string.Join(", ", available.Select(a => $"{a.name} {a.installed} → {a.update}"))],
-                        TimeSpan.FromMinutes(2), default).ConfigureAwait(false);
+                    (await Consent.Ask(new Permissions.ApprovalPrompt
+                    {
+                        Title = updates.Count == 1 ? $"Update {available[0].name}?" : $"Update {updates.Count} plugins?",
+                        Sections =
+                        [
+                            new Permissions.PromptTable([new("Plugin"), new("Installed"), new("Update")],
+                                available.Select(a => (IReadOnlyList<string>)[a.name, a.installed ?? "?", a.update?.ToString() ?? "?"]).ToList()),
+                        ],
+                        IfApproved = updates.Count(u => DalamudInternals.InternalName(DalamudInternals.UpdatedPlugin(u)).Equals(Svc.PluginInterface.InternalName, StringComparison.OrdinalIgnoreCase)) switch
+                        {
+                            0 => null,
+                            _ when updates.Count == 1 => "XIV MCP updates itself in a few seconds; running jobs come back paused.",
+                            _ => "The others update now, XIV MCP itself a few seconds later; running jobs come back paused.",
+                        },
+                        Source = args.Caller?.Name,
+                    }, default).ConfigureAwait(false)).OrThrow();
 
                 bool IsSelf(object u) => DalamudInternals.InternalName(DalamudInternals.UpdatedPlugin(u)).Equals(Svc.PluginInterface.InternalName, StringComparison.OrdinalIgnoreCase);
                 var self = updates.Where(IsSelf).ToList();
@@ -282,13 +302,13 @@ internal static class PluginTools
                 if (target.Enabled == enabled) return new { collection = target.Name, enabled, changed = false };
 
                 // A collection turns many plugins on or off at once, automation among them: the player decides each time, unless allowed for good.
-                var shown = target.Plugins.Take(15).ToList();
                 if (!config.TogglePluginsWithoutAsking)
-                    await Consent.Require($"Turn {(enabled ? "on" : "off")} the plugin collection {target.Name}?",
-                [
-                    $"Asked by {args.Caller?.Name ?? "your AI assistant"}.",
-                    $"{(enabled ? "Loads" : "Unloads (unless another collection keeps them)")}: {string.Join(", ", shown)}{(target.Plugins.Count > shown.Count ? $" and {target.Plugins.Count - shown.Count} more" : "")}.",
-                ], TimeSpan.FromMinutes(2), default).ConfigureAwait(false);
+                    (await Consent.Ask(new Permissions.ApprovalPrompt
+                    {
+                        Title = $"Turn {(enabled ? "on" : "off")} the plugin collection {target.Name}?",
+                        Sections = [new Permissions.PromptList(target.Plugins.ToList(), enabled ? "Loads" : "Unloads, unless another collection keeps them")],
+                        Source = args.Caller?.Name,
+                    }, default).ConfigureAwait(false)).OrThrow();
 
                 await Gate.WaitAsync().ConfigureAwait(false);
                 try
@@ -447,10 +467,27 @@ internal static class PluginTools
                     if (dryRun) return new { dryRun = true, file = RelativeName(file), pluginLoaded = wasLoaded, changes = applied };
 
                     // Other plugins' settings can turn on automation or commands: the player sees each change and decides.
-                    var shown = applied.Take(12).Select(c => { var t = System.Text.Json.JsonSerializer.Serialize(c); return t.Length > 160 ? t[..157] + "..." : t; }).ToList();
-                    if (applied.Count > 12) shown.Add($"… and {applied.Count - 12} more");
-                    await Consent.Require($"Change {applied.Count} setting{(applied.Count == 1 ? "" : "s")} of {internalName} ({RelativeName(file)})?",
-                        [$"Asked by {args.Caller?.Name ?? "your AI assistant"}.", .. shown], TimeSpan.FromMinutes(2), default).ConfigureAwait(false);
+                    static string Value(JsonNode? v, bool missing)
+                    {
+                        if (missing) return "(not set)";
+                        var t = v?.ToJsonString() ?? "null";
+                        return t.Length > 80 ? t[..77] + "..." : t;
+                    }
+                    (await Consent.Ask(new Permissions.ApprovalPrompt
+                    {
+                        Title = $"Change {applied.Count} setting{(applied.Count == 1 ? "" : "s")} of {internalName}?",
+                        Facts = [new("File", RelativeName(file))],
+                        Sections =
+                        [
+                            new Permissions.PromptTable([new("Setting"), new("Now"), new("New")],
+                                applied.Select(c => (IReadOnlyList<string>)[c.path, Value(c.before, c.added), Value(c.after, false)]).ToList()),
+                        ],
+                        IfApproved = !wasLoaded ? "The file is written."
+                                   : reload ? "The plugin is unloaded, the file written, and the plugin loaded again."
+                                   : "The file is written while the plugin runs: it may write its own settings over it.",
+                        IfDeclined = "The file is left as it is.",
+                        Source = args.Caller?.Name,
+                    }, default).ConfigureAwait(false)).OrThrow();
 
                     var unloaded = false;
                     if (wasLoaded && reload)
@@ -543,9 +580,12 @@ internal static class PluginTools
         return ParseJson(File.ReadAllText(file.FullName), file.Name);
     }
 
-    private static List<object> ApplyChanges(JsonNode root, JsonArray changes, bool createMissing, bool allowTypeChange, out string serialized)
+    /// <summary>A setting changed by <see cref="ApplyChanges"/> (the property names are the tool's result).</summary>
+    private sealed record SettingChange(string path, JsonNode? before, JsonNode? after, bool added);
+
+    private static List<SettingChange> ApplyChanges(JsonNode root, JsonArray changes, bool createMissing, bool allowTypeChange, out string serialized)
     {
-        var applied = new List<object>();
+        var applied = new List<SettingChange>();
         foreach (var change in changes)
         {
             if (change is not JsonObject c || c["path"]?.GetValue<string>() is not { } path || !c.ContainsKey("value"))
@@ -562,7 +602,7 @@ internal static class PluginTools
                 throw new ToolException($"'{path}' is a {JsonPath.Kind(existing)} but the new value is a {JsonPath.Kind(value)}. Pass allow_type_change=true if this is intended.");
 
             var old = JsonPath.Set(root, segments, value, createMissing);
-            applied.Add(new { path = JsonPath.Format(segments), before = old, after = value, added = !exists });
+            applied.Add(new SettingChange(JsonPath.Format(segments), old, value, !exists));
         }
         serialized = root.ToJsonString(WriteOptions);
         return applied;

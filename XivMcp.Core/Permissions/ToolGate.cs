@@ -14,9 +14,11 @@ public enum ApprovalDecision { Denied, ApprovedOnce, ApprovedForSession, AlwaysA
 
 /// <summary>A question to the player: may this plugin's tool do these things now?</summary>
 /// <remarks><see cref="Area"/> is set for XIV MCP's own tools: the permission group (e.g. "Game &amp; navigation"); <see cref="Write"/> whether the call changes something.
-/// <see cref="Caller"/> is who asks for the call (shown to the player): the assistant, or a plugin running XIV MCP's tools.</remarks>
+/// <see cref="Caller"/> is who asks for the call (shown to the player): the assistant, or a plugin running XIV MCP's tools.
+/// <see cref="Prompt"/> is what a plugin asks during its call (<see cref="ToolGate.RequestRuntimeApprovalAsync"/>), shown under XIV
+/// MCP's own lines about the plugin and the capability.</remarks>
 public sealed record ApprovalRequest(ToolProvider Provider, string Tool, IReadOnlyList<Capability> Capabilities, string Summary, string? ArgsPreview,
-                                     string? Area = null, bool Write = true, string? Caller = null);
+                                     string? Area = null, bool Write = true, string? Caller = null, ApprovalPrompt? Prompt = null);
 
 /// <summary>Asks the player (an approval window in game). Unanswered requests should end as <see cref="ApprovalDecision.Denied"/>.</summary>
 public interface IApprovalGate
@@ -214,13 +216,14 @@ public sealed class ToolGate(IPolicyStore store, IApprovalGate gate, IGameProbe 
     }
 
     /// <summary>
-    /// A plugin asks, during a call, whether it may do something now (e.g. "Buy 3 potions for 1,200 gil"). The capability must be one
+    /// A plugin asks, during a call, whether it may do something now (e.g. "Buy 3 potions for 1,200 gil?"). The capability must be one
     /// the tool declared; asking for anything else is refused and flagged.
     /// </summary>
-    public async Task<bool> RequestRuntimeApprovalAsync(McpTool tool, string capabilityId, string summary, CancellationToken ct)
+    public async Task<bool> RequestRuntimeApprovalAsync(McpTool tool, string capabilityId, ApprovalPrompt prompt, CancellationToken ct)
     {
         var provider = tool.Provider;
         if (provider.Trust != ProviderTrust.ThirdParty) return true;
+        var summary = prompt.Title;
         var cap = Capabilities.Find(capabilityId);
         AuditEntry Entry(string decision) => new()
         {
@@ -248,7 +251,7 @@ public sealed class ToolGate(IPolicyStore store, IApprovalGate gate, IGameProbe 
             audit.Add(Entry("approved_session"));
             return true;
         }
-        var answer = await gate.RequestAsync(new ApprovalRequest(provider, tool.Name, [cap], summary, null), ct).ConfigureAwait(false);
+        var answer = await gate.RequestAsync(new ApprovalRequest(provider, tool.Name, [cap], summary, null, Prompt: prompt), ct).ConfigureAwait(false);
         if (answer != ApprovalDecision.Denied) Remember(provider, tool, cap.Id, answer, store.Get(provider.Id));
         audit.Add(Entry(Decision(answer)));
         return answer != ApprovalDecision.Denied;

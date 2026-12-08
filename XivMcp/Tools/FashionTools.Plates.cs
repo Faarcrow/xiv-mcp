@@ -322,10 +322,16 @@ internal static partial class FashionTools
 
     private static async Task ApproveOverwrite(int plate, PlateAsk ask, List<string> holds, Permissions.Caller? caller, CancellationToken ct)
     {
-        var why = ask == PlateAsk.AllInUse
-            ? "Every glamour plate is in use. XIV MCP would put its looks on this one, and what is on it now is lost. Choose a plate XIV MCP may use in /xivmcp (Items & retainers) to stop this question."
-            : "Your assistant asked for this plate. XIV MCP would put its looks on it, and what is on it now is lost.";
-        await AskOrStop($"Overwrite glamour plate {plate}?", [.. holds, why], "no glamour plate was changed", caller, ct).ConfigureAwait(false);
+        await AskOrStop(new Permissions.ApprovalPrompt
+        {
+            Title = $"Overwrite glamour plate {plate}?",
+            Context = ask == PlateAsk.AllInUse
+                ? "Every glamour plate is in use. Choose a plate XIV MCP may use in /xivmcp (Items & retainers) to stop this question."
+                : "This plate was asked for by number.",
+            Sections = holds.Count > 0 ? [new Permissions.PromptList(holds, $"Plate {plate} holds now")] : [],
+            IfApproved = "XIV MCP puts its looks on this plate; what it holds now is lost.",
+            IfDeclined = "No glamour plate is changed.",
+        }, "no glamour plate was changed", caller, ct).ConfigureAwait(false);
     }
 
     /// <summary>Asks before applying onto worn pieces that show another look: the plate's look replaces it, and the old look is gone from them.</summary>
@@ -333,8 +339,13 @@ internal static partial class FashionTools
     {
         var lost = await Game.Run(() => LostLooks(looks)).ConfigureAwait(false);
         if (lost.Count == 0) return;
-        await AskOrStop($"Apply glamour plate {plate} to your worn gear?", [.. lost, "Each piece keeps the plate's look; the look it shows now is gone from it."],
-            $"glamour plate {plate} was saved, not applied", caller, ct).ConfigureAwait(false);
+        await AskOrStop(new Permissions.ApprovalPrompt
+        {
+            Title = $"Apply glamour plate {plate} to your worn gear?",
+            Context = "These pieces show another look now. Each keeps the plate's look, and the look it shows now is gone from it.",
+            Sections = [new Permissions.PromptList(lost)],
+            IfDeclined = $"Plate {plate} is saved, not applied.",
+        }, $"glamour plate {plate} was saved, not applied", caller, ct).ConfigureAwait(false);
     }
 
     /// <summary>The worn pieces in the plate's slots that show a look other than the plate's, as lines for the player. Framework thread.</summary>
@@ -351,14 +362,8 @@ internal static partial class FashionTools
         return lines;
     }
 
-    private static async Task AskOrStop(string title, List<string> lines, string otherwise, Permissions.Caller? caller, CancellationToken ct)
-    {
-        var request = new Consent.Request(title, lines) { Deadline = DateTime.UtcNow + PlateConsentTimeout, Source = caller?.Name ?? "your AI assistant" };
-        if (await Consent.Ask(request, PlateConsentTimeout, ct).ConfigureAwait(false) != Permissions.ApprovalDecision.Denied) return;
-        throw new ToolException(DateTime.UtcNow >= request.Deadline
-            ? $"No answer in game within {PlateConsentTimeout.TotalSeconds:0} s; {otherwise}."
-            : $"The player declined in game; {otherwise}.");
-    }
+    private static async Task AskOrStop(Permissions.ApprovalPrompt prompt, string otherwise, Permissions.Caller? caller, CancellationToken ct) =>
+        (await Consent.Ask(prompt with { Source = caller?.Name, Timeout = PlateConsentTimeout }, ct).ConfigureAwait(false)).OrThrow(otherwise);
 
     /// <summary>
     /// Puts the looks in the editor's open plate and clears its other slots, through the editor's functions for picking an item and

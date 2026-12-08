@@ -12,6 +12,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using XivMcp.Deliveries;
 using XivMcp.Mcp;
+using XivMcp.Permissions;
 using XivMcp.Shopping;
 using XivMcp.Ui;
 using XivMcp.Util;
@@ -330,38 +331,57 @@ internal static class GrandCompanyTools
     /// </summary>
     private static async Task<bool> Approve(GcPlan plan, byte gc, List<GcLeftOut> left, ToolArgs args, List<string> steps, CancellationToken ct)
     {
-        var (lines, past, now, max) = await Game.Run(() => (plan.Fits.Select(Line).ToList(), plan.PastCap.Select(Line).ToList(), Seals(gc), MaxSeals(gc))).ConfigureAwait(false);
-        var details = lines.Take(15).ToList();
-        if (lines.Count > 15) details.Add($"and {lines.Count - 15} more");
-        details.Add($"Seals: {now:N0} now, {plan.SealsAfter:N0} after, of {max:N0}.");
-        if (past.Count > 0)
+        var (fits, past, now, max) = await Game.Run(() => (Table(plan.Fits, "To hand in"), Table(plan.PastCap, "Past the seal cap"), Seals(gc), MaxSeals(gc))).ConfigureAwait(false);
+        var sections = new List<PromptSection>();
+        if (fits is not null) sections.Add(fits);
+        if (past is not null) sections.Add(past);
+        if (left.Count > 0) sections.Add(new PromptList(left.GroupBy(l => l.Why).Select(g => $"{g.Count()} item{(g.Count() == 1 ? "" : "s")}: {g.Key}.").ToList(), "Left out"));
+        var prompt = new ApprovalPrompt
         {
-            details.Add($"Past the seal cap ({past.Count}):");
-            details.AddRange(past.Take(8).Select(l => "  " + l));
-            if (past.Count > 8) details.Add($"  and {past.Count - 8} more");
-        }
-        details.AddRange(left.GroupBy(l => l.Why).Select(g => $"Left out ({g.Count()}): {g.Key}."));
-        var title = plan.Fits.Count > 0
-            ? $"Hand in {plan.Fits.Count} item{(plan.Fits.Count == 1 ? "" : "s")} to the Grand Company?"
-            : "Hand in items past the Grand Company seal cap?";
+            Title = plan.Fits.Count > 0
+                ? $"Hand in {plan.Fits.Count} item{(plan.Fits.Count == 1 ? "" : "s")} to the Grand Company?"
+                : "Hand in items past the Grand Company seal cap?",
+            Facts = [new("Seals now", $"{now:N0} of {max:N0}"), new("Seals after", $"{plan.SealsAfter:N0}")],
+            Sections = sections,
+            Choices = plan.PastCap.Count == 0 ? [] :
+            [
+                new PromptChoice($"{plan.PastCap.Count} item{(plan.PastCap.Count == 1 ? "" : "s")} past the seal cap",
+                    ["Leave them out", $"Hand them in anyway ({plan.SealsLost:N0} seals lost)"]),
+            ],
+            IfDeclined = "Nothing is handed in.",
+            Source = args.Caller?.Name,
+            Timeout = ConsentTimeout,
+        };
         steps.Add("Waiting for approval in game.");
-        if (past.Count == 0)
+        var answer = (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow();
+        if (plan.PastCap.Count == 0)
         {
-            await Consent.Require(title, details, ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false);
             steps.Add("Approved in game.");
             return false;
         }
-        var choice = new Consent.Choice($"{past.Count} item{(past.Count == 1 ? "" : "s")} past the seal cap",
-            ["Leave them out", $"Hand them in anyway ({plan.SealsLost:N0} seals lost)"]);
-        var anyway = (await Consent.Choose(title, details, [choice], ConsentTimeout, ct, args.Caller?.Name).ConfigureAwait(false))[0] == 1;
+        var anyway = answer.Picks[0] == 1;
         steps.Add(anyway ? "Approved in game, the items past the seal cap included." : "Approved in game, the items past the seal cap left out.");
         return anyway;
     }
 
-    /// <summary>One line of the approval window. Framework thread.</summary>
-    private static string Line(GcHandIn h) => h.Mission is { } m
-        ? $"{Job(m.JobId)}: {Label(h)}{(m.Star ? ", starred" : "")}: {h.Exp:N0} EXP, {h.Seals:N0} seals"
-        : $"{Label(h)}: {h.Seals:N0} seals";
+    /// <summary>A table of the approval window: job, item, EXP and seals per hand-in (job and EXP only with missions). Framework thread.</summary>
+    private static PromptTable? Table(IReadOnlyList<GcHandIn> handIns, string heading)
+    {
+        if (handIns.Count == 0) return null;
+        var missions = handIns.Any(h => h.Mission is not null);
+        return new PromptTable(
+            missions
+                ? [new("Job"), new("Item"), new("EXP", PromptAlign.Right), new("Seals", PromptAlign.Right)]
+                : [new("Item"), new("Seals", PromptAlign.Right)],
+            handIns.Select(h =>
+            {
+                var item = Label(h) + (h.Mission is { Star: true } ? " (starred)" : "");
+                return (IReadOnlyList<string>)(missions
+                    ? [h.Mission is { } m ? Job(m.JobId) : "", item, h.Mission is null ? "" : $"{h.Exp:N0}", $"{h.Seals:N0}"]
+                    : [item, $"{h.Seals:N0}"]);
+            }).ToList(),
+            heading);
+    }
 
     /// <summary>The item, with the amount and quality for a mission. Framework thread.</summary>
     private static string Label(GcHandIn h) =>

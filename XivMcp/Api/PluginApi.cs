@@ -29,8 +29,11 @@ namespace XivMcp.Api;
 /// </summary>
 internal sealed class PluginApi : IDisposable
 {
-    /// <summary>2: tools that aren't read-only must declare capabilities; permission checks and approvals.</summary>
-    public const int Version = 2;
+    /// <summary>
+    /// 2: tools that aren't read-only must declare capabilities; permission checks and approvals. 3: RequestApproval takes the
+    /// approval window's parts (title, context, facts, list, table, ifApproved, ifDeclined) instead of a summary.
+    /// </summary>
+    public const int Version = 3;
     private const string P = "XivMcp.";
 
     /// <summary>How long a cancelled call may take to report that it stopped (CompleteCall / FailCall) before XIV MCP gives up waiting.</summary>
@@ -346,14 +349,10 @@ internal sealed class PluginApi : IDisposable
     private string RequestApproval(string callId, string requestJson)
     {
         if (!pending.TryGetValue(callId, out var call)) throw new ToolException($"No running call '{callId}'. Approvals can only be requested during a call.");
-        var request = JsonNode.Parse(requestJson) as JsonObject ?? throw new ToolException("The request must be a JSON object { capability, summary }.");
-        var capability = request["capability"]?.GetValue<string>() ?? throw new ToolException("The request needs 'capability'.");
-        var summary = request["summary"]?.GetValue<string>();
-        if (string.IsNullOrWhiteSpace(summary)) throw new ToolException("The request needs a 'summary' the player can decide on, e.g. \"Buy 3 potions for 1,200 gil\".");
-        summary = summary.Length > 200 ? summary[..200] : summary;
+        var (capability, prompt) = PluginApproval.Parse(requestJson);
 
         var id = Guid.NewGuid().ToString("N")[..12];
-        var task = gate.RequestRuntimeApprovalAsync(call.Tool, capability, summary, call.Cancellation);
+        var task = gate.RequestRuntimeApprovalAsync(call.Tool, capability, prompt, call.Cancellation);
         approvals[id] = task;
         return Ok(new JsonObject { ["approvalId"] = id, ["state"] = State(task) });
     }

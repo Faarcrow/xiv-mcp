@@ -159,11 +159,11 @@ public class FashionPlannerTests
         var outfit = Plan(Outfit(new()
         {
             [Neck] = [Worn(109), Has(4326, PieceSource.Vendor, matches: true, price: 300)],
-            [Hands] = [Worn(104, stain: (byte)Black), Has(5003, PieceSource.Retainer, stain: 0) with { Retainer = "Kirche" }],
+            [Hands] = [Worn(104, stain: (byte)Black), Has(5003, PieceSource.Retainer, stain: 0) with { Retainer = "Bram" }],
         }));
         Assert.Equal(
         [
-            "Hands: item 5003 (from Kirche), dyed Charcoal Grey.",
+            "Hands: item 5003 (from Bram), dyed Charcoal Grey.",
             "Legs: worn 106 (worn), dyed Charcoal Grey.",
             "Neck: item 4326 (bought from a vendor, 300 gil).",
         ], FashionOutfitText.Lines(outfit, slot => slot is Hands or Legs ? "Charcoal Grey" : null));
@@ -173,15 +173,13 @@ public class FashionPlannerTests
     public void A_planned_outfit_needs_this_weeks_hints_but_not_the_sites_set()
     {
         var friday = new ReportStatus(461, 461, true, false, null, true, default, default);
-        Assert.Empty(FashionApproval.Reasons(friday, ["Head: x."], setNeeded: false));
-        Assert.NotEmpty(FashionApproval.Reasons(friday, ["Head: x."]));
+        Assert.Null(FashionApproval.Prompt(friday, ["Head: x."], setNeeded: false));
+        Assert.NotNull(FashionApproval.Prompt(friday, ["Head: x."]));
         var wednesday = new ReportStatus(460, 461, false, false, null, false, new DateTime(2026, 11, 27, 8, 0, 0, DateTimeKind.Utc), default);
-        Assert.Equal(
-        [
-            "Judging is closed until Fri 27 Nov 08:00 UTC: the outfit would be prepared, not presented.",
-            "This outfit is for week 460, an earlier week. This week is week 461.",
-            "Head: x.",
-        ], FashionApproval.Reasons(wednesday, ["Head: x."], setNeeded: false));
+        var prompt = FashionApproval.Prompt(wednesday, ["Head: x."], setNeeded: false)!;
+        Assert.Equal("Judging is closed until Fri 27 Nov 08:00 UTC: the outfit would be prepared, not presented. " +
+                     "This outfit is for week 460, an earlier week. This week is week 461.", prompt.Context);
+        Assert.Equal(["Head: x."], Assert.IsType<Permissions.PromptList>(Assert.Single(prompt.Sections)).Items);
     }
 
     [Fact]

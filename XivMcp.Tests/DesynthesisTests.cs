@@ -105,21 +105,26 @@ public class DesynthesisTests
     {
         var approval = Desynthesis.Approval([new DesynthCount("Cobalt Ingot", 5, 0)]);
         Assert.Equal("Desynthesize 5 × Cobalt Ingot?", approval.Title);
-        Assert.Equal(["5 × Cobalt Ingot"], approval.Details);
+        Assert.Empty(approval.Sections);
+        Assert.True(approval.Irreversible);
     }
 
     [Fact]
     public void Several_items_are_asked_by_their_total()
     {
         var approval = Desynthesis.Approval([new DesynthCount("Cobalt Ingot", 5, 0), new DesynthCount("Rarefied Lumber", 3, 1)]);
+        approval.Check();
         Assert.Equal("Desynthesize 8 items?", approval.Title);
-        Assert.Equal(["5 × Cobalt Ingot", "3 × Rarefied Lumber (1 of them HQ)"], approval.Details);
+        var table = Assert.IsType<Permissions.PromptTable>(Assert.Single(approval.Sections));
+        Assert.Equal(["Item", "Qty", "HQ"], table.Columns.Select(c => c.Name));
+        Assert.Equal(["Cobalt Ingot", "5", ""], table.Rows[0]);
+        Assert.Equal(["Rarefied Lumber", "3", "1"], table.Rows[1]);
     }
 
     [Fact]
     public void Items_all_HQ_say_so_once()
     {
-        Assert.Equal(["4 × Mythrite Ingot (HQ)"], Desynthesis.Approval([new DesynthCount("Mythrite Ingot", 4, 4)]).Details);
+        Assert.Equal("Desynthesize 4 × Mythrite Ingot (HQ)?", Desynthesis.Approval([new DesynthCount("Mythrite Ingot", 4, 4)]).Title);
     }
 
     [Fact]

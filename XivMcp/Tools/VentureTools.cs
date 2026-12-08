@@ -194,11 +194,15 @@ internal static class VentureTools
                     return (Retainer: r, Venture: task is { } t ? VentureName(t) : $"venture {r.VentureId}", Quick: task is { } q && IsQuick(q));
                 }).ConfigureAwait(false);
 
-                await Consent.Require($"Recall {target.Retainer.Name} from their venture?",
-                    [
-                        $"{target.Retainer.Name} is on {target.Venture} ({(target.Quick ? "quick" : "long")} venture), {VentureState(target.Retainer.VentureId, target.Retainer.VentureComplete)}.",
-                        "Recalling cancels the venture; its progress and rewards are lost.",
-                    ], TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
+                (await Consent.Ask(new Permissions.ApprovalPrompt
+                {
+                    Title = $"Recall {target.Retainer.Name} from their venture?",
+                    Context = $"{target.Retainer.Name} is on {target.Venture} ({(target.Quick ? "quick" : "long")} venture), " +
+                              $"{VentureState(target.Retainer.VentureId, target.Retainer.VentureComplete)}.",
+                    IfApproved = "The venture is cancelled; its progress and rewards are lost.",
+                    Irreversible = true,
+                    Source = args.Caller?.Name,
+                }, ct).ConfigureAwait(false)).OrThrow();
                 steps.Add("Approved in game.");
 
                 await RetainerUi.GoTo(RetainerTarget.Menu(target.Retainer.Name), compat, args.Caller, ct).ConfigureAwait(false);

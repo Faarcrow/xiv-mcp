@@ -409,19 +409,21 @@ internal static class RetainerUi
     {
         var check = Buyback.CheckRetainer(retainer);
         if (!check.Ask) return;
-        var details = new List<string> { $"{retainer} still holds items sold to a vendor for you (\"Item buyback\" in the retainer's menu)." };
-        if (check.Sales.Count > 0) details.AddRange(BuybackRule.Describe(check.Sales, check.Total));
-        details.Add("Once the retainer is dismissed, they can no longer be bought back.");
-        Consent.Request Request(bool offerSession) => new($"Dismiss {retainer}?", details)
+        Permissions.ApprovalPrompt Prompt(bool offerSession) => new()
         {
-            Deadline = DateTime.UtcNow + BuybackConsentTimeout,
-            Source = caller?.Name ?? "your AI assistant",
-            Warning = "Can't be undone.",
+            Title = $"Dismiss {retainer}?",
+            Context = $"{retainer} still holds items sold to a vendor for you (\"Item buyback\" in the retainer's menu). " +
+                      "Once the retainer is dismissed, they can no longer be bought back.",
+            Sections = check.Sales.Count > 0 ? [BuybackRule.Table(check.Sales, check.Total)] : [],
+            Irreversible = true,
+            IfDeclined = "The retainer stays open.",
             Risk = Permissions.RiskLevel.High,
             OfferSession = offerSession,
+            Source = caller?.Name,
+            Timeout = BuybackConsentTimeout,
         };
         // Kept (and audited) as close_retainer's question, whichever tool dismisses the retainer.
-        if (!await Consent.AskDuringCall("close_retainer", ["dismiss_with_buyback"], caller, Request, BuybackConsentTimeout, ct).ConfigureAwait(false))
+        if (!await Consent.AskDuringCall("close_retainer", ["dismiss_with_buyback"], caller, Prompt, ct).ConfigureAwait(false))
         {
             var declined = new ToolException($"{retainer} still holds items it sold for you, which can be bought back (\"Item buyback\" in its menu) " +
                                              "only until it is dismissed, and the player did not approve dismissing it in game. The retainer stays open.");

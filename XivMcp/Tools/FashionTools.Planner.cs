@@ -772,18 +772,20 @@ internal static partial class FashionTools
             $"{c.Piece!.Name}: {Svc.Data.GetExcelSheet<Stain>().GetRowOrDefault(c.Piece.Stain ?? 0)?.Name.ExtractText() ?? "?"} → {plan.Wanted[c.Slot].Name}")
             .Concat(looks.Select(c => $"{c.Piece!.Base!.Name}: looks like {(plan.Wearer.Worn.TryGetValue(c.Slot, out var w) ? Items.Name(w.Look) : "itself")} → {c.Piece.Name}, and keeps that look"))
             .ToList()).ConfigureAwait(false);
-        lines.Add("Without this, nothing is done: no outfit reaches the score without these changes.");
         var what = (replaced.Count, looks.Count) switch
         {
             (0, var n) => $"Change the look of {n} of your gear set's piece{(n == 1 ? "" : "s")}",
             (var n, 0) => $"Replace the dye on {n} piece{(n == 1 ? "" : "s")}",
             _ => "Replace dyes and looks on your pieces",
         };
-        var request = new Consent.Request($"{what} for the Fashion Report?", lines)
+        return (await Consent.Ask(new Permissions.ApprovalPrompt
         {
-            Deadline = DateTime.UtcNow + ConsentTimeout,
-            Source = caller?.Name ?? "your AI assistant",
-        };
-        return await Consent.Ask(request, ConsentTimeout, ct).ConfigureAwait(false) != Permissions.ApprovalDecision.Denied;
+            Title = $"{what} for the Fashion Report?",
+            Context = "No outfit reaches the score without changing what you set up on these pieces.",
+            Sections = [new Permissions.PromptList(lines, "Changes")],
+            IfDeclined = "Nothing is changed, and no outfit is presented.",
+            Source = caller?.Name,
+            Timeout = ConsentTimeout,
+        }, ct).ConfigureAwait(false)).Approved;
     }
 }

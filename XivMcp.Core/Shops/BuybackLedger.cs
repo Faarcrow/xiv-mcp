@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using XivMcp.Permissions;
 
 namespace XivMcp.Shops;
 
@@ -59,14 +60,13 @@ public static class BuybackRule
     public static long? UnitValue(bool hq, double? averageNq, double? averageHq, double? average) =>
         ((hq ? averageHq : averageNq) ?? average) is double v and > 0 ? (long)Math.Round(v) : null;
 
-    /// <summary>One line per sale with its value, and the total.</summary>
-    public static IReadOnlyList<string> Describe(IReadOnlyList<BuybackSale> sales, long? total)
-    {
-        var lines = sales.Select(s => $"{s.Quantity}x {s.Name}{(s.Hq ? " (HQ)" : "")}: " +
-                                      (s.UnitValue is { } v ? $"about {Gil(v * s.Quantity)} gil" : "value unknown")).ToList();
-        lines.Add(total is { } t ? $"Total: about {Gil(t)} gil" : "Total: unknown");
-        return lines;
-    }
+    /// <summary>The approval window's table: one row per sale with its value, and the total.</summary>
+    public static PromptTable Table(IReadOnlyList<BuybackSale> sales, long? total) => new(
+        [new("Item"), new("Qty", PromptAlign.Right), new("Value", PromptAlign.Right)],
+        sales.Select(s => (IReadOnlyList<string>)[$"{s.Name}{(s.Hq ? " (HQ)" : "")}", Gil(s.Quantity), s.UnitValue is { } v ? $"about {Gil(v * s.Quantity)} gil" : "unknown"])
+             .ToList(),
+        "Can be bought back",
+        ["Total", "", total is { } t ? $"about {Gil(t)} gil" : "unknown"]);
 
     private static string Gil(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
 }

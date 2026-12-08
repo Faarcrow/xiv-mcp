@@ -35,49 +35,65 @@ internal sealed class ConsentApprovalGate : IApprovalGate
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
 
-    public Task<ApprovalDecision> RequestAsync(ApprovalRequest request, CancellationToken ct)
+    public async Task<ApprovalDecision> RequestAsync(ApprovalRequest request, CancellationToken ct)
     {
-        if (request.Area is not null) return AskBuiltIn(request, ct);
+        if (request.Area is not null) return await AskBuiltIn(request, ct).ConfigureAwait(false);
         var worst = request.Capabilities.Max(c => c.Risk);
-        var details = new List<string> { $"Tool: {request.Tool}" };
-        details.AddRange(request.Capabilities.Select(c => $"{c.Title} ({c.Risk.ToString().ToLowerInvariant()} risk): {c.Description}"));
-        if (!string.IsNullOrWhiteSpace(request.ArgsPreview) && request.ArgsPreview != "{}") details.Add($"Arguments: {request.ArgsPreview}");
-        var consent = new Consent.Request($"{request.Provider.DisplayName}: {request.Summary}", details)
+        // XIV MCP's own lines are the facts, which the plugin can't change: which tool, and what it may do. What the plugin asks during
+        // its call (its own parts) follows, its facts under their own heading so they can't pass for XIV MCP's.
+        var facts = new List<PromptFact> { new("Tool", request.Tool) };
+        facts.AddRange(request.Capabilities.Select(c => new PromptFact(c.Title, $"{c.Description} ({c.Risk.ToString().ToLowerInvariant()} risk)")));
+        if (!string.IsNullOrWhiteSpace(request.ArgsPreview) && request.ArgsPreview != "{}") facts.Add(new("Arguments", request.ArgsPreview));
+        var asked = request.Prompt;
+        var sections = new List<PromptSection>();
+        if (asked?.Facts.Count > 0) sections.Add(new PromptFacts(asked.Facts, $"From {request.Provider.DisplayName}"));
+        sections.AddRange(asked?.Sections ?? []);
+        var prompt = new ApprovalPrompt
         {
-            Deadline = DateTime.UtcNow + Timeout,
-            Source = request.Caller is { } caller && !caller.StartsWith("your AI assistant", StringComparison.Ordinal)
+            Title = $"{request.Provider.DisplayName}: {asked?.Title ?? request.Summary}",
+            Context = asked?.Context,
+            Facts = facts,
+            Sections = sections,
+            IfApproved = asked?.IfApproved,
+            IfDeclined = asked?.IfDeclined ?? (asked is null ? "The tool doesn't run." : $"{request.Provider.DisplayName} is told you declined."),
+            Source = request.Caller is { } caller && !caller.StartsWith(ApprovalPrompt.Assistant, StringComparison.Ordinal)
                 ? $"{caller}, using the third-party plugin {request.Provider.DisplayName}"
                 : $"the third-party plugin {request.Provider.DisplayName}",
             Risk = worst,
             OfferSession = worst != RiskLevel.Critical,
             OfferAlways = request.Capabilities.Any(c => c.Risk != RiskLevel.Critical),
-            Warning = worst == RiskLevel.Critical ? "This can't be undone. XIV MCP asks every time." : null,
+            Irreversible = worst == RiskLevel.Critical,
+            Warning = worst == RiskLevel.Critical ? "XIV MCP asks every time." : null,
+            Timeout = Timeout,
         };
-        return Consent.Ask(consent, Timeout, ct);
+        return (await Consent.Ask(prompt, ct).ConfigureAwait(false)).Decision;
     }
 
     /// <summary>One of XIV MCP's own tools whose group is set to Ask.</summary>
-    private static Task<ApprovalDecision> AskBuiltIn(ApprovalRequest request, CancellationToken ct)
+    private static async Task<ApprovalDecision> AskBuiltIn(ApprovalRequest request, CancellationToken ct)
     {
-        var details = new List<string>
+        var facts = new List<PromptFact>
         {
-            $"Tool: {request.Tool}",
-            $"Permission: {request.Area}, {(request.Write ? "changes" : "reading")} (set to Ask)",
+            new("Tool", request.Tool),
+            new("Permission", $"{request.Area}, {(request.Write ? "changes" : "reading")} (set to Ask)"),
         };
-        details.AddRange(request.Capabilities.Select(c => $"{c.Title}: {c.Description}"));
-        if (!string.IsNullOrWhiteSpace(request.ArgsPreview) && request.ArgsPreview != "{}") details.Add($"Arguments: {request.ArgsPreview}");
+        facts.AddRange(request.Capabilities.Select(c => new PromptFact(c.Title, c.Description)));
+        if (!string.IsNullOrWhiteSpace(request.ArgsPreview) && request.ArgsPreview != "{}") facts.Add(new("Arguments", request.ArgsPreview));
         var risk = request.Capabilities.Count > 0 ? request.Capabilities.Max(c => c.Risk) : request.Write ? RiskLevel.Medium : RiskLevel.Low;
         var who = request.Provider.Trust == XivMcp.Mcp.ProviderTrust.Maintained ? $"{request.Provider.DisplayName}: " : "";
-        var consent = new Consent.Request($"{who}{request.Summary}", details)
+        var prompt = new ApprovalPrompt
         {
-            Deadline = DateTime.UtcNow + Timeout,
-            Source = request.Caller ?? "your AI assistant",
+            Title = $"{who}{request.Summary}",
+            Facts = facts,
+            IfDeclined = "The tool doesn't run.",
+            Source = request.Caller,
             Risk = risk,
             // Critical tools ask every time; a plugin's "always" only lasts its session (the player's own setting stays).
             OfferSession = risk != RiskLevel.Critical,
             OfferAlways = risk != RiskLevel.Critical,
+            Timeout = Timeout,
         };
-        return Consent.Ask(consent, Timeout, ct);
+        return (await Consent.Ask(prompt, ct).ConfigureAwait(false)).Decision;
     }
 }
 

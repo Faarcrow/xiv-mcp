@@ -10,11 +10,34 @@ When the real cost is only known during the call, ask then, with the numbers:
 
 ```csharp
 var basket = await Framework.RunOnFrameworkThread(PlanPurchase);
-var question = $"Buy {basket.Summary} for {basket.Gil:N0} gil";
+var question = $"Buy {basket.Summary} for {basket.Gil:N0} gil?";
 if (!await call.RequestApprovalAsync(McpCapabilities.SpendGil, question))
     throw new McpToolException(
         "The player declined the purchase; nothing was bought.");
 ```
+
+## More than a title
+
+A title alone is often enough. When the player needs more to decide, pass an `McpApproval` with the parts XIV MCP's own questions use:
+
+```csharp
+var approval = new McpApproval($"Buy {basket.Items.Count} items for {basket.Gil:N0} gil?")
+{
+    Context = "Your potions ran out during the last duty.",
+    Facts = [("Gil left after", $"{gilAfter:N0}")],
+    Table = new McpApprovalTable(
+        [("Item", false), ("Qty", true), ("Gil", true)],
+        basket.Items.Select(i => (IReadOnlyList<string>)[i.Name, $"{i.Count}", $"{i.Gil:N0}"]).ToList(),
+        "The basket", Total: ["Total", "", $"{basket.Gil:N0}"]),
+    IfDeclined = "Nothing is bought; the duty queue waits.",
+};
+if (!await call.RequestApprovalAsync(McpCapabilities.SpendGil, approval)) ...
+```
+
+- **The window's order is fixed:** your plugin's name and title, your context, the tool and capability (XIV MCP's lines, which you can't change), your facts under "From &lt;your plugin&gt;", your list and table, and what approving and declining do. Empty parts are skipped. Without `IfDeclined`, *If you decline* reads "&lt;your plugin&gt; is told you declined."
+- **Write the title as a question** with the real numbers. Put numbers in `Facts` or the table rather than in sentences, and right-align number columns.
+- **The buttons are XIV MCP's.** Plugins can't relabel them or add choices; say what each answer does in `IfApproved` and `IfDeclined`.
+- **Limits:** title 120 characters, context 600 in at most 5 lines, 8 facts, a list of 30 items, a table of 6 columns and 30 rows. A request over a limit is refused (the call fails with the limit named), never cut.
 
 ## How it answers
 

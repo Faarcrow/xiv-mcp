@@ -211,20 +211,18 @@ internal static class TradeTools
     /// <summary>Asks in game, every time, with what both sides hold. Declining stops the trade.</summary>
     private static async Task Approve(string partner, Window window, TradeOffer? expect)
     {
-        var details = new List<string>
+        var prompt = new ApprovalPrompt
         {
-            $"You give: {window.Give.Describe(Items.Name)}.",
-            $"You receive: {window.Receive.Describe(Items.Name)}.",
-        };
-        if (expect is null && !window.Receive.IsEmpty) details.Add("Your assistant did not say what you get in return; check it.");
-        if (expect is null && window.Receive.IsEmpty) details.Add("You get nothing in return: this is a gift.");
-        var request = new Consent.Request($"Complete the trade with {partner}?", details)
-        {
-            Deadline = DateTime.UtcNow + TimeSpan.FromMinutes(2),
+            Title = $"Complete the trade with {partner}?",
+            Facts = [new("You give", window.Give.Describe(Items.Name)), new("You receive", window.Receive.Describe(Items.Name))],
+            Warning = expect is not null ? null
+                    : window.Receive.IsEmpty ? "You get nothing in return: this is a gift."
+                    : "What you get in return was not said when the trade was asked for; check it.",
+            Irreversible = true,
             Risk = RiskLevel.Critical,
-            Warning = "Trades cannot be undone.",
+            IfDeclined = "The trade is cancelled; nothing changes hands.",
         };
-        if (await Consent.Ask(request, TimeSpan.FromMinutes(2), CancellationToken.None).ConfigureAwait(false) == ApprovalDecision.Denied)
+        if (!(await Consent.Ask(prompt, CancellationToken.None).ConfigureAwait(false)).Approved)
             throw new ToolException("The player did not approve the trade; it was cancelled and nothing changed hands.");
     }
 

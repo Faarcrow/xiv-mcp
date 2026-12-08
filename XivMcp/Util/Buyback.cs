@@ -81,18 +81,20 @@ internal static class Buyback
         var check = Ledger.Check(BuybackPlace.Shop, Threshold);
         if (!check.Ask) return;
         caller ??= CallScope.Current;
-        var details = new List<string> { "Items XIV MCP sold here can be bought back from the shop's buyback tab until it closes:" };
-        details.AddRange(BuybackRule.Describe(check.Sales, check.Total));
-        Consent.Request Request(bool offerSession) => new("Close the shop and lose the buyback?", details)
+        ApprovalPrompt Prompt(bool offerSession) => new()
         {
-            Deadline = DateTime.UtcNow + ConsentTimeout,
-            Source = caller?.Name ?? "your AI assistant",
-            Warning = "Can't be undone.",
+            Title = "Close the shop and lose the buyback?",
+            Context = "Items XIV MCP sold here can be bought back from the shop's buyback tab until it closes.",
+            Sections = [BuybackRule.Table(check.Sales, check.Total)],
+            Irreversible = true,
+            IfDeclined = "The shop stays open.",
             Risk = RiskLevel.High,
             OfferSession = offerSession,
+            Source = caller?.Name,
+            Timeout = ConsentTimeout,
         };
         // Kept (and audited) as sell_to_vendor's question, whichever tool closes the shop.
-        if (await Consent.AskDuringCall("sell_to_vendor", ["close_shop_with_buyback"], caller, Request, ConsentTimeout, ct).ConfigureAwait(false)) return;
+        if (await Consent.AskDuringCall("sell_to_vendor", ["close_shop_with_buyback"], caller, Prompt, ct).ConfigureAwait(false)) return;
         var declined = new ToolException("The shop holds items XIV MCP sold, which can be bought back (its buyback tab) only until it closes, " +
                                          $"worth {(check.Total is { } t ? $"about {t:N0} gil" : "an unknown amount")}. The player did not approve closing it " +
                                          "in game, so the shop stays open. Buy them back, or ask the player to close it.");

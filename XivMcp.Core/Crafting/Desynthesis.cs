@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using XivMcp.Permissions;
 
 namespace XivMcp.Crafting;
 
@@ -12,9 +13,6 @@ public sealed record DesynthItem(bool Desynthesizable, bool Unique, bool Untrada
 
 /// <summary>How many of an item a desynthesis call takes, <paramref name="Hq"/> of them HQ.</summary>
 public sealed record DesynthCount(string Name, int Count, int Hq);
-
-/// <summary>What the player is asked in game: a title, and one line per item.</summary>
-public sealed record DesynthApproval(string Title, IReadOnlyList<string> Details);
 
 /// <summary>Which items to desynthesize, and how many from which stacks.</summary>
 public static class Desynthesis
@@ -68,12 +66,23 @@ public static class Desynthesis
 
     /// <summary>
     /// The in-game question for the whole list. One item is named in the title; several are counted there, and each has its own
-    /// line. How many are HQ is told, since those are often worth more.
+    /// row in a table. How many are HQ is told, since those are often worth more.
     /// </summary>
-    public static DesynthApproval Approval(IReadOnlyList<DesynthCount> items)
+    public static ApprovalPrompt Approval(IReadOnlyList<DesynthCount> items)
     {
-        var details = items.Select(i => $"{i.Count} × {i.Name}{(i.Hq == 0 ? "" : i.Hq == i.Count ? " (HQ)" : $" ({i.Hq} of them HQ)")}").ToList();
-        var title = items.Count == 1 ? $"Desynthesize {details[0]}?" : $"Desynthesize {items.Sum(i => i.Count)} items?";
-        return new DesynthApproval(title, details);
+        var named = items.Select(i => $"{i.Count} × {i.Name}{(i.Hq == 0 ? "" : i.Hq == i.Count ? " (HQ)" : $" ({i.Hq} of them HQ)")}").ToList();
+        var hq = items.Any(i => i.Hq > 0);
+        return new ApprovalPrompt
+        {
+            Title = items.Count == 1 ? $"Desynthesize {named[0]}?" : $"Desynthesize {items.Sum(i => i.Count)} items?",
+            Sections = items.Count == 1 ? [] :
+            [
+                new PromptTable(hq ? [new("Item"), new("Qty", PromptAlign.Right), new("HQ", PromptAlign.Right)] : [new("Item"), new("Qty", PromptAlign.Right)],
+                    items.Select(i => (IReadOnlyList<string>)(hq ? [i.Name, $"{i.Count}", i.Hq == 0 ? "" : $"{i.Hq}"] : [i.Name, $"{i.Count}"])).ToList()),
+            ],
+            Irreversible = true,
+            Risk = RiskLevel.Critical,
+            IfApproved = "The items are gone; what they give goes to your bags.",
+        };
     }
 }

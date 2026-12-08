@@ -242,20 +242,25 @@ internal static class VendorTools
     /// </summary>
     private static async Task<IReadOnlySet<uint>> ApproveUntradable(IEnumerable<Lumina.Excel.Sheets.Item> items, Permissions.Caller? caller, CancellationToken ct)
     {
-        var untradable = items.Where(i => i.IsUntradable && i.PriceLow > 0).DistinctBy(i => i.RowId).ToList();
+        var all = items.ToList();
+        var untradable = all.Where(i => i.IsUntradable && i.PriceLow > 0).DistinctBy(i => i.RowId).ToList();
         if (untradable.Count == 0) return new HashSet<uint>();
+        var others = all.Any(i => !(i.IsUntradable && i.PriceLow > 0));
         var names = untradable.Select(i => i.Name.ExtractText()).ToList();
-        var details = names.Select(n => $"{n} (untradable)").ToList();
-        details.Add("They can be bought back from the merchant's buyback tab, or the retainer's \"Item buyback\", until that closes.");
-        Consent.Request Request(bool offerSession) => new(names.Count == 1 ? $"Sell {names[0]}?" : $"Sell {names.Count} untradable items?", details)
+        Permissions.ApprovalPrompt Prompt(bool offerSession) => new()
         {
-            Deadline = DateTime.UtcNow + ConsentTimeout,
-            Source = caller?.Name ?? "your AI assistant",
+            Title = names.Count == 1 ? $"Sell {names[0]}?" : $"Sell {names.Count} untradable items?",
+            Context = (names.Count == 1 ? "It is untradable. It" : "They") +
+                      " can be bought back from the merchant's buyback tab, or the retainer's \"Item buyback\", until that closes.",
+            Sections = names.Count == 1 ? [] : [new Permissions.PromptList(names)],
             Warning = "Untradable items can't be bought from other players again.",
+            IfDeclined = (names.Count == 1 ? "It is kept" : "They are kept") + (others ? "; the rest of the list is sold." : "."),
             Risk = Permissions.RiskLevel.High,
             OfferSession = offerSession,
+            Source = caller?.Name,
+            Timeout = ConsentTimeout,
         };
-        var approved = await Consent.AskDuringCall("sell_to_vendor", untradable.Select(i => $"untradable:{i.RowId}").ToList(), caller, Request, ConsentTimeout, ct)
+        var approved = await Consent.AskDuringCall("sell_to_vendor", untradable.Select(i => $"untradable:{i.RowId}").ToList(), caller, Prompt, ct)
                                     .ConfigureAwait(false);
         return approved ? untradable.Select(i => i.RowId).ToHashSet() : new HashSet<uint>();
     }

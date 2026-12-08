@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
+using XivMcp.Permissions;
 
 namespace XivMcp.Fashion;
 
@@ -270,29 +271,31 @@ public sealed record ReportStatus(int Week, int CurrentWeek, bool HintsAreThisWe
 /// <summary>What the player is asked in game before the Fashion Report job starts for a set that is not ready to present.</summary>
 public static class FashionApproval
 {
-    public const string Title = "Start the Fashion Report job anyway?";
-
     /// <summary>
-    /// Why to ask: judging is closed, or the set is not this week's (then also <paramref name="outfit"/>, the lines saying what would be
-    /// worn, bought and dyed, so the player sees it). Empty when judging is open and the set is this week's: then nobody is asked.
-    /// Without <paramref name="setNeeded"/> (an outfit planned from the hints), only the hints have to be this week's.
+    /// The question before starting anyway, or null when there is nothing to ask. Asked when judging is closed, or the set is not this
+    /// week's: then the context says so and <paramref name="outfit"/> (the lines saying what would be worn, bought and dyed) is listed,
+    /// so the player sees it. Without <paramref name="setNeeded"/> (an outfit planned from the hints), only the hints have to be this
+    /// week's. <paramref name="spend"/> (<see cref="SpendLine"/>) says what approving costs.
     /// </summary>
-    /// <remarks><paramref name="spend"/> (<see cref="SpendLine"/>) closes the question when there is one, so the player sees the cost.</remarks>
-    public static IReadOnlyList<string> Reasons(ReportStatus status, IReadOnlyList<string> outfit, bool setNeeded = true, string? spend = null)
+    public static ApprovalPrompt? Prompt(ReportStatus status, IReadOnlyList<string> outfit, bool setNeeded = true, string? spend = null)
     {
         var reasons = new List<string>();
         if (!status.JudgingOpen)
             reasons.Add($"Judging is closed until {status.JudgingOpensUtc.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)} UTC: " +
                         "the outfit would be prepared, not presented.");
-        if (!status.HintsAreThisWeeks || setNeeded && !status.SetIsThisWeeks)
-        {
+        var oldSet = !status.HintsAreThisWeeks || setNeeded && !status.SetIsThisWeeks;
+        if (oldSet)
             reasons.Add(!status.HintsAreThisWeeks
                 ? $"This outfit is for week {status.Week}, an earlier week. This week is week {status.CurrentWeek}."
                 : $"fashionreportxiv.com has this week's hints but has not posted this week's set yet: this one is from an earlier week.");
-            reasons.AddRange(outfit);
-        }
-        if (reasons.Count > 0 && spend is not null) reasons.Add(spend);
-        return reasons;
+        if (reasons.Count == 0) return null;
+        return new ApprovalPrompt
+        {
+            Title = "Start the Fashion Report job anyway?",
+            Context = string.Join(" ", reasons),
+            Sections = oldSet && outfit.Count > 0 ? [new PromptList(outfit, "The outfit")] : [],
+            IfApproved = spend,
+        };
     }
 
     /// <summary>

@@ -32,7 +32,7 @@ Everything is in `XivMcpClient.cs`, in the namespace `XivMcp.Client`.
 | `JsonObject GetJob(string id){:csharp}` | One job, by id. |
 | `JsonArray ListJobs(){:csharp}` | The jobs your plugin started. |
 | `void PauseJob(string id){:csharp}`, `ResumeJob`, `CancelJob` | Job control. |
-| `bool IsAvailable{:csharp}` | XIV MCP is loaded and speaks this API version or a newer one. |
+| `bool IsAvailable{:csharp}` | XIV MCP is loaded and speaks this API version. A newer XIV MCP with a breaking change speaks another one: update your copy of the client then. |
 | `event Action<string>? RegistrationFailed{:csharp}` | XIV MCP's message when a definition is rejected. Log it. |
 | `void Dispose(){:csharp}` | Unregisters everything; call it in your plugin's `Dispose`. |
 
@@ -66,8 +66,32 @@ What a long-running tool's handler gets.
 | `JsonObject Args{:csharp}` | The arguments of this call. |
 | `CancellationToken Cancellation{:csharp}` | Fires when the job is paused or cancelled, or the app gives up. |
 | `void Progress(string text){:csharp}` | Adds a line to the job log. Any thread; cut at 300 characters; ignored outside jobs. |
-| `Task<bool> RequestApprovalAsync(string capability, string summary){:csharp}` | Asks the player now; `true` if approved. |
+| `Task<bool> RequestApprovalAsync(string capability, string title){:csharp}` | Asks the player now; `true` if approved. |
+| `Task<bool> RequestApprovalAsync(string capability, McpApproval approval){:csharp}` | The same, with context, facts, a list, a table and what each answer does ([approvals](/docs/developer/plugin-api/approvals)). |
 | `string Id{:csharp}`, `string Tool{:csharp}` | The call's id and tool name. |
+
+## `McpApproval`
+
+```csharp
+public sealed record McpApproval(string Title)
+{
+    public string? Context { get; init; }
+    public IReadOnlyList<(string Label, string Value)> Facts { get; init; }
+    public string? ListHeading { get; init; }
+    public IReadOnlyList<string> List { get; init; }
+    public McpApprovalTable? Table { get; init; }
+    public string? IfApproved { get; init; }
+    public string? IfDeclined { get; init; }
+}
+
+public sealed record McpApprovalTable(
+    IReadOnlyList<(string Name, bool AlignRight)> Columns,
+    IReadOnlyList<IReadOnlyList<string>> Rows,
+    string? Heading = null,
+    IReadOnlyList<string>? Total = null);
+```
+
+What the approval window shows for `RequestApprovalAsync`: the question, why it comes now, label and value facts, a bulleted list, a table (numbers right-aligned, `Total` set apart by a line), and what approving and declining do. See [Approvals during a call](/docs/developer/plugin-api/approvals) for the order, the limits and how to word it.
 
 ## Results and errors
 

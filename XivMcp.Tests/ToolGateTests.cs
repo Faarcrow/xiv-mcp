@@ -45,6 +45,8 @@ public class ToolGateTests
 
     private ToolGate Gate() => new(store, gate, probe, audit, notifier, () => now);
 
+    private static ApprovalPrompt Ask(string title) => new() { Title = title };
+
     private McpTool Tool(string[] caps, Func<Task<object?>>? body = null, ToolProvider? provider = null, bool readOnly = false) => new()
     {
         Name = "hellomcp_do",
@@ -235,9 +237,9 @@ public class ToolGateTests
         gate.Answer = ApprovalDecision.AlwaysAllow;
         var g = Gate();
         var tool = Tool([Capabilities.SpendGil]);
-        Assert.True(await g.RequestRuntimeApprovalAsync(tool, Capabilities.SpendGil, "Buy it", default));
+        Assert.True(await g.RequestRuntimeApprovalAsync(tool, Capabilities.SpendGil, Ask("Buy it"), default));
         Assert.Equal(PolicyMode.Allow, store.Get(Third.Id).ToolMode("hellomcp_do"));
-        Assert.True(await g.RequestRuntimeApprovalAsync(tool, Capabilities.SpendGil, "Buy it again", default));
+        Assert.True(await g.RequestRuntimeApprovalAsync(tool, Capabilities.SpendGil, Ask("Buy it again"), default));
         Assert.Single(gate.Requests);
     }
 
@@ -345,9 +347,10 @@ public class ToolGateTests
     public async Task Runtime_approval_for_a_declared_capability_asks_the_player()
     {
         Enable();
-        Assert.True(await Gate().RequestRuntimeApprovalAsync(Tool([Capabilities.SpendGil]), Capabilities.SpendGil, "Buy 3 potions for 1,200 gil", default));
+        Assert.True(await Gate().RequestRuntimeApprovalAsync(Tool([Capabilities.SpendGil]), Capabilities.SpendGil, Ask("Buy 3 potions for 1,200 gil"), default));
         var request = Assert.Single(gate.Requests);
         Assert.Equal("Buy 3 potions for 1,200 gil", request.Summary);
+        Assert.Equal("Buy 3 potions for 1,200 gil", request.Prompt?.Title);
         Assert.Equal("approval", audit.Recent()[0].Kind);
     }
 
@@ -355,7 +358,7 @@ public class ToolGateTests
     public async Task Runtime_approval_for_an_undeclared_capability_is_refused_and_flagged()
     {
         Enable();
-        Assert.False(await Gate().RequestRuntimeApprovalAsync(Tool([Capabilities.GameUi]), Capabilities.SpendGil, "Buy stuff", default));
+        Assert.False(await Gate().RequestRuntimeApprovalAsync(Tool([Capabilities.GameUi]), Capabilities.SpendGil, Ask("Buy stuff"), default));
         Assert.Empty(gate.Requests);
         var entry = audit.Recent()[0];
         Assert.Equal("refused", entry.Decision);
@@ -368,8 +371,8 @@ public class ToolGateTests
         Enable(p => { p.Modes[Capabilities.SpendGil] = PolicyMode.Allow; p.Modes[Capabilities.ChatSend] = PolicyMode.Deny; });
         var g = Gate();
         var tool = Tool([Capabilities.SpendGil, Capabilities.ChatSend]);
-        Assert.True(await g.RequestRuntimeApprovalAsync(tool, Capabilities.SpendGil, "x", default));
-        Assert.False(await g.RequestRuntimeApprovalAsync(tool, Capabilities.ChatSend, "x", default));
+        Assert.True(await g.RequestRuntimeApprovalAsync(tool, Capabilities.SpendGil, Ask("x"), default));
+        Assert.False(await g.RequestRuntimeApprovalAsync(tool, Capabilities.ChatSend, Ask("x"), default));
         Assert.Empty(gate.Requests);
     }
 

@@ -220,17 +220,7 @@ internal static class DesynthTools
         var approval = Desynthesis.Approval(todo
             .Select(p => new DesynthCount(p.Name, p.Steps.Sum(s => s.Count), p.Steps.Where(s => p.Stacks[s.Stack].Hq).Sum(s => s.Count)))
             .ToList());
-        var request = new Consent.Request(approval.Title, approval.Details)
-        {
-            Deadline = DateTime.UtcNow + ConsentTimeout,
-            Source = caller?.Name ?? "your AI assistant",
-            Warning = "Desynthesis can't be undone.",
-            Risk = Permissions.RiskLevel.Critical,
-        };
-        if (await Consent.Ask(request, ConsentTimeout, ct).ConfigureAwait(false) != Permissions.ApprovalDecision.Denied) return;
-        throw new ToolException(DateTime.UtcNow >= request.Deadline
-            ? $"No answer in game within {ConsentTimeout.TotalSeconds:0} s; nothing was desynthesized. Ask the player to watch for the XIV MCP approval window."
-            : "The player declined in game; nothing was desynthesized.");
+        (await Consent.Ask(approval with { Source = caller?.Name, Timeout = ConsentTimeout }, ct).ConfigureAwait(false)).OrThrow("nothing was desynthesized");
     }
 
     /// <summary>Desynthesizes one item of the stack, which must still hold <paramref name="expected"/>; returns once it is done.</summary>
