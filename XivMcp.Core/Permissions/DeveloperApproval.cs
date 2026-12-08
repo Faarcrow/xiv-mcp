@@ -15,7 +15,7 @@ public static class DeveloperApproval
 
     private static readonly string[] Keys =
     [
-        "title", "context", "facts", "sections", "choices", "irreversible", "warning", "risk", "ifApproved", "ifDeclined",
+        "title", "context", "facts", "sections", "choices", "irreversible", "warning", "risk", "ifApproved", "ifDeclined", "ifApprovedItems", "ifDeclinedItems",
         "approveLabel", "declineLabel", "offerSession", "offerAlways", "source", "timeoutSeconds",
     ];
 
@@ -77,6 +77,8 @@ public static class DeveloperApproval
             Risk = risk,
             IfApproved = PromptJson.Text(window, "ifApproved", null),
             IfDeclined = PromptJson.Text(window, "ifDeclined", null),
+            IfApprovedItems = Strings(window, "ifApprovedItems"),
+            IfDeclinedItems = Strings(window, "ifDeclinedItems"),
             ApproveLabel = PromptJson.Text(window, "approveLabel", null),
             DeclineLabel = PromptJson.Text(window, "declineLabel", null),
             OfferSession = PromptJson.Bool(window, "offerSession"),
@@ -88,4 +90,11 @@ public static class DeveloperApproval
         catch (ArgumentException e) { throw new ToolException(e.Message); }
         return prompt;
     }
+
+    private static string[] Strings(JsonObject o, string key) => o[key] switch
+    {
+        null => [],
+        JsonArray a => a.Select(x => PromptJson.Clean(x, $"An item of '{key}'", null, false)).ToArray(),
+        _ => throw new ToolException($"'{key}' is a list of strings."),
+    };
 }

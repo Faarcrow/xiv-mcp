@@ -24,7 +24,8 @@ public class DeveloperApprovalTests
               ],
               "choices": [{ "label": "Which plan?", "options": ["Only Odin", "Also Zodiark"] }],
               "irreversible": true, "warning": "Prices are 7 h old.", "risk": "high",
-              "ifApproved": "Visits Zodiark.", "ifDeclined": "About 9 items stay missing.",
+              "ifApproved": "Visits Zodiark.", "ifDeclined": "Buys what fits. These likely won't be bought:",
+              "ifDeclinedItems": ["4 Lignum Vitae Log", "5 Grade 4 Dark Matter"],
               "approveLabel": "Visit Zodiark", "declineLabel": "Stay on Odin",
               "offerSession": true, "offerAlways": true, "source": "a reviewer", "timeoutSeconds": 300
             }
@@ -40,6 +41,7 @@ public class DeveloperApprovalTests
         Assert.Equal(RiskLevel.High, prompt.Risk);
         Assert.Equal("Visit Zodiark", prompt.ApproveText);
         Assert.Equal("Stay on Odin", prompt.DeclineText);
+        Assert.Equal(["4 Lignum Vitae Log", "5 Grade 4 Dark Matter"], prompt.IfDeclinedItems);
         Assert.True(prompt.OfferSession && prompt.OfferAlways);
         Assert.Equal("a reviewer", prompt.Asker);
         Assert.Equal(TimeSpan.FromMinutes(5), prompt.Timeout);
@@ -84,6 +86,7 @@ public class DeveloperApprovalTests
     [InlineData("""{ "title": "Buy?", "sections": [{ "type": "list", "items": [] }] }""", "sections[0] has no items")]
     [InlineData("""{ "title": "Buy?", "choices": [{ "label": "Which?", "options": [] }] }""", "has no options")]
     [InlineData("""{ "title": "Buy?", "declineLabel": "No##approve" }""", "'##'")]
+    [InlineData("""{ "title": "Buy?", "ifDeclinedItems": ["4 logs"] }""", "need its line")]
     public void Broken_windows_say_why(string json, string message) =>
         Assert.Contains(message, Assert.Throws<ToolException>(() => DeveloperApproval.Parse(json)).Message);
 

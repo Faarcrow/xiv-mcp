@@ -48,6 +48,12 @@ public sealed record ApprovalPrompt
     /// <summary>What declining (or not answering) leaves behind, when it is more than nothing happening: the window leaves the line out otherwise.</summary>
     public string? IfDeclined { get; init; }
 
+    /// <summary>Things listed under the <see cref="IfApproved"/> line, one per bullet (what it buys, say), instead of a run-on sentence.</summary>
+    public IReadOnlyList<string> IfApprovedItems { get; init; } = [];
+
+    /// <summary>Things listed under the <see cref="IfDeclined"/> line, one per bullet (what won't be bought, say).</summary>
+    public IReadOnlyList<string> IfDeclinedItems { get; init; } = [];
+
     /// <summary>The approve button's label instead of "Approve once". XIV MCP's own tools only.</summary>
     public string? ApproveLabel { get; init; }
 
@@ -93,6 +99,8 @@ public sealed record ApprovalPrompt
     public void Check()
     {
         if (string.IsNullOrWhiteSpace(Title)) throw new ArgumentException("An approval needs a title.");
+        if (IfApprovedItems.Count > 0 && string.IsNullOrWhiteSpace(IfApproved) || IfDeclinedItems.Count > 0 && string.IsNullOrWhiteSpace(IfDeclined))
+            throw new ArgumentException("Items under an outcome need its line (ifApproved or ifDeclined) to lead them.");
         foreach (var section in Sections)
             if (section is PromptTable t)
             {
@@ -132,9 +140,10 @@ public sealed record ApprovalPrompt
             });
         if (Irreversible) parts.Add(CantBeUndone);
         if (!string.IsNullOrWhiteSpace(Warning)) parts.Add(Warning);
-        if (!string.IsNullOrWhiteSpace(IfApproved)) parts.Add($"{ApprovedLead} {IfApproved}");
-        if (!string.IsNullOrWhiteSpace(IfDeclined)) parts.Add($"{DeclinedLead} {IfDeclined}");
+        if (!string.IsNullOrWhiteSpace(IfApproved)) parts.Add($"{ApprovedLead} {IfApproved}" + Items(IfApprovedItems));
+        if (!string.IsNullOrWhiteSpace(IfDeclined)) parts.Add($"{DeclinedLead} {IfDeclined}" + Items(IfDeclinedItems));
         return string.Join(" ", parts.Where(p => p.Length > 0));
+        static string Items(IReadOnlyList<string> items) => items.Count == 0 ? "" : " " + string.Join("; ", items) + ".";
     }
 }
 

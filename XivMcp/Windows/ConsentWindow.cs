@@ -113,8 +113,8 @@ internal sealed class ConsentWindow : Window
         // What each answer does, when it says more than the title and the buttons do (declining that does nothing goes unsaid). A
         // button with its own label leads its line by that label.
         if (!string.IsNullOrWhiteSpace(p.IfApproved) || !string.IsNullOrWhiteSpace(p.IfDeclined)) ImGui.Spacing();
-        if (!string.IsNullOrWhiteSpace(p.IfApproved)) Lead(p.ApprovedLead, p.IfApproved, wrap);
-        if (!string.IsNullOrWhiteSpace(p.IfDeclined)) Lead(p.DeclinedLead, p.IfDeclined, wrap);
+        if (!string.IsNullOrWhiteSpace(p.IfApproved)) Outcome(p.ApprovedLead, p.IfApproved, p.IfApprovedItems, wrap);
+        if (!string.IsNullOrWhiteSpace(p.IfDeclined)) Outcome(p.DeclinedLead, p.IfDeclined, p.IfDeclinedItems, wrap);
 
         ImGui.Spacing();
         var left = Math.Max(0, (request.Deadline - DateTime.UtcNow).TotalSeconds);
@@ -124,6 +124,16 @@ internal sealed class ConsentWindow : Window
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
         Buttons(request, wrap);
+    }
+
+    /// <summary>An outcome line, and its items as bullets under it, indented.</summary>
+    private static void Outcome(string lead, string text, IReadOnlyList<string> items, float wrap)
+    {
+        Lead(lead, text, wrap);
+        if (items.Count == 0) return;
+        ImGui.Indent();
+        List(new PromptList(items), wrap);
+        ImGui.Unindent();
     }
 
     /// <summary>
