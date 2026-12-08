@@ -206,9 +206,11 @@ internal static class PluginTools
                     (await Consent.Ask(new Permissions.ApprovalPrompt
                     {
                         Title = updates.Count == 1 ? $"Update {available[0].name}?" : $"Update {updates.Count} plugins?",
-                        Sections =
+                        // One plugin is named in the title, so its versions are facts; several are a table.
+                        Facts = updates.Count == 1 ? [new("Installed", available[0].installed ?? "?"), new("New", available[0].update?.ToString() ?? "?")] : [],
+                        Sections = updates.Count == 1 ? [] :
                         [
-                            new Permissions.PromptTable([new("Plugin"), new("Installed"), new("Update")],
+                            new Permissions.PromptTable([new("Plugin"), new("Installed"), new("New")],
                                 available.Select(a => (IReadOnlyList<Permissions.PromptCell>)[a.name, a.installed ?? "?", a.update?.ToString() ?? "?"]).ToList()),
                         ],
                         IfApproved = updates.Count(u => DalamudInternals.InternalName(DalamudInternals.UpdatedPlugin(u)).Equals(Svc.PluginInterface.InternalName, StringComparison.OrdinalIgnoreCase)) switch
@@ -473,7 +475,7 @@ internal static class PluginTools
                     }
                     (await Consent.Ask(new Permissions.ApprovalPrompt
                     {
-                        Title = $"Change {applied.Count} setting{(applied.Count == 1 ? "" : "s")} of {internalName}?",
+                        Title = $"Change {applied.Count} setting{(applied.Count == 1 ? "" : "s")} of {(plugin is null ? internalName : DalamudInternals.Name(plugin))}?",
                         Facts = [new("File", RelativeName(file))],
                         Sections =
                         [
