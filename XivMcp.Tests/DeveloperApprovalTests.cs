@@ -84,6 +84,18 @@ public class DeveloperApprovalTests
     }
 
     [Fact]
+    public void A_cell_can_show_a_dye_color()
+    {
+        var p = DeveloperApproval.Parse("""
+            { "title": ["Dye it ", { "text": "Snow White", "swatch": "#E4DFD0" }, "?"] }
+            """);
+        Assert.Equal(PromptCell.OfDye("Snow White", 0xE4DFD0), p.Title.Runs[1]);
+        Assert.Contains("#RRGGBB", Assert.Throws<ToolException>(() => DeveloperApproval.Parse("""
+            { "title": [{ "text": "x", "swatch": "white" }] }
+            """)).Message);
+    }
+
+    [Fact]
     public void A_pick_table_adds_a_choice_for_each_item_with_several_ways()
     {
         var p = DeveloperApproval.Parse("""

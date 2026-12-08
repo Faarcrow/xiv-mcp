@@ -221,8 +221,8 @@ internal static class XivMcpWindowTools
                           "{type:\"list\", heading?, items}, {type:\"table\", heading?, columns [{name, align: left|right}], rows, total?, note?}, " +
                           "{type:\"facts\", heading?, facts}, {type:\"picks\", heading?, columns, items [{lead, ways, question?, hints?}], total?, note?, pickAt? (the way cell with the dropdown, default 0)}: a table whose items with several ways are picked in a dropdown), choices [{label, options} or {label, columns, rows} for options as table rows, hints? (shown on hover, per option)], irreversible, warning, risk (low, medium, high, " +
                           "critical), ifApproved, ifDeclined, ifApprovedItems / ifDeclinedItems (bullets under those lines), approveLabel, declineLabel, offerSession, offerAlways, source, timeoutSeconds " +
-                          "(5-600, default 120). A cell (in runs, items, rows) is a string or {text, item?, hq?, count?, plugin?}: an item id or a plugin's internal " +
-                          "name for its icon, a count drawn before it (\"5x\"). It waits up to 50 s for the answer; if the window is still up, call again with its 'id' to wait more.",
+                          "(5-600, default 120). A cell (in runs, items, rows) is a string or {text, item?, hq?, count?, plugin?, swatch?}: an item id or a plugin's internal " +
+                          "name for its icon, or a color swatch (\"#RRGGBB\", a dye's), a count drawn before it (\"5x\"). It waits up to 50 s for the answer; if the window is still up, call again with its 'id' to wait more.",
             InputSchema = """
                 {
                   "type": "object",

@@ -252,6 +252,12 @@ public sealed record PromptCell(string Text, uint? Item = null, bool Hq = false,
     /// <summary>A plugin by its shown name, with its icon: <c>PromptCell.OfPlugin("Questionable", "Questionable")</c>.</summary>
     public static PromptCell OfPlugin(string name, string internalName) => new(name) { Plugin = internalName };
 
+    /// <summary>A color (0xRRGGBB) drawn as a swatch before the text instead of an icon: a dye's color.</summary>
+    public uint? Swatch { get; init; }
+
+    /// <summary>A dye by its name, with a swatch of its color (the Stain sheet's Color): <c>PromptCell.OfDye("Snow White", 0xE4DFD0)</c>.</summary>
+    public static PromptCell OfDye(string name, uint color) => new(name) { Swatch = color & 0xFFFFFF };
+
     /// <summary>The count before the icon, as drawn: "5x".</summary>
     public string? CountText => Count is { } n ? $"{PromptText.Number(n)}x" : null;
 

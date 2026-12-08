@@ -59,6 +59,21 @@ internal static class Ui
         else ImGui.Dummy(new Vector2(side));
     }
 
+    /// <summary>Draws a color swatch (0xRRGGBB) a little smaller than <paramref name="size"/>, outlined so dark colors show on a dark window.</summary>
+    public static void Swatch(uint rgb, float? size = null)
+    {
+        var side = size ?? ImGui.GetTextLineHeight();
+        var inset = MathF.Round(side * 0.12f);
+        var at = ImGui.GetCursorScreenPos() + new Vector2(inset);
+        var end = at + new Vector2(side - inset * 2);
+        // ImGui packs colors as ABGR.
+        var color = 0xFF000000 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF);
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(at, end, color, 2 * Scale);
+        draw.AddRect(at, end, ImGui.GetColorU32(ImGuiCol.TextDisabled), 2 * Scale);
+        ImGui.Dummy(new Vector2(side));
+    }
+
     /// <summary>"5x" for a count.</summary>
     public static string Count(long count) => $"{PromptText.Number(count)}x";
 
@@ -81,12 +96,13 @@ internal static class Ui
     public static void Cell(PromptCell cell, string? text = null, Vector4? color = null, float wrapPos = 0)
     {
         if (cell.Plugin is { } plugin) Iconed(cell.Count, side => PluginIcon(plugin, side), text ?? cell.Text, null, color, wrapPos);
+        else if (cell.Swatch is { } rgb) Iconed(cell.Count, side => Swatch(rgb, side), text ?? cell.Text, null, color, wrapPos);
         else Item(cell.Item, text ?? cell.Text, cell.Hq, cell.Count, color: color, wrapPos: wrapPos);
     }
 
     /// <summary>How wide <see cref="Cell"/> draws on one line.</summary>
     public static float CellWidth(PromptCell cell, string? text = null) =>
-        IconedWidth(cell.Count, cell.Item is not null || cell.Plugin is not null, text ?? cell.Text, null);
+        IconedWidth(cell.Count, cell.Item is not null || cell.Plugin is not null || cell.Swatch is not null, text ?? cell.Text, null);
 
     /// <summary>The count ("5x"), the icon, then the text wrapped at <paramref name="wrapPos"/>.</summary>
     private static void Iconed(long? count, Action<float>? icon, string text, float? size, Vector4? color, float wrapPos)
@@ -140,7 +156,7 @@ internal static class Ui
                 // After a line break, the next word starts a new line.
                 if (l > 0) lineUsed = false;
                 var words = System.Text.RegularExpressions.Regex.Matches(lines[l], @"\S+\s*|\s+").Select(m => m.Value).ToList();
-                if (l == 0 && (run.Item is not null || run.Plugin is not null || run.Count is not null))
+                if (l == 0 && (run.Item is not null || run.Plugin is not null || run.Swatch is not null || run.Count is not null))
                 {
                     var first = words.Count > 0 ? words[0] : "";
                     Put(CellWidth(run, first), () => Cell(run, first, color, wrapPos: -1));

@@ -146,6 +146,13 @@ internal static class PromptJson
         return new PromptCell(cell["text"] is { } text ? Clean(text, what, max, emptyOk, keepLines: !trim, trim: trim) : "", item, Bool(cell, "hq"), count)
         {
             Plugin = Text(cell, "plugin", null),
+            Swatch = cell["swatch"] switch
+            {
+                null => null,
+                JsonValue v when v.TryGetValue<string>(out var hex) && hex.TrimStart('#') is { Length: 6 } digits
+                                 && uint.TryParse(digits, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var rgb) => rgb,
+                _ => throw new ToolException($"A {what}'s 'swatch' is a color written \"#RRGGBB\"."),
+            },
         };
     }
 
