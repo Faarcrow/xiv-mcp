@@ -497,16 +497,37 @@ internal static partial class ShopTools
             {
                 var costLine = window.PaysGil ? null : await Game.Run(() => ShopVisit.CostLine(window, line.ItemId)).ConfigureAwait(false);
                 if (costLine is not null) steps.Add(costLine);
-                var gil = window.PaysGil ? (long)(Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(line.ItemId)?.PriceMid ?? 0) * line.Need : 0;
+                var units = await Game.Run(() => window.PaysGil ? 1 : (int)Math.Max(1u, data.Index.ShopsSelling(line.ItemId)
+                    .SelectMany(s => Svc.Data.GetExcelSheet<SpecialShop>().GetRow(s).Item).SelectMany(e => e.ReceiveItems)
+                    .Where(r => r.Item.RowId == line.ItemId).Select(r => r.ReceiveCount).DefaultIfEmpty(1u).Max())).ConfigureAwait(false);
+                // What one trade costs, so the reserves hold and a paid batch is never bought twice: gil at the item's price (what a gil
+                // shop charges), or the row the window shows (unknown for windows that don't show costs: then neither check can be made).
+                var costs = await Game.Run(() => window.PaysGil
+                    ? [new PaymentCost(PaymentOption.Gil, Math.Max(1u, Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(line.ItemId)?.PriceMid ?? 1),
+                                       ShopOffers.Held(PaymentOption.Gil, false, 0))]
+                    : ExchangeRows.Pick(window.Rows(line.ItemId)) is { Costs.Count: > 0 } row
+                        ? row.Costs.Select(c => new PaymentCost(c.ItemId, c.Amount, c.Owned)).ToList()
+                        : (IReadOnlyList<PaymentCost>?)null).ConfigureAwait(false);
+                var gil = window.PaysGil ? costs![0].Amount * (long)line.Need : 0;
                 if (args.MustAsk || !window.PaysGil || (config.AskAboveGil > 0 && gil > config.AskAboveGil))
                 {
+                    // What it costs, laid out like the shop list's ways: the currency with its icon, the cost, what you have, and what
+                    // you get when a trade gives more than asked.
+                    var way = costs is null ? null : new PaymentOption(window.Name, [], (uint)units, costs, []);
+                    var get = way is not null && PaymentPlan.GivesMore(way, line.Need);
                     steps.Add("Waiting for approval in game.");
                     (await Consent.Ask(new ApprovalPrompt
                     {
                         Title = PromptParagraph.Of("Buy ", new PromptCell(line.Name, line.ItemId, Count: line.Need), "?"),
                         Context = "In the shop that is open now.",
-                        // A gil shop charges the item's own vendor price; other shops' costs are read from their window.
-                        Facts = [new("Cost", window.PaysGil ? PromptText.Gil(gil) : costLine ?? "shown in the shop window (not paid with gil)")],
+                        Facts = way is null ? [new("Cost", "shown in the shop window")] : [],
+                        Sections = way is null ? [] :
+                        [
+                            new PromptTable(get
+                                    ? [new("Pay with"), new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right), new("You get", PromptAlign.Right)]
+                                    : [new("Pay with"), new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right)],
+                                [PaymentPlan.Way(way, line.Need, Items.Name, get)]),
+                        ],
                         Source = args.Caller?.Name,
                         Timeout = ConsentTimeout,
                     }, ct).ConfigureAwait(false)).OrThrow();
@@ -514,16 +535,6 @@ internal static partial class ShopTools
                 }
                 await window.Show(line.ItemId, data.Index.ShopsSelling(line.ItemId), steps, ct).ConfigureAwait(false);
                 var before = await Game.Run(() => Items.CountReceived(line.ItemId)).ConfigureAwait(false);
-                var units = await Game.Run(() => (int)Math.Max(1u, data.Index.ShopsSelling(line.ItemId)
-                    .SelectMany(s => Svc.Data.GetExcelSheet<SpecialShop>().GetRow(s).Item).SelectMany(e => e.ReceiveItems)
-                    .Where(r => r.Item.RowId == line.ItemId).Select(r => r.ReceiveCount).DefaultIfEmpty(1u).Max())).ConfigureAwait(false);
-                // What one trade costs, so the reserves hold and a paid batch is never bought twice: gil at the item's price, or the row the
-                // window shows (unknown for windows that don't show costs: then neither check can be made).
-                var costs = await Game.Run(() => window.PaysGil
-                    ? [new PaymentCost(PaymentOption.Gil, Math.Max(1u, Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(line.ItemId)?.PriceMid ?? 1), 0)]
-                    : ExchangeRows.Pick(window.Rows(line.ItemId)) is { Costs.Count: > 0 } row
-                        ? row.Costs.Select(c => new PaymentCost(c.ItemId, c.Amount, c.Owned)).ToList()
-                        : (IReadOnlyList<PaymentCost>?)null).ConfigureAwait(false);
                 var bought = await ShopVisit.Buy(window, line.ItemId, line.Need, window.PaysGil ? 1 : units, before, steps, ct, costs: costs, keep: keep).ConfigureAwait(false);
                 string? shopLeftOpen = null;
                 try { await ShopVisit.Close(args.Caller, ct).ConfigureAwait(false); }
