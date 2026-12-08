@@ -126,7 +126,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool TogglePluginsWithoutAsking { get; set; }
 
     /// <summary>
-    /// Developer tools (press_xivmcp_control, capture_ui_events): only in dev builds, and only when turned on here. Off by default, as
+    /// Developer tools (press_xivmcp_control, capture_ui_events, rehearse_buy_item, preview_approval): only in dev builds, and only when turned on here. Off by default, as
     /// capture_ui_events records what is clicked in game windows.
     /// </summary>
     public bool EnableDevTools { get; set; }

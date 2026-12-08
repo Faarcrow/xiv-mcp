@@ -68,7 +68,7 @@ public static class PermissionCatalog
             "list_windows", "get_menu", "get_automation_status", "get_navigation_status", "list_characters",
             "open_window", "close_window", "recover_game_state", "interact_with_object", "run_autoretainer", "select_menu_option", "load_game_data", "navigate_to", "stop_navigation",
             "switch_character", "refresh_character_list", "switch_gearset", "equip_recommended_gear", "leave_duty", "abandon_quest", "place_waymark_preset",
-            "set_map_flag", "clear_map_flag", "start_route", "visit_world", "show_xivmcp_window", "press_xivmcp_control", "capture_ui_events",
+            "set_map_flag", "clear_map_flag", "start_route", "visit_world", "show_xivmcp_window", "press_xivmcp_control", "capture_ui_events", "preview_approval",
         ],
         ["items_retainers"] =
         [
@@ -95,7 +95,7 @@ public static class PermissionCatalog
     private static readonly Dictionary<string, PermissionGroup> ById = Groups.ToDictionary(g => g.Id);
 
     /// <summary>Tools only offered while XIV MCP runs as a dev plugin (for testing its own window); left out of the player docs.</summary>
-    public static IReadOnlySet<string> DevTools { get; } = new HashSet<string> { "press_xivmcp_control", "capture_ui_events", "rehearse_buy_item" };
+    public static IReadOnlySet<string> DevTools { get; } = new HashSet<string> { "press_xivmcp_control", "capture_ui_events", "rehearse_buy_item", "preview_approval" };
 
     public static PermissionGroup? Find(string id) => ById.GetValueOrDefault(id);
 

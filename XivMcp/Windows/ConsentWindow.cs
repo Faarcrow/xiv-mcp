@@ -114,8 +114,8 @@ internal sealed class ConsentWindow : Window
 
         ImGui.Spacing();
         var left = Math.Max(0, (request.Deadline - DateTime.UtcNow).TotalSeconds);
-        ImGui.TextColored(Muted, string.IsNullOrWhiteSpace(p.DeclineLabel)
-            ? $"Requested by {p.Asker}. Declines automatically in {left:0} s."
+        ImGui.TextColored(Muted, p.Preview ? $"Preview for {p.Asker}: nothing happens whatever you answer. Closes in {left:0} s."
+            : string.IsNullOrWhiteSpace(p.DeclineLabel) ? $"Requested by {p.Asker}. Declines automatically in {left:0} s."
             : $"Requested by {p.Asker}. Without an answer in {left:0} s: \"{p.DeclineText}\".");
         ImGui.PopTextWrapPos();
         ImGui.Spacing();

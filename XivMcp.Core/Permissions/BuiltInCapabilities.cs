@@ -21,7 +21,7 @@ public static class BuiltInCapabilities
         "start_job", "update_job", "pause_job", "resume_job", "cancel_job",
         "list_plugin_config_files", "get_plugin_config", "set_plugin_config", "set_plugin_enabled", "reload_plugin", "update_plugins", "list_plugin_collections", "set_plugin_collection_enabled",
         "take_screenshot", "request_spending_approval", "revoke_approval",
-        "show_xivmcp_window", "press_xivmcp_control", "capture_ui_events",
+        "show_xivmcp_window", "press_xivmcp_control", "capture_ui_events", "preview_approval",
     };
 
     private static readonly Dictionary<string, string[]> ByGroup = new()

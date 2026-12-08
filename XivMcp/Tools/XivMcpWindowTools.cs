@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using XivMcp.Mcp;
+using XivMcp.Permissions;
 using XivMcp.Util;
 using XivMcp.Windows;
 
@@ -207,5 +210,77 @@ internal static class XivMcpWindowTools
                 return new { pressed = control, controls = w.Controls.Visible.Order().ToList() };
             },
         };
+
+        yield return new McpTool
+        {
+            Available = () => devEnabled?.Invoke() ?? false,
+            Name = "preview_approval",
+            Description = "Development builds only: shows a made-up approval window in game, to review how a window looks before a tool shows it.\n" +
+                          "Nothing happens whatever the player answers; the answer (the button pressed, the options picked) comes back. 'window' " +
+                          "has every part XIV MCP's own tools can set: title (required), context, facts [{label, value}], sections (in order: " +
+                          "{type:\"list\", heading?, items}, {type:\"table\", heading?, columns [{name, align: left|right}], rows, total?}, " +
+                          "{type:\"facts\", heading?, facts}), choices [{label, options}], irreversible, warning, risk (low, medium, high, " +
+                          "critical), ifApproved, ifDeclined, approveLabel, declineLabel, offerSession, offerAlways, source, timeoutSeconds " +
+                          "(5-600, default 120). It waits up to 50 s for the answer; if the window is still up, call again with its 'id' to wait more.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "window": { "type": "object", "description": "The window to show (see the description for its parts)." },
+                    "id": { "type": "string", "description": "A preview shown before: wait for its answer instead of showing a new one." }
+                  }
+                }
+                """,
+            // Shows a window of XIV MCP's own and changes nothing, whatever the answer.
+            ReadOnly = true,
+            Handler = async (args, ct) =>
+            {
+                string id;
+                if (args.Node("window") is { } node)
+                {
+                    if (args.String("id") is not null) throw new ToolException("Give 'window' to show a new preview, or 'id' to wait for one shown before, not both.");
+                    var prompt = DeveloperApproval.Read(node as JsonObject ?? throw new ToolException("'window' is an object.")) with { Preview = true };
+                    prompt = prompt with { Source = prompt.Source ?? args.Caller?.Name };
+                    id = Guid.NewGuid().ToString("N")[..8];
+                    // Not tied to this call: the window stays up for its own timeout even when the client stops waiting.
+                    Previews[id] = (prompt, Consent.Ask(prompt, CancellationToken.None));
+                }
+                else id = args.String("id") ?? throw new ToolException("Give 'window' (the window to show) or 'id' (a preview shown before).");
+                if (!Previews.TryGetValue(id, out var preview)) throw new ToolException($"No preview '{id}' is waiting (answered ones are only reported once).");
+                await Task.WhenAny(preview.Answer, Task.Delay(TimeSpan.FromSeconds(50), ct)).ConfigureAwait(false);
+                if (!preview.Answer.IsCompleted)
+                    return new { id, state = "open", next = $"Still up in game. Call preview_approval with id \"{id}\" to wait for the answer." };
+                Previews.TryRemove(id, out _);
+                return Answered(id, preview.Prompt, await preview.Answer.ConfigureAwait(false));
+            },
+        };
     }
+
+    /// <summary>Previews shown by preview_approval and not reported yet, by id.</summary>
+    private static readonly ConcurrentDictionary<string, (ApprovalPrompt Prompt, Task<PromptAnswer> Answer)> Previews = new();
+
+    private static object Answered(string id, ApprovalPrompt prompt, PromptAnswer answer) => new
+    {
+        id,
+        state = "answered",
+        answer = answer.TimedOut ? "no_answer" : answer.Decision switch
+        {
+            ApprovalDecision.ApprovedOnce => "approved_once",
+            ApprovalDecision.ApprovedForSession => "approved_for_session",
+            ApprovalDecision.AlwaysAllow => "always_allow",
+            _ => "declined",
+        },
+        button = answer.TimedOut ? null : answer.Decision switch
+        {
+            ApprovalDecision.ApprovedOnce => prompt.ApproveText,
+            ApprovalDecision.ApprovedForSession => "Approve for this session",
+            ApprovalDecision.AlwaysAllow => "Always allow",
+            _ => prompt.DeclineText + " (or the window was closed)",
+        },
+        picks = prompt.Choices.Count == 0 ? null : prompt.Choices.Select((c, i) => new
+        {
+            choice = c.Label,
+            picked = i < answer.Picks.Count && answer.Picks[i] >= 0 ? c.Options[answer.Picks[i]] : null,
+        }).ToList(),
+    };
 }

@@ -24,7 +24,8 @@ Read `AGENTS.local.md` too when it exists (machine setup and personal rules, kep
   fine. Player decisions (spending, story choices, how to pay) go through the in-game approval window, never tool arguments:
   an `ApprovalPrompt` (title as a question; numbers in Facts or a table, not in sentences; IfApproved/IfDeclined only for what
   the title, facts and buttons don't already say, such as a side effect or what declining leaves behind) to `Consent.Ask`,
-  then `OrThrow` with what was left undone. Never name the asker in the parts: the window does.
+  then `OrThrow` with what was left undone. Never name the asker in the parts: the window does. Try a new or changed window
+  with `preview_approval` (dev builds, Developer tools on) before wiring it into a tool.
 - XIV MCP is MIT: copy nothing from Questionable, WahTools, Gather & Chill (GPL/AGPL) or MappingTheRealm, Satisfier,
   Lifestream, Stylist, Saucy (no license); read them for IPC signatures and behaviour only. Their IPC shapes change
   between releases: check against the version the player runs (a wrong shape fails like "2 != 4").

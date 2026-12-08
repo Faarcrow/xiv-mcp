@@ -235,8 +235,9 @@ internal sealed partial class ConfigWindow : Window
             plugin.Config.Save();
             plugin.Server.NotifyIfToolsChanged();
         }
-        Tooltip("Offers press_xivmcp_control (presses XIV MCP's own buttons) and capture_ui_events (records what is clicked in game " +
-                "windows) to your assistant. For developing XIV MCP; leave off otherwise.");
+        Tooltip("Offers press_xivmcp_control (presses XIV MCP's own buttons), capture_ui_events (records what is clicked in game " +
+                "windows), rehearse_buy_item and preview_approval (shows made-up approval windows; nothing happens whatever you answer) " +
+                "to your assistant. For developing XIV MCP; leave off otherwise.");
         ImGui.Separator();
     }
 

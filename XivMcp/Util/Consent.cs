@@ -59,7 +59,7 @@ internal static class Consent
         prompt.Check();
         var request = new Request(prompt);
         lock (Sync) Pending.Add(request);
-        Svc.Log.Information($"[MCP] Asking the player ({prompt.Asker}): {prompt.Title}");
+        Svc.Log.Information($"[MCP] {(prompt.Preview ? "Showing the player a preview" : "Asking the player")} ({prompt.Asker}): {prompt.Title}");
         Asked?.Invoke();
         Taskbar.Flash(); // the player may be in another window while the game waits for them
         try

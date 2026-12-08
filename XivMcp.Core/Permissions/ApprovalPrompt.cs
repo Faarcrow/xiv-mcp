@@ -68,6 +68,12 @@ public sealed record ApprovalPrompt
     /// <summary>How long the question waits; no answer by then counts as declined.</summary>
     public TimeSpan Timeout { get; init; } = DefaultTimeout;
 
+    /// <summary>
+    /// A made-up window shown for review (preview_approval, development builds): drawn the same, its footer says nothing happens, and
+    /// the answer only goes back to the one who asked. Never set from a plugin's request.
+    /// </summary>
+    public bool Preview { get; init; }
+
     public string Asker => string.IsNullOrWhiteSpace(Source) ? Assistant : Source;
 
     public string ApproveText => string.IsNullOrWhiteSpace(ApproveLabel) ? "Approve once" : ApproveLabel;
