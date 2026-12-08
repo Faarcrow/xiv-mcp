@@ -59,13 +59,17 @@ public static class BuybackRule
     public static long? UnitValue(bool hq, double? averageNq, double? averageHq, double? average) =>
         ((hq ? averageHq : averageNq) ?? average) is double v and > 0 ? (long)Math.Round(v) : null;
 
-    /// <summary>The approval window's table: one row per sale with its value, and the total.</summary>
+    /// <summary>
+    /// The approval window's table: one row per sale with its market value, and the total. A note says where the values come from, so
+    /// the cells hold plain amounts.
+    /// </summary>
     public static PromptTable Table(IReadOnlyList<BuybackSale> sales, long? total) => new(
-        [new("Item"), new("Qty", PromptAlign.Right), new("Value", PromptAlign.Right)],
-        sales.Select(s => (IReadOnlyList<PromptCell>)[new PromptCell($"{s.Name}{(s.Hq ? " (HQ)" : "")}", s.ItemId, s.Hq), PromptText.Number(s.Quantity), s.UnitValue is { } v ? $"about {PromptText.Gil(v * s.Quantity)}" : "unknown"])
+        [new("Item"), new("Qty", PromptAlign.Right), new("Market value", PromptAlign.Right)],
+        sales.Select(s => (IReadOnlyList<PromptCell>)[new PromptCell($"{s.Name}{(s.Hq ? " (HQ)" : "")}", s.ItemId, s.Hq), PromptText.Number(s.Quantity), s.UnitValue is { } v ? PromptText.Gil(v * s.Quantity) : "unknown"])
              .ToList(),
-        "Can be bought back",
-        ["Total", "", total is { } t ? $"about {PromptText.Gil(t)}" : "unknown"]);
+        "Sold by XIV MCP",
+        ["Total", "", total is { } t ? PromptText.Gil(t) : "unknown"],
+        "From recent sales on your world (Universalis).");
 }
 
 /// <summary>

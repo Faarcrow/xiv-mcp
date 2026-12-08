@@ -84,10 +84,8 @@ internal static class Buyback
         ApprovalPrompt Prompt(bool offerSession) => new()
         {
             Title = "Close the shop and lose the buyback?",
-            Context = "Items XIV MCP sold here can be bought back from the shop's buyback tab until it closes.",
             Sections = [BuybackRule.Table(check.Sales, check.Total)],
             Irreversible = true,
-            IfDeclined = "The shop stays open.",
             Risk = RiskLevel.High,
             OfferSession = offerSession,
             Source = caller?.Name,

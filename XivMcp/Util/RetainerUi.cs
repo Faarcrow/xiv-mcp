@@ -411,12 +411,11 @@ internal static class RetainerUi
         if (!check.Ask) return;
         Permissions.ApprovalPrompt Prompt(bool offerSession) => new()
         {
-            Title = $"Dismiss {retainer}?",
-            Context = $"{retainer} still holds items sold to a vendor for you (\"Item buyback\" in the retainer's menu). " +
-                      "Once the retainer is dismissed, they can no longer be bought back.",
+            Title = $"Dismiss {retainer} and lose the buyback?",
+            // Without XIV MCP's sales (or with its record lost to a reload) the game's "Item buyback" holds items XIV MCP knows nothing about.
+            Context = check.Sales.Count > 0 ? null : "XIV MCP doesn't know what its \"Item buyback\" holds: check it in the retainer's menu.",
             Sections = check.Sales.Count > 0 ? [BuybackRule.Table(check.Sales, check.Total)] : [],
             Irreversible = true,
-            IfDeclined = "The retainer stays open.",
             Risk = Permissions.RiskLevel.High,
             OfferSession = offerSession,
             Source = caller?.Name,
