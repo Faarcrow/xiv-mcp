@@ -345,7 +345,7 @@ internal static class GrandCompanyTools
                 : "Hand in items past the Grand Company seal cap?",
             // Items past the cap fill it, whatever they would give beyond it is lost: with them, the seals end at the cap.
             Facts = [new("Seals now", $"{PromptText.Number(now)} of {PromptText.Number(max)}"),
-                     new("Seals after", PromptText.Number(plan.SealsAfter) + (plan.PastCap.Count > 0 ? $", or {PromptText.Number(max)} with the items past the cap" : ""))],
+                     new("Seals after", PromptText.Number(plan.SealsAfter) + (plan.PastCap.Count > 0 && plan.SealsAfter < max ? $", or {PromptText.Number(max)} with the items past the cap" : ""))],
             Sections = sections,
             Choices = plan.PastCap.Count == 0 ? [] :
             [
