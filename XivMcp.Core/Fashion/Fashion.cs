@@ -268,49 +268,31 @@ public sealed record ReportStatus(int Week, int CurrentWeek, bool HintsAreThisWe
     }
 }
 
-/// <summary>What the player is asked in game before the Fashion Report job starts for a set that is not ready to present.</summary>
+/// <summary>What the player is asked in game before the Fashion Report job starts with an outfit that can't be presented now.</summary>
 public static class FashionApproval
 {
     /// <summary>
-    /// The question before starting anyway, or null when there is nothing to ask. Asked when judging is closed, or the set is not this
-    /// week's: then the context says so and <paramref name="outfit"/> (the lines saying what would be worn, bought and dyed) is listed,
-    /// so the player sees it. Without <paramref name="setNeeded"/> (an outfit planned from the hints), only the hints have to be this
-    /// week's. <paramref name="spend"/> (<see cref="SpendLine"/>) is what the job buys, shown as a fact.
+    /// The question before starting anyway, or null when there is nothing to ask: asked when judging is closed, or the outfit was
+    /// planned from an earlier week's hints (the site hasn't posted this week's). The context says why; <paramref name="outfit"/>
+    /// (<see cref="FashionOutfitText.Table"/>) shows what would be worn, bought and dyed; <paramref name="wearer"/> is a sentence on
+    /// the gear set the job changes to first, when it does.
     /// </summary>
-    public static ApprovalPrompt? Prompt(ReportStatus status, IReadOnlyList<string> outfit, bool setNeeded = true, string? spend = null)
+    public static ApprovalPrompt? Prompt(ReportStatus status, PromptTable outfit, string? wearer = null)
     {
         var reasons = new List<string>();
         if (!status.JudgingOpen)
             reasons.Add($"Judging is closed until {status.JudgingOpensUtc.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)} UTC: " +
                         "the outfit would be prepared, not presented.");
-        var oldSet = !status.HintsAreThisWeeks || setNeeded && !status.SetIsThisWeeks;
-        if (oldSet)
-            reasons.Add(!status.HintsAreThisWeeks
-                ? $"This outfit is for week {status.Week}, an earlier week. This week is week {status.CurrentWeek}."
-                : $"fashionreportxiv.com has this week's hints but has not posted this week's set yet: this one is from an earlier week.");
+        if (!status.HintsAreThisWeeks)
+            reasons.Add($"fashionreportxiv.com hasn't posted this week's hints yet: this outfit is for week {status.Week}.");
         if (reasons.Count == 0) return null;
+        if (wearer is not null) reasons.Add(wearer);
         return new ApprovalPrompt
         {
             Title = "Start the Fashion Report job anyway?",
             Context = string.Join(" ", reasons),
-            Sections = oldSet && outfit.Count > 0 ? [PromptList.Texts(outfit, "The outfit")] : [],
-            Facts = spend is null ? [] : [new PromptFact("Buys", spend)],
+            Sections = outfit.Rows.Count > 0 ? [outfit] : [],
         };
-    }
-
-    /// <summary>
-    /// What the job buys and the most it can spend on the market board (each market purchase is capped at <paramref name="maxUnitPrice"/>);
-    /// vendor prices are fixed and small. Null when it buys nothing.
-    /// </summary>
-    public static string? SpendLine(int vendorBuys, int marketBuys, int maxUnitPrice)
-    {
-        if (vendorBuys + marketBuys == 0) return null;
-        static string Items(int n) => n == 1 ? "1 item" : $"{n} items";
-        var vendor = vendorBuys == 0 ? null : $"{Items(vendorBuys)} from {(vendorBuys == 1 ? "a vendor" : "vendors")}";
-        if (marketBuys == 0) return vendor;
-        var market = $"{(vendor is null ? Items(marketBuys) : marketBuys.ToString(CultureInfo.InvariantCulture))} on the market board, at most " +
-                     $"{PromptText.Gil(maxUnitPrice)} each there (up to {PromptText.Gil((long)maxUnitPrice * marketBuys)})";
-        return vendor is null ? market : $"{vendor} and {market}";
     }
 
     /// <summary>
@@ -319,17 +301,6 @@ public static class FashionApproval
     /// </summary>
     public static bool BuysMore(int vendorBuys, int marketBuys, int agreedVendorBuys, int agreedMarketBuys) =>
         vendorBuys > agreedVendorBuys || marketBuys > agreedMarketBuys;
-
-    /// <summary>A ready-made set as approval lines: its pieces (with their dyes) and the dyes for slots it has no piece for.</summary>
-    public static IReadOnlyList<string> SetLines(FashionSet set)
-    {
-        var lines = new List<string>();
-        if (set.Pieces.Count > 0)
-            lines.Add("Pieces: " + string.Join(", ", set.Pieces.Select(p => $"{p.Item} ({p.Slot}{(p.Dye is null ? "" : $", {p.Dye}")})")) + ".");
-        if (set.OtherDyes.Count > 0)
-            lines.Add("Dyes: " + string.Join(", ", set.OtherDyes.Select(d => $"{d.Slot} {d.Dye}")) + ".");
-        return lines;
-    }
 }
 
 /// <summary>Which pieces bought for the Fashion Report are thrown away after presenting.</summary>

@@ -153,33 +153,45 @@ public class FashionPlannerTests
         Assert.Equal((DyeChange.Dye, 2), (In(outfit, Hands).Dye, In(outfit, Hands).Channel));
     }
 
+    private const string G = Permissions.PromptText.GilIcon;
+
     [Fact]
-    public void The_outfit_reads_as_lines_for_the_player()
+    public void The_outfit_reads_as_a_table_for_the_player()
     {
         var outfit = Plan(Outfit(new()
         {
             [Neck] = [Worn(109), Has(4326, PieceSource.Vendor, matches: true, price: 300)],
             [Hands] = [Worn(104, stain: (byte)Black), Has(5003, PieceSource.Retainer, stain: 0) with { Retainer = "Bram" }],
         }));
-        Assert.Equal(
-        [
-            "Hands: item 5003 (from Bram), dyed Charcoal Grey.",
-            "Legs: worn 106 (worn), dyed Charcoal Grey.",
-            "Neck: item 4326 (bought from a vendor, 300 gil).",
-        ], FashionOutfitText.Lines(outfit, slot => slot is Hands or Legs ? "Charcoal Grey" : null));
+        var table = FashionOutfitText.Table(outfit, slot => slot is Hands or Legs ? Permissions.PromptCell.OfDye("Charcoal Grey", 0x333333) : null, marketCap: 50_000);
+        Assert.Equal(["Slot", "Piece", "From", "Cost", "Dye"], table.Columns.Select(c => c.Name));
+        Assert.Equal(["Hands", "item 5003", "Bram", "", "Charcoal Grey"], table.Rows[0].Select(c => c.Text));
+        Assert.Equal(["Legs", "worn 106", "worn", "", "Charcoal Grey"], table.Rows[1].Select(c => c.Text));
+        Assert.Equal(["Neck", "item 4326", "vendor", $"300 {G}", ""], table.Rows[2].Select(c => c.Text));
+        // Pieces with their icons, dyes with their color.
+        Assert.Equal(4326u, table.Rows[2][1].Item);
+        Assert.Equal(0x333333u, table.Rows[0][4].Swatch);
+        Assert.Equal(["Total", "", "", $"300 {G}", ""], table.Total!.Select(c => c.Text));
+        Assert.Null(table.Note);
+    }
+
+    [Fact]
+    public void Bought_dyes_and_market_pieces_are_counted_and_the_market_cap_is_said()
+    {
+        var outfit = new FashionOutfit([new FashionChoice(GearSlots.Body, new FashionCandidate(2, "b", PieceSource.Market, true, 0, 1, Price: 47_997), DyeChange.None, 12, 0)], 12, false);
+        var table = FashionOutfitText.Table(outfit, _ => null, marketCap: 50_000, dyesGil: 300);
+        // Nothing is dyed here: no Dye column.
+        Assert.Equal(["Slot", "Piece", "From", "Cost"], table.Columns.Select(c => c.Name));
+        Assert.Equal(["", "Dyes", "vendor", $"300 {G}"], table.Rows[1].Select(c => c.Text));
+        Assert.Equal($"48,297 {G}", table.Total![3].Text);
+        Assert.Equal($"Market board pieces cost at most 50,000 {G} each.", table.Note);
     }
 
     [Fact]
     public void A_planned_outfit_needs_this_weeks_hints_but_not_the_sites_set()
     {
         var friday = new ReportStatus(461, 461, true, false, null, true, default, default);
-        Assert.Null(FashionApproval.Prompt(friday, ["Head: x."], setNeeded: false));
-        Assert.NotNull(FashionApproval.Prompt(friday, ["Head: x."]));
-        var wednesday = new ReportStatus(460, 461, false, false, null, false, new DateTime(2026, 11, 27, 8, 0, 0, DateTimeKind.Utc), default);
-        var prompt = FashionApproval.Prompt(wednesday, ["Head: x."], setNeeded: false)!;
-        Assert.Equal("Judging is closed until Fri 27 Nov 08:00 UTC: the outfit would be prepared, not presented. " +
-                     "This outfit is for week 460, an earlier week. This week is week 461.", prompt.Context?.Plain);
-        Assert.Equal(["Head: x."], Assert.IsType<Permissions.PromptList>(Assert.Single(prompt.Sections)).Items);
+        Assert.Null(FashionApproval.Prompt(friday, new Permissions.PromptTable([new("Slot")], [["Head"]])));
     }
 
     [Fact]
@@ -274,8 +286,6 @@ public class FashionTargetTests
             new FashionChoice(GearSlots.Ears, null, DyeChange.None, 0, 0),
         ], 32, false);
         Assert.Equal(48_297, FashionOutfitText.PiecesGil(outfit));
-        Assert.Matches(@"^About 48\D?297 gil in all\.$", FashionOutfitText.CostLine(48_297)); // the thousands separator follows the game's culture
-        Assert.Null(FashionOutfitText.CostLine(0));
     }
 }
 

@@ -47,16 +47,13 @@ internal static partial class FashionTools
     {
         public IEnumerable<FashionChoice> Changes => Outfit.Choices.Where(c => c.Piece is not null);
 
-        /// <summary>What changes, as lines for the player, and what it costs. <paramref name="back"/> is the outfit the job changes back to.</summary>
-        public IReadOnlyList<string> Lines(Wearer? back = null)
-        {
-            var lines = new List<string>();
-            if (!Wearer.Current)
-                lines.Add($"As your {Wearer.Label}: the job changes to it first{(back is null ? "" : $", and back to {(back.Gearset is not null ? $"your {back.Label}" : "what you wear now")} at the end")}.");
-            lines.AddRange(FashionOutfitText.Lines(Outfit, slot => Wanted.TryGetValue(slot, out var w) ? w.Name : null));
-            if (FashionOutfitText.CostLine(Gil) is { } cost) lines.Add(cost);
-            return lines;
-        }
+        /// <summary>What changes and what it costs, as the approval's table (see <see cref="FashionOutfitText.Table"/>).</summary>
+        public Permissions.PromptTable Table(long marketCap) =>
+            FashionOutfitText.Table(Outfit, slot => Wanted.TryGetValue(slot, out var w) ? DyeCell(w.Stain) : null, marketCap, Gil - FashionOutfitText.PiecesGil(Outfit));
+
+        /// <summary>The gear set the job changes to first, as a sentence; null when it is the one worn. <paramref name="back"/> is what it changes back to.</summary>
+        public string? WearerLine(Wearer? back = null) => Wearer.Current ? null
+            : $"As your {Wearer.Label}: the job changes to it first{(back is null ? "" : $", and back to {(back.Gearset is not null ? $"your {back.Label}" : "what you wear now")} at the end")}.";
 
         public object Describe() => new
         {
@@ -768,10 +765,17 @@ internal static partial class FashionTools
         var replaced = plan.Changes.Where(c => c.Dye == DyeChange.Replace).ToList();
         var looks = plan.Changes.Where(c => c.Piece!.ReplacesLook).ToList();
         if (replaced.Count == 0 && looks.Count == 0) return true;
-        var lines = await Game.RunLoggedIn(() => replaced.Select(c =>
-            $"{c.Piece!.Name}: {Svc.Data.GetExcelSheet<Stain>().GetRowOrDefault(c.Piece.Stain ?? 0)?.Name.ExtractText() ?? "?"} → {plan.Wanted[c.Slot].Name}")
-            .Concat(looks.Select(c => $"{c.Piece!.Base!.Name}: looks like {(plan.Wearer.Worn.TryGetValue(c.Slot, out var w) ? Items.Name(w.Look) : "itself")} → {c.Piece.Name}, and keeps that look"))
-            .ToList()).ConfigureAwait(false);
+        // One table per kind: a piece's dye (the channel the plan dyes) with swatches, a piece's look with icons.
+        Permissions.PromptColumn[] columns = [new("Piece"), new("Now"), new("New")];
+        var (dyes, newLooks) = await Game.RunLoggedIn(() => (
+            replaced.Select(c => (IReadOnlyList<Permissions.PromptCell>)
+                [new(c.Piece!.Name, c.Piece.ItemId), DyeCell((c.Channel == 2 ? c.Piece.Stain2 : c.Piece.Stain) ?? 0), DyeCell(plan.Wanted[c.Slot].Stain)]).ToList(),
+            looks.Select(c =>
+            {
+                var b = c.Piece!.Base!;
+                var now = plan.Wearer.Worn.TryGetValue(c.Slot, out var w) ? w.Look : b.ItemId;
+                return (IReadOnlyList<Permissions.PromptCell>)[new(b.Name, b.ItemId), new(Items.Name(now), now), new(c.Piece.Name, c.Piece.ItemId)];
+            }).ToList())).ConfigureAwait(false);
         var what = (replaced.Count, looks.Count) switch
         {
             (0, var n) => $"Change the look of {n} of your gear set's piece{(n == 1 ? "" : "s")}",
@@ -782,7 +786,11 @@ internal static partial class FashionTools
         {
             Title = $"{what} for the Fashion Report?",
             Context = "No outfit reaches the score without changing what you set up on these pieces.",
-            Sections = [Permissions.PromptList.Texts(lines, "Changes")],
+            Sections =
+            [
+                .. dyes.Count > 0 ? [new Permissions.PromptTable(columns, dyes, "Dyes")] : Array.Empty<Permissions.PromptSection>(),
+                .. newLooks.Count > 0 ? [new Permissions.PromptTable(columns, newLooks, "Looks", Note: "A new look stays on its piece after the report.")] : Array.Empty<Permissions.PromptSection>(),
+            ],
             Source = caller?.Name,
             Timeout = ConsentTimeout,
         }, ct).ConfigureAwait(false)).Approved;

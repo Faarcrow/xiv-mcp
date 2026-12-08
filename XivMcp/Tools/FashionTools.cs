@@ -316,7 +316,6 @@ internal static partial class FashionTools
                 // Each buy step carries its whole list in 'items': count what the list buys, not the steps.
                 int Bought(string tool) => outfitSteps.Where(s => s.Tool == tool).Sum(s => s.Args["items"]?.AsArray().Sum(e => e?["quantity"]?.GetValue<int>() ?? 1) ?? 0);
                 var (vendorBuys, marketBuys) = (Bought("buy_item"), Bought("buy_from_market_board"));
-                var spend = FashionApproval.SpendLine(vendorBuys, marketBuys, maxMarketPrice);
                 var agreed = memory?["agreed"] as JsonObject ?? new JsonObject { ["vendor"] = vendorBuys, ["market"] = marketBuys };
                 List<JobManager.Step> steps;
                 if (plan.Wearer.Current) steps = outfitSteps;
@@ -347,7 +346,7 @@ internal static partial class FashionTools
                         // The player agreed to what the plan for this gear set bought when the job started: asked again only if this buys more.
                         if (FashionApproval.BuysMore(vendorBuys, marketBuys, agreed["vendor"]?.GetValue<int>() ?? 0, agreed["market"]?.GetValue<int>() ?? 0))
                         {
-                            try { await ApproveUnready(ReportStatus.Of(report, set, DateTime.UtcNow), plan.Lines(), spend, args.Caller, ct).ConfigureAwait(false); }
+                            try { await ApproveUnready(ReportStatus.Of(report, set, DateTime.UtcNow), plan, null, maxMarketPrice, args.Caller, ct).ConfigureAwait(false); }
                             catch (ToolException ex) { return new { declined = true, plan = plan.Describe(), message = $"{ex.Message} Nothing is presented{goesBack}." }; }
                         }
                         MarkBought(plan);
@@ -360,7 +359,7 @@ internal static partial class FashionTools
                 // cancelled too. The pieces worn for the report go into the bags rather than the armoury chest.
                 var worn = jobs().CanRun("restore_outfit") ? await Game.RunLoggedIn(OutfitSnapshot).ConfigureAwait(false) : null;
                 // Asked once the job is known, so the player sees what it buys; with nothing to do, nobody is asked.
-                await ApproveUnready(ReportStatus.Of(report, set, DateTime.UtcNow), plan.Lines(back), spend, args.Caller, ct).ConfigureAwait(false);
+                await ApproveUnready(ReportStatus.Of(report, set, DateTime.UtcNow), plan, back, maxMarketPrice, args.Caller, ct).ConfigureAwait(false);
                 // For another gear set, its own step marks what it buys once it has planned again.
                 if (plan.Wearer.Current) MarkBought(plan);
                 if (back?.Gearset is { } original)
@@ -434,10 +433,10 @@ internal static partial class FashionTools
     /// week's. Nothing is asked when neither is true. Declining (or no answer) stops the call, and the error repeats what the player
     /// was told so the assistant knows why.
     /// </summary>
-    private static async Task ApproveUnready(ReportStatus status, IReadOnlyList<string> outfit, string? spend, Permissions.Caller? caller, CancellationToken ct)
+    private static async Task ApproveUnready(ReportStatus status, Planned plan, Wearer? back, long marketCap, Permissions.Caller? caller, CancellationToken ct)
     {
-        // The plan needs this week's hints, not the site's ready-made set.
-        if (FashionApproval.Prompt(status, outfit, setNeeded: false, spend) is not { } prompt) return;
+        var outfit = await Game.Run(() => plan.Table(marketCap)).ConfigureAwait(false);
+        if (FashionApproval.Prompt(status, outfit, plan.WearerLine(back)) is not { } prompt) return;
         prompt = prompt with { Source = caller?.Name, Timeout = ConsentTimeout };
         (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow(note: $"The approval said: {prompt.Describe()}");
     }
@@ -847,7 +846,7 @@ internal static partial class FashionTools
                 (await Consent.Ask(new ApprovalPrompt
                 {
                     Title = $"Throw away {pieces.Count} piece{(pieces.Count == 1 ? "" : "s")} bought for the Fashion Report?",
-                    Context = $"Only pieces worth up to {PromptText.Gil(maxValue)} are thrown away; the others stay.",
+                    Context = $"Pieces worth more than {PromptText.Gil(maxValue)} are kept.",
                     Sections = [new PromptList(pieces)],
                     Irreversible = true,
                     Risk = RiskLevel.High,

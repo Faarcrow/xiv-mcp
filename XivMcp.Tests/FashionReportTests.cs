@@ -348,71 +348,44 @@ public class FashionWeekTests
 
 public class FashionApprovalTests
 {
-    private static readonly FashionSet Set = new([new FashionPiece("neck", "Sphene Choker", null), new FashionPiece("feet", "Cotton Dress Shoes", "Soot Black")],
-                                                 [("hands", "Charcoal Grey"), ("legs", "Charcoal Grey")], false);
+    private static readonly Permissions.PromptTable Outfit = new([new("Slot"), new("Piece"), new("From")], [["Head", "Hat", "bags"]], "The outfit");
 
-    private static ReportStatus Status(bool open, bool thisWeeks, int week = 460, int current = 461) =>
-        new(week, current, week == current, thisWeeks, null, open, new DateTime(2026, 11, 27, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc));
+    private static ReportStatus Status(bool open, int week = 460, int current = 461) =>
+        new(week, current, week == current, false, null, open, new DateTime(2026, 11, 27, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc));
 
     [Fact]
-    public void A_set_ready_to_present_needs_no_approval()
+    public void An_outfit_ready_to_present_needs_no_approval()
     {
-        Assert.Null(FashionApproval.Prompt(Status(open: true, thisWeeks: true, current: 460), FashionApproval.SetLines(Set)));
+        // This week's hints with judging open: the site's ready-made set doesn't matter to a planned outfit.
+        Assert.Null(FashionApproval.Prompt(Status(open: true, current: 460), Outfit));
     }
 
     [Fact]
-    public void Before_friday_with_last_weeks_set_both_reasons_are_given_with_the_pieces_and_dyes()
+    public void Before_friday_with_last_weeks_hints_both_reasons_are_given_with_the_outfit()
     {
-        var prompt = FashionApproval.Prompt(Status(open: false, thisWeeks: false), FashionApproval.SetLines(Set))!;
+        var prompt = FashionApproval.Prompt(Status(open: false), Outfit)!;
         Assert.Equal("Judging is closed until Fri 27 Nov 08:00 UTC: the outfit would be prepared, not presented. " +
-                     "This outfit is for week 460, an earlier week. This week is week 461.", prompt.Context?.Plain);
-        Assert.Equal(
-        [
-            "Pieces: Sphene Choker (neck), Cotton Dress Shoes (feet, Soot Black).",
-            "Dyes: hands Charcoal Grey, legs Charcoal Grey.",
-        ], Assert.IsType<Permissions.PromptList>(Assert.Single(prompt.Sections)).Items);
+                     "fashionreportxiv.com hasn't posted this week's hints yet: this outfit is for week 460.", prompt.Context?.Plain);
+        Assert.Same(Outfit, Assert.Single(prompt.Sections));
     }
 
     [Fact]
     public void On_friday_before_the_site_posts_only_the_week_is_the_reason()
     {
-        var prompt = FashionApproval.Prompt(Status(open: true, thisWeeks: false), FashionApproval.SetLines(Set))!;
-        Assert.StartsWith("This outfit is for week 460", prompt.Context?.Plain);
+        var prompt = FashionApproval.Prompt(Status(open: true), Outfit)!;
+        Assert.StartsWith("fashionreportxiv.com hasn't posted", prompt.Context?.Plain);
         Assert.DoesNotContain("Judging", prompt.Context?.Plain);
     }
 
     [Fact]
-    public void This_weeks_set_while_judging_is_closed_only_says_so()
+    public void This_weeks_hints_while_judging_is_closed_only_say_so_and_show_the_outfit()
     {
-        var prompt = FashionApproval.Prompt(Status(open: false, thisWeeks: true, current: 460), FashionApproval.SetLines(Set))!;
-        Assert.StartsWith("Judging is closed", prompt.Context?.Plain);
-        Assert.DoesNotContain("week 460", prompt.Context?.Plain);
-        Assert.Empty(prompt.Sections);
-    }
-
-    [Fact]
-    public void The_question_says_what_the_job_will_spend_at_most()
-    {
-        var prompt = FashionApproval.Prompt(Status(open: false, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
-                                            spend: FashionApproval.SpendLine(vendorBuys: 1, marketBuys: 2, maxUnitPrice: 50_000))!;
-        Assert.Equal(new Permissions.PromptFact("Buys", $"1 item from a vendor and 2 on the market board, at most 50,000 {Permissions.PromptText.GilIcon} each there (up to 100,000 {Permissions.PromptText.GilIcon})"),
-                     Assert.Single(prompt.Facts));
-    }
-
-    [Fact]
-    public void A_job_that_buys_nothing_says_nothing_about_gil()
-    {
-        Assert.Null(FashionApproval.SpendLine(0, 0, 50_000));
-        var prompt = FashionApproval.Prompt(Status(open: false, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
-                                            spend: FashionApproval.SpendLine(0, 0, 50_000))!;
-        Assert.StartsWith("Judging is closed", prompt.Context?.Plain);
-        Assert.Empty(prompt.Facts);
-    }
-
-    [Fact]
-    public void Vendor_purchases_alone_name_no_market_price()
-    {
-        Assert.Equal("2 items from vendors", FashionApproval.SpendLine(2, 0, 50_000));
+        var prompt = FashionApproval.Prompt(Status(open: false, current: 460), Outfit, "As your PLD gear set: the job changes to it first.")!;
+        Assert.Equal("Judging is closed until Fri 27 Nov 08:00 UTC: the outfit would be prepared, not presented. " +
+                     "As your PLD gear set: the job changes to it first.", prompt.Context?.Plain);
+        Assert.Same(Outfit, Assert.Single(prompt.Sections));
+        // An outfit that changes nothing has no table.
+        Assert.Empty(FashionApproval.Prompt(Status(open: false, current: 460), Outfit with { Rows = [] })!.Sections);
     }
 
     [Theory]
@@ -423,20 +396,6 @@ public class FashionApprovalTests
     public void A_plan_made_again_asks_again_only_when_it_buys_more(int vendorBuys, int marketBuys, bool asks)
     {
         Assert.Equal(asks, FashionApproval.BuysMore(vendorBuys, marketBuys, agreedVendorBuys: 1, agreedMarketBuys: 2));
-    }
-
-    [Fact]
-    public void A_set_ready_to_present_is_not_asked_about_even_when_it_buys()
-    {
-        Assert.Null(FashionApproval.Prompt(Status(open: true, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
-                                           spend: FashionApproval.SpendLine(1, 1, 50_000)));
-    }
-
-    [Fact]
-    public void With_this_weeks_hints_but_no_set_yet_it_says_so()
-    {
-        var prompt = FashionApproval.Prompt(Status(open: true, thisWeeks: false, week: 461, current: 461), FashionApproval.SetLines(Set))!;
-        Assert.Equal("fashionreportxiv.com has this week's hints but has not posted this week's set yet: this one is from an earlier week.", prompt.Context?.Plain);
     }
 }
 

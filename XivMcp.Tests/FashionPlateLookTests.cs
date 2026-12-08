@@ -69,10 +69,11 @@ public class FashionPlateLookTests
     public void The_plan_says_where_the_look_goes_and_what_a_bought_base_costs()
     {
         var spare = Plan(Outfit(Look(Spare)));
-        Assert.Contains("applied to your spare Chocobo Pajama Shirt", FashionOutfitText.Lines(spare, _ => "Jet Black").Single());
+        Assert.Equal("plate, on your spare Chocobo Pajama Shirt", FashionOutfitText.Table(spare, _ => null, 50_000).Rows.Single()[2].Text);
         var bought = Plan(Outfit(Look(new PlateBase(Shirt, "Cotton Shirt", PieceSource.Vendor, 50))));
         Assert.Equal(50, FashionOutfitText.PiecesGil(bought));
-        Assert.Contains("Cotton Shirt bought for it, 50 gil", FashionOutfitText.Lines(bought, _ => null).Single());
+        var row = FashionOutfitText.Table(bought, _ => null, 50_000).Rows.Single();
+        Assert.Equal(["plate, on a Cotton Shirt bought for it", $"50 {Permissions.PromptText.GilIcon}"], row.Skip(2).Take(2).Select(c => c.Text));
     }
 
     [Fact]

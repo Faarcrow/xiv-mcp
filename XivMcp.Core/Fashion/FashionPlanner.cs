@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using XivMcp.Permissions;
 
 namespace XivMcp.Fashion;
 
@@ -243,7 +244,7 @@ public static class FashionTarget
     };
 }
 
-/// <summary>An outfit as lines for the player: what is put on, where it comes from, and what is dyed.</summary>
+/// <summary>An outfit for the player: what is put on, where it comes from, what it costs and what is dyed.</summary>
 public static class FashionOutfitText
 {
     /// <summary>The gil buying the outfit's pieces costs: vendor prices, and the market listings the plan was made with.</summary>
@@ -251,47 +252,64 @@ public static class FashionOutfitText
         outfit.Choices.Where(c => c.Piece is { Source: PieceSource.Vendor or PieceSource.Market }).Sum(c => c.Piece!.Price ?? 0)
         + outfit.Choices.Where(c => c.Piece?.Base is { Source: PieceSource.Vendor }).Sum(c => c.Piece!.Base!.Price ?? 0);
 
-    /// <summary>The line about what the outfit costs; null when it costs nothing.</summary>
-    public static string? CostLine(long gil) => gil <= 0 ? null : $"About {gil:N0} gil in all.";
-
     /// <summary>
-    /// One line per slot that changes: a piece not worn yet, or a worn piece that gets dyed. <paramref name="color"/> names the week's
-    /// color of a slot.
+    /// The outfit as the approval window's table, one row per slot that changes (a piece not worn yet, or a worn piece that gets dyed):
+    /// Slot | Piece (with its icon) | From | Cost (when something is bought) | Dye (when something is dyed, with a swatch of the color).
+    /// <paramref name="dye"/> gives the week's dye for a slot as a cell; <paramref name="dyesGil"/> what buying the dyes costs, a row of
+    /// its own; the total row adds it all up, and a note gives the market board's cap per piece when a piece is bought there.
     /// </summary>
-    public static IReadOnlyList<string> Lines(FashionOutfit outfit, Func<int, string?> color)
+    public static PromptTable Table(FashionOutfit outfit, Func<int, PromptCell?> dye, long marketCap, long dyesGil = 0)
     {
-        var lines = new List<string>();
+        var rows = new List<(string Slot, PromptCell Piece, string From, long? Cost, PromptCell? Dye)>();
         foreach (var c in outfit.Choices)
         {
             if (c.Piece is not { } p || p.Source == PieceSource.Worn && c.Dye is not (DyeChange.Dye or DyeChange.Replace)) continue;
             var from = p.Source switch
             {
                 PieceSource.Worn => "worn",
-                PieceSource.Carried => "from your bags",
-                PieceSource.Retainer => $"from {p.Retainer ?? "a retainer"}",
-                PieceSource.Armoire => "from the armoire",
-                PieceSource.Dresser => "from the glamour dresser",
-                PieceSource.Vendor => p.Price is { } v ? $"bought from a vendor, {v:N0} gil" : "bought from a vendor",
-                PieceSource.Market => p.Price is { } m ? $"bought on the market board, about {m:N0} gil" : "bought on the market board",
-                PieceSource.Duty => "from a dungeon",
+                PieceSource.Carried => "bags",
+                PieceSource.Retainer => p.Retainer ?? "a retainer",
+                PieceSource.Armoire => "armoire",
+                PieceSource.Dresser => "glamour dresser",
+                PieceSource.Vendor => "vendor",
+                PieceSource.Market => "market board",
+                PieceSource.Duty => "dungeon",
                 PieceSource.Plate => p.Base switch
                 {
-                    { Source: PieceSource.Vendor } b => $"its look from your glamour dresser or armoire on a glamour plate, applied to a {b.Name} bought for it{(b.Price is { } bp ? $", {bp:N0} gil" : "")}",
-                    { Source: PieceSource.Worn } b => $"its look from your glamour dresser or armoire on a glamour plate, applied to your {b.Name}, which keeps it",
-                    { } b => $"its look from your glamour dresser or armoire on a glamour plate, applied to your spare {b.Name}, which keeps it",
-                    _ => "its look on a glamour plate",
+                    { Source: PieceSource.Vendor } b => $"plate, on a {b.Name} bought for it",
+                    { Source: PieceSource.Worn } b => $"plate, on your {b.Name}",
+                    { } b => $"plate, on your spare {b.Name}",
+                    _ => "glamour plate",
                 },
                 _ => "",
             };
-            var dye = c.Dye switch
+            var cost = p.Source is PieceSource.Vendor or PieceSource.Market ? p.Price : p.Base is { Source: PieceSource.Vendor } bought ? bought.Price : null;
+            var color = c.Dye switch
             {
-                DyeChange.Dye => $", dyed {color(c.Slot)}",
-                DyeChange.Replace => $", its dye replaced with {color(c.Slot)}",
-                DyeChange.AlreadyRight => $", already {color(c.Slot)}",
-                _ => "",
+                DyeChange.Dye => dye(c.Slot),
+                DyeChange.Replace => dye(c.Slot) is { } r ? r with { Text = $"{r.Text} (replaces yours)" } : null,
+                DyeChange.AlreadyRight => dye(c.Slot) is { } a ? a with { Text = $"already {a.Text}" } : null,
+                _ => null,
             };
-            lines.Add($"{GearSlots.Name(c.Slot)}: {p.Name} ({from}){dye}.");
+            rows.Add((GearSlots.Name(c.Slot), new PromptCell(p.Name, p.ItemId), from, cost, color));
         }
-        return lines;
+        if (dyesGil > 0) rows.Add(("", "Dyes", "vendor", dyesGil, null));
+        var costs = rows.Any(r => r.Cost is > 0);
+        var dyes = rows.Any(r => r.Dye is not null);
+        var columns = new List<PromptColumn> { new("Slot"), new("Piece"), new("From") };
+        if (costs) columns.Add(new("Cost", PromptAlign.Right));
+        if (dyes) columns.Add(new("Dye"));
+        IReadOnlyList<PromptCell> Row(string slot, PromptCell piece, string from, PromptCell cost, PromptCell? color)
+        {
+            var cells = new List<PromptCell> { slot, piece, from };
+            if (costs) cells.Add(cost);
+            if (dyes) cells.Add(color ?? "");
+            return cells;
+        }
+        return new PromptTable(columns,
+            rows.Select(r => Row(r.Slot, r.Piece, r.From, r.Cost is { } v and > 0 ? PromptText.Gil(v) : "", r.Dye)).ToList(),
+            "The outfit",
+            costs ? Row("Total", "", "", PromptText.Gil(rows.Sum(r => r.Cost ?? 0)), null) : null,
+            outfit.Choices.Any(c => c.Piece?.Source == PieceSource.Market) ? $"Market board pieces cost at most {PromptText.Gil(marketCap)} each." : null);
     }
 }

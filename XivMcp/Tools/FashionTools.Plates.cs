@@ -140,6 +140,11 @@ internal static partial class FashionTools
 
     private static string StainName(byte stain) => Svc.Data.GetExcelSheet<Stain>().GetRowOrDefault(stain)?.Name.ExtractText() ?? $"dye {stain}";
 
+    /// <summary>A dye as a window's cell, with a swatch of its color; "none" for no dye.</summary>
+    private static Permissions.PromptCell DyeCell(uint stain) =>
+        stain == 0 ? "none"
+        : Svc.Data.GetExcelSheet<Stain>().GetRowOrDefault(stain) is { } row ? Permissions.PromptCell.OfDye(row.Name.ExtractText(), row.Color) : $"dye {stain}";
+
     private static IReadOnlyList<uint> DyeItemsFor(byte stain) =>
         Svc.Data.GetExcelSheet<Stain>().GetRowOrDefault(stain)?.Item.Where(i => i.RowId != 0).Select(i => i.RowId).ToList() ?? [];
 
@@ -298,16 +303,22 @@ internal static partial class FashionTools
     }
 
     /// <summary>The plate to write, whether to ask first, what it holds now (for the question) and its slots before anything changes. Framework thread.</summary>
-    private static unsafe (int Plate, PlateAsk Ask, List<string> Holds, PlateEntry[] Before) ChoosePlate(int? plateArg, int setting, GlamourTracker glamour)
+    private static unsafe (int Plate, PlateAsk Ask, Permissions.PromptTable Holds, PlateEntry[] Before) ChoosePlate(int? plateArg, int setting, GlamourTracker glamour)
     {
         var plates = Enumerable.Range(1, GlamourPlates.Count).Select(p => (IReadOnlyList<PlateEntry>)PlateEntries(p)).ToList();
         var snapshot = glamour.Get(Svc.PlayerState.ContentId);
         var ownLooks = snapshot?.OwnPlateLooks?.Select(i => new PlateEntry(i.ItemId, i.Stain0, i.Stain1)).ToList();
         var (plate, ask) = GlamourPlates.Choose(plates, plateArg, setting, snapshot?.OwnPlate, ownLooks);
         var before = PlateEntries(plate);
-        var holds = before.Select((e, i) => (e, i)).Where(x => x.e.ItemId != 0)
-            .Select(x => $"{GearSlots.Name(GlamourPlates.Slots[x.i])}: {Items.Name(x.e.Plain.ItemId)}" +
-                         string.Concat(new[] { x.e.Stain0, x.e.Stain1 }.Where(s => s != 0).Select(s => $", {StainName(s)}"))).ToList();
+        // Slot | Piece | Dye, and Dye 2 only when a piece there has a second dye.
+        var held = before.Select((e, i) => (e, i)).Where(x => x.e.ItemId != 0).ToList();
+        var second = held.Any(x => x.e.Stain1 != 0);
+        Permissions.PromptCell Dye(byte stain) => stain == 0 ? "" : DyeCell(stain);
+        var holds = new Permissions.PromptTable(
+            second ? [new("Slot"), new("Piece"), new("Dye"), new("Dye 2")] : [new("Slot"), new("Piece"), new("Dye")],
+            held.Select(x => (IReadOnlyList<Permissions.PromptCell>)
+                [GearSlots.Name(GlamourPlates.Slots[x.i]), new(Items.Name(x.e.Plain.ItemId), x.e.Plain.ItemId), Dye(x.e.Stain0), .. second ? [Dye(x.e.Stain1)] : Array.Empty<Permissions.PromptCell>()]).ToList(),
+            $"Plate {plate} holds now");
         return (plate, ask, holds, before);
     }
 
@@ -320,15 +331,15 @@ internal static partial class FashionTools
         return entries;
     }
 
-    private static async Task ApproveOverwrite(int plate, PlateAsk ask, List<string> holds, Permissions.Caller? caller, CancellationToken ct)
+    private static async Task ApproveOverwrite(int plate, PlateAsk ask, Permissions.PromptTable holds, Permissions.Caller? caller, CancellationToken ct)
     {
         await AskOrStop(new Permissions.ApprovalPrompt
         {
             Title = $"Overwrite glamour plate {plate}?",
             Context = ask == PlateAsk.AllInUse
                 ? "Every glamour plate is in use. Choose a plate XIV MCP may use in /xivmcp (Items & retainers) to stop this question."
-                : "This plate was asked for by number.",
-            Sections = holds.Count > 0 ? [Permissions.PromptList.Texts(holds, $"Plate {plate} holds now")] : [],
+                : null,
+            Sections = holds.Rows.Count > 0 ? [holds] : [],
         }, "no glamour plate was changed", caller, ct).ConfigureAwait(false);
     }
 
@@ -340,22 +351,23 @@ internal static partial class FashionTools
         await AskOrStop(new Permissions.ApprovalPrompt
         {
             Title = $"Apply glamour plate {plate} to your worn gear?",
-            Context = "These pieces show another look now. Each keeps the plate's look, and the look it shows now is gone from it.",
-            Sections = [Permissions.PromptList.Texts(lost)],
+            Context = "Each of these pieces takes the plate's look, and the look it shows now is lost.",
+            Sections = [new Permissions.PromptTable([new("Piece"), new("Now"), new("New")], lost)],
             IfDeclined = $"Plate {plate} is saved, not applied.",
         }, $"glamour plate {plate} was saved, not applied", caller, ct).ConfigureAwait(false);
     }
 
-    /// <summary>The worn pieces in the plate's slots that show a look other than the plate's, as lines for the player. Framework thread.</summary>
-    private static unsafe List<string> LostLooks(List<PlateLook> looks)
+    /// <summary>The worn pieces in the plate's slots that show a look other than the plate's, as rows: the piece, its look now, the plate's. Framework thread.</summary>
+    private static unsafe List<IReadOnlyList<Permissions.PromptCell>> LostLooks(List<PlateLook> looks)
     {
         var equipped = InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems);
-        var lines = new List<string>();
+        var lines = new List<IReadOnlyList<Permissions.PromptCell>>();
         foreach (var look in looks)
         {
             var worn = equipped->GetInventorySlot(GlamourPlates.Slots[look.Slot]);
             if (worn == null || worn->ItemId == 0 || worn->GlamourId == 0 || worn->GlamourId % 1_000_000 % 500_000 == look.ItemId) continue;
-            lines.Add($"{Items.Name(worn->ItemId)}: looks like {Items.Name(worn->GlamourId % 1_000_000 % 500_000)}, would look like {look.Name}.");
+            var now = worn->GlamourId % 1_000_000 % 500_000;
+            lines.Add([new(Items.Name(worn->ItemId), worn->ItemId), new(Items.Name(now), now), new(look.Name, look.ItemId)]);
         }
         return lines;
     }
