@@ -246,6 +246,12 @@ public sealed record PromptCell(string Text, uint? Item = null, bool Hq = false,
 {
     public static implicit operator PromptCell(string text) => new(text);
 
+    /// <summary>A plugin's internal name, for its icon (as Dalamud's plugin installer shows it) instead of an item's.</summary>
+    public string? Plugin { get; init; }
+
+    /// <summary>A plugin by its shown name, with its icon: <c>PromptCell.OfPlugin("Questionable", "Questionable")</c>.</summary>
+    public static PromptCell OfPlugin(string name, string internalName) => new(name) { Plugin = internalName };
+
     /// <summary>The count before the icon, as drawn: "5x".</summary>
     public string? CountText => Count is { } n ? $"{PromptText.Number(n)}x" : null;
 

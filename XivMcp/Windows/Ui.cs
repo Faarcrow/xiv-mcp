@@ -51,6 +51,14 @@ internal static class Ui
         else ImGui.Dummy(new Vector2(side));
     }
 
+    /// <summary>Draws a plugin's icon (see <see cref="DalamudInternals.PluginIcon"/>), like <see cref="ItemIcon"/>.</summary>
+    public static void PluginIcon(string internalName, float? size = null)
+    {
+        var side = size ?? ImGui.GetTextLineHeight();
+        if (DalamudInternals.PluginIcon(internalName) is { } icon) ImGui.Image(icon.Handle, new Vector2(side));
+        else ImGui.Dummy(new Vector2(side));
+    }
+
     /// <summary>"5x" for a count.</summary>
     public static string Count(long count) => $"{PromptText.Number(count)}x";
 
@@ -59,7 +67,29 @@ internal static class Ui
     /// The text wraps at <paramref name="wrapPos"/> like <c>ImGui.PushTextWrapPos</c> (0: the region's edge, -1: never). Without an
     /// item, only the count and the text. Framework thread.
     /// </summary>
-    public static void Item(uint? item, string? text = null, bool hq = false, long? count = null, float? size = null, Vector4? color = null, float wrapPos = 0)
+    public static void Item(uint? item, string? text = null, bool hq = false, long? count = null, float? size = null, Vector4? color = null, float wrapPos = 0) =>
+        Iconed(count, item is { } id ? side => ItemIcon(id, hq, side) : null, text ?? (item is { } named ? Items.Name(named) : ""), size, color, wrapPos);
+
+    /// <summary>How wide <see cref="Item"/> draws on one line.</summary>
+    public static float ItemWidth(uint? item, string? text = null, long? count = null, float? size = null) =>
+        IconedWidth(count, item is not null, text ?? (item is { } named ? Items.Name(named) : ""), size);
+
+    /// <summary>
+    /// Draws a window's cell (<see cref="PromptCell"/>) like <see cref="Item"/>: its count, its icon (a plugin's or an item's), then
+    /// <paramref name="text"/> (the cell's text when left out).
+    /// </summary>
+    public static void Cell(PromptCell cell, string? text = null, Vector4? color = null, float wrapPos = 0)
+    {
+        if (cell.Plugin is { } plugin) Iconed(cell.Count, side => PluginIcon(plugin, side), text ?? cell.Text, null, color, wrapPos);
+        else Item(cell.Item, text ?? cell.Text, cell.Hq, cell.Count, color: color, wrapPos: wrapPos);
+    }
+
+    /// <summary>How wide <see cref="Cell"/> draws on one line.</summary>
+    public static float CellWidth(PromptCell cell, string? text = null) =>
+        IconedWidth(cell.Count, cell.Item is not null || cell.Plugin is not null, text ?? cell.Text, null);
+
+    /// <summary>The count ("5x"), the icon, then the text wrapped at <paramref name="wrapPos"/>.</summary>
+    private static void Iconed(long? count, Action<float>? icon, string text, float? size, Vector4? color, float wrapPos)
     {
         var gap = ImGui.GetStyle().ItemInnerSpacing.X;
         if (count is { } n)
@@ -67,22 +97,20 @@ internal static class Ui
             Text(Count(n), color);
             ImGui.SameLine(0, gap);
         }
-        if (item is { } id)
+        if (icon is not null)
         {
-            ItemIcon(id, hq, size);
+            icon(size ?? ImGui.GetTextLineHeight());
             ImGui.SameLine(0, gap);
         }
         ImGui.PushTextWrapPos(wrapPos);
-        Text(text ?? (item is { } named ? Items.Name(named) : ""), color);
+        Text(text, color);
         ImGui.PopTextWrapPos();
     }
 
-    /// <summary>How wide <see cref="Item"/> draws on one line.</summary>
-    public static float ItemWidth(uint? item, string? text = null, long? count = null, float? size = null)
+    private static float IconedWidth(long? count, bool icon, string text, float? size)
     {
         var gap = ImGui.GetStyle().ItemInnerSpacing.X;
-        return ImGui.CalcTextSize(text ?? (item is { } named ? Items.Name(named) : "")).X +
-               (item is null ? 0 : (size ?? ImGui.GetTextLineHeight()) + gap) +
+        return ImGui.CalcTextSize(text).X + (icon ? (size ?? ImGui.GetTextLineHeight()) + gap : 0) +
                (count is { } n ? ImGui.CalcTextSize(Count(n)).X + gap : 0);
     }
 
@@ -112,10 +140,10 @@ internal static class Ui
                 // After a line break, the next word starts a new line.
                 if (l > 0) lineUsed = false;
                 var words = System.Text.RegularExpressions.Regex.Matches(lines[l], @"\S+\s*|\s+").Select(m => m.Value).ToList();
-                if (l == 0 && (run.Item is not null || run.Count is not null))
+                if (l == 0 && (run.Item is not null || run.Plugin is not null || run.Count is not null))
                 {
                     var first = words.Count > 0 ? words[0] : "";
-                    Put(ItemWidth(run.Item, first, run.Count), () => Item(run.Item, first, run.Hq, run.Count, color: color, wrapPos: -1));
+                    Put(CellWidth(run, first), () => Cell(run, first, color, wrapPos: -1));
                     words = words.Skip(1).ToList();
                 }
                 foreach (var word in words) Put(ImGui.CalcTextSize(word).X, () => Text(word, color));

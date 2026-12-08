@@ -295,7 +295,7 @@ internal sealed class ConsentWindow : Window
             {
                 ImGui.Bullet();
                 ImGui.SameLine();
-                Ui.Item(item.Item, item.Text, item.Hq, item.Count);
+                Ui.Cell(item);
             }
         }
         if (list.Items.Count <= PromptTable.VisibleRows)
@@ -314,7 +314,7 @@ internal sealed class ConsentWindow : Window
         t.Rows.Select(r => r[c]).Append(column.Name).Concat(t.Total is { } total ? new[] { total[c] } : Array.Empty<PromptCell>())
          .Max(CellWidth)).ToArray();
 
-    private static float CellWidth(PromptCell cell) => Ui.ItemWidth(cell.Item, cell.Text, cell.Count);
+    private static float CellWidth(PromptCell cell) => Ui.CellWidth(cell);
 
     /// <summary>How wide the table is with nothing wrapped: its columns, the gaps between them, and the scrollbar when it scrolls.</summary>
     private static float NaturalWidth(PromptTable t) =>
@@ -522,7 +522,7 @@ internal sealed class ConsentWindow : Window
         }
         if (ImGuiP.BeginComboPreview())
         {
-            if (picked >= 0 && item.Ways[picked][shown] is var cell) Ui.Item(cell.Item, cell.Text, cell.Hq, cell.Count, wrapPos: -1);
+            if (picked >= 0) Ui.Cell(item.Ways[picked][shown], wrapPos: -1);
             else ImGui.TextColored(Muted, "Choose…");
             ImGuiP.EndComboPreview();
         }
@@ -537,7 +537,7 @@ internal sealed class ConsentWindow : Window
             var room = ImGui.GetContentRegionAvail().X - CellWidth(cell);
             if (room > 0) ImGui.SetCursorPosX(ImGui.GetCursorPosX() + room);
         }
-        Ui.Item(cell.Item, cell.Text, cell.Hq, cell.Count, color: color, wrapPos: right || !wrap ? -1 : 0);
+        Ui.Cell(cell, color: color, wrapPos: right || !wrap ? -1 : 0);
     }
 
     /// <summary>A thin rule across the table at <paramref name="y"/>, drawn past the column's clipping (inside the table's own area).</summary>

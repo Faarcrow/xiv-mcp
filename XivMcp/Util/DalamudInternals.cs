@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Plugin;
 using XivMcp.Mcp;
 
@@ -56,6 +57,29 @@ internal static class DalamudInternals
         ((IEnumerable)Prop(PluginManager, "InstalledPlugins")!).Cast<object>().ToList();
 
     public static string InternalName(object plugin) => (string)Prop(plugin, "InternalName")!;
+
+    /// <summary>
+    /// A plugin's icon as the plugin installer shows it: Dalamud's cache downloads it once (from the manifest's IconUrl, or a dev plugin's
+    /// images folder) and keeps it; Dalamud's default icon while it loads or when the plugin has none. Null when the plugin isn't
+    /// installed or this Dalamud keeps icons elsewhere. Framework thread; asked every frame, as the installer does.
+    /// </summary>
+    public static IDalamudTextureWrap? PluginIcon(string internalName)
+    {
+        try
+        {
+            var plugin = InstalledPlugins().FirstOrDefault(p => InternalName(p).Equals(internalName, StringComparison.OrdinalIgnoreCase));
+            if (plugin is null) return null;
+            var cache = GetService("Dalamud.Interface.Internal.Windows.PluginImageCache");
+            object?[] args = [plugin, Prop(plugin, "Manifest"), Prop(plugin, "IsThirdParty") is true, null, null];
+            cache.GetType().GetMethod("TryGetIcon", Any)!.Invoke(cache, args);
+            return args[3] as IDalamudTextureWrap ?? Prop(cache, "DefaultIcon") as IDalamudTextureWrap;
+        }
+        catch (Exception)
+        {
+            // Drawn every frame: a Dalamud that changed this only loses the icon.
+            return null;
+        }
+    }
     public static string Name(object plugin) => (string)Prop(plugin, "Name")!;
     public static string State(object plugin) => Prop(plugin, "State")?.ToString() ?? "Unknown";
     public static bool IsLoaded(object plugin) => Prop(plugin, "IsLoaded") is true;

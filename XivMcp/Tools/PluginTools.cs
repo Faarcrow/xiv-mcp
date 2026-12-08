@@ -91,7 +91,7 @@ internal static class PluginTools
                 if (!config.TogglePluginsWithoutAsking)
                     (await Consent.Ask(new Permissions.ApprovalPrompt
                     {
-                        Title = $"{(enabled ? "Enable" : "Disable")} the plugin {DalamudInternals.Name(plugin)}?",
+                        Title = Permissions.PromptParagraph.Of($"{(enabled ? "Enable" : "Disable")} the plugin ", Shown(plugin), "?"),
                         Source = args.Caller?.Name,
                     }, default).ConfigureAwait(false)).OrThrow();
 
@@ -144,7 +144,7 @@ internal static class PluginTools
                 DalamudInternals.EnsureNotSelf(plugin);
                 (await Consent.Ask(new Permissions.ApprovalPrompt
                 {
-                    Title = $"Reload the plugin {DalamudInternals.Name(plugin)}?",
+                    Title = Permissions.PromptParagraph.Of("Reload the plugin ", Shown(plugin), "?"),
                     Source = args.Caller?.Name,
                 }, default).ConfigureAwait(false)).OrThrow();
 
@@ -205,13 +205,14 @@ internal static class PluginTools
                 if (!config.TogglePluginsWithoutAsking)
                     (await Consent.Ask(new Permissions.ApprovalPrompt
                     {
-                        Title = updates.Count == 1 ? $"Update {available[0].name}?" : $"Update {updates.Count} plugins?",
+                        Title = updates.Count == 1 ? Permissions.PromptParagraph.Of("Update ", Permissions.PromptCell.OfPlugin(available[0].name, available[0].plugin), "?")
+                                                   : $"Update {updates.Count} plugins?",
                         // One plugin is named in the title, so its versions are facts; several are a table.
                         Facts = updates.Count == 1 ? [new("Installed", available[0].installed ?? "?"), new("New", available[0].update?.ToString() ?? "?")] : [],
                         Sections = updates.Count == 1 ? [] :
                         [
                             new Permissions.PromptTable([new("Plugin"), new("Installed"), new("New")],
-                                available.Select(a => (IReadOnlyList<Permissions.PromptCell>)[a.name, a.installed ?? "?", a.update?.ToString() ?? "?"]).ToList()),
+                                available.Select(a => (IReadOnlyList<Permissions.PromptCell>)[Permissions.PromptCell.OfPlugin(a.name, a.plugin), a.installed ?? "?", a.update?.ToString() ?? "?"]).ToList()),
                         ],
                         IfApproved = updates.Count(u => DalamudInternals.InternalName(DalamudInternals.UpdatedPlugin(u)).Equals(Svc.PluginInterface.InternalName, StringComparison.OrdinalIgnoreCase)) switch
                         {
@@ -306,7 +307,7 @@ internal static class PluginTools
                     (await Consent.Ask(new Permissions.ApprovalPrompt
                     {
                         Title = $"Turn {(enabled ? "on" : "off")} the plugin collection {target.Name}?",
-                        Sections = [Permissions.PromptList.Texts(target.Plugins, enabled ? "Loads" : "Unloads, unless another collection keeps them")],
+                        Sections = [new Permissions.PromptList(target.Plugins.Select(Shown).ToList(), enabled ? "Loads" : "Unloads, unless another collection keeps them")],
                         Source = args.Caller?.Name,
                     }, default).ConfigureAwait(false)).OrThrow();
 
@@ -475,7 +476,8 @@ internal static class PluginTools
                     }
                     (await Consent.Ask(new Permissions.ApprovalPrompt
                     {
-                        Title = $"Change {applied.Count} setting{(applied.Count == 1 ? "" : "s")} of {(plugin is null ? internalName : DalamudInternals.Name(plugin))}?",
+                        Title = Permissions.PromptParagraph.Of($"Change {applied.Count} setting{(applied.Count == 1 ? "" : "s")} of ",
+                                                               plugin is null ? internalName : Shown(plugin), "?"),
                         Facts = [new("File", RelativeName(file))],
                         Sections =
                         [
@@ -577,6 +579,15 @@ internal static class PluginTools
         var file = ResolveConfigFile(internalName, relativeFile);
         return ParseJson(File.ReadAllText(file.FullName), file.Name);
     }
+
+    /// <summary>A plugin as the approval windows name it: its shown name, with its icon.</summary>
+    private static Permissions.PromptCell Shown(object plugin) =>
+        Permissions.PromptCell.OfPlugin(DalamudInternals.Name(plugin), DalamudInternals.InternalName(plugin));
+
+    /// <summary>An installed plugin by internal name, as <see cref="Shown(object)"/>; just the name when it isn't installed.</summary>
+    private static Permissions.PromptCell Shown(string internalName) =>
+        DalamudInternals.InstalledPlugins().FirstOrDefault(p => DalamudInternals.InternalName(p).Equals(internalName, StringComparison.OrdinalIgnoreCase)) is { } plugin
+            ? Shown(plugin) : internalName;
 
     /// <summary>A setting changed by <see cref="ApplyChanges"/> (the property names are the tool's result).</summary>
     private sealed record SettingChange(string path, JsonNode? before, JsonNode? after, bool added);

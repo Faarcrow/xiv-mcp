@@ -143,7 +143,10 @@ internal static class PromptJson
             JsonValue v when v.TryGetValue<long>(out var n) && n >= 0 => n,
             _ => throw new ToolException($"A {what}'s 'count' is a whole number."),
         };
-        return new PromptCell(cell["text"] is { } text ? Clean(text, what, max, emptyOk, keepLines: !trim, trim: trim) : "", item, Bool(cell, "hq"), count);
+        return new PromptCell(cell["text"] is { } text ? Clean(text, what, max, emptyOk, keepLines: !trim, trim: trim) : "", item, Bool(cell, "hq"), count)
+        {
+            Plugin = Text(cell, "plugin", null),
+        };
     }
 
     /// <summary>At least one, and at most <paramref name="max"/> when there is a limit.</summary>

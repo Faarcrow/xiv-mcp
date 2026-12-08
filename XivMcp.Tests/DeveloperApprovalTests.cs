@@ -73,6 +73,17 @@ public class DeveloperApprovalTests
     }
 
     [Fact]
+    public void A_cell_can_name_a_plugin_with_its_icon()
+    {
+        var p = DeveloperApproval.Parse("""
+            { "title": ["Reload the plugin ", { "text": "Questionable", "plugin": "Questionable" }, "?"] }
+            """);
+        Assert.Equal("Reload the plugin Questionable?", p.Title.Plain);
+        Assert.Equal(PromptCell.OfPlugin("Questionable", "Questionable"), p.Title.Runs[1]);
+        Assert.Null(p.Title.Runs[1].Item);
+    }
+
+    [Fact]
     public void A_pick_table_adds_a_choice_for_each_item_with_several_ways()
     {
         var p = DeveloperApproval.Parse("""
