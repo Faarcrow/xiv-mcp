@@ -182,9 +182,9 @@ internal sealed class ConsentWindow : Window
 
     /// <summary>
     /// The game-list style: muted headers with one line under them, no borders, numbers right-aligned, faint stripes on long tables,
-    /// the total set apart by a line. More rows than <see cref="PromptTable.VisibleRows"/> scroll under the headers. The table is as
-    /// wide as its text, so a short name sits next to its numbers; when that is wider than the window, text columns share what is
-    /// left and wrap.
+    /// the total set apart by a line. More rows than <see cref="PromptTable.VisibleRows"/> scroll under the headers. The table fills
+    /// the window's width: each column gets its widest text plus an equal share of the room left, so no one column takes all the
+    /// slack. When the text is wider than the window, text columns share what is left and wrap.
     /// </summary>
     private static void Table(PromptTable t, float wrap)
     {
@@ -192,22 +192,23 @@ internal sealed class ConsentWindow : Window
         var widths = ColumnWidths(t);
         var room = wrap - ImGui.GetCursorPosX();
         var fits = NaturalWidth(t) <= room;
-        var width = fits ? NaturalWidth(t) : room;
+        var share = fits ? (room - NaturalWidth(t)) / t.Columns.Count : 0;
+        var width = room;
         var padding = ImGui.GetStyle().CellPadding;
         var rowHeight = ImGui.GetTextLineHeight() + padding.Y * 2;
         var flags = ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX | (scroll ? ImGuiTableFlags.ScrollY : 0);
         var x = ImGui.GetCursorScreenPos().X;
         using var table = ImRaii.Table("##table", t.Columns.Count, flags, new Vector2(width, scroll ? rowHeight * (PromptTable.VisibleRows + 1) : 0));
         if (!table) return;
-        // Columns get the width of their widest text up front (a fixed column only fits what it drew last frame). The last one takes
-        // what rounding leaves, so a right-aligned number ends where the rules do. Too wide for the window: number columns stay as
-        // they are and never wrap, text columns share the rest and wrap.
+        // Columns get their width up front (a fixed column only fits what it drew last frame): their widest text and their share of
+        // the room. The last one takes what rounding leaves, so a right-aligned number ends where the rules do. Too wide for the
+        // window: number columns stay as they are and never wrap, text columns share the rest and wrap.
         for (var c = 0; c < t.Columns.Count; c++)
         {
             var column = t.Columns[c];
             var stretch = fits ? c == t.Columns.Count - 1 : column.Align == PromptAlign.Left;
             if (stretch) ImGui.TableSetupColumn(column.Name, ImGuiTableColumnFlags.WidthStretch);
-            else ImGui.TableSetupColumn(column.Name, ImGuiTableColumnFlags.WidthFixed, widths[c]);
+            else ImGui.TableSetupColumn(column.Name, ImGuiTableColumnFlags.WidthFixed, widths[c] + share);
         }
         if (scroll) ImGui.TableSetupScrollFreeze(0, 1);
 
