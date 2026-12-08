@@ -159,6 +159,7 @@ internal sealed class ConsentWindow : Window
             ImGui.TextUnformatted(choice.Options[i]);
             ImGui.PopTextWrapPos();
             if (ImGui.IsItemClicked()) request.Chosen[q] = i;
+            if (choice.Hints?[i] is { } hint && ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
         }
     }
 
@@ -201,12 +202,15 @@ internal sealed class ConsentWindow : Window
             ImGui.TableNextRow();
             if (request.Chosen[q] == r) ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(Accent with { W = 0.12f }));
             ImGui.TableNextColumn();
+            var hint = request.Prompt.Choices[q].Hints is { } hints ? hints[r] : null;
             if (ImGui.RadioButton($"##choice{q}_{r}", request.Chosen[q] == r)) request.Chosen[q] = r;
+            if (hint is not null && ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
             for (var c = 0; c < t.Columns.Count; c++)
             {
                 ImGui.TableNextColumn();
                 Cell(t.Rows[r][c], t.Columns[c].Align, null);
                 if (ImGui.IsItemClicked()) request.Chosen[q] = r;
+                if (hint is not null && ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
             }
         }
     }

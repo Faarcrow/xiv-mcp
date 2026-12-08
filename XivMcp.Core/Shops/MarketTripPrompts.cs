@@ -62,41 +62,44 @@ public static class MarketTripPrompts
     }
 
     /// <summary>
-    /// The plans to pick from as a table question: the worlds each adds (<paramref name="none"/> for the plan without other worlds),
-    /// what it costs, what it saves over that plan (when it finds as much), and what it can't find. The Saves and Not found columns
-    /// only when a plan has something in them. <paramref name="added"/> gives a plan's worlds to name.
+    /// The plans to pick from as a table question: how many worlds each adds, what it costs, what it saves over the plan without other
+    /// worlds (when it finds as much), what it can't find, and when its oldest price was seen (now for this world's, read live). The
+    /// Saves and Not found columns only when a plan has something in them; the worlds' names show on hover. <paramref name="added"/>
+    /// gives a plan's worlds.
     /// </summary>
-    public static PromptChoice Plans(string label, IReadOnlyList<TripOption> options, Func<TripOption, IReadOnlyList<uint>> added, string none,
+    public static PromptChoice Plans(string label, IReadOnlyList<TripOption> options, Func<TripOption, IReadOnlyList<uint>> added,
                                      TripView v, string costHeader = "Cost")
     {
         var plain = options.FirstOrDefault(o => added(o).Count == 0);
         long? Saves(TripOption o) => plain is not null && o != plain && o.Missing == plain.Missing && o.Gil < plain.Gil ? plain.Gil - o.Gil : null;
         var saves = options.Any(o => Saves(o) is not null);
         var missing = options.Any(o => o.Missing > 0);
-        var columns = new List<PromptColumn> { new("Extra worlds"), new(costHeader, PromptAlign.Right) };
+        var columns = new List<PromptColumn> { new("Extra worlds", PromptAlign.Right), new(costHeader, PromptAlign.Right) };
         if (saves) columns.Add(new("Saves", PromptAlign.Right));
         if (missing) columns.Add(new("Not found", PromptAlign.Right));
+        columns.Add(new("Seen", PromptAlign.Right));
         var rows = options.Select(o =>
         {
-            var worlds = added(o);
-            var row = new List<string> { worlds.Count == 0 ? none : Names(worlds.Select(v.WorldName).ToList()), Gil(o.Gil) };
+            var row = new List<string> { Number(added(o).Count), Gil(o.Gil) };
             if (saves) row.Add(Saves(o) is { } s ? Gil(s) : "");
             if (missing) row.Add(o.Missing > 0 ? Number(o.Missing) : "");
+            row.Add(Seen(o, v));
             return (IReadOnlyList<string>)row;
         }).ToList();
-        return new PromptChoice(label, options.Select(o => Option(o, v, plain)).ToList()) { Columns = columns, Rows = rows };
+        return new PromptChoice(label, options.Select(o => Option(o, v, plain)).ToList())
+        {
+            Columns = columns, Rows = rows,
+            Hints = options.Select(o => added(o) is { Count: > 0 } w ? Names(w.Select(v.WorldName).ToList()) : null).ToList(),
+        };
     }
 
-    /// <summary>
-    /// The note under a list of plans that go to other worlds: their prices are Universalis', up to how old, checked on arrival. Null
-    /// when no plan buys on another world.
-    /// </summary>
-    public static string? AgeNote(IEnumerable<TripOption> options, TripView v)
+    /// <summary>When the oldest price a plan relies on was seen: "now" when it buys only on this world (read live), else Universalis' age.</summary>
+    public static string Seen(TripOption o, TripView v)
     {
-        var elsewhere = options.SelectMany(o => o.Buys).Where(b => b.World != v.Here).ToList();
-        if (elsewhere.Count == 0) return null;
+        var elsewhere = o.Buys.Where(b => b.World != v.Here).ToList();
+        if (elsewhere.Count == 0) return "now";
         var seen = elsewhere.Select(b => v.Uploaded(b.ItemId, b.World)).OfType<DateTime>().ToList();
-        return seen.Count == 0 ? UniversalisNote : $"Prices on other worlds are from Universalis (up to {Age(v.Now - seen.Min())} old) and are checked on arrival.";
+        return seen.Count == 0 ? "" : $"{Age(v.Now - seen.Min())} ago";
     }
 
     /// <summary>Where a plan goes: "Only Odin", or "Odin, Zodiark (prices 4 h old), back to Odin".</summary>
@@ -116,6 +119,9 @@ public static class MarketTripPrompts
     }
 
     public static string Age(TimeSpan t) => t.TotalMinutes < 90 ? $"{Math.Max(1, (int)t.TotalMinutes)} min" : t.TotalHours < 48 ? $"{(int)t.TotalHours} h" : $"{(int)t.TotalDays} days";
+
+    /// <summary>Worlds to add, as a title or button says them: the name of one, else how many ("2 more worlds").</summary>
+    private static string Worlds(IReadOnlyList<string> names) => names.Count == 1 ? names[0] : $"{names.Count} more worlds";
 
     /// <summary>"A", "A and B", "A, B and C".</summary>
     public static string Names(IReadOnlyList<string> names) =>
@@ -201,8 +207,8 @@ public static class MarketTripPrompts
             var added = NewWorlds(o).Select(v.WorldName).ToList();
             return new ApprovalPrompt
             {
-                Title = added.Count > 0 && over > 0 ? $"Visit {Names(added)} for {Gil(over)} more?"
-                      : added.Count > 0 ? $"Also visit {Names(added)}?"
+                Title = added.Count > 0 && over > 0 ? $"Visit {Worlds(added)} for {Gil(over)} more?"
+                      : added.Count > 0 ? $"Also visit {Worlds(added)}?"
                       : over > 0 ? $"Spend {Gil(over)} more {thanLimit}?"
                       : "Change the market board plan?",
                 Context = string.Join("\n", context),
@@ -210,7 +216,7 @@ public static class MarketTripPrompts
                 Sections = [PlanTable(o, r.Lines, v, "Still to buy")],
                 IfDeclined = declined,
                 IfDeclinedItems = notBought,
-                ApproveLabel = added.Count == 1 ? $"Visit {added[0]}" : added.Count > 1 ? $"Visit {added.Count} more worlds" : over > 0 ? $"Spend {Gil(over)} more" : null,
+                ApproveLabel = added.Count > 0 ? $"Visit {Worlds(added)}" : over > 0 ? $"Spend {Gil(over)} more" : null,
                 DeclineLabel = keep,
             };
         }
@@ -219,8 +225,8 @@ public static class MarketTripPrompts
             Title = r.Dearer ? $"Spend more {thanLimit}?" : found > 0 ? "Visit more worlds for the missing items?" : "Visit other worlds to spend less?",
             Context = string.Join("\n", context),
             Facts = facts,
-            Sections = [WantedTable(r.Lines, "Still to buy") with { Note = AgeNote(r.Fits, v) }],
-            Choices = [Plans("Which worlds?", r.Fits, NewWorlds, "none", v, "Cost of the rest")],
+            Sections = [WantedTable(r.Lines, "Still to buy") with { Note = r.Fits.Any(o => o.Buys.Any(b => b.World != v.Here)) ? UniversalisNote : null }],
+            Choices = [Plans("Which worlds?", r.Fits, NewWorlds, v, "Cost of the rest")],
             IfDeclined = declined,
             IfDeclinedItems = notBought,
             DeclineLabel = keep,

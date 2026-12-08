@@ -53,7 +53,8 @@ public static class DeveloperApproval
                 var options = o["options"] is JsonArray given ? given.Select(x => PromptJson.Clean(x, "option", null, false)).ToList()
                             : table?.Rows.Select(r => string.Join(", ", r.Where(c => c.Length > 0))).ToList()
                             ?? throw new ToolException($"choices[{i}] needs 'options', a list of strings, or 'columns' and 'rows'.");
-                return new PromptChoice(label, options) { Columns = table?.Columns, Rows = table?.Rows };
+                var hints = o["hints"] is JsonArray h ? h.Select(x => x is null ? null : PromptJson.Clean(x, "hint", null, true) is { Length: > 0 } s ? s : null).ToList() : null;
+                return new PromptChoice(label, options) { Columns = table?.Columns, Rows = table?.Rows, Hints = hints };
             }).ToList();
         var risk = PromptJson.Text(window, "risk", 20) switch
         {

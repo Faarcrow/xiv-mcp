@@ -111,6 +111,8 @@ public sealed record ApprovalPrompt
                     throw new ArgumentException($"The total of the table '{t.Heading}' has {total.Count} cells for {t.Columns.Count} columns.");
             }
         if (Choices.FirstOrDefault(c => c.Options.Count == 0) is { } empty) throw new ArgumentException($"The choice '{empty.Label}' has no options.");
+        if (Choices.FirstOrDefault(c => c.Hints is { } h && h.Count != c.Options.Count) is { } hinted)
+            throw new ArgumentException($"The choice '{hinted.Label}' has {hinted.Hints!.Count} hints for {hinted.Options.Count} options.");
         foreach (var c in Choices.Where(c => c.Columns is not null || c.Rows is not null))
         {
             if (c.Columns is not { Count: > 0 } columns || c.Rows is not { } rows) throw new ArgumentException($"The choice '{c.Label}' needs both columns and rows.");
@@ -197,6 +199,9 @@ public sealed record PromptChoice(string Label, IReadOnlyList<string> Options)
 
     /// <summary>One row per option, in the same order, one cell per column.</summary>
     public IReadOnlyList<IReadOnlyList<string>>? Rows { get; init; }
+
+    /// <summary>Per option (in the same order), more about it shown when the pointer rests on it; null where there is nothing more.</summary>
+    public IReadOnlyList<string?>? Hints { get; init; }
 }
 
 /// <summary>The player's answer to an <see cref="ApprovalPrompt"/>: the decision, the option picked per choice, whether time ran out.</summary>

@@ -81,7 +81,7 @@ public class TripPromptTests
     {
         var p = Replan();
         p.Check();
-        Assert.Equal($"Visit Zodiark and Cerberus for 524 {G} more?", p.Title);
+        Assert.Equal($"Visit 2 more worlds for 524 {G} more?", p.Title);
         Assert.Equal($"The Odin listing of 5 Lignum Vitae Log for 1,400 {G} is gone.\nThe rest now costs 8,100 {G} on Odin.", p.Context);
         Assert.Equal(new PromptFact[] { new("Approved", $"14,805 {G}"), new("Spent so far", $"7,372 {G}"), new("Left", $"7,433 {G}") }, p.Facts);
         Assert.Equal("Visit 2 more worlds", p.ApproveLabel);
@@ -119,10 +119,6 @@ public class TripPromptTests
         Assert.Equal($"Only Odin: 4,000 {G}", MarketTripPrompts.Option(odin, View(), odin));
         Assert.Equal($"Also Zodiark: 3,120 {G} (880 {G} less)", MarketTripPrompts.Option(zodiark, View(), odin));
         Assert.Equal($"Also Zodiark and Cerberus: 2,950 {G} (1,050 {G} less)", MarketTripPrompts.Option(both, View(), odin));
-        // The oldest Universalis price of all the plans, once, instead of an age per world in every option.
-        Assert.Equal("Prices on other worlds are from Universalis (up to 4 h old) and are checked on arrival.",
-                     MarketTripPrompts.AgeNote([odin, zodiark, both], View()));
-        Assert.Null(MarketTripPrompts.AgeNote([odin], View()));
     }
 
     [Fact]
@@ -133,12 +129,14 @@ public class TripPromptTests
         var four = Plan([Zodiark, Cerberus, 90, 91], L(Log, Zodiark, 300, 10), L(Ore, Cerberus, 100, 20));
         WorldNames[90] = "Lich";
         WorldNames[91] = "Shiva";
-        var c = MarketTripPrompts.Plans("Which worlds?", [odin, zodiark, four], o => o.ExtraWorlds, "none", View());
+        var c = MarketTripPrompts.Plans("Which worlds?", [odin, zodiark, four], o => o.ExtraWorlds, View());
         new ApprovalPrompt { Title = "x", Choices = [c] }.Check();
-        Assert.Equal(["Extra worlds", "Cost", "Saves"], c.Columns!.Select(x => x.Name));
-        Assert.Equal(["none", $"6,700 {G}", ""], c.Rows![0]);
-        Assert.Equal(["Zodiark", $"5,820 {G}", $"880 {G}"], c.Rows[1]);
-        Assert.Equal(["Zodiark, Cerberus, Lich and Shiva", $"5,000 {G}", $"1,700 {G}"], c.Rows[2]);
+        // How many worlds and how old the prices are, not which worlds: their names show on hover.
+        Assert.Equal(["Extra worlds", "Cost", "Saves", "Seen"], c.Columns!.Select(x => x.Name));
+        Assert.Equal(["0", $"6,700 {G}", "", "now"], c.Rows![0]);
+        Assert.Equal(["1", $"5,820 {G}", $"880 {G}", "4 h ago"], c.Rows[1]);
+        Assert.Equal(["4", $"5,000 {G}", $"1,700 {G}", "7 h ago"], c.Rows[2]);
+        Assert.Equal([null, "Zodiark", "Zodiark, Cerberus, Lich and Shiva"], c.Hints!);
         Assert.Equal($"Also Zodiark: 5,820 {G} (880 {G} less)", c.Options[1]);
     }
 
