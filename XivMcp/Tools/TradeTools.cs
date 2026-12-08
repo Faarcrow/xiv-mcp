@@ -221,7 +221,6 @@ internal static class TradeTools
                     : "What you get in return was not said when the trade was asked for; check it.",
             Irreversible = true,
             Risk = RiskLevel.Critical,
-            IfDeclined = "The trade is cancelled; nothing changes hands.",
         };
         if (!(await Consent.Ask(prompt, CancellationToken.None).ConfigureAwait(false)).Approved)
             throw new ToolException("The player did not approve the trade; it was cancelled and nothing changed hands.");
