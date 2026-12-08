@@ -61,7 +61,9 @@ internal sealed class ConsentWindow : Window
         var p = request.Prompt;
         var high = p.Risk >= RiskLevel.High;
         var color = high ? Red : Accent;
-        var wrap = (p.Sections.Any(s => s is PromptTable) ? WideWidth : NarrowWidth) * Ui.Scale;
+        // Text wraps at the narrow width, unless a table needs more room (up to the wide width).
+        var tableWidth = p.Sections.OfType<PromptTable>().Select(NaturalWidth).DefaultIfEmpty(0).Max();
+        var wrap = Math.Clamp(ImGui.GetCursorPosX() + tableWidth, NarrowWidth * Ui.Scale, WideWidth * Ui.Scale);
         using (Ui.IconFont())
             ImGui.TextColored(color, (high ? FontAwesomeIcon.ExclamationTriangle : FontAwesomeIcon.QuestionCircle).ToIconString());
         ImGui.SameLine();
@@ -167,32 +169,45 @@ internal sealed class ConsentWindow : Window
         Items(list);
     }
 
+    private static bool Scrolls(PromptTable t) => t.Rows.Count + (t.Total is null ? 0 : 1) > PromptTable.VisibleRows;
+
+    /// <summary>Each column's widest text: its header, its cells, its total.</summary>
+    private static float[] ColumnWidths(PromptTable t) => t.Columns.Select((column, c) =>
+        t.Rows.Select(r => r[c]).Append(column.Name).Concat(t.Total is { } total ? new[] { total[c] } : Array.Empty<string>())
+         .Max(s => ImGui.CalcTextSize(s).X)).ToArray();
+
+    /// <summary>How wide the table is with nothing wrapped: its columns, the gaps between them, and the scrollbar when it scrolls.</summary>
+    private static float NaturalWidth(PromptTable t) =>
+        ColumnWidths(t).Sum() + (t.Columns.Count - 1) * (ImGui.GetStyle().CellPadding.X * 2 + 1) + (Scrolls(t) ? ImGui.GetStyle().ScrollbarSize : 0);
+
     /// <summary>
     /// The game-list style: muted headers with one line under them, no borders, numbers right-aligned, faint stripes on long tables,
-    /// the total set apart by a line. More rows than <see cref="PromptTable.VisibleRows"/> scroll under the headers.
+    /// the total set apart by a line. More rows than <see cref="PromptTable.VisibleRows"/> scroll under the headers. The table is as
+    /// wide as its text, so a short name sits next to its numbers; when that is wider than the window, text columns share what is
+    /// left and wrap.
     /// </summary>
     private static void Table(PromptTable t, float wrap)
     {
-        var rows = t.Total is null ? t.Rows.Count : t.Rows.Count + 1;
-        var scroll = rows > PromptTable.VisibleRows;
-        var width = wrap - ImGui.GetCursorPosX();
+        var scroll = Scrolls(t);
+        var widths = ColumnWidths(t);
+        var room = wrap - ImGui.GetCursorPosX();
+        var fits = NaturalWidth(t) <= room;
+        var width = fits ? NaturalWidth(t) : room;
         var padding = ImGui.GetStyle().CellPadding;
         var rowHeight = ImGui.GetTextLineHeight() + padding.Y * 2;
         var flags = ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX | (scroll ? ImGuiTableFlags.ScrollY : 0);
         var x = ImGui.GetCursorScreenPos().X;
         using var table = ImRaii.Table("##table", t.Columns.Count, flags, new Vector2(width, scroll ? rowHeight * (PromptTable.VisibleRows + 1) : 0));
         if (!table) return;
-        // Number columns get the width of their widest text (header, rows, total) up front and never wrap: a fixed column only fits
-        // what it drew last frame, so wrapped text would keep it narrow. Text columns share the rest and wrap.
+        // Columns get the width of their widest text up front (a fixed column only fits what it drew last frame). The last one takes
+        // what rounding leaves, so a right-aligned number ends where the rules do. Too wide for the window: number columns stay as
+        // they are and never wrap, text columns share the rest and wrap.
         for (var c = 0; c < t.Columns.Count; c++)
         {
             var column = t.Columns[c];
-            if (column.Align == PromptAlign.Right)
-            {
-                var texts = t.Rows.Select(r => r[c]).Append(column.Name).Concat(t.Total is { } tot ? new[] { tot[c] } : Array.Empty<string>());
-                ImGui.TableSetupColumn(column.Name, ImGuiTableColumnFlags.WidthFixed, texts.Max(s => ImGui.CalcTextSize(s).X));
-            }
-            else ImGui.TableSetupColumn(column.Name, ImGuiTableColumnFlags.WidthStretch);
+            var stretch = fits ? c == t.Columns.Count - 1 : column.Align == PromptAlign.Left;
+            if (stretch) ImGui.TableSetupColumn(column.Name, ImGuiTableColumnFlags.WidthStretch);
+            else ImGui.TableSetupColumn(column.Name, ImGuiTableColumnFlags.WidthFixed, widths[c]);
         }
         if (scroll) ImGui.TableSetupScrollFreeze(0, 1);
 
