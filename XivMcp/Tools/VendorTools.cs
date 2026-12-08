@@ -159,7 +159,9 @@ internal static class VendorTools
                         catch (ArgumentOutOfRangeException e) { throw new ToolException($"{item.Name.ExtractText()}: {e.Message}"); }
                     }
                     // Only what would really be sold is asked about.
-                    var untradableApproved = await ApproveUntradable(plans.Where(p => p.Pick.Count > 0).Select(p => p.Item), args.Caller, ct).ConfigureAwait(false);
+                    var untradableApproved = await ApproveUntradable(plans.Where(p => p.Pick.Count > 0)
+                                                                              .Select(p => (p.Item, p.Pick.Sum(i => p.Stacks[i].Quantity), p.Pick.All(i => p.Stacks[i].Hq))),
+                                                                          sellingRetainer, args.Caller, ct).ConfigureAwait(false);
                     // What is sold stays in the shop's or the retainer's buyback; its market value decides whether XIV MCP asks before
                     // closing that shop or dismissing that retainer. One lookup for everything; untradable items have no market value.
                     var place = await Game.Run(Buyback.SalePlace).ConfigureAwait(false);
@@ -236,34 +238,39 @@ internal static class VendorTools
     private static readonly TimeSpan ConsentTimeout = TimeSpan.FromMinutes(2);
 
     /// <summary>
-    /// Asks the player in game once whether the untradable items of this call may be sold: once gone (and no longer in a buyback
-    /// list), they can't be bought from other players again. "For this session" (offered to the assistant only) covers just these
-    /// items. Returns the untradable items that may be sold: all of them if approved, none if not.
+    /// Asks the player in game once whether the untradable items of this call may be sold (with how many of each, and whether all
+    /// are HQ): once gone (and no longer in a buyback list), the market board can't replace them. <paramref name="retainer"/> is the
+    /// retainer they are sold through, whose "Item buyback" keeps them, or null for a merchant's shop. "For this session" (offered to
+    /// the assistant only) covers just these items. Returns the untradable items that may be sold: all of them if approved, none if not.
     /// </summary>
-    private static async Task<IReadOnlySet<uint>> ApproveUntradable(IEnumerable<Lumina.Excel.Sheets.Item> items, Permissions.Caller? caller, CancellationToken ct)
+    private static async Task<IReadOnlySet<uint>> ApproveUntradable(IEnumerable<(Lumina.Excel.Sheets.Item Item, int Count, bool Hq)> sold, string? retainer,
+                                                                    Permissions.Caller? caller, CancellationToken ct)
     {
-        var all = items.ToList();
-        var untradable = all.Where(i => i.IsUntradable && i.PriceLow > 0).DistinctBy(i => i.RowId).ToList();
+        var all = sold.ToList();
+        static bool Untradable(Lumina.Excel.Sheets.Item i) => i.IsUntradable && i.PriceLow > 0;
+        var untradable = all.Where(s => Untradable(s.Item)).GroupBy(s => s.Item.RowId).ToList();
         if (untradable.Count == 0) return new HashSet<uint>();
-        var others = all.Any(i => !(i.IsUntradable && i.PriceLow > 0));
-        var names = untradable.Select(i => i.Name.ExtractText()).ToList();
+        var others = all.Any(s => !Untradable(s.Item));
+        // "5x [icon] Name", the HQ icon when every one sold is HQ.
+        var cells = untradable.Select(g => new Permissions.PromptCell(g.First().Item.Name.ExtractText(), g.Key, g.All(s => s.Hq), g.Sum(s => s.Count))).ToList();
+        var one = cells.Count == 1;
+        var them = one ? "it" : "them";
         Permissions.ApprovalPrompt Prompt(bool offerSession) => new()
         {
-            Title = names.Count == 1 ? Permissions.PromptParagraph.Of("Sell ", new Permissions.PromptCell(names[0], untradable[0].RowId), "?")
-                                     : $"Sell {names.Count} untradable items?",
-            Context = (names.Count == 1 ? "It is untradable. It" : "They") +
-                      " can be bought back from the merchant's buyback tab, or the retainer's \"Item buyback\", until that closes.",
-            Sections = names.Count == 1 ? [] : [new Permissions.PromptList(untradable.Select(i => new Permissions.PromptCell(i.Name.ExtractText(), i.RowId)).ToList())],
-            Warning = "Untradable items can't be bought from other players again.",
-            IfDeclined = others ? (names.Count == 1 ? "It is kept; the rest of the list is sold." : "They are kept; the rest of the list is sold.") : null,
+            Title = one ? Permissions.PromptParagraph.Of("Sell ", cells[0], "?") : $"Sell {cells.Count} untradable items?",
+            Context = retainer is null ? $"Until you close the shop, its buyback tab has {them}."
+                                       : $"Until you dismiss {retainer}, \"Item buyback\" in the retainer's menu has {them}.",
+            Sections = one ? [] : [new Permissions.PromptList(cells)],
+            Warning = one ? "It's untradable: the market board can't replace it." : "The market board can't replace them.",
+            IfDeclined = others ? "Only the rest of the list is sold." : null,
             Risk = Permissions.RiskLevel.High,
             OfferSession = offerSession,
             Source = caller?.Name,
             Timeout = ConsentTimeout,
         };
-        var approved = await Consent.AskDuringCall("sell_to_vendor", untradable.Select(i => $"untradable:{i.RowId}").ToList(), caller, Prompt, ct)
+        var approved = await Consent.AskDuringCall("sell_to_vendor", untradable.Select(g => $"untradable:{g.Key}").ToList(), caller, Prompt, ct)
                                     .ConfigureAwait(false);
-        return approved ? untradable.Select(i => i.RowId).ToHashSet() : new HashSet<uint>();
+        return approved ? untradable.Select(g => g.Key).ToHashSet() : new HashSet<uint>();
     }
 
     /// <summary>
