@@ -24,6 +24,9 @@ public class ApprovalPromptTests
         var p = Plain with { ApproveLabel = "Visit Zodiark + Cerberus", DeclineLabel = "Stay on Ragnarok" };
         Assert.Equal("Visit Zodiark + Cerberus", p.ApproveText);
         Assert.Equal("Stay on Ragnarok", p.DeclineText);
+        // The outcome lines are led by the labels, so they match the buttons.
+        Assert.Equal("Stay on Ragnarok:", p.DeclinedLead);
+        Assert.Equal("If you approve:", Plain.ApprovedLead);
         // A "no" under any label is still a refusal, with the standard message.
         var answer = new PromptAnswer(ApprovalDecision.Denied, [], TimedOut: false, p);
         Assert.False(answer.Approved);
@@ -95,6 +98,6 @@ public class ApprovalPromptTests
         };
         p.Check();
         Assert.Equal("Spend 524 gil more than you approved? Two listings on Ragnarok sold. Spent so far: 7,372 gil. Left: 7,433 gil. " +
-                     "Still to buy: Lignum Vitae Log, 10; Total. Worlds: Zodiark; Cerberus. This can't be undone. If approved: Also visits Zodiark.", p.Describe());
+                     "Still to buy: Lignum Vitae Log, 10; Total. Worlds: Zodiark; Cerberus. This can't be undone. If you approve: Also visits Zodiark.", p.Describe());
     }
 }

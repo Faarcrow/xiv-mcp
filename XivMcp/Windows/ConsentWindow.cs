@@ -110,10 +110,11 @@ internal sealed class ConsentWindow : Window
         if (p.Irreversible) ImGui.TextColored(Red, ApprovalPrompt.CantBeUndone);
         if (!string.IsNullOrWhiteSpace(p.Warning)) ImGui.TextColored(high ? Red : Amber, p.Warning);
 
-        // What each answer does, when it says more than the title and the buttons do (declining that does nothing goes unsaid).
+        // What each answer does, when it says more than the title and the buttons do (declining that does nothing goes unsaid). A
+        // button with its own label leads its line by that label.
         if (!string.IsNullOrWhiteSpace(p.IfApproved) || !string.IsNullOrWhiteSpace(p.IfDeclined)) ImGui.Spacing();
-        if (!string.IsNullOrWhiteSpace(p.IfApproved)) Lead("If you approve:", p.IfApproved, wrap);
-        if (!string.IsNullOrWhiteSpace(p.IfDeclined)) Lead("If you decline:", p.IfDeclined, wrap);
+        if (!string.IsNullOrWhiteSpace(p.IfApproved)) Lead(p.ApprovedLead, p.IfApproved, wrap);
+        if (!string.IsNullOrWhiteSpace(p.IfDeclined)) Lead(p.DeclinedLead, p.IfDeclined, wrap);
 
         ImGui.Spacing();
         var left = Math.Max(0, (request.Deadline - DateTime.UtcNow).TotalSeconds);

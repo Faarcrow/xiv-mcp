@@ -80,6 +80,12 @@ public sealed record ApprovalPrompt
 
     public string DeclineText => string.IsNullOrWhiteSpace(DeclineLabel) ? "Decline" : DeclineLabel;
 
+    /// <summary>What leads the <see cref="IfApproved"/> line: the approve button's own label when it has one.</summary>
+    public string ApprovedLead => string.IsNullOrWhiteSpace(ApproveLabel) ? "If you approve:" : $"{ApproveLabel}:";
+
+    /// <summary>What leads the <see cref="IfDeclined"/> line: the decline button's own label when it has one.</summary>
+    public string DeclinedLead => string.IsNullOrWhiteSpace(DeclineLabel) ? "If you decline:" : $"{DeclineLabel}:";
+
     /// <summary>
     /// Throws <see cref="ArgumentException"/> for a prompt that can't be drawn as meant: no title, a table row or total with another
     /// number of cells than columns, a choice without options, a button label with ImGui's "##".
@@ -126,8 +132,8 @@ public sealed record ApprovalPrompt
             });
         if (Irreversible) parts.Add(CantBeUndone);
         if (!string.IsNullOrWhiteSpace(Warning)) parts.Add(Warning);
-        if (!string.IsNullOrWhiteSpace(IfApproved)) parts.Add($"If approved: {IfApproved}");
-        if (!string.IsNullOrWhiteSpace(IfDeclined)) parts.Add($"If declined: {IfDeclined}");
+        if (!string.IsNullOrWhiteSpace(IfApproved)) parts.Add($"{ApprovedLead} {IfApproved}");
+        if (!string.IsNullOrWhiteSpace(IfDeclined)) parts.Add($"{DeclinedLead} {IfDeclined}");
         return string.Join(" ", parts.Where(p => p.Length > 0));
     }
 }
