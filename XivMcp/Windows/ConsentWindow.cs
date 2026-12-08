@@ -95,7 +95,8 @@ internal sealed class ConsentWindow : Window
         {
             var choice = p.Choices[q];
             ImGui.Spacing();
-            ImGui.TextColored(Accent, choice.Label);
+            // A question, in the text's own color: the accent is for section headings.
+            ImGui.TextUnformatted(choice.Label);
             // The option's text beside the button wraps like the rest of the window (a radio button's own label never wraps), and a
             // click on it picks the option too.
             for (var i = 0; i < choice.Options.Count; i++)

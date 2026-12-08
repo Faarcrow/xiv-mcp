@@ -331,11 +331,13 @@ internal static class GrandCompanyTools
     /// </summary>
     private static async Task<bool> Approve(GcPlan plan, byte gc, List<GcLeftOut> left, ToolArgs args, List<string> steps, CancellationToken ct)
     {
-        var (fits, past, now, max) = await Game.Run(() => (Table(plan.Fits, "To hand in"), Table(plan.PastCap, "Past the seal cap"), Seals(gc), MaxSeals(gc))).ConfigureAwait(false);
+        var (fits, past, cant, now, max) = await Game.Run(() => (Table(plan.Fits, "To hand in"), Table(plan.PastCap, "Past the seal cap"), Cant(left), Seals(gc), MaxSeals(gc)))
+                                               .ConfigureAwait(false);
+        // The items past the cap last, right above the question about them.
         var sections = new List<PromptSection>();
         if (fits is not null) sections.Add(fits);
+        if (cant is not null) sections.Add(cant);
         if (past is not null) sections.Add(past);
-        if (left.Count > 0) sections.Add(new PromptList(left.GroupBy(l => l.Why).Select(g => $"{g.Count()} item{(g.Count() == 1 ? "" : "s")}: {g.Key}.").ToList(), "Left out"));
         var prompt = new ApprovalPrompt
         {
             Title = plan.Fits.Count > 0
@@ -345,8 +347,8 @@ internal static class GrandCompanyTools
             Sections = sections,
             Choices = plan.PastCap.Count == 0 ? [] :
             [
-                new PromptChoice($"{plan.PastCap.Count} item{(plan.PastCap.Count == 1 ? "" : "s")} past the seal cap",
-                    ["Leave them out", $"Hand them in anyway ({PromptText.Number(plan.SealsLost)} seals lost)"]),
+                new PromptChoice(plan.PastCap.Count == 1 ? "Hand this in too?" : "Hand these in too?",
+                    ["No, leave them out", $"Yes, and lose {PromptText.Number(plan.SealsLost)} seals"]),
             ],
             Source = args.Caller?.Name,
             Timeout = ConsentTimeout,
@@ -361,6 +363,21 @@ internal static class GrandCompanyTools
         var anyway = answer.Picks[0] == 1;
         steps.Add(anyway ? "Approved in game, the items past the seal cap included." : "Approved in game, the items past the seal cap left out.");
         return anyway;
+    }
+
+    /// <summary>
+    /// What can't be handed in, and why, for the approval window. Missions already delivered today are left out: there is nothing to
+    /// decide about them (the result still lists them). Framework thread.
+    /// </summary>
+    private static PromptTable? Cant(List<GcLeftOut> left)
+    {
+        var shown = left.Where(l => l.Why != "already delivered today").ToList();
+        if (shown.Count == 0) return null;
+        var missions = shown.Any(l => l.JobId != 0);
+        return new PromptTable(
+            missions ? [new("Job"), new("Item"), new("Why")] : [new("Item"), new("Why")],
+            shown.Select(l => (IReadOnlyList<string>)(missions ? [l.JobId == 0 ? "" : Job(l.JobId), Items.Name(l.ItemId), l.Why] : [Items.Name(l.ItemId), l.Why])).ToList(),
+            "Can't be handed in");
     }
 
     /// <summary>A table of the approval window: job, item, EXP and seals per hand-in (job and EXP only with missions). Framework thread.</summary>
