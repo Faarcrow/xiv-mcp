@@ -204,7 +204,7 @@ internal static class VentureTools
                     Context = Permissions.PromptParagraph.Of($"{target.Retainer.Name} is {(target.Item is null ? "on " : "out for ")}",
                         new Permissions.PromptCell(target.Venture, target.Item),
                         $", back in {Permissions.PromptText.Duration(DateTimeOffset.FromUnixTimeSeconds(target.Retainer.VentureComplete) - DateTimeOffset.UtcNow)}."),
-                    IfApproved = "Its rewards are lost.",
+                    IfApproved = "They come back empty-handed.",
                     Irreversible = true,
                     Source = args.Caller?.Name,
                 }, ct).ConfigureAwait(false)).OrThrow();
