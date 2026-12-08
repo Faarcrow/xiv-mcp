@@ -140,6 +140,13 @@ public class PluginCollectionTests
     }
 
     [Fact]
+    public void The_lists_go_by_name()
+    {
+        var change = CollectionChange.Of(States, [Plugin("Saucy", false, "Automate"), Plugin("artisan", false, "Automate"), Plugin("Boss Mod", false, "Automate")], "Automate", true);
+        Assert.Equal(["artisan", "Boss Mod", "Saucy"], Names(change.Loads));
+    }
+
+    [Fact]
     public void A_collection_for_other_characters_changes_nothing_here()
     {
         var change = CollectionChange.Of(States.Select(c => c.Name == "Automate" ? c with { ForThisCharacter = false } : c).ToArray(), Installed, "Automate", true);

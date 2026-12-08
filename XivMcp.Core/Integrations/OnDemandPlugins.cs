@@ -112,7 +112,7 @@ public sealed record CollectionPlugin(string Key, string Name, string InternalNa
 /// <summary>
 /// What turning a collection on or off changes, worked out the way Dalamud applies collections: a plugin is wanted when a collection
 /// that is on, and applies to this character, wants it; wanted plugins that aren't loaded load (<see cref="WontLoad"/> those Dalamud
-/// won't load by itself), loaded plugins nothing wants unload. Turning one off, <see cref="Kept"/> of its loaded plugins stay
+/// won't load by itself), loaded plugins nothing wants unload; each list by name. Turning one off, <see cref="Kept"/> of its loaded plugins stay
 /// loaded because <see cref="KeptBy"/> want them too. A collection limited to other characters changes nothing.
 /// </summary>
 public sealed record CollectionChange(IReadOnlyList<CollectionPlugin> Loads, IReadOnlyList<CollectionPlugin> Unloads, IReadOnlyList<CollectionPlugin> WontLoad,
@@ -122,6 +122,8 @@ public sealed record CollectionChange(IReadOnlyList<CollectionPlugin> Loads, IRe
     {
         var active = collections.Where(c => (c.Name == target ? enable : c.Enabled) && c.ForThisCharacter).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         bool Wanted(CollectionPlugin p) => p.WantedBy.Any(active.Contains);
+        // By name, as the plugin installer lists them.
+        plugins = plugins.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
         var kept = enable ? new List<CollectionPlugin>() : plugins.Where(p => p.Loaded && p.WantedBy.Contains(target) && Wanted(p)).ToList();
         return new CollectionChange(
             plugins.Where(p => !p.Loaded && p.Loadable && Wanted(p)).ToList(),
