@@ -71,7 +71,7 @@ public class TripPromptTests
         var better = Plan([Zodiark, Cerberus], L(Log, Zodiark, 312, 10), L(Ore, Cerberus, 108, 20), L(Matter, Zodiark, 476, 5), L(Shard, Odin, 3, 99));
         // On Odin alone: logs first in the plan (4,000), then ore (2,200), matter (1,600), shards (300): 8,100.
         var within = Plan([], L(Log, Odin, 400, 10), L(Ore, Odin, 110, 20), L(Matter, Odin, 320, 5), L(Shard, Odin, 3, 100));
-        var change = new ListingChange(Odin, "Lignum Vitae Log", 5, 1_400);
+        var change = new ListingChange(Odin, "Lignum Vitae Log", 5, 1_400, ItemId: Log);
         return MarketTripPrompts.Replan(new TripReplan(Lines, [better], within, Dearer: true, Cap: 14_805, CapApproved: true, Spent: 7_372,
                                                        new HashSet<uint>(), [Odin], change), View());
     }
@@ -82,7 +82,9 @@ public class TripPromptTests
         var p = Replan();
         p.Check();
         Assert.Equal($"Visit 2 more worlds for 524 {G} more?", p.Title);
-        Assert.Equal($"The Odin listing of 5 Lignum Vitae Log for 1,400 {G} is gone.\nThe rest now costs 8,100 {G} on Odin.", p.Context);
+        Assert.Equal($"The Odin listing of 5x Lignum Vitae Log for 1,400 {G} is gone.\nThe rest now costs 8,100 {G} on Odin.", p.Context?.Plain);
+        // The listing's item is a run of its own: its count and icon go before its name.
+        Assert.Equal(new PromptCell("Lignum Vitae Log", Log, Count: 5), p.Context!.Runs[1]);
         Assert.Equal(new PromptFact[] { new("Approved", $"14,805 {G}"), new("Spent so far", $"7,372 {G}"), new("Left", $"7,433 {G}") }, p.Facts);
         Assert.Equal("Visit 2 more worlds", p.ApproveLabel);
         Assert.Equal("Stay on Odin", p.DeclineLabel);
@@ -152,7 +154,7 @@ public class TripPromptTests
                                                         new HashSet<uint>(), [Odin], null), View());
         Assert.Equal(new[] { new PromptFact("Spent so far", $"0 {G}") }, r.Facts);
         Assert.Equal("Also visit Zodiark?", r.Title);
-        Assert.Equal($"Other worlds have the rest for 1,000 {G} less.", r.Context);
+        Assert.Equal($"Other worlds have the rest for 1,000 {G} less.", r.Context?.Plain);
         Assert.Empty(r.IfDeclinedItems);
     }
 }

@@ -403,7 +403,7 @@ internal static partial class MarketBoardTools
                     {
                         replans.Add($"{worldName(here)}: the listing of {listing.Quantity} {line.Name} at {listing.UnitPrice:N0} " +
                                     (live is null ? "was gone" : $"changed to {live.Quantity} at {live.UnitPrice:N0}") + "; planning again.");
-                        lastChange = new ListingChange(here, line.Name, listing.Quantity, listing.Cost, live?.Quantity, live?.Cost);
+                        lastChange = new ListingChange(here, line.Name, listing.Quantity, listing.Cost, live?.Quantity, live?.Cost, ItemId: line.ItemId, Hq: listing.Hq);
                         Forget(known, here, listing.Id);
                         changed = true;
                         changes[line.ItemId] = changes.GetValueOrDefault(line.ItemId) + 1;
@@ -434,7 +434,7 @@ internal static partial class MarketBoardTools
                     if (!await MarketBoardSession.Buy(line.ItemId, live.ListingId, live.Quantity, ct).ConfigureAwait(false))
                     {
                         replans.Add($"{worldName(here)}: the listing of {live.Quantity} {line.Name} at {live.UnitPrice:N0} could not be bought (sold or refused); planning again.");
-                        lastChange = new ListingChange(here, line.Name, live.Quantity, live.Cost, Refused: true);
+                        lastChange = new ListingChange(here, line.Name, live.Quantity, live.Cost, Refused: true, ItemId: line.ItemId, Hq: live.Hq);
                         vanished.Add(live.ListingId);
                         Forget(known, here, live.ListingId);
                         changed = true;

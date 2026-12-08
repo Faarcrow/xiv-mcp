@@ -16,7 +16,8 @@ public sealed record TripLine(uint ItemId, string Name, bool? Hq, int Need, int 
 /// A listing that was not as planned when the trip came to buy it: gone, changed (<paramref name="NewQuantity"/>,
 /// <paramref name="NewCost"/>), or refused by the game when bought. <paramref name="Cost"/> is the whole listing's, tax included.
 /// </summary>
-public sealed record ListingChange(uint World, string Item, uint Quantity, long Cost, uint? NewQuantity = null, long? NewCost = null, bool Refused = false);
+public sealed record ListingChange(uint World, string Item, uint Quantity, long Cost, uint? NewQuantity = null, long? NewCost = null, bool Refused = false,
+                                   uint ItemId = 0, bool Hq = false);
 
 /// <summary>
 /// Where the trip stands, for its windows: the world the character is on, the base world, world names, and when Universalis last saw
@@ -178,13 +179,15 @@ public static class MarketTripPrompts
         List<uint> NewWorlds(TripOption o) => o.ExtraWorlds.Where(w => !r.ApprovedWorlds.Contains(w)).ToList();
         static string Items(int n) => n == 1 ? "1 item" : $"{n} items";
 
-        var context = new List<string>();
+        var context = new List<PromptCell>();
         if (r.Change is { } c)
         {
-            var listing = $"The {v.WorldName(c.World)} listing of {Number(c.Quantity)} {c.Item} for {Gil(c.Cost)}";
-            context.Add(c.Refused ? $"{listing} could not be bought."
-                      : c.NewCost is { } cost ? $"{listing} changed to {Number(c.NewQuantity ?? c.Quantity)} for {Gil(cost)}."
-                      : $"{listing} is gone.");
+            // "The Odin listing of 5x [icon] Lignum Vitae Log for 1,400 ₽ is gone."
+            context.Add($"The {v.WorldName(c.World)} listing of ");
+            context.Add(new PromptCell(c.Item, c.ItemId == 0 ? null : c.ItemId, c.Hq, c.Quantity));
+            context.Add($" for {Gil(c.Cost)}" + (c.Refused ? " could not be bought."
+                      : c.NewCost is { } cost ? $" changed to {Number(c.NewQuantity ?? c.Quantity)} for {Gil(cost)}."
+                      : " is gone.") + "\n");
         }
         // Only what the offered plans really do better: more items found, or the same for less gil.
         var found = r.Within.Missing - r.Fits.Min(o => o.Missing);
@@ -219,7 +222,7 @@ public static class MarketTripPrompts
                       : added.Count > 0 ? $"Also visit {Worlds(added)}?"
                       : over > 0 ? $"Spend {Gil(over)} more {thanLimit}?"
                       : "Change the market board plan?",
-                Context = string.Join("\n", context),
+                Context = new PromptParagraph(context),
                 Facts = facts,
                 Sections = [PlanTable(o, r.Lines, v, "Still to buy")],
                 IfDeclined = declined,
@@ -231,7 +234,7 @@ public static class MarketTripPrompts
         return new ApprovalPrompt
         {
             Title = r.Dearer ? $"Spend more {thanLimit}?" : found > 0 ? "Visit more worlds for the missing items?" : "Visit other worlds to spend less?",
-            Context = string.Join("\n", context),
+            Context = new PromptParagraph(context),
             Facts = facts,
             Sections = [WantedTable(r.Lines, "Still to buy") with { Note = r.Fits.Any(o => o.Buys.Any(b => b.World != v.Here)) ? UniversalisNote : null }],
             Choices = [Plans("How many more worlds?", r.Fits, NewWorlds, v, "Cost of the rest")],

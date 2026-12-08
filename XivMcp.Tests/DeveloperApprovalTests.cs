@@ -31,7 +31,7 @@ public class DeveloperApprovalTests
             }
             """);
         Assert.Equal("Spend 524 gil more than you approved?", prompt.Title);
-        Assert.Equal("Two listings on Odin sold.", prompt.Context);
+        Assert.Equal("Two listings on Odin sold.", prompt.Context?.Plain);
         Assert.Equal(new PromptFact("Approved", "14,805 gil"), Assert.Single(prompt.Facts));
         Assert.IsType<PromptTable>(prompt.Sections[0]);
         Assert.Equal(["Zodiark", "Cerberus"], Assert.IsType<PromptList>(prompt.Sections[1]).Items);
@@ -63,6 +63,16 @@ public class DeveloperApprovalTests
     }
 
     [Fact]
+    public void The_context_can_name_items_with_their_icons()
+    {
+        var p = DeveloperApproval.Parse("""
+            { "title": "Buy?", "context": ["The Odin listing of ", { "text": "Lignum Vitae Log", "item": 27687, "count": 5 }, " is gone."] }
+            """);
+        Assert.Equal("The Odin listing of 5x Lignum Vitae Log is gone.", p.Context!.Plain);
+        Assert.Equal(27687u, p.Context.Runs[1].Item);
+    }
+
+    [Fact]
     public void A_title_alone_is_a_window_with_the_defaults()
     {
         var prompt = DeveloperApproval.Parse("""{ "title": "Buy it?" }""");
@@ -80,7 +90,7 @@ public class DeveloperApprovalTests
               "sections": [{ "type": "table", "columns": [{ "name": "Item" }, { "name": "Qty", "align": "right" }], "rows": [{{rows}}] }] }
             """);
         Assert.Equal(40, Assert.IsType<PromptTable>(Assert.Single(prompt.Sections)).Rows.Count);
-        Assert.Equal(7, prompt.Context!.Split('\n').Length);
+        Assert.Equal(7, prompt.Context!.Plain.Split('\n').Length);
     }
 
     [Fact]

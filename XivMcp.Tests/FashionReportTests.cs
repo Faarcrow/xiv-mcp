@@ -365,7 +365,7 @@ public class FashionApprovalTests
     {
         var prompt = FashionApproval.Prompt(Status(open: false, thisWeeks: false), FashionApproval.SetLines(Set))!;
         Assert.Equal("Judging is closed until Fri 27 Nov 08:00 UTC: the outfit would be prepared, not presented. " +
-                     "This outfit is for week 460, an earlier week. This week is week 461.", prompt.Context);
+                     "This outfit is for week 460, an earlier week. This week is week 461.", prompt.Context?.Plain);
         Assert.Equal(
         [
             "Pieces: Sphene Choker (neck), Cotton Dress Shoes (feet, Soot Black).",
@@ -377,16 +377,16 @@ public class FashionApprovalTests
     public void On_friday_before_the_site_posts_only_the_week_is_the_reason()
     {
         var prompt = FashionApproval.Prompt(Status(open: true, thisWeeks: false), FashionApproval.SetLines(Set))!;
-        Assert.StartsWith("This outfit is for week 460", prompt.Context);
-        Assert.DoesNotContain("Judging", prompt.Context);
+        Assert.StartsWith("This outfit is for week 460", prompt.Context?.Plain);
+        Assert.DoesNotContain("Judging", prompt.Context?.Plain);
     }
 
     [Fact]
     public void This_weeks_set_while_judging_is_closed_only_says_so()
     {
         var prompt = FashionApproval.Prompt(Status(open: false, thisWeeks: true, current: 460), FashionApproval.SetLines(Set))!;
-        Assert.StartsWith("Judging is closed", prompt.Context);
-        Assert.DoesNotContain("week 460", prompt.Context);
+        Assert.StartsWith("Judging is closed", prompt.Context?.Plain);
+        Assert.DoesNotContain("week 460", prompt.Context?.Plain);
         Assert.Empty(prompt.Sections);
     }
 
@@ -405,7 +405,7 @@ public class FashionApprovalTests
         Assert.Null(FashionApproval.SpendLine(0, 0, 50_000));
         var prompt = FashionApproval.Prompt(Status(open: false, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
                                             spend: FashionApproval.SpendLine(0, 0, 50_000))!;
-        Assert.StartsWith("Judging is closed", prompt.Context);
+        Assert.StartsWith("Judging is closed", prompt.Context?.Plain);
         Assert.Empty(prompt.Facts);
     }
 
@@ -436,7 +436,7 @@ public class FashionApprovalTests
     public void With_this_weeks_hints_but_no_set_yet_it_says_so()
     {
         var prompt = FashionApproval.Prompt(Status(open: true, thisWeeks: false, week: 461, current: 461), FashionApproval.SetLines(Set))!;
-        Assert.Equal("fashionreportxiv.com has this week's hints but has not posted this week's set yet: this one is from an earlier week.", prompt.Context);
+        Assert.Equal("fashionreportxiv.com has this week's hints but has not posted this week's set yet: this one is from an earlier week.", prompt.Context?.Plain);
     }
 }
 

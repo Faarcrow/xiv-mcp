@@ -73,7 +73,7 @@ internal sealed class ConsentWindow : Window
         ImGui.PushTextWrapPos(wrap);
         ImGui.TextColored(color, p.Title);
 
-        if (!string.IsNullOrWhiteSpace(p.Context)) ImGui.TextWrapped(p.Context);
+        if (p.Context is { } context && !string.IsNullOrWhiteSpace(context.Plain)) Ui.Paragraph(context.Runs, wrap);
         if (p.Facts.Count > 0)
         {
             ImGui.Spacing();

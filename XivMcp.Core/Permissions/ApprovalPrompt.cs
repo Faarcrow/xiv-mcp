@@ -21,8 +21,8 @@ public sealed record ApprovalPrompt
     /// <summary>The question, starting with what would be done: "Buy 3 items?".</summary>
     public required string Title { get; init; }
 
-    /// <summary>A short paragraph: why the question comes now, what changed.</summary>
-    public string? Context { get; init; }
+    /// <summary>A short paragraph: why the question comes now, what changed. It can name items with their icons.</summary>
+    public PromptParagraph? Context { get; init; }
 
     /// <summary>Label and value pairs, drawn in two aligned columns: "Cost" / "1,200 gil".</summary>
     public IReadOnlyList<PromptFact> Facts { get; init; } = [];
@@ -135,7 +135,7 @@ public sealed record ApprovalPrompt
     public string Describe()
     {
         var parts = new List<string> { Title };
-        if (!string.IsNullOrWhiteSpace(Context)) parts.Add(Context);
+        if (Context is { } context && !string.IsNullOrWhiteSpace(context.Plain)) parts.Add(context.Plain);
         parts.AddRange(Facts.Select(f => $"{f.Label}: {f.Value}."));
         foreach (var section in Sections)
             parts.Add(section switch
@@ -154,6 +154,22 @@ public sealed record ApprovalPrompt
         return string.Join(" ", parts.Where(p => p.Length > 0));
         static string Items(IReadOnlyList<PromptCell> items) => items.Count == 0 ? "" : " " + string.Join("; ", items.Select(i => i.Plain)) + ".";
     }
+}
+
+/// <summary>
+/// A paragraph with items in it: its runs drawn in order and wrapped as one paragraph, an item run as its count, icon and name
+/// ("The Odin listing of 5x [icon] Lignum Vitae Log is gone."); a line break in a run starts a new line. Plain text converts to a
+/// paragraph by itself.
+/// </summary>
+public sealed record PromptParagraph(IReadOnlyList<PromptCell> Runs)
+{
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(text))]
+    public static implicit operator PromptParagraph?(string? text) => text is null ? null : new PromptParagraph([new PromptCell(text)]);
+
+    /// <summary>The paragraph as plain text, for logs.</summary>
+    public string Plain => string.Concat(Runs.Select(r => r.Plain));
+
+    public override string ToString() => Plain;
 }
 
 /// <summary>One line of <see cref="ApprovalPrompt.Facts"/>.</summary>

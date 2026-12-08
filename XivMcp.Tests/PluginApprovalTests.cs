@@ -25,7 +25,7 @@ public class PluginApprovalTests
             """);
         Assert.Equal("spend_gil", capability);
         Assert.Equal("Buy 3 Hi-Potions?", prompt.Title);
-        Assert.Equal("Your potions ran out.\nThe nearest vendor is in Limsa.", prompt.Context);
+        Assert.Equal("Your potions ran out.\nThe nearest vendor is in Limsa.", prompt.Context?.Plain);
         Assert.Equal(new PromptFact("Cost", "1,200 gil"), Assert.Single(prompt.Facts));
         Assert.Equal(["Repairs first"], Assert.IsType<PromptList>(prompt.Sections[0]).Items);
         var table = Assert.IsType<PromptTable>(prompt.Sections[1]);
@@ -57,7 +57,7 @@ public class PluginApprovalTests
     {
         var (_, prompt) = PluginApproval.Parse("{ \"capability\": \"spend_gil\", \"title\": \"Buy\\u0007 it\\r\\nnow?\", \"context\": \"a\\u001bb\" }");
         Assert.Equal("Buy  it  now?", prompt.Title);
-        Assert.Equal("a b", prompt.Context);
+        Assert.Equal("a b", prompt.Context?.Plain);
     }
 
     [Theory]
@@ -75,7 +75,7 @@ public class PluginApprovalTests
     public void Context_keeps_its_lines_but_not_blank_ones_and_has_few()
     {
         var (_, prompt) = PluginApproval.Parse("{ \"capability\": \"spend_gil\", \"title\": \"Buy?\", \"context\": \"a\\n\\n\\n  b \\n\" }");
-        Assert.Equal("a\nb", prompt.Context);
+        Assert.Equal("a\nb", prompt.Context?.Plain);
         var tall = string.Concat(Enumerable.Repeat("x\\n", PluginApproval.ContextLinesMax + 1));
         Assert.Contains($"{PluginApproval.ContextLinesMax + 1} lines; at most {PluginApproval.ContextLinesMax}",
             Assert.Throws<ToolException>(() => PluginApproval.Parse($$"""{ "capability": "spend_gil", "title": "Buy?", "context": "{{tall}}" }""")).Message);

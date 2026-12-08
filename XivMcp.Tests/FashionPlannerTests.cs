@@ -178,7 +178,7 @@ public class FashionPlannerTests
         var wednesday = new ReportStatus(460, 461, false, false, null, false, new DateTime(2026, 11, 27, 8, 0, 0, DateTimeKind.Utc), default);
         var prompt = FashionApproval.Prompt(wednesday, ["Head: x."], setNeeded: false)!;
         Assert.Equal("Judging is closed until Fri 27 Nov 08:00 UTC: the outfit would be prepared, not presented. " +
-                     "This outfit is for week 460, an earlier week. This week is week 461.", prompt.Context);
+                     "This outfit is for week 460, an earlier week. This week is week 461.", prompt.Context?.Plain);
         Assert.Equal(["Head: x."], Assert.IsType<Permissions.PromptList>(Assert.Single(prompt.Sections)).Items);
     }
 

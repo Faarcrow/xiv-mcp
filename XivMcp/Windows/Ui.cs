@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
@@ -83,6 +84,43 @@ internal static class Ui
         return ImGui.CalcTextSize(text ?? (item is { } named ? Items.Name(named) : "")).X +
                (item is null ? 0 : (size ?? ImGui.GetTextLineHeight()) + gap) +
                (count is { } n ? ImGui.CalcTextSize(Count(n)).X + gap : 0);
+    }
+
+    /// <summary>
+    /// Draws a paragraph of runs (text, and items as their count, icon and name) word by word, wrapping at <paramref name="wrapAt"/>
+    /// (a window x, as for <c>ImGui.PushTextWrapPos</c>) like one paragraph; a line break in a run starts a new line. An item's count
+    /// and icon stay on the line with the first word of its name.
+    /// </summary>
+    public static void Paragraph(IReadOnlyList<PromptCell> runs, float wrapAt, Vector4? color = null)
+    {
+        var lineUsed = false;
+        void Put(float width, Action draw)
+        {
+            if (lineUsed)
+            {
+                ImGui.SameLine(0, 0);
+                if (ImGui.GetCursorPosX() + width > wrapAt) ImGui.NewLine();
+            }
+            draw();
+            lineUsed = true;
+        }
+        foreach (var run in runs)
+        {
+            var lines = run.Text.Split('\n');
+            for (var l = 0; l < lines.Length; l++)
+            {
+                // After a line break, the next word starts a new line.
+                if (l > 0) lineUsed = false;
+                var words = System.Text.RegularExpressions.Regex.Matches(lines[l], @"\S+\s*|\s+").Select(m => m.Value).ToList();
+                if (l == 0 && (run.Item is not null || run.Count is not null))
+                {
+                    var first = words.Count > 0 ? words[0] : "";
+                    Put(ItemWidth(run.Item, first, run.Count), () => Item(run.Item, first, run.Hq, run.Count, color: color, wrapPos: -1));
+                    words = words.Skip(1).ToList();
+                }
+                foreach (var word in words) Put(ImGui.CalcTextSize(word).X, () => Text(word, color));
+            }
+        }
     }
 
     private static void Text(string text, Vector4? color)
