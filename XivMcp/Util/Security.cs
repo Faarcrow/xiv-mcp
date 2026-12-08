@@ -50,7 +50,7 @@ internal sealed class ConsentApprovalGate : IApprovalGate
         sections.AddRange(asked?.Sections ?? []);
         var prompt = new ApprovalPrompt
         {
-            Title = $"{request.Provider.DisplayName}: {asked?.Title ?? request.Summary}",
+            Title = $"{request.Provider.DisplayName}: {asked?.Title.Plain ?? request.Summary}",
             Context = asked?.Context,
             Facts = facts,
             Sections = sections,

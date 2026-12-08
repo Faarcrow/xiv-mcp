@@ -99,7 +99,7 @@ internal static class Consent
     {
         async Task<ApprovalDecision> Show(bool offerSession) => (await Ask(prompt(offerSession), ct).ConfigureAwait(false)).Decision;
         if (Gate is not { } gate) return await Show(false).ConfigureAwait(false) != ApprovalDecision.Denied;
-        return await gate.AskDuringCallAsync(tool, scopes, prompt(false).Title, caller, Show).ConfigureAwait(false);
+        return await gate.AskDuringCallAsync(tool, scopes, prompt(false).Title.Plain, caller, Show).ConfigureAwait(false);
     }
 
     public static void Answer(Request request, ApprovalDecision decision)

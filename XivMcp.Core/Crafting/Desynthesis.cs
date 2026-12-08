@@ -73,11 +73,13 @@ public static class Desynthesis
 
     public static ApprovalPrompt Approval(IReadOnlyList<DesynthCount> items)
     {
-        var named = items.Select(i => $"{i.Count} × {i.Name}{(i.Hq == 0 ? "" : i.Hq == i.Count ? " (HQ)" : $" ({i.Hq} of them HQ)")}").ToList();
+        // One item: "Desynthesize 5x [icon] Cobalt Ingot?", saying how many are HQ.
+        PromptCell Named(DesynthCount i) => new(i.Name + (i.Hq == 0 ? "" : i.Hq == i.Count ? " (HQ)" : $" ({i.Hq} of them HQ)"),
+                                                i.ItemId == 0 ? null : i.ItemId, i.Hq == i.Count, i.Count);
         var hq = items.Any(i => i.Hq > 0);
         return new ApprovalPrompt
         {
-            Title = items.Count == 1 ? $"Desynthesize {named[0]}?" : $"Desynthesize {items.Sum(i => i.Count)} items?",
+            Title = items.Count == 1 ? PromptParagraph.Of("Desynthesize ", Named(items[0]), "?") : $"Desynthesize {items.Sum(i => i.Count)} items?",
             Sections = items.Count == 1 ? [] :
             [
                 new PromptTable(hq ? [new("Item"), new("Qty", PromptAlign.Right), new("HQ", PromptAlign.Right)] : [new("Item"), new("Qty", PromptAlign.Right)],

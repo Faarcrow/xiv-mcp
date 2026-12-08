@@ -18,8 +18,8 @@ public sealed record ApprovalPrompt
     public const string NothingWasDone = "nothing was done";
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(2);
 
-    /// <summary>The question, starting with what would be done: "Buy 3 items?".</summary>
-    public required string Title { get; init; }
+    /// <summary>The question, starting with what would be done: "Buy 3 items?". It can name an item with its icon ("Buy 5x [icon] Hi-Cordial?").</summary>
+    public required PromptParagraph Title { get; init; }
 
     /// <summary>A short paragraph: why the question comes now, what changed. It can name items with their icons.</summary>
     public PromptParagraph? Context { get; init; }
@@ -98,7 +98,7 @@ public sealed record ApprovalPrompt
     /// </summary>
     public void Check()
     {
-        if (string.IsNullOrWhiteSpace(Title)) throw new ArgumentException("An approval needs a title.");
+        if (string.IsNullOrWhiteSpace(Title?.Plain)) throw new ArgumentException("An approval needs a title.");
         if (IfApprovedItems.Count > 0 && string.IsNullOrWhiteSpace(IfApproved) || IfDeclinedItems.Count > 0 && string.IsNullOrWhiteSpace(IfDeclined))
             throw new ArgumentException("Items under an outcome need its line (ifApproved or ifDeclined) to lead them.");
         var picked = new HashSet<int>();
@@ -152,7 +152,7 @@ public sealed record ApprovalPrompt
     /// <summary>The whole question as plain text, for the log or for telling the assistant what the player saw.</summary>
     public string Describe()
     {
-        var parts = new List<string> { Title };
+        var parts = new List<string> { Title.Plain };
         if (Context is { } context && !string.IsNullOrWhiteSpace(context.Plain)) parts.Add(context.Plain);
         parts.AddRange(Facts.Select(f => $"{f.Label}: {f.Value}."));
         foreach (var section in Sections)
@@ -187,6 +187,9 @@ public sealed record PromptParagraph(IReadOnlyList<PromptCell> Runs)
 {
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(text))]
     public static implicit operator PromptParagraph?(string? text) => text is null ? null : new PromptParagraph([new PromptCell(text)]);
+
+    /// <summary>A paragraph of these runs: <c>PromptParagraph.Of("Buy ", new PromptCell("Hi-Cordial", 12669, Count: 5), "?")</c>.</summary>
+    public static PromptParagraph Of(params PromptCell[] runs) => new(runs);
 
     /// <summary>The paragraph as plain text, for logs.</summary>
     public string Plain => string.Concat(Runs.Select(r => r.Plain));

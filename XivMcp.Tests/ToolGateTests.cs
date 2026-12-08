@@ -350,7 +350,7 @@ public class ToolGateTests
         Assert.True(await Gate().RequestRuntimeApprovalAsync(Tool([Capabilities.SpendGil]), Capabilities.SpendGil, Ask("Buy 3 potions for 1,200 gil"), default));
         var request = Assert.Single(gate.Requests);
         Assert.Equal("Buy 3 potions for 1,200 gil", request.Summary);
-        Assert.Equal("Buy 3 potions for 1,200 gil", request.Prompt?.Title);
+        Assert.Equal("Buy 3 potions for 1,200 gil", request.Prompt?.Title.Plain);
         Assert.Equal("approval", audit.Recent()[0].Kind);
     }
 

@@ -74,7 +74,10 @@ public static class DeveloperApproval
         };
         var prompt = new ApprovalPrompt
         {
-            Title = PromptJson.Text(window, "title", null) ?? throw new ToolException("A window needs a 'title'."),
+            // A string, or runs like the context's: strings and { text, item, count }.
+            Title = window["title"] is JsonArray titleRuns
+                ? new PromptParagraph(titleRuns.Select(r => PromptJson.Cell(r, null, "title run", true, trim: false)).ToList())
+                : PromptJson.Text(window, "title", null) ?? throw new ToolException("A window needs a 'title'."),
             // A string, or runs: strings and { text, item, count } with the item's icon, as one wrapped paragraph.
             Context = window["context"] is JsonArray runs
                 ? new PromptParagraph(runs.Select(r => PromptJson.Cell(r, null, "context run", true, trim: false)).ToList())

@@ -182,7 +182,8 @@ internal static partial class ShopTools
                 sections.Add(new PromptList(lines.Where(l => l.Left is not null).Select(l => new PromptCell($"{l.Name}: {l.Left}", l.ItemId)).ToList(), "Not bought"));
             var prompt = new ApprovalPrompt
             {
-                Title = (rehearse ? "Rehearse: " : "") + (single ? $"Buy {lines[0].Name}?" : $"Buy {active.Count + choosing.Count} items?"),
+                Title = single ? PromptParagraph.Of((rehearse ? "Rehearse: " : "") + "Buy ", new PromptCell(lines[0].Name, lines[0].ItemId, Count: lines[0].Need), "?")
+                               : (rehearse ? "Rehearse: " : "") + $"Buy {active.Count + choosing.Count} items?",
                 Context = rehearse ? "Nothing is bought, but teleports cost gil as usual." : null,
                 Sections = sections,
                 Choices = choosing.Select(l => new PromptChoice($"{PromptText.Number(l.Need)}x {l.Name}: how to pay?",
@@ -502,13 +503,10 @@ internal static partial class ShopTools
                     steps.Add("Waiting for approval in game.");
                     (await Consent.Ask(new ApprovalPrompt
                     {
-                        Title = $"Buy {line.Name}?",
+                        Title = PromptParagraph.Of("Buy ", new PromptCell(line.Name, line.ItemId, Count: line.Need), "?"),
                         Context = "In the shop that is open now.",
-                        Facts =
-                        [
-                            new("Quantity", PromptText.Number(line.Need)),
-                            new("Cost", window.PaysGil ? $"about {PromptText.Gil(gil)}" : costLine ?? "shown in the shop window (not paid with gil)"),
-                        ],
+                        // A gil shop charges the item's own vendor price; other shops' costs are read from their window.
+                        Facts = [new("Cost", window.PaysGil ? PromptText.Gil(gil) : costLine ?? "shown in the shop window (not paid with gil)")],
                         Source = args.Caller?.Name,
                         Timeout = ConsentTimeout,
                     }, ct).ConfigureAwait(false)).OrThrow();

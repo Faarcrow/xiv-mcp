@@ -217,7 +217,7 @@ internal static class XivMcpWindowTools
             Name = "preview_approval",
             Description = "Development builds only: shows a made-up approval window in game, to review how a window looks before a tool shows it.\n" +
                           "Nothing happens whatever the player answers; the answer (the button pressed, the options picked) comes back. 'window' " +
-                          "has every part XIV MCP's own tools can set: title (required), context (a string, or runs: strings and {text, item, count}), facts [{label, value}], sections (in order: " +
+                          "has every part XIV MCP's own tools can set: title (required) and context (each a string, or runs: strings and {text, item, count} for an item's icon), facts [{label, value}], sections (in order: " +
                           "{type:\"list\", heading?, items}, {type:\"table\", heading?, columns [{name, align: left|right}], rows, total?, note?}, " +
                           "{type:\"facts\", heading?, facts}, {type:\"picks\", heading?, columns, items [{lead, ways, question?, hints?}], total?, note?}: a table whose items with several ways are picked in it), choices [{label, options} or {label, columns, rows} for options as table rows, hints? (shown on hover, per option)], irreversible, warning, risk (low, medium, high, " +
                           "critical), ifApproved, ifDeclined, ifApprovedItems / ifDeclinedItems (bullets under those lines), approveLabel, declineLabel, offerSession, offerAlways, source, timeoutSeconds " +

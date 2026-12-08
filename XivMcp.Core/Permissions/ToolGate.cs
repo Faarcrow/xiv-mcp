@@ -223,7 +223,7 @@ public sealed class ToolGate(IPolicyStore store, IApprovalGate gate, IGameProbe 
     {
         var provider = tool.Provider;
         if (provider.Trust != ProviderTrust.ThirdParty) return true;
-        var summary = prompt.Title;
+        var summary = prompt.Title.Plain;
         var cap = Capabilities.Find(capabilityId);
         AuditEntry Entry(string decision) => new()
         {

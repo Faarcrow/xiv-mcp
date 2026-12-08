@@ -190,7 +190,9 @@ internal static partial class MarketBoardTools
                 var view = View(here, setup.Base.Id, uploaded, WorldName);
                 var prompt = new ApprovalPrompt
                 {
-                    Title = lines.Count == 1 ? $"Buy {lines[0].Wanted}x {lines[0].Name} on the market board?" : $"Buy {lines.Count} items on the market board?",
+                    Title = lines.Count == 1
+                        ? PromptParagraph.Of("Buy ", new PromptCell(lines[0].Name, lines[0].ItemId, lines[0].Hq == true, lines[0].Wanted), " on the market board?")
+                        : $"Buy {lines.Count} items on the market board?",
                     Context = !travels ? null
                             : setup.Base.Id != here ? $"The trip ends on {WorldName(setup.Base.Id)}."
                             : $"Other worlds are reached by World Visit, and the trip comes back to {WorldName(here)}.",

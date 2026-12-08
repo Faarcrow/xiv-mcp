@@ -249,7 +249,8 @@ internal static class VendorTools
         var names = untradable.Select(i => i.Name.ExtractText()).ToList();
         Permissions.ApprovalPrompt Prompt(bool offerSession) => new()
         {
-            Title = names.Count == 1 ? $"Sell {names[0]}?" : $"Sell {names.Count} untradable items?",
+            Title = names.Count == 1 ? Permissions.PromptParagraph.Of("Sell ", new Permissions.PromptCell(names[0], untradable[0].RowId), "?")
+                                     : $"Sell {names.Count} untradable items?",
             Context = (names.Count == 1 ? "It is untradable. It" : "They") +
                       " can be bought back from the merchant's buyback tab, or the retainer's \"Item buyback\", until that closes.",
             Sections = names.Count == 1 ? [] : [new Permissions.PromptList(untradable.Select(i => new Permissions.PromptCell(i.Name.ExtractText(), i.RowId)).ToList())],

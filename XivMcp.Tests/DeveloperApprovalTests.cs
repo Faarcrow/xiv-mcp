@@ -30,7 +30,7 @@ public class DeveloperApprovalTests
               "offerSession": true, "offerAlways": true, "source": "a reviewer", "timeoutSeconds": 300
             }
             """);
-        Assert.Equal("Spend 524 gil more than you approved?", prompt.Title);
+        Assert.Equal("Spend 524 gil more than you approved?", prompt.Title.Plain);
         Assert.Equal("Two listings on Odin sold.", prompt.Context?.Plain);
         Assert.Equal(new PromptFact("Approved", "14,805 gil"), Assert.Single(prompt.Facts));
         Assert.IsType<PromptTable>(prompt.Sections[0]);

@@ -79,7 +79,7 @@ internal sealed class ConsentWindow : Window
             ImGui.TextColored(color, (high ? FontAwesomeIcon.ExclamationTriangle : FontAwesomeIcon.QuestionCircle).ToIconString());
         ImGui.SameLine();
         ImGui.PushTextWrapPos(wrap);
-        ImGui.TextColored(color, p.Title);
+        Ui.Paragraph(p.Title.Runs, wrap, color);
 
         if (p.Context is { } context && !string.IsNullOrWhiteSpace(context.Plain)) Ui.Paragraph(context.Runs, wrap);
         if (p.Facts.Count > 0)

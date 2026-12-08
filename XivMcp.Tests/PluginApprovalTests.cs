@@ -24,7 +24,7 @@ public class PluginApprovalTests
             }
             """);
         Assert.Equal("spend_gil", capability);
-        Assert.Equal("Buy 3 Hi-Potions?", prompt.Title);
+        Assert.Equal("Buy 3 Hi-Potions?", prompt.Title.Plain);
         Assert.Equal("Your potions ran out.\nThe nearest vendor is in Limsa.", prompt.Context?.Plain);
         Assert.Equal(new PromptFact("Cost", "1,200 gil"), Assert.Single(prompt.Facts));
         Assert.Equal(["Repairs first"], Assert.IsType<PromptList>(prompt.Sections[0]).Items);
@@ -56,7 +56,7 @@ public class PluginApprovalTests
     public void Control_characters_become_spaces()
     {
         var (_, prompt) = PluginApproval.Parse("{ \"capability\": \"spend_gil\", \"title\": \"Buy\\u0007 it\\r\\nnow?\", \"context\": \"a\\u001bb\" }");
-        Assert.Equal("Buy  it  now?", prompt.Title);
+        Assert.Equal("Buy  it  now?", prompt.Title.Plain);
         Assert.Equal("a b", prompt.Context?.Plain);
     }
 
