@@ -89,7 +89,11 @@ public static class GrandCompanyDelivery
         var stack = usable.Where(b => b.Quantity >= m.Quantity)
             .OrderBy(b => b.HighQuality == preferHq ? 0 : 1).ThenBy(b => b.Quantity).ThenBy(b => b.Container).ThenBy(b => b.Slot)
             .FirstOrDefault();
-        return stack is null ? (null, $"no single stack holds {m.Quantity} (sort your inventory to merge them)") : (stack, null);
+        if (stack is not null) return (stack, null);
+        // Enough, but the hand-in takes one stack: sorting merges stacks of one quality, never NQ with HQ.
+        var oneQuality = Math.Max(usable.Where(b => b.HighQuality).Sum(b => b.Quantity), usable.Where(b => !b.HighQuality).Sum(b => b.Quantity));
+        return (null, oneQuality >= m.Quantity ? "split across stacks; sort your inventory to merge them"
+                                               : $"you have {held}, split between NQ and HQ, which don't stack");
     }
 
     /// <summary>A high-quality item doubles a supply mission's seals and EXP.</summary>

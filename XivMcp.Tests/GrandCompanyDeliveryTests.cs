@@ -42,7 +42,11 @@ public class GrandCompanyDeliveryTests
         Assert.Contains("materia", GrandCompanyDelivery.StackFor(Carpenter, [Stack(1001, 1, melded: true)], NoGearsets).Why);
         Assert.Contains("materia", GrandCompanyDelivery.StackFor(Carpenter, [Stack(1001, 1, collectable: true)], NoGearsets).Why);
         Assert.Equal("you have 2 of 3 in your bags", GrandCompanyDelivery.StackFor(Alchemist, [Stack(1002, 2)], NoGearsets).Why);
-        Assert.Contains("no single stack holds 3", GrandCompanyDelivery.StackFor(Alchemist, [Stack(1002, 2, slot: 1), Stack(1002, 1, slot: 2)], NoGearsets).Why);
+        Assert.Equal("split across stacks; sort your inventory to merge them",
+                     GrandCompanyDelivery.StackFor(Alchemist, [Stack(1002, 2, slot: 1), Stack(1002, 1, slot: 2)], NoGearsets).Why);
+        // Sorting never merges NQ with HQ.
+        Assert.Equal("you have 3, split between NQ and HQ, which don't stack",
+                     GrandCompanyDelivery.StackFor(Alchemist, [Stack(1002, 2, slot: 1), Stack(1002, 1, hq: true, slot: 2)], NoGearsets).Why);
         // A melded copy is never counted, even when it would make up the amount.
         Assert.Equal("you have 2 of 3 in your bags",
             GrandCompanyDelivery.StackFor(Alchemist, [Stack(1002, 2, slot: 1), Stack(1002, 1, slot: 2, melded: true)], NoGearsets).Why);

@@ -27,6 +27,7 @@ internal sealed class ConsentWindow : Window
     private static readonly Vector4 Red = new(0.88f, 0.42f, 0.42f, 1);
     private static readonly Vector4 Rule = new(0.62f, 0.64f, 0.70f, 0.45f);
     private static readonly Vector4 Stripe = new(1, 1, 1, 0.035f);
+    private static readonly Vector4 ChoiceBg = new(1, 1, 1, 0.06f);
 
     /// <summary>Content width: wider when a table needs the room.</summary>
     private const float NarrowWidth = 460, WideWidth = 560;
@@ -93,19 +94,8 @@ internal sealed class ConsentWindow : Window
         }
         for (var q = 0; q < p.Choices.Count; q++)
         {
-            var choice = p.Choices[q];
             ImGui.Spacing();
-            // A question, in the text's own color: the accent is for section headings.
-            ImGui.TextUnformatted(choice.Label);
-            // The option's text beside the button wraps like the rest of the window (a radio button's own label never wraps), and a
-            // click on it picks the option too.
-            for (var i = 0; i < choice.Options.Count; i++)
-            {
-                if (ImGui.RadioButton($"##choice{q}_{i}", request.Chosen[q] == i)) request.Chosen[q] = i;
-                ImGui.SameLine();
-                ImGui.TextUnformatted(choice.Options[i]);
-                if (ImGui.IsItemClicked()) request.Chosen[q] = i;
-            }
+            Choice(request, q, wrap);
         }
         if (!string.IsNullOrWhiteSpace(p.Warning) || p.Irreversible) ImGui.Spacing();
         if (p.Irreversible) ImGui.TextColored(Red, ApprovalPrompt.CantBeUndone);
@@ -125,6 +115,41 @@ internal sealed class ConsentWindow : Window
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
         Buttons(request, wrap);
+    }
+
+    /// <summary>
+    /// A question as a box of its own (a faint background behind the question and its options), so it reads as something to answer,
+    /// not as a heading or a sentence. Until an option is picked, a muted hint says approving needs one. The option's text wraps
+    /// beside its button (a radio button's own label never wraps), and a click on it picks the option too.
+    /// </summary>
+    private static void Choice(Consent.Request request, int q, float wrap)
+    {
+        var choice = request.Prompt.Choices[q];
+        using var table = ImRaii.Table($"##choice{q}", 1, ImGuiTableFlags.PadOuterX, new Vector2(wrap - ImGui.GetCursorPosX(), 0));
+        if (!table) return;
+        void Row()
+        {
+            ImGui.TableNextRow();
+            ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(ChoiceBg));
+            ImGui.TableNextColumn();
+        }
+        Row();
+        ImGui.TextColored(Accent, choice.Label);
+        if (request.Chosen[q] < 0)
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(Muted, "pick one to approve");
+        }
+        for (var i = 0; i < choice.Options.Count; i++)
+        {
+            Row();
+            if (ImGui.RadioButton($"##choice{q}_{i}", request.Chosen[q] == i)) request.Chosen[q] = i;
+            ImGui.SameLine();
+            ImGui.PushTextWrapPos(0);
+            ImGui.TextUnformatted(choice.Options[i]);
+            ImGui.PopTextWrapPos();
+            if (ImGui.IsItemClicked()) request.Chosen[q] = i;
+        }
     }
 
     /// <summary>An outcome line, and its items as bullets under it, indented.</summary>
