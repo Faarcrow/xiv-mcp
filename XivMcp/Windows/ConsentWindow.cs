@@ -65,6 +65,8 @@ internal sealed class ConsentWindow : Window
         // Text wraps at the narrow width, unless a table needs more room (up to the wide width).
         var tableWidth = p.Sections.OfType<PromptTable>().Select(NaturalWidth).DefaultIfEmpty(0).Max();
         var wrap = Math.Clamp(ImGui.GetCursorPosX() + tableWidth, NarrowWidth * Ui.Scale, WideWidth * Ui.Scale);
+        // The button row decides the width when it is wider: the rest of the window follows it, not the other way round.
+        wrap = Math.Max(wrap, ImGui.GetCursorPosX() + ButtonWidths(p, 0).Sum() + ImGui.GetStyle().ItemSpacing.X * (ButtonLabels(p).Count - 1));
         using (Ui.IconFont())
             ImGui.TextColored(color, (high ? FontAwesomeIcon.ExclamationTriangle : FontAwesomeIcon.QuestionCircle).ToIconString());
         ImGui.SameLine();
@@ -325,38 +327,60 @@ internal sealed class ConsentWindow : Window
         ImGui.PopClipRect();
     }
 
+    private const string SessionLabel = "Approve for this session", AlwaysLabel = "Always allow";
+
+    /// <summary>The buttons' labels in their order: approve, the session and always buttons when offered, decline last.</summary>
+    private static List<string> ButtonLabels(ApprovalPrompt p)
+    {
+        var labels = new List<string> { p.ApproveText };
+        if (p.OfferSession) labels.Add(SessionLabel);
+        if (p.OfferAlways) labels.Add(AlwaysLabel);
+        labels.Add(p.DeclineText);
+        return labels;
+    }
+
     /// <summary>
-    /// The buttons share the window's width equally, each at least as wide as its label with room on both sides (a long label makes
-    /// its button wider, and the window with it).
+    /// The buttons' widths for a row <paramref name="row"/> wide: equal shares when every label fits its share, else each label with
+    /// room on both sides plus an equal share of what is left. With a row of 0, the narrowest the row can be.
     /// </summary>
+    private static float[] ButtonWidths(ApprovalPrompt p, float row)
+    {
+        var labels = ButtonLabels(p);
+        var least = labels.Select(l => ImGui.CalcTextSize(l).X + ImGui.GetStyle().FramePadding.X * 6).ToArray();
+        var room = row - ImGui.GetStyle().ItemSpacing.X * (labels.Count - 1);
+        var equal = room / labels.Count;
+        if (least.Max() <= equal) return labels.Select(_ => equal).ToArray();
+        var extra = Math.Max(0, room - least.Sum()) / labels.Count;
+        return least.Select(w => w + extra).ToArray();
+    }
+
+    /// <summary>The buttons, filling the window's width (see <see cref="ButtonWidths"/>).</summary>
     private static void Buttons(Consent.Request request, float wrap)
     {
         var p = request.Prompt;
-        var count = 2 + (p.OfferSession ? 1 : 0) + (p.OfferAlways ? 1 : 0);
-        var share = (wrap - ImGui.GetCursorPosX() - ImGui.GetStyle().ItemSpacing.X * (count - 1)) / count;
-        float Width(string label) => Math.Max(share, ImGui.CalcTextSize(label).X + ImGui.GetStyle().FramePadding.X * 6);
+        var widths = ButtonWidths(p, wrap - ImGui.GetCursorPosX());
+        var at = 0;
+        Vector2 Size() => new(widths[at++], 0);
         // The approve buttons wake up a moment after the request appears (a click meant for the game can't approve it); Decline
         // always works. With choices, approving needs every one answered.
         var armed = DateTime.UtcNow - request.AskedUtc >= ArmDelay && request.AllChosen;
         using (ImRaii.Disabled(!armed))
         {
-            if (ImGui.Button($"{p.ApproveText}##approve", new Vector2(Width(p.ApproveText), 0)) && armed) Consent.Answer(request, ApprovalDecision.ApprovedOnce);
+            if (ImGui.Button($"{p.ApproveText}##approve", Size()) && armed) Consent.Answer(request, ApprovalDecision.ApprovedOnce);
             if (p.OfferSession)
             {
                 ImGui.SameLine();
-                const string session = "Approve for this session";
-                if (ImGui.Button(session, new Vector2(Width(session), 0)) && armed) Consent.Answer(request, ApprovalDecision.ApprovedForSession);
+                if (ImGui.Button(SessionLabel, Size()) && armed) Consent.Answer(request, ApprovalDecision.ApprovedForSession);
             }
             if (p.OfferAlways)
             {
                 ImGui.SameLine();
-                const string always = "Always allow";
-                if (ImGui.Button(always, new Vector2(Width(always), 0)) && armed) Consent.Answer(request, ApprovalDecision.AlwaysAllow);
+                if (ImGui.Button(AlwaysLabel, Size()) && armed) Consent.Answer(request, ApprovalDecision.AlwaysAllow);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sets these capabilities to Allow for this plugin (change it in /xivmcp → Third-party plugins). Destroying items is never always allowed.");
             }
         }
         // Decline stays last, whatever its label says.
         ImGui.SameLine();
-        if (ImGui.Button($"{p.DeclineText}##decline", new Vector2(Width(p.DeclineText), 0))) Consent.Answer(request, ApprovalDecision.Denied);
+        if (ImGui.Button($"{p.DeclineText}##decline", Size())) Consent.Answer(request, ApprovalDecision.Denied);
     }
 }
