@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -94,12 +95,12 @@ public sealed class GameLocale
     public static GameLocale FromSamples(string number, string decimalNumber, string dayMonth, string am, string pm, string source = "the game")
     {
         var thousands = Regex.Match(number, @"^1(\D+)234(\D+)567$") is { Success: true } n && n.Groups[1].Value == n.Groups[2].Value
-            ? n.Groups[1].Value : throw new FormatException($"The game wrote 1,234,567 as \"{number}\".");
+            ? n.Groups[1].Value : throw new FormatException($"The game wrote 1,234,567 as \"{Shown(number)}\".");
         var @decimal = Regex.Match(decimalNumber, @"^13(\D+?)2(\D*)$") is { Success: true } d
-            ? d.Groups[1].Value : throw new FormatException($"The game wrote 13.2 as \"{decimalNumber}\".");
+            ? d.Groups[1].Value : throw new FormatException($"The game wrote 13.2 as \"{Shown(decimalNumber)}\".");
         var date = dayMonth.Replace("15", "{d}", StringComparison.Ordinal).Replace("12", "{M}", StringComparison.Ordinal);
         if (Count(date, "{d}") != 1 || Count(date, "{M}") != 1 || Regex.IsMatch(date, @"\d"))
-            throw new FormatException($"The game wrote 15 December as \"{dayMonth}\".");
+            throw new FormatException($"The game wrote 15 December as \"{Shown(dayMonth)}\".");
 
         string time;
         string amText = "", pmText = "";
@@ -114,14 +115,14 @@ public sealed class GameLocale
             while (suffix < am.Length - prefix && suffix < pm.Length - prefix && am[^(suffix + 1)] == pm[^(suffix + 1)]) suffix++;
             amText = am[prefix..^suffix];
             pmText = pm[prefix..^suffix];
-            if (amText.Length == 0 || pmText.Length == 0) throw new FormatException($"The game wrote 8:05 and 20:05 as \"{am}\" and \"{pm}\".");
+            if (amText.Length == 0 || pmText.Length == 0) throw new FormatException($"The game wrote 8:05 and 20:05 as \"{Shown(am)}\" and \"{Shown(pm)}\".");
             time = Hours(am[..prefix], twelve: true) + "{tt}" + Hours(am[^suffix..], twelve: true);
         }
 
         var locale = new GameLocale(thousands, @decimal, date, time, amText, pmText, source);
         // What it writes must be what the game wrote.
         if (locale.Number(SampleNumber) != number || locale.DayMonth(SampleAm) != dayMonth || locale.Time(SampleAm) != am || locale.Time(SamplePm) != pm)
-            throw new FormatException($"The game's samples don't read as one convention: \"{number}\", \"{dayMonth}\", \"{am}\", \"{pm}\".");
+            throw new FormatException($"The game's samples don't read as one convention: \"{Shown(number)}\", \"{Shown(dayMonth)}\", \"{Shown(am)}\", \"{Shown(pm)}\".");
         return locale;
     }
 
@@ -144,6 +145,10 @@ public sealed class GameLocale
 
     public override string ToString() =>
         $"{Number(SampleNumber)} · {Number(13.2, 1)} · {DateTime(SamplePm)} ({Source})";
+
+    /// <summary>A sample for an error message: characters other than printable ASCII written as \uXXXX, so invisible ones show.</summary>
+    private static string Shown(string text) =>
+        string.Concat(text.Select(c => c is >= ' ' and <= '~' ? c.ToString() : $"\\u{(int)c:X4}"));
 
     private static int Count(string text, string token)
     {
