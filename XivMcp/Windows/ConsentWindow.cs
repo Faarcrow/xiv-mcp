@@ -29,8 +29,8 @@ internal sealed class ConsentWindow : Window
     private static readonly Vector4 Stripe = new(1, 1, 1, 0.035f);
     private static readonly Vector4 ChoiceBg = new(1, 1, 1, 0.06f);
 
-    /// <summary>Content width: wider when a table needs the room.</summary>
-    private const float NarrowWidth = 460, WideWidth = 560;
+    /// <summary>Content width: wider when a table needs the room, up to <see cref="WideWidth"/> or 60 % of the game's window.</summary>
+    private const float NarrowWidth = 460, WideWidth = 800;
 
     public ConsentWindow() : base("XIV MCP — approval needed###XivMcpConsent", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse)
     {
@@ -63,8 +63,15 @@ internal sealed class ConsentWindow : Window
         var high = p.Risk >= RiskLevel.High;
         var color = high ? Red : Accent;
         // Text wraps at the narrow width, unless a table needs more room (up to the wide width).
-        var tableWidth = p.Sections.OfType<PromptTable>().Select(NaturalWidth).DefaultIfEmpty(0).Max();
-        var wrap = Math.Clamp(ImGui.GetCursorPosX() + tableWidth, NarrowWidth * Ui.Scale, WideWidth * Ui.Scale);
+        // Every kind of table counts: plain tables, pick tables, and questions whose options are table rows.
+        var inPicks = p.Sections.OfType<PromptPicks>().SelectMany(t => t.Items).Select(i => i.Choice).OfType<int>().ToHashSet();
+        var tableWidth = p.Sections.OfType<PromptTable>().Select(NaturalWidth)
+            .Concat(p.Sections.OfType<PromptPicks>().Select(t => RadioColumn() + NaturalWidth(Flatten(t))))
+            .Concat(p.Choices.Where((c, q) => !inPicks.Contains(q) && c is { Columns: not null, Rows: not null })
+                             .Select(c => ImGui.GetStyle().CellPadding.X * 2 + RadioColumn() + NaturalWidth(new PromptTable(c.Columns!, c.Rows!))))
+            .DefaultIfEmpty(0).Max();
+        var widest = Math.Max(NarrowWidth * Ui.Scale, Math.Min(WideWidth * Ui.Scale, ImGui.GetMainViewport().Size.X * 0.6f));
+        var wrap = Math.Clamp(ImGui.GetCursorPosX() + tableWidth, NarrowWidth * Ui.Scale, widest);
         // The button row decides the width when it is wider: the rest of the window follows it, not the other way round.
         wrap = Math.Max(wrap, ImGui.GetCursorPosX() + ButtonWidths(p, 0).Sum() + ImGui.GetStyle().ItemSpacing.X * (ButtonLabels(p).Count - 1));
         using (Ui.IconFont())
@@ -375,6 +382,14 @@ internal sealed class ConsentWindow : Window
         }
     }
 
+    /// <summary>A pick table's rows as drawn, as a plain table for widths: an item's own cells only on its first way.</summary>
+    private static PromptTable Flatten(PromptPicks t) => new(t.Columns,
+        t.Items.SelectMany(i => i.Ways.Select((w, n) => (IReadOnlyList<PromptCell>)(n == 0 ? i.Lead : i.Lead.Select(_ => new PromptCell(""))).Concat(w).ToList())).ToList(),
+        Total: t.Total);
+
+    /// <summary>A radio button column with its cell padding and the line between columns.</summary>
+    private static float RadioColumn() => ImGui.GetFrameHeight() + ImGui.GetStyle().CellPadding.X * 2 + 1;
+
     /// <summary>
     /// A pick table (<see cref="PromptPicks"/>): the item's own columns, a radio button column, then the ways' columns, laid out like
     /// <see cref="Table"/>. An item with several ways has a row per way on the question box's background, each with a radio button;
@@ -384,9 +399,7 @@ internal sealed class ConsentWindow : Window
     {
         var lead = t.Items.Count > 0 ? t.Items[0].Lead.Count : 0;
         // The rows as drawn, for the columns' widths: an item's own cells only on its first way.
-        var flat = t.Items.SelectMany(i => i.Ways.Select((w, n) => (IReadOnlyList<PromptCell>)
-            (n == 0 ? i.Lead : i.Lead.Select(_ => new PromptCell(""))).Concat(w).ToList())).ToList();
-        var plain = new PromptTable(t.Columns, flat, Total: t.Total);
+        var plain = Flatten(t);
         var widths = ColumnWidths(plain);
         var padding = ImGui.GetStyle().CellPadding;
         var radio = ImGui.GetFrameHeight();
