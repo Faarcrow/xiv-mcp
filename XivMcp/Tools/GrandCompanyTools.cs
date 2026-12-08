@@ -376,7 +376,7 @@ internal static class GrandCompanyTools
         var missions = shown.Any(l => l.JobId != 0);
         return new PromptTable(
             missions ? [new("Job"), new("Item"), new("Why")] : [new("Item"), new("Why")],
-            shown.Select(l => (IReadOnlyList<string>)(missions ? [l.JobId == 0 ? "" : Job(l.JobId), Items.Name(l.ItemId), l.Why] : [Items.Name(l.ItemId), l.Why])).ToList(),
+            shown.Select(l => (IReadOnlyList<PromptCell>)(missions ? [l.JobId == 0 ? "" : Job(l.JobId), new PromptCell(Items.Name(l.ItemId), l.ItemId), l.Why] : [new PromptCell(Items.Name(l.ItemId), l.ItemId), l.Why])).ToList(),
             "Can't be handed in");
     }
 
@@ -391,8 +391,8 @@ internal static class GrandCompanyTools
                 : [new("Item"), new("Seals", PromptAlign.Right)],
             handIns.Select(h =>
             {
-                var item = Label(h) + (h.Mission is { Star: true } ? " (starred)" : "");
-                return (IReadOnlyList<string>)(missions
+                var item = new PromptCell(Label(h) + (h.Mission is { Star: true } ? " (starred)" : ""), h.ItemId, h.HighQuality);
+                return (IReadOnlyList<PromptCell>)(missions
                     ? [h.Mission is { } m ? Job(m.JobId) : "", item, h.Mission is null ? "" : PromptText.Number(h.Exp), PromptText.Number(h.Seals)]
                     : [item, PromptText.Number(h.Seals)]);
             }).ToList(),

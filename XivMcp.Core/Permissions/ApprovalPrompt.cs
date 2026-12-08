@@ -143,7 +143,7 @@ public sealed record ApprovalPrompt
                 PromptList l => (l.Heading is null ? "" : l.Heading + ": ") + string.Join("; ", l.Items) + ".",
                 PromptFacts f => (f.Heading is null ? "" : f.Heading + ": ") + string.Join("; ", f.Facts.Select(x => $"{x.Label}: {x.Value}")) + ".",
                 PromptTable t => (t.Heading is null ? "" : t.Heading + ": ") +
-                                 string.Join("; ", (t.Total is null ? t.Rows : t.Rows.Append(t.Total)).Select(r => string.Join(", ", r.Where(c => c.Length > 0)))) + "." +
+                                 string.Join("; ", (t.Total is null ? t.Rows : t.Rows.Append(t.Total)).Select(r => string.Join(", ", r.Select(c => c.Text).Where(c => c.Length > 0)))) + "." +
                                  (t.Note is null ? "" : " " + t.Note),
                 _ => "",
             });
@@ -170,6 +170,17 @@ public sealed record PromptFacts(IReadOnlyList<PromptFact> Facts, string? Headin
 
 public enum PromptAlign { Left, Right }
 
+/// <summary>
+/// A table cell: its text, and the item whose game icon goes before it (<paramref name="Item"/>, gil being item 1; <paramref name="Hq"/>
+/// for its HQ icon). Plain text converts to a cell by itself.
+/// </summary>
+public sealed record PromptCell(string Text, uint? Item = null, bool Hq = false)
+{
+    public static implicit operator PromptCell(string text) => new(text);
+
+    public override string ToString() => Text;
+}
+
 /// <summary>A table column; numbers go right-aligned.</summary>
 public sealed record PromptColumn(string Name, PromptAlign Align = PromptAlign.Left);
 
@@ -178,8 +189,8 @@ public sealed record PromptColumn(string Name, PromptAlign Align = PromptAlign.L
 /// <paramref name="Note"/> a muted line under the table (where its numbers come from, say). Long tables scroll under their headers,
 /// so every row stays reachable.
 /// </summary>
-public sealed record PromptTable(IReadOnlyList<PromptColumn> Columns, IReadOnlyList<IReadOnlyList<string>> Rows, string? Heading = null,
-                                 IReadOnlyList<string>? Total = null, string? Note = null) : PromptSection(Heading)
+public sealed record PromptTable(IReadOnlyList<PromptColumn> Columns, IReadOnlyList<IReadOnlyList<PromptCell>> Rows, string? Heading = null,
+                                 IReadOnlyList<PromptCell>? Total = null, string? Note = null) : PromptSection(Heading)
 {
     /// <summary>Rows shown before the table scrolls.</summary>
     public const int VisibleRows = 12;
@@ -198,7 +209,7 @@ public sealed record PromptChoice(string Label, IReadOnlyList<string> Options)
     public IReadOnlyList<PromptColumn>? Columns { get; init; }
 
     /// <summary>One row per option, in the same order, one cell per column.</summary>
-    public IReadOnlyList<IReadOnlyList<string>>? Rows { get; init; }
+    public IReadOnlyList<IReadOnlyList<PromptCell>>? Rows { get; init; }
 
     /// <summary>Per option (in the same order), more about it shown when the pointer rests on it; null where there is nothing more.</summary>
     public IReadOnlyList<string?>? Hints { get; init; }

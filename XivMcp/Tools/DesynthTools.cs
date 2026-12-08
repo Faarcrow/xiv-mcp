@@ -218,7 +218,7 @@ internal static class DesynthTools
     private static async Task Approve(List<ItemPlan> todo, Permissions.Caller? caller, CancellationToken ct)
     {
         var approval = Desynthesis.Approval(todo
-            .Select(p => new DesynthCount(p.Name, p.Steps.Sum(s => s.Count), p.Steps.Where(s => p.Stacks[s.Stack].Hq).Sum(s => s.Count)))
+            .Select(p => new DesynthCount(p.Name, p.Steps.Sum(s => s.Count), p.Steps.Where(s => p.Stacks[s.Stack].Hq).Sum(s => s.Count), p.ItemId))
             .ToList());
         (await Consent.Ask(approval with { Source = caller?.Name, Timeout = ConsentTimeout }, ct).ConfigureAwait(false)).OrThrow("nothing was desynthesized");
     }

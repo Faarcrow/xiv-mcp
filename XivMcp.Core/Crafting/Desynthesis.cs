@@ -12,7 +12,7 @@ public sealed record DesynthStep(int Stack, int Count, bool Bulk);
 public sealed record DesynthItem(bool Desynthesizable, bool Unique, bool Untradable, bool Collectable, bool Melded, bool InGearset, bool Glamoured);
 
 /// <summary>How many of an item a desynthesis call takes, <paramref name="Hq"/> of them HQ.</summary>
-public sealed record DesynthCount(string Name, int Count, int Hq);
+public sealed record DesynthCount(string Name, int Count, int Hq, uint ItemId = 0);
 
 /// <summary>Which items to desynthesize, and how many from which stacks.</summary>
 public static class Desynthesis
@@ -68,6 +68,9 @@ public static class Desynthesis
     /// The in-game question for the whole list. One item is named in the title; several are counted there, and each has its own
     /// row in a table. How many are HQ is told, since those are often worth more.
     /// </summary>
+    /// <summary>An item's name in the table, with its icon when its id is known.</summary>
+    private static PromptCell Item(DesynthCount i) => new(i.Name, i.ItemId == 0 ? null : i.ItemId);
+
     public static ApprovalPrompt Approval(IReadOnlyList<DesynthCount> items)
     {
         var named = items.Select(i => $"{i.Count} × {i.Name}{(i.Hq == 0 ? "" : i.Hq == i.Count ? " (HQ)" : $" ({i.Hq} of them HQ)")}").ToList();
@@ -78,7 +81,7 @@ public static class Desynthesis
             Sections = items.Count == 1 ? [] :
             [
                 new PromptTable(hq ? [new("Item"), new("Qty", PromptAlign.Right), new("HQ", PromptAlign.Right)] : [new("Item"), new("Qty", PromptAlign.Right)],
-                    items.Select(i => (IReadOnlyList<string>)(hq ? [i.Name, $"{i.Count}", i.Hq == 0 ? "" : $"{i.Hq}"] : [i.Name, $"{i.Count}"])).ToList()),
+                    items.Select(i => (IReadOnlyList<PromptCell>)(hq ? [Item(i), $"{i.Count}", i.Hq == 0 ? "" : $"{i.Hq}"] : [Item(i), $"{i.Count}"])).ToList()),
             ],
             Irreversible = true,
             Risk = RiskLevel.Critical,

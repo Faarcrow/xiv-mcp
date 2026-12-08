@@ -209,7 +209,7 @@ internal static class PluginTools
                         Sections =
                         [
                             new Permissions.PromptTable([new("Plugin"), new("Installed"), new("Update")],
-                                available.Select(a => (IReadOnlyList<string>)[a.name, a.installed ?? "?", a.update?.ToString() ?? "?"]).ToList()),
+                                available.Select(a => (IReadOnlyList<Permissions.PromptCell>)[a.name, a.installed ?? "?", a.update?.ToString() ?? "?"]).ToList()),
                         ],
                         IfApproved = updates.Count(u => DalamudInternals.InternalName(DalamudInternals.UpdatedPlugin(u)).Equals(Svc.PluginInterface.InternalName, StringComparison.OrdinalIgnoreCase)) switch
                         {
@@ -478,7 +478,7 @@ internal static class PluginTools
                         Sections =
                         [
                             new Permissions.PromptTable([new("Setting"), new("Now"), new("New")],
-                                applied.Select(c => (IReadOnlyList<string>)[c.path, Value(c.before, c.added), Value(c.after, false)]).ToList()),
+                                applied.Select(c => (IReadOnlyList<Permissions.PromptCell>)[c.path, Value(c.before, c.added), Value(c.after, false)]).ToList()),
                         ],
                         IfApproved = wasLoaded && reload ? "The plugin is unloaded while the file is written, then loaded again." : null,
                         Warning = wasLoaded && !reload ? "The plugin is running: it may write its own settings over these." : null,

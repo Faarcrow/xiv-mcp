@@ -81,11 +81,11 @@ public static class MarketTripPrompts
         columns.Add(new("Seen", PromptAlign.Right));
         var rows = options.Select(o =>
         {
-            var row = new List<string> { Number(added(o).Count), Gil(o.Gil) };
+            var row = new List<PromptCell> { Number(added(o).Count), Gil(o.Gil) };
             if (saves) row.Add(Saves(o) is { } s ? Gil(s) : "");
             if (missing) row.Add(o.Missing > 0 ? Number(o.Missing) : "");
             row.Add(Seen(o, v));
-            return (IReadOnlyList<string>)row;
+            return (IReadOnlyList<PromptCell>)row;
         }).ToList();
         return new PromptChoice(label, options.Select(o => Option(o, v, plain)).ToList())
         {
@@ -137,16 +137,16 @@ public static class MarketTripPrompts
     /// </summary>
     public static PromptTable PlanTable(TripOption o, IReadOnlyList<TripLine> lines, TripView v, string heading)
     {
-        var rows = new List<IReadOnlyList<string>>();
+        var rows = new List<IReadOnlyList<PromptCell>>();
         foreach (var line in lines.Where(l => o.Items.Any(i => i.ItemId == l.ItemId)))
         {
             foreach (var world in o.Buys.Where(b => b.ItemId == line.ItemId).GroupBy(b => b.World))
             {
                 var seen = world.Key == v.Here ? "now" : v.Uploaded(line.ItemId, world.Key) is { } t ? $"{Age(v.Now - t)} ago" : "";
-                rows.Add([line.Label, Number(world.Sum(b => (long)b.Quantity)), Gil(world.Sum(b => b.Cost)), seen, v.WorldName(world.Key)]);
+                rows.Add([Item(line), Number(world.Sum(b => (long)b.Quantity)), Gil(world.Sum(b => b.Cost)), seen, v.WorldName(world.Key)]);
             }
             if (o.Items.First(i => i.ItemId == line.ItemId).Missing is > 0 and var missing)
-                rows.Add([line.Label, Number(missing), "", "", "not listed"]);
+                rows.Add([Item(line), Number(missing), "", "", "not listed"]);
         }
         return new PromptTable(
             [new("Item"), new("Qty", PromptAlign.Right), new("Cost", PromptAlign.Right), new("Seen", PromptAlign.Right), new("World")],
@@ -154,10 +154,13 @@ public static class MarketTripPrompts
             o.Buys.Any(b => b.World != v.Here) ? UniversalisNote : null);
     }
 
+    /// <summary>An item's name in a table, with its icon.</summary>
+    private static PromptCell Item(TripLine l) => new(l.Label, l.ItemId, l.Hq == true);
+
     /// <summary>The list as asked: how many of each, and the most per item.</summary>
     public static PromptTable WantedTable(IReadOnlyList<TripLine> lines, string heading) => new(
         [new("Item"), new("Qty", PromptAlign.Right), new("At most each", PromptAlign.Right)],
-        lines.Where(l => l.Need > 0).Select(l => (IReadOnlyList<string>)[l.Label, Number(l.Need), Gil(l.Max)]).ToList(),
+        lines.Where(l => l.Need > 0).Select(l => (IReadOnlyList<PromptCell>)[Item(l), Number(l.Need), Gil(l.Max)]).ToList(),
         heading);
 
     /// <summary>

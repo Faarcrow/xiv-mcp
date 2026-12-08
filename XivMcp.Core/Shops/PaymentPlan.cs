@@ -186,7 +186,7 @@ public static class PaymentPlan
         new(label, options.Select(o => Choice(o, quantity, name)).ToList())
         {
             Columns = [new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right), new("Where")],
-            Rows = options.Select(o => (IReadOnlyList<string>)
+            Rows = options.Select(o => (IReadOnlyList<PromptCell>)
             [
                 Cost(o, quantity, name),
                 string.Join(" and ", o.Costs.Select(c => c.ItemId == PaymentOption.Gil ? PromptText.Gil(c.Held) : PromptText.Number(c.Held))),

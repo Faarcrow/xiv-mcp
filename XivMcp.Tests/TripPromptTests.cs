@@ -94,8 +94,9 @@ public class TripPromptTests
     {
         var t = Assert.IsType<PromptTable>(Assert.Single(Replan().Sections));
         Assert.Equal(["Item", "Qty", "Cost", "Seen", "World"], t.Columns.Select(c => c.Name));
-        Assert.Equal(["Lignum Vitae Log", "10", $"3,120 {G}", "4 h ago", "Zodiark"], t.Rows[0]);
-        Assert.Equal(["Wind Shard", "99", $"297 {G}", "now", "Odin"], t.Rows[3]);
+        Assert.Equal(["Lignum Vitae Log", "10", $"3,120 {G}", "4 h ago", "Zodiark"], t.Rows[0].Select(c => c.Text));
+        Assert.Equal(["Wind Shard", "99", $"297 {G}", "now", "Odin"], t.Rows[3].Select(c => c.Text));
+        Assert.Equal(Log, t.Rows[0][0].Item);
         Assert.Equal(["Total", "", $"7,957 {G}", "", ""], t.Total);
         Assert.Equal(MarketTripPrompts.UniversalisNote, t.Note);
     }

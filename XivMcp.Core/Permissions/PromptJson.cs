@@ -97,11 +97,23 @@ internal static class PromptJson
             return new PromptColumn(Text(col, "name", limits.Cell) ?? throw new ToolException("A column has no 'name'."), align);
         }).ToList();
         Count(columns.Count, limits.Columns, what, "columns");
-        IReadOnlyList<string> Row(JsonNode? r, string kind)
+        IReadOnlyList<PromptCell> Row(JsonNode? r, string kind)
         {
-            var cells = r as JsonArray ?? throw new ToolException($"A {kind} is a list of strings, one per column.");
+            var cells = r as JsonArray ?? throw new ToolException($"A {kind} is a list of cells, one per column.");
             if (cells.Count != columns.Count) throw new ToolException($"A {kind} has {cells.Count} cells for {columns.Count} columns.");
-            return cells.Select(c => Clean(c, "cell", limits.Cell, true)).ToList();
+            return cells.Select(Cell).ToList();
+        }
+        // A cell is its text, or { text, item?, hq? } with the item whose game icon goes before the text.
+        PromptCell Cell(JsonNode? c)
+        {
+            if (c is not JsonObject cell) return new PromptCell(Clean(c, "cell", limits.Cell, true));
+            var item = cell["item"] switch
+            {
+                null => (uint?)null,
+                JsonValue v when v.TryGetValue<uint>(out var id) && id > 0 => id,
+                _ => throw new ToolException("A cell's 'item' is an item id (a positive whole number)."),
+            };
+            return new PromptCell(cell["text"] is { } text ? Clean(text, "cell", limits.Cell, true) : "", item, Bool(cell, "hq"));
         }
         var rows = (o["rows"] as JsonArray ?? throw new ToolException($"{what} needs 'rows'.")).Select(r => Row(r, "row")).ToList();
         Count(rows.Count, limits.Rows, what, "rows");

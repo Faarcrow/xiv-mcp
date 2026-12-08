@@ -62,7 +62,7 @@ public static class BuybackRule
     /// <summary>The approval window's table: one row per sale with its value, and the total.</summary>
     public static PromptTable Table(IReadOnlyList<BuybackSale> sales, long? total) => new(
         [new("Item"), new("Qty", PromptAlign.Right), new("Value", PromptAlign.Right)],
-        sales.Select(s => (IReadOnlyList<string>)[$"{s.Name}{(s.Hq ? " (HQ)" : "")}", PromptText.Number(s.Quantity), s.UnitValue is { } v ? $"about {PromptText.Gil(v * s.Quantity)}" : "unknown"])
+        sales.Select(s => (IReadOnlyList<PromptCell>)[new PromptCell($"{s.Name}{(s.Hq ? " (HQ)" : "")}", s.ItemId, s.Hq), PromptText.Number(s.Quantity), s.UnitValue is { } v ? $"about {PromptText.Gil(v * s.Quantity)}" : "unknown"])
              .ToList(),
         "Can be bought back",
         ["Total", "", total is { } t ? $"about {PromptText.Gil(t)}" : "unknown"]);

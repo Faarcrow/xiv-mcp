@@ -159,7 +159,7 @@ internal static partial class ShopTools
             // The cost per line, and a total when there is more than one and nothing is left to pick.
             if (active.Count > 0)
                 sections.Add(new PromptTable([new("Item"), new("Qty", PromptAlign.Right), new("Cost", PromptAlign.Right)],
-                    active.Select(l => (IReadOnlyList<string>)[l.Name + (l.UsesApproval ? " (standing approval)" : ""), PromptText.Number(l.Need),
+                    active.Select(l => (IReadOnlyList<PromptCell>)[new PromptCell(l.Name + (l.UsesApproval ? " (standing approval)" : ""), l.ItemId), PromptText.Number(l.Need),
                                                               PaymentPlan.Cost(l.Way!, l.Need, Items.Name)]).ToList(),
                     Total: active.Count > 1 && choosing.Count == 0
                         ? ["Total", "", PaymentPlan.Amounts(ShoppingPlan.Totals(Planned(lines)).Select(t => (t.Key, t.Value)), Items.Name)]
