@@ -341,12 +341,12 @@ internal static class GrandCompanyTools
             Title = plan.Fits.Count > 0
                 ? $"Hand in {plan.Fits.Count} item{(plan.Fits.Count == 1 ? "" : "s")} to the Grand Company?"
                 : "Hand in items past the Grand Company seal cap?",
-            Facts = [new("Seals now", $"{now:N0} of {max:N0}"), new("Seals after", $"{plan.SealsAfter:N0}")],
+            Facts = [new("Seals now", $"{PromptText.Number(now)} of {PromptText.Number(max)}"), new("Seals after", PromptText.Number(plan.SealsAfter))],
             Sections = sections,
             Choices = plan.PastCap.Count == 0 ? [] :
             [
                 new PromptChoice($"{plan.PastCap.Count} item{(plan.PastCap.Count == 1 ? "" : "s")} past the seal cap",
-                    ["Leave them out", $"Hand them in anyway ({plan.SealsLost:N0} seals lost)"]),
+                    ["Leave them out", $"Hand them in anyway ({PromptText.Number(plan.SealsLost)} seals lost)"]),
             ],
             Source = args.Caller?.Name,
             Timeout = ConsentTimeout,
@@ -376,8 +376,8 @@ internal static class GrandCompanyTools
             {
                 var item = Label(h) + (h.Mission is { Star: true } ? " (starred)" : "");
                 return (IReadOnlyList<string>)(missions
-                    ? [h.Mission is { } m ? Job(m.JobId) : "", item, h.Mission is null ? "" : $"{h.Exp:N0}", $"{h.Seals:N0}"]
-                    : [item, $"{h.Seals:N0}"]);
+                    ? [h.Mission is { } m ? Job(m.JobId) : "", item, h.Mission is null ? "" : PromptText.Number(h.Exp), PromptText.Number(h.Seals)]
+                    : [item, PromptText.Number(h.Seals)]);
             }).ToList(),
             heading);
     }

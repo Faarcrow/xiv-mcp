@@ -212,8 +212,8 @@ internal static partial class ShopTools
                     Context = purpose,
                     Facts =
                     [
-                        new("Up to", $"{max:N0} {Items.Name(currency)} in total"),
-                        new("You have", $"{held:N0}"),
+                        new("Up to", (currency == 1 ? PromptText.Gil(max) : $"{PromptText.Number(max)} {Items.Name(currency)}") + " in total"),
+                        new("You have", currency == 1 ? PromptText.Gil(held) : PromptText.Number(held)),
                         new("On", items.Count == 0 ? "any item" : string.Join(", ", items.Select(Items.Name))),
                         new("Valid for", $"{hours} hour{(hours == 1 ? "" : "s")}, unless you revoke it in /xivmcp → Jobs"),
                     ],

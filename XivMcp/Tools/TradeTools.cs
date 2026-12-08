@@ -214,7 +214,7 @@ internal static class TradeTools
         var prompt = new ApprovalPrompt
         {
             Title = $"Complete the trade with {partner}?",
-            Facts = [new("You give", window.Give.Describe(Items.Name)), new("You receive", window.Receive.Describe(Items.Name))],
+            Facts = [new("You give", window.Give.Describe(Items.Name, PromptText.Gil)), new("You receive", window.Receive.Describe(Items.Name, PromptText.Gil))],
             Warning = expect is not null ? null
                     : window.Receive.IsEmpty ? "You get nothing in return: this is a gift."
                     : "What you get in return was not said when the trade was asked for; check it.",

@@ -395,7 +395,7 @@ public class FashionApprovalTests
     {
         var prompt = FashionApproval.Prompt(Status(open: false, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
                                             spend: FashionApproval.SpendLine(vendorBuys: 1, marketBuys: 2, maxUnitPrice: 50_000))!;
-        Assert.Equal(new Permissions.PromptFact("Buys", "1 item from a vendor and 2 on the market board, at most 50,000 gil each there (up to 100,000 gil)"),
+        Assert.Equal(new Permissions.PromptFact("Buys", $"1 item from a vendor and 2 on the market board, at most 50,000 {Permissions.PromptText.GilIcon} each there (up to 100,000 {Permissions.PromptText.GilIcon})"),
                      Assert.Single(prompt.Facts));
     }
 

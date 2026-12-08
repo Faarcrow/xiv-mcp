@@ -149,10 +149,10 @@ public class BuybackLedgerTests
     public void The_question_lists_each_sale_and_the_total()
     {
         var table = BuybackRule.Table([Sale(10, 1_000), Sale(1, null, id: 9, hq: true)], null);
-        Assert.Equal(["Item 5", "10", "about 10,000 gil"], table.Rows[0]);
+        Assert.Equal(["Item 5", "10", $"about 10,000 {Permissions.PromptText.GilIcon}"], table.Rows[0]);
         Assert.Equal(["Item 9 (HQ)", "1", "unknown"], table.Rows[1]);
         Assert.Equal(["Total", "", "unknown"], table.Total);
-        Assert.Equal(["Total", "", "about 10,000 gil"], BuybackRule.Table([Sale(10, 1_000)], 10_000).Total);
+        Assert.Equal(["Total", "", $"about 10,000 {Permissions.PromptText.GilIcon}"], BuybackRule.Table([Sale(10, 1_000)], 10_000).Total);
         (new Permissions.ApprovalPrompt { Title = "x", Sections = [table] }).Check();
     }
 }

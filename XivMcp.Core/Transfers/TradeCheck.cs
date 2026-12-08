@@ -30,10 +30,11 @@ public sealed record TradeOffer(IReadOnlyList<TradeItem> Items, long Gil)
         Items.GroupBy(i => (i.ItemId, i.Hq)).ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
 
     /// <summary>"3 Potion, 1 Ether (HQ) and 1,000 gil".</summary>
-    public string Describe(Func<uint, string> name)
+    /// <param name="gil">How gil is written; "1,234 gil" for the assistant when left out (the approval window passes its own).</param>
+    public string Describe(Func<uint, string> name, Func<long, string>? gil = null)
     {
         var parts = Totals().Select(kv => $"{kv.Value} {Label(kv.Key, name)}").ToList();
-        if (Gil > 0) parts.Add($"{Gil:N0} gil");
+        if (Gil > 0) parts.Add(gil?.Invoke(Gil) ?? $"{Gil:N0} gil");
         return parts.Count switch
         {
             0 => "nothing",

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using XivMcp.Permissions;
@@ -63,12 +62,10 @@ public static class BuybackRule
     /// <summary>The approval window's table: one row per sale with its value, and the total.</summary>
     public static PromptTable Table(IReadOnlyList<BuybackSale> sales, long? total) => new(
         [new("Item"), new("Qty", PromptAlign.Right), new("Value", PromptAlign.Right)],
-        sales.Select(s => (IReadOnlyList<string>)[$"{s.Name}{(s.Hq ? " (HQ)" : "")}", Gil(s.Quantity), s.UnitValue is { } v ? $"about {Gil(v * s.Quantity)} gil" : "unknown"])
+        sales.Select(s => (IReadOnlyList<string>)[$"{s.Name}{(s.Hq ? " (HQ)" : "")}", PromptText.Number(s.Quantity), s.UnitValue is { } v ? $"about {PromptText.Gil(v * s.Quantity)}" : "unknown"])
              .ToList(),
         "Can be bought back",
-        ["Total", "", total is { } t ? $"about {Gil(t)} gil" : "unknown"]);
-
-    private static string Gil(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
+        ["Total", "", total is { } t ? $"about {PromptText.Gil(t)}" : "unknown"]);
 }
 
 /// <summary>

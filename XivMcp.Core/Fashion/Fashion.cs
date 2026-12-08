@@ -309,8 +309,7 @@ public static class FashionApproval
         var vendor = vendorBuys == 0 ? null : $"{Items(vendorBuys)} from {(vendorBuys == 1 ? "a vendor" : "vendors")}";
         if (marketBuys == 0) return vendor;
         var market = $"{(vendor is null ? Items(marketBuys) : marketBuys.ToString(CultureInfo.InvariantCulture))} on the market board, at most " +
-                     $"{maxUnitPrice.ToString("N0", CultureInfo.InvariantCulture)} gil each there (up to " +
-                     $"{((long)maxUnitPrice * marketBuys).ToString("N0", CultureInfo.InvariantCulture)} gil)";
+                     $"{PromptText.Gil(maxUnitPrice)} each there (up to {PromptText.Gil((long)maxUnitPrice * marketBuys)})";
         return vendor is null ? market : $"{vendor} and {market}";
     }
 

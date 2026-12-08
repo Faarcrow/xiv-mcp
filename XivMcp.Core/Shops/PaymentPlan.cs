@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using XivMcp.Permissions;
 
 namespace XivMcp.Shops;
 
@@ -165,13 +166,24 @@ public static class PaymentPlan
         return $"{costs}: {o.Shop}{per}";
     }
 
-    /// <summary>What the quantity costs, as the approval window's table says it: "840 gil", "3 Irregular Tomestone of Mendacity and 20 gil".</summary>
+    /// <summary>What the quantity costs, as the approval window's table says it: "840 ₽", "3 Irregular Tomestone of Mendacity and 20 ₽".</summary>
     public static string Cost(PaymentOption o, int quantity, Func<uint, string> name) =>
         Amounts(o.Costs.Select(c => (c.ItemId, c.Amount * o.Trades(quantity))), name);
 
-    /// <summary>Amounts of currencies in words, gil in lower case as the game writes it in sentences: "1,132 gil and 3 Allagan Tomestone of Poetics".</summary>
+    /// <summary>A way to pay as a choice in the approval window: what it costs, what you have, where, and how many a trade gives.</summary>
+    public static string Choice(PaymentOption o, int quantity, Func<uint, string> name)
+    {
+        var trades = o.Trades(quantity);
+        var costs = string.Join(" and ", o.Costs.Select(c => $"{Amount(c.ItemId, c.Amount * trades, name)} (you have {(c.ItemId == PaymentOption.Gil ? PromptText.Gil(c.Held) : PromptText.Number(c.Held))})"));
+        return $"{costs}: {o.Shop}" + (o.Units > 1 ? $", {PromptText.Number(o.Units)} per trade" : "");
+    }
+
+    /// <summary>Amounts of currencies for the approval window, gil with the game's symbol: "1,132 ₽ and 3 Allagan Tomestone of Poetics".</summary>
     public static string Amounts(IEnumerable<(uint ItemId, long Amount)> amounts, Func<uint, string> name) =>
-        string.Join(" and ", amounts.Select(a => $"{a.Amount:N0} {(a.ItemId == PaymentOption.Gil ? "gil" : name(a.ItemId))}"));
+        string.Join(" and ", amounts.Select(a => Amount(a.ItemId, a.Amount, name)));
+
+    private static string Amount(uint itemId, long amount, Func<uint, string> name) =>
+        itemId == PaymentOption.Gil ? PromptText.Gil(amount) : $"{PromptText.Number(amount)} {name(itemId)}";
 
     private static string Explain(string why, IReadOnlyList<PaymentOption> options, int quantity, Func<uint, string> name) =>
         options.Count == 0 ? why : why + " Ways to pay: " + string.Join("; ", options.Select(o =>

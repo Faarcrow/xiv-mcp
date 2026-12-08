@@ -159,7 +159,7 @@ internal static partial class ShopTools
             // The cost per line, and a total when there is more than one and nothing is left to pick.
             if (active.Count > 0)
                 sections.Add(new PromptTable([new("Item"), new("Qty", PromptAlign.Right), new("Cost", PromptAlign.Right)],
-                    active.Select(l => (IReadOnlyList<string>)[l.Name + (l.UsesApproval ? " (standing approval)" : ""), $"{l.Need:N0}",
+                    active.Select(l => (IReadOnlyList<string>)[l.Name + (l.UsesApproval ? " (standing approval)" : ""), PromptText.Number(l.Need),
                                                               PaymentPlan.Cost(l.Way!, l.Need, Items.Name)]).ToList(),
                     Total: active.Count > 1 && choosing.Count == 0
                         ? ["Total", "", PaymentPlan.Amounts(ShoppingPlan.Totals(Planned(lines)).Select(t => (t.Key, t.Value)), Items.Name)]
@@ -171,7 +171,8 @@ internal static partial class ShopTools
                 Title = (rehearse ? "Rehearse: " : "") + (single ? $"Buy {lines[0].Name}?" : $"Buy {active.Count + choosing.Count} items?"),
                 Context = rehearse ? "Nothing is bought, but teleports cost gil as usual." : null,
                 Sections = sections,
-                Choices = choosing.Select(l => new PromptChoice($"{l.Need}x {l.Name}: how to pay?", l.Decision!.Options.Select(o => Describe(o, l.Need)).ToList())).ToList(),
+                Choices = choosing.Select(l => new PromptChoice($"{PromptText.Number(l.Need)}x {l.Name}: how to pay?",
+                                                                l.Decision!.Options.Select(o => PaymentPlan.Choice(o, l.Need, Items.Name)).ToList())).ToList(),
                 Source = args.Caller?.Name,
                 Timeout = ConsentTimeout,
             };
@@ -491,8 +492,8 @@ internal static partial class ShopTools
                         Context = "In the shop that is open now.",
                         Facts =
                         [
-                            new("Quantity", $"{line.Need:N0}"),
-                            new("Cost", window.PaysGil ? $"about {gil:N0} gil" : costLine ?? "shown in the shop window (not paid with gil)"),
+                            new("Quantity", PromptText.Number(line.Need)),
+                            new("Cost", window.PaysGil ? $"about {PromptText.Gil(gil)}" : costLine ?? "shown in the shop window (not paid with gil)"),
                         ],
                         Source = args.Caller?.Name,
                         Timeout = ConsentTimeout,
