@@ -111,6 +111,21 @@ public class TripPromptTests
     }
 
     [Fact]
+    public void Plans_to_pick_name_only_the_worlds_they_add_and_what_they_save()
+    {
+        var odin = Plan([], L(Log, Odin, 400, 10));
+        var zodiark = Plan([Zodiark], L(Log, Zodiark, 312, 10));
+        var both = Plan([Zodiark, Cerberus], L(Log, Zodiark, 300, 5), L(Log, Cerberus, 290, 5));
+        Assert.Equal($"Only Odin: 4,000 {G}", MarketTripPrompts.Option(odin, View(), odin));
+        Assert.Equal($"Also Zodiark: 3,120 {G} (880 {G} less)", MarketTripPrompts.Option(zodiark, View(), odin));
+        Assert.Equal($"Also Zodiark and Cerberus: 2,950 {G} (1,050 {G} less)", MarketTripPrompts.Option(both, View(), odin));
+        // The oldest Universalis price of all the plans, once, instead of an age per world in every option.
+        Assert.Equal("Prices on other worlds are from Universalis (up to 4 h old) and are checked on arrival.",
+                     MarketTripPrompts.AgeNote([odin, zodiark, both], View()));
+        Assert.Null(MarketTripPrompts.AgeNote([odin], View()));
+    }
+
+    [Fact]
     public void Without_an_approved_cap_the_window_shows_no_approved_gil()
     {
         var within = Plan([], L(Log, Odin, 400, 10));

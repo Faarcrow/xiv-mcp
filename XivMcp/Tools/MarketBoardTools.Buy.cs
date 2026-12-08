@@ -198,9 +198,9 @@ internal static partial class MarketBoardTools
                     Sections =
                     [
                         one ? MarketTripPrompts.PlanTable(fitting[0], Trip(lines), view, "The plan")
-                            : MarketTripPrompts.WantedTable(Trip(lines), "To buy") with { Note = travels ? MarketTripPrompts.UniversalisNote : null },
+                            : MarketTripPrompts.WantedTable(Trip(lines), "To buy") with { Note = MarketTripPrompts.AgeNote(fitting, view) },
                     ],
-                    Choices = one ? [] : [new PromptChoice("Which plan?", fitting.Select(o => MarketTripPrompts.Option(o, view)).ToList())],
+                    Choices = one ? [] : [new PromptChoice("Which worlds?", fitting.Select(o => MarketTripPrompts.Option(o, view, fitting[0])).ToList())],
                     Source = args.Caller?.Name,
                     Timeout = ConsentTimeout,
                 };

@@ -129,6 +129,8 @@ internal sealed class ConsentWindow : Window
         var choice = request.Prompt.Choices[q];
         using var table = ImRaii.Table($"##choice{q}", 1, ImGuiTableFlags.PadOuterX, new Vector2(wrap - ImGui.GetCursorPosX(), 0));
         if (!table) return;
+        // Stretched: in an auto-sizing window a table's column otherwise fits what it drew last frame, and wrapped text keeps it narrow.
+        ImGui.TableSetupColumn("##question", ImGuiTableColumnFlags.WidthStretch);
         void Row()
         {
             ImGui.TableNextRow();

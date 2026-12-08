@@ -47,8 +47,31 @@ public static class MarketTripPrompts
         return $"{Route(o, v)}: {o.Gil:N0} gil{missing}";
     }
 
-    /// <summary>A plan as a choice in a window: where it goes, what it costs, what it can't find.</summary>
-    public static string Option(TripOption o, TripView v) => $"{Route(o, v)}: {Gil(o.Gil)}" + (o.Missing > 0 ? $", {o.Missing} not found" : "");
+    /// <summary>
+    /// A plan as a choice in a window: the worlds it adds (the start and end are said above it), what it costs, what it can't find,
+    /// and what it saves over buying on <paramref name="first"/> alone when that is the plan without other worlds.
+    /// </summary>
+    public static string Option(TripOption o, TripView v, TripOption? first = null)
+    {
+        var where = o.ExtraWorlds.Count > 0 ? $"Also {Names(o.ExtraWorlds.Select(v.WorldName).ToList())}"
+                  : $"Only {Names(new[] { v.Here, v.BaseWorld }.Distinct().Select(v.WorldName).ToList())}";
+        var text = $"{where}: {Gil(o.Gil)}" + (o.Missing > 0 ? $", {o.Missing} not found" : "");
+        if (first is { ExtraWorlds.Count: 0 } && !ReferenceEquals(first, o) && o.Missing == first.Missing && o.Gil < first.Gil)
+            text += $" ({Gil(first.Gil - o.Gil)} less)";
+        return text;
+    }
+
+    /// <summary>
+    /// The note under a list of plans that go to other worlds: their prices are Universalis', up to how old, checked on arrival. Null
+    /// when no plan buys on another world.
+    /// </summary>
+    public static string? AgeNote(IEnumerable<TripOption> options, TripView v)
+    {
+        var elsewhere = options.SelectMany(o => o.Buys).Where(b => b.World != v.Here).ToList();
+        if (elsewhere.Count == 0) return null;
+        var seen = elsewhere.Select(b => v.Uploaded(b.ItemId, b.World)).OfType<DateTime>().ToList();
+        return seen.Count == 0 ? UniversalisNote : $"Prices on other worlds are from Universalis (up to {Age(v.Now - seen.Min())} old) and are checked on arrival.";
+    }
 
     /// <summary>Where a plan goes: "Only Odin", or "Odin, Zodiark (prices 4 h old), back to Odin".</summary>
     public static string Route(TripOption o, TripView v)
@@ -170,9 +193,9 @@ public static class MarketTripPrompts
             Title = r.Dearer ? $"Spend more {thanLimit}?" : found > 0 ? "Visit more worlds for the missing items?" : "Visit other worlds to spend less?",
             Context = string.Join("\n", context),
             Facts = facts,
-            Sections = [WantedTable(r.Lines, "Still to buy") with { Note = r.Fits.Any(o => NewWorlds(o).Count > 0) ? UniversalisNote : null }],
-            Choices = [new PromptChoice("Which plan?", r.Fits.Select(o =>
-                (NewWorlds(o) is { Count: > 0 } added ? $"Also {Names(added.Select(w => WithAge(o, w, v)).ToList())}" : $"Only {stayNames}") +
+            Sections = [WantedTable(r.Lines, "Still to buy") with { Note = AgeNote(r.Fits, v) }],
+            Choices = [new PromptChoice("Which worlds?", r.Fits.Select(o =>
+                (NewWorlds(o) is { Count: > 0 } added ? $"Also {Names(added.Select(v.WorldName).ToList())}" : $"Only {stayNames}") +
                 $": {Gil(o.Gil)} for the rest" + (o.Missing > 0 ? $", {o.Missing} not found" : "")).ToList())],
             IfDeclined = declined,
             IfDeclinedItems = notBought,
