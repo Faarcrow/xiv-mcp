@@ -477,6 +477,11 @@ internal sealed class ConsentWindow : Window
     private static void Dropdown(Consent.Request request, int q, PromptPickItem item, IReadOnlyList<PromptColumn> columns)
     {
         var picked = request.Chosen[q];
+        // The list opens as wide as its ways need (not as narrow as the dropdown), each column its widest text, nothing wrapped.
+        var list = new PromptTable(columns, item.Ways);
+        var widths = ColumnWidths(list);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(NaturalWidth(list) + ImGui.GetStyle().WindowPadding.X * 2 + ImGui.GetStyle().ScrollbarSize, 0),
+                                           new Vector2(float.MaxValue, float.MaxValue));
         ImGui.SetNextItemWidth(-1);
         if (ImGui.BeginCombo($"##pick{q}", "", (ImGuiComboFlags)ImGuiComboFlagsPrivate.CustomPreview | ImGuiComboFlags.HeightLarge))
         {
@@ -484,12 +489,12 @@ internal sealed class ConsentWindow : Window
             {
                 if (ways)
                 {
-                    foreach (var column in columns) ImGui.TableSetupColumn(column.Name);
+                    for (var c = 0; c < columns.Count; c++) ImGui.TableSetupColumn(columns[c].Name, ImGuiTableColumnFlags.WidthFixed, widths[c]);
                     ImGui.TableNextRow();
                     foreach (var column in columns)
                     {
                         ImGui.TableNextColumn();
-                        Cell(column.Name, column.Align, Muted);
+                        Cell(column.Name, column.Align, Muted, wrap: false);
                     }
                     for (var w = 0; w < item.Ways.Count; w++)
                     {
@@ -503,11 +508,11 @@ internal sealed class ConsentWindow : Window
                         }
                         if (item.Hints?[w] is { } hint && ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
                         ImGui.SameLine(0, 0);
-                        Cell(item.Ways[w][0], columns[0].Align, null);
+                        Cell(item.Ways[w][0], columns[0].Align, null, wrap: false);
                         for (var c = 1; c < columns.Count; c++)
                         {
                             ImGui.TableNextColumn();
-                            Cell(item.Ways[w][c], columns[c].Align, null);
+                            Cell(item.Ways[w][c], columns[c].Align, null, wrap: false);
                         }
                     }
                 }
@@ -523,7 +528,7 @@ internal sealed class ConsentWindow : Window
     }
 
     /// <summary>A table cell (see <see cref="Ui.Item"/>): numbers on one line, right-aligned; text wrapped at the column's edge.</summary>
-    private static void Cell(PromptCell cell, PromptAlign align, Vector4? color)
+    private static void Cell(PromptCell cell, PromptAlign align, Vector4? color, bool wrap = true)
     {
         var right = align == PromptAlign.Right;
         if (right)
@@ -531,7 +536,7 @@ internal sealed class ConsentWindow : Window
             var room = ImGui.GetContentRegionAvail().X - CellWidth(cell);
             if (room > 0) ImGui.SetCursorPosX(ImGui.GetCursorPosX() + room);
         }
-        Ui.Item(cell.Item, cell.Text, cell.Hq, cell.Count, color: color, wrapPos: right ? -1 : 0);
+        Ui.Item(cell.Item, cell.Text, cell.Hq, cell.Count, color: color, wrapPos: right || !wrap ? -1 : 0);
     }
 
     /// <summary>A thin rule across the table at <paramref name="y"/>, drawn past the column's clipping (inside the table's own area).</summary>
