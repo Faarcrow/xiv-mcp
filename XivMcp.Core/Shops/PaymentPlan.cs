@@ -166,10 +166,6 @@ public static class PaymentPlan
         return $"{costs}: {o.Shop}{per}";
     }
 
-    /// <summary>What the quantity costs, as the approval window's table says it: "840 ₽", "3 Irregular Tomestone of Mendacity and 20 ₽".</summary>
-    public static string Cost(PaymentOption o, int quantity, Func<uint, string> name) =>
-        Amounts(o.Costs.Select(c => (c.ItemId, c.Amount * o.Trades(quantity))), name);
-
     /// <summary>A way to pay as a choice in the approval window: what it costs, what you have, where, and how many a trade gives.</summary>
     public static string Choice(PaymentOption o, int quantity, Func<uint, string> name)
     {
@@ -179,20 +175,28 @@ public static class PaymentPlan
     }
 
     /// <summary>
-    /// The ways to pay for <paramref name="quantity"/> as a table question: what each costs, what you have of it, and where (with
-    /// how many a trade gives).
+    /// A way to pay for <paramref name="quantity"/> as cells of the shop's pick table: Pay with (the currency, with its icon), Cost and
+    /// You have (plain numbers: the currency is named beside them), and with <paramref name="get"/> how many its trades give.
     /// </summary>
-    public static PromptChoice Ways(string label, IReadOnlyList<PaymentOption> options, int quantity, Func<uint, string> name) =>
-        new(label, options.Select(o => Choice(o, quantity, name)).ToList())
+    public static IReadOnlyList<PromptCell> Way(PaymentOption o, int quantity, Func<uint, string> name, bool get = false)
+    {
+        var trades = o.Trades(quantity);
+        var first = o.Costs.Count > 0 ? o.Costs[0].ItemId : 0;
+        var cells = new List<PromptCell>
         {
-            Columns = [new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right), new("Where")],
-            Rows = options.Select(o => (IReadOnlyList<PromptCell>)
-            [
-                Cost(o, quantity, name),
-                string.Join(" and ", o.Costs.Select(c => c.ItemId == PaymentOption.Gil ? PromptText.Gil(c.Held) : PromptText.Number(c.Held))),
-                o.Shop + (o.Units > 1 ? $", {PromptText.Number(o.Units)} per trade" : ""),
-            ]).ToList(),
+            new(string.Join(" and ", o.Costs.Select(c => name(c.ItemId))), first is 0 or PaymentOption.CompanyCredits ? null : first),
+            string.Join(" and ", o.Costs.Select(c => PromptText.Number(c.Amount * trades))),
+            string.Join(" and ", o.Costs.Select(c => PromptText.Number(c.Held))),
         };
+        if (get) cells.Add(PromptText.Number(trades * Math.Max(1, o.Units)));
+        return cells;
+    }
+
+    /// <summary>Where a way to pay is bought, and how many a trade gives: what the pick table shows on hover.</summary>
+    public static string Where(PaymentOption o) => o.Shop + (o.Units > 1 ? $", {PromptText.Number(o.Units)} per trade" : "");
+
+    /// <summary>Whether its trades give more than <paramref name="quantity"/> (10 per trade, 15 wanted: 20).</summary>
+    public static bool GivesMore(PaymentOption o, int quantity) => o.Trades(quantity) * Math.Max(1, o.Units) > quantity;
 
     /// <summary>Amounts of currencies for the approval window, gil with the game's symbol: "1,132 ₽ and 3 Allagan Tomestone of Poetics".</summary>
     public static string Amounts(IEnumerable<(uint ItemId, long Amount)> amounts, Func<uint, string> name) =>

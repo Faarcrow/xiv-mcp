@@ -159,18 +159,20 @@ public class PaymentPlanTests
         var past = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48);
         Assert.Equal("3 Irregular Tomestone of Mendacity (you have 48): Past Irregular Tomestone Exchange, 10 per trade",
                      PaymentPlan.Describe(past, 25, Name));
-        // The approval window's table: only what it costs.
-        Assert.Equal("3 Irregular Tomestone of Mendacity", PaymentPlan.Cost(past, 25, Name));
         Assert.Equal("3 Irregular Tomestone of Mendacity (you have 48): Past Irregular Tomestone Exchange, 10 per trade", PaymentPlan.Choice(past, 25, Name));
     }
 
     [Fact]
-    public void Ways_to_pay_line_up_as_cost_what_you_have_and_where()
+    public void A_way_to_pay_reads_as_the_currency_with_its_icon_then_plain_numbers()
     {
         var past = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48);
-        var c = PaymentPlan.Ways("25x Prism: how to pay?", [past], 25, Name);
-        Assert.Equal(["Cost", "You have", "Where"], c.Columns!.Select(x => x.Name));
-        Assert.Equal(["3 Irregular Tomestone of Mendacity", "48", "Past Irregular Tomestone Exchange, 10 per trade"], c.Rows![0]);
+        var cells = PaymentPlan.Way(past, 25, Name, get: true);
+        Assert.Equal(new Permissions.PromptCell("Irregular Tomestone of Mendacity", Mendacity), cells[0]);
+        // 25 wanted, 10 per trade: 3 tomestones for 30.
+        Assert.Equal(["Irregular Tomestone of Mendacity", "3", "48", "30"], cells.Select(c => c.Text));
+        Assert.True(PaymentPlan.GivesMore(past, 25));
+        Assert.False(PaymentPlan.GivesMore(past, 30));
+        Assert.Equal("Past Irregular Tomestone Exchange, 10 per trade", PaymentPlan.Where(past));
     }
 
     [Fact]

@@ -88,6 +88,22 @@ internal static class PromptJson
     public static PromptTable Table(JsonNode node, PromptLimits limits, string what)
     {
         var o = node as JsonObject ?? throw new ToolException($"{what} is {{ heading?, columns, rows, total?, note? }}.");
+        var columns = Columns(o, limits, what);
+        IReadOnlyList<PromptCell> Row(JsonNode? r, string kind)
+        {
+            var cells = r as JsonArray ?? throw new ToolException($"A {kind} is a list of cells, one per column.");
+            if (cells.Count != columns.Count) throw new ToolException($"A {kind} has {cells.Count} cells for {columns.Count} columns.");
+            return cells.Select(c => Cell(c, limits.Cell, "cell", true)).ToList();
+        }
+        var rows = (o["rows"] as JsonArray ?? throw new ToolException($"{what} needs 'rows'.")).Select(r => Row(r, "row")).ToList();
+        Count(rows.Count, limits.Rows, what, "rows");
+        return new PromptTable(columns, rows, Text(o, "heading", limits.Heading), o["total"] is { } total ? Row(total, "total") : null,
+                               Text(o, "note", limits.Outcome));
+    }
+
+    /// <summary>A table's 'columns': [{ name, align? }], align "left" (the default) or "right".</summary>
+    public static List<PromptColumn> Columns(JsonObject o, PromptLimits limits, string what)
+    {
         var columns = (o["columns"] as JsonArray ?? throw new ToolException($"{what} needs 'columns': [{{ name, align? }}].")).Select(c =>
         {
             var col = c as JsonObject ?? throw new ToolException("Each column is { name, align? } (align: \"left\" or \"right\").");
@@ -100,16 +116,15 @@ internal static class PromptJson
             return new PromptColumn(Text(col, "name", limits.Cell) ?? throw new ToolException("A column has no 'name'."), align);
         }).ToList();
         Count(columns.Count, limits.Columns, what, "columns");
-        IReadOnlyList<PromptCell> Row(JsonNode? r, string kind)
-        {
-            var cells = r as JsonArray ?? throw new ToolException($"A {kind} is a list of cells, one per column.");
-            if (cells.Count != columns.Count) throw new ToolException($"A {kind} has {cells.Count} cells for {columns.Count} columns.");
-            return cells.Select(c => Cell(c, limits.Cell, "cell", true)).ToList();
-        }
-        var rows = (o["rows"] as JsonArray ?? throw new ToolException($"{what} needs 'rows'.")).Select(r => Row(r, "row")).ToList();
-        Count(rows.Count, limits.Rows, what, "rows");
-        return new PromptTable(columns, rows, Text(o, "heading", limits.Heading), o["total"] is { } total ? Row(total, "total") : null,
-                               Text(o, "note", limits.Outcome));
+        return columns;
+    }
+
+    /// <summary>A list of cells, as many as <paramref name="cells"/> (when given).</summary>
+    public static List<PromptCell> Cells(JsonNode? node, int? cells, PromptLimits limits, string what)
+    {
+        var array = node as JsonArray ?? throw new ToolException($"{what} is a list of cells.");
+        if (cells is { } n && array.Count != n) throw new ToolException($"{what} has {array.Count} cells for {n} columns.");
+        return array.Select(c => Cell(c, limits.Cell, "cell", true)).ToList();
     }
 
     /// <summary>A table cell or list item: its text, or { text, item?, hq?, count? } with the item whose game icon goes before the text, and how many.</summary>

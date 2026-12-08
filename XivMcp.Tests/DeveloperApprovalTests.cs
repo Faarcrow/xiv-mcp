@@ -73,6 +73,25 @@ public class DeveloperApprovalTests
     }
 
     [Fact]
+    public void A_pick_table_adds_a_choice_for_each_item_with_several_ways()
+    {
+        var p = DeveloperApproval.Parse("""
+            { "title": "Buy 2 items?", "sections": [{ "type": "picks",
+                "columns": [{ "name": "Item" }, { "name": "Qty", "align": "right" }, { "name": "Pay with" }, { "name": "Cost", "align": "right" }],
+                "items": [
+                  { "lead": [{ "text": "Grade 8 Dark Matter", "item": 10386 }, "3"], "ways": [[{ "text": "Gil", "item": 1 }, "840"]] },
+                  { "lead": ["Glamour Prism", "20"], "question": "20x Glamour Prism: how to pay?",
+                    "ways": [["Irregular Tomestone of Mendacity", "2"], ["Gil", "10,000"]], "hints": ["Past exchange", null] }] }] }
+            """);
+        var picks = Assert.IsType<PromptPicks>(Assert.Single(p.Sections));
+        Assert.Null(picks.Items[0].Choice);
+        Assert.Equal(0, picks.Items[1].Choice);
+        var c = Assert.Single(p.Choices);
+        Assert.Equal("20x Glamour Prism: how to pay?", c.Label);
+        Assert.Equal(["Irregular Tomestone of Mendacity, 2", "Gil, 10,000"], c.Options);
+    }
+
+    [Fact]
     public void A_title_alone_is_a_window_with_the_defaults()
     {
         var prompt = DeveloperApproval.Parse("""{ "title": "Buy it?" }""");

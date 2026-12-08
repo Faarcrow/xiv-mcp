@@ -156,14 +156,28 @@ internal static partial class ShopTools
             string Describe(PaymentOption o, int need) => PaymentPlan.Describe(o, need, Items.Name);
             var active = lines.Where(l => l.Active).ToList();
             var sections = new List<PromptSection>();
-            // The cost per line, and a total when there is more than one and nothing is left to pick.
-            if (active.Count > 0)
-                sections.Add(new PromptTable([new("Item"), new("Qty", PromptAlign.Right), new("Cost", PromptAlign.Right)],
-                    active.Select(l => (IReadOnlyList<PromptCell>)[new PromptCell(l.Name + (l.UsesApproval ? " (standing approval)" : ""), l.ItemId), PromptText.Number(l.Need),
-                                                              PaymentPlan.Cost(l.Way!, l.Need, Items.Name)]).ToList(),
-                    Total: active.Count > 1 && choosing.Count == 0
-                        ? ["Total", "", PaymentPlan.Amounts(ShoppingPlan.Totals(Planned(lines)).Select(t => (t.Key, t.Value)), Items.Name)]
-                        : null));
+            // One table for the whole list, the same columns for every item: an item with one way to pay shows it, an item with
+            // several has a row per way to pick from (its pick answers its choice). You get only when a way gives more than asked.
+            var listed = lines.Where(l => l.Active || choosing.Contains(l)).ToList();
+            IReadOnlyList<PaymentOption> Ways(Line l) => choosing.Contains(l) ? l.Decision!.Options : [l.Way!];
+            var get = listed.Any(l => Ways(l).Any(o => PaymentPlan.GivesMore(o, l.Need)));
+            if (listed.Count > 0)
+            {
+                var totals = ShoppingPlan.Totals(Planned(lines)).ToList();
+                var columns = new List<PromptColumn> { new("Item"), new("Qty", PromptAlign.Right), new("Pay with"), new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right) };
+                if (get) columns.Add(new("You get", PromptAlign.Right));
+                // The total, once nothing is left to pick: in its currency's row when there is one currency, else spelled out.
+                IReadOnlyList<PromptCell>? total = active.Count < 2 || choosing.Count > 0 ? null
+                    : totals.Count == 1 ? ["Total", "", new PromptCell(Items.Name(totals[0].Key), totals[0].Key == PaymentOption.CompanyCredits ? null : totals[0].Key),
+                                           PromptText.Number(totals[0].Value), ""]
+                    : ["Total", "", "", PaymentPlan.Amounts(totals.Select(t => (t.Key, t.Value)), Items.Name), ""];
+                if (total is not null && get) total = [.. total, ""];
+                sections.Add(new PromptPicks(columns, listed.Select(l => new PromptPickItem(
+                    [new PromptCell(l.Name + (l.UsesApproval ? " (standing approval)" : ""), l.ItemId), PromptText.Number(l.Need)],
+                    Ways(l).Select(o => PaymentPlan.Way(o, l.Need, Items.Name, get)).ToList(),
+                    choosing.Contains(l) ? choosing.IndexOf(l) : null,
+                    Ways(l).Select(o => (string?)PaymentPlan.Where(o)).ToList())).ToList(), Total: total));
+            }
             if (lines.Any(l => l.Left is not null))
                 sections.Add(new PromptList(lines.Where(l => l.Left is not null).Select(l => new PromptCell($"{l.Name}: {l.Left}", l.ItemId)).ToList(), "Not bought"));
             var prompt = new ApprovalPrompt
@@ -171,7 +185,8 @@ internal static partial class ShopTools
                 Title = (rehearse ? "Rehearse: " : "") + (single ? $"Buy {lines[0].Name}?" : $"Buy {active.Count + choosing.Count} items?"),
                 Context = rehearse ? "Nothing is bought, but teleports cost gil as usual." : null,
                 Sections = sections,
-                Choices = choosing.Select(l => PaymentPlan.Ways($"{PromptText.Number(l.Need)}x {l.Name}: how to pay?", l.Decision!.Options, l.Need, Items.Name)).ToList(),
+                Choices = choosing.Select(l => new PromptChoice($"{PromptText.Number(l.Need)}x {l.Name}: how to pay?",
+                                                                l.Decision!.Options.Select(o => PaymentPlan.Choice(o, l.Need, Items.Name)).ToList())).ToList(),
                 Source = args.Caller?.Name,
                 Timeout = ConsentTimeout,
             };

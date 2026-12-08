@@ -101,6 +101,24 @@ public sealed record ApprovalPrompt
         if (string.IsNullOrWhiteSpace(Title)) throw new ArgumentException("An approval needs a title.");
         if (IfApprovedItems.Count > 0 && string.IsNullOrWhiteSpace(IfApproved) || IfDeclinedItems.Count > 0 && string.IsNullOrWhiteSpace(IfDeclined))
             throw new ArgumentException("Items under an outcome need its line (ifApproved or ifDeclined) to lead them.");
+        var picked = new HashSet<int>();
+        foreach (var p in Sections.OfType<PromptPicks>())
+        {
+            if (p.Total is { } total && total.Count != p.Columns.Count)
+                throw new ArgumentException($"The total of the table '{p.Heading}' has {total.Count} cells for {p.Columns.Count} columns.");
+            foreach (var item in p.Items)
+            {
+                if (item.Ways.Count == 0) throw new ArgumentException($"An item of the table '{p.Heading}' has no way.");
+                if (item.Ways.FirstOrDefault(w => item.Lead.Count + w.Count != p.Columns.Count) is { } way)
+                    throw new ArgumentException($"A row of the table '{p.Heading}' has {item.Lead.Count + way.Count} cells for {p.Columns.Count} columns.");
+                if (item.Ways.Count == 1) continue;
+                if (item.Choice is not { } c || c < 0 || c >= Choices.Count)
+                    throw new ArgumentException($"An item of the table '{p.Heading}' with several ways needs one of the window's choices.");
+                if (Choices[c].Options.Count != item.Ways.Count) throw new ArgumentException($"The choice '{Choices[c].Label}' has {Choices[c].Options.Count} options for {item.Ways.Count} ways.");
+                if (!picked.Add(c)) throw new ArgumentException($"The choice '{Choices[c].Label}' is picked in two places.");
+                if (item.Hints is { } h && h.Count != item.Ways.Count) throw new ArgumentException($"An item of the table '{p.Heading}' has {h.Count} hints for {item.Ways.Count} ways.");
+            }
+        }
         foreach (var section in Sections)
             if (section is PromptTable t)
             {
@@ -142,6 +160,10 @@ public sealed record ApprovalPrompt
             {
                 PromptList l => (l.Heading is null ? "" : l.Heading + ": ") + string.Join("; ", l.Items.Select(i => i.Plain)) + ".",
                 PromptFacts f => (f.Heading is null ? "" : f.Heading + ": ") + string.Join("; ", f.Facts.Select(x => $"{x.Label}: {x.Value}")) + ".",
+                PromptPicks p => (p.Heading is null ? "" : p.Heading + ": ") + string.Join("; ", p.Items.Select(i =>
+                    string.Join(", ", i.Lead.Select(c => c.Plain).Where(c => c.Length > 0)) +
+                    (i.Ways.Count == 1 ? ", " + string.Join(", ", i.Ways[0].Select(c => c.Plain).Where(c => c.Length > 0))
+                                       : $" ({i.Ways.Count} ways to pick from)"))) + ".",
                 PromptTable t => (t.Heading is null ? "" : t.Heading + ": ") +
                                  string.Join("; ", (t.Total is null ? t.Rows : t.Rows.Append(t.Total)).Select(r => string.Join(", ", r.Select(c => c.Plain).Where(c => c.Length > 0)))) + "." +
                                  (t.Note is null ? "" : " " + t.Note),
@@ -184,6 +206,22 @@ public sealed record PromptList(IReadOnlyList<PromptCell> Items, string? Heading
     /// <summary>A list of plain text.</summary>
     public static PromptList Texts(IEnumerable<string> items, string? heading = null) => new(items.Select(i => new PromptCell(i)).ToList(), heading);
 }
+
+/// <summary>
+/// A table whose items can offer a pick: one row per item, or, for an item with several ways, one row per way with a radio button
+/// before it, on the question box's background. Its pick answers the window's choice <see cref="PromptPickItem.Choice"/>, which is
+/// not drawn again as a question. The columns are the item's own (<see cref="PromptPickItem.Lead"/>: item, quantity) then the ways'
+/// (pay with, cost, you have), the same for every item, so a list where some items have one way and others several reads as one.
+/// </summary>
+public sealed record PromptPicks(IReadOnlyList<PromptColumn> Columns, IReadOnlyList<PromptPickItem> Items, string? Heading = null,
+                                 IReadOnlyList<PromptCell>? Total = null, string? Note = null) : PromptSection(Heading);
+
+/// <summary>
+/// An item of a <see cref="PromptPicks"/> table: its own cells, its ways (the cells after them, one row each), the index of the
+/// window's choice its pick answers when it has several ways, and per way more about it shown on hover.
+/// </summary>
+public sealed record PromptPickItem(IReadOnlyList<PromptCell> Lead, IReadOnlyList<IReadOnlyList<PromptCell>> Ways, int? Choice = null,
+                                    IReadOnlyList<string?>? Hints = null);
 
 /// <summary>More label and value pairs, under their own heading: a third-party plugin's, kept apart from XIV MCP's own facts.</summary>
 public sealed record PromptFacts(IReadOnlyList<PromptFact> Facts, string? Heading = null) : PromptSection(Heading);

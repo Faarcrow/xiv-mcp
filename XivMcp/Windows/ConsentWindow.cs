@@ -92,10 +92,18 @@ internal sealed class ConsentWindow : Window
                     Table(table, wrap);
                     if (table.Note is { Length: > 0 } note) ImGui.TextColored(Muted, note);
                     break;
+                case PromptPicks picks:
+                    Picks(request, picks, wrap);
+                    if (picks.Items.Any(i => i.Choice is { } c && request.Chosen[c] < 0)) ImGui.TextColored(Muted, "Pick one for each highlighted item to approve.");
+                    if (picks.Note is { Length: > 0 } pickNote) ImGui.TextColored(Muted, pickNote);
+                    break;
             }
         }
+        // The choices a pick table answers are not asked again below it.
+        var inTables = p.Sections.OfType<PromptPicks>().SelectMany(t => t.Items).Select(i => i.Choice).OfType<int>().ToHashSet();
         for (var q = 0; q < p.Choices.Count; q++)
         {
+            if (inTables.Contains(q)) continue;
             ImGui.Spacing();
             Choice(request, q, wrap);
         }
@@ -361,6 +369,96 @@ internal sealed class ConsentWindow : Window
             for (var c = 0; c < t.Columns.Count; c++)
             {
                 ImGui.TableNextColumn();
+                if (c == 0) Line(x, width, ImGui.GetCursorScreenPos().Y - padding.Y);
+                Cell(total[c], t.Columns[c].Align, null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A pick table (<see cref="PromptPicks"/>): the item's own columns, a radio button column, then the ways' columns, laid out like
+    /// <see cref="Table"/>. An item with several ways has a row per way on the question box's background, each with a radio button;
+    /// a click on the button or the way's text picks it, the picked way is lightly highlighted, and a way's hint shows on hover.
+    /// </summary>
+    private static void Picks(Consent.Request request, PromptPicks t, float wrap)
+    {
+        var lead = t.Items.Count > 0 ? t.Items[0].Lead.Count : 0;
+        // The rows as drawn, for the columns' widths: an item's own cells only on its first way.
+        var flat = t.Items.SelectMany(i => i.Ways.Select((w, n) => (IReadOnlyList<PromptCell>)
+            (n == 0 ? i.Lead : i.Lead.Select(_ => new PromptCell(""))).Concat(w).ToList())).ToList();
+        var plain = new PromptTable(t.Columns, flat, Total: t.Total);
+        var widths = ColumnWidths(plain);
+        var padding = ImGui.GetStyle().CellPadding;
+        var radio = ImGui.GetFrameHeight();
+        var width = wrap - ImGui.GetCursorPosX();
+        var natural = radio + padding.X * 2 + 1 + NaturalWidth(plain);
+        var fits = natural <= width;
+        var share = fits ? (width - natural) / t.Columns.Count : 0;
+        var scroll = Scrolls(plain);
+        var rowHeight = ImGui.GetTextLineHeight() + padding.Y * 2;
+        var x = ImGui.GetCursorScreenPos().X;
+        var flags = ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX | (scroll ? ImGuiTableFlags.ScrollY : 0);
+        using var table = ImRaii.Table("##picks", t.Columns.Count + 1, flags, new Vector2(width, scroll ? rowHeight * (PromptTable.VisibleRows + 1) : 0));
+        if (!table) return;
+        for (var c = 0; c < t.Columns.Count; c++)
+        {
+            if (c == lead) ImGui.TableSetupColumn("##pick", ImGuiTableColumnFlags.WidthFixed, radio);
+            var stretch = fits ? c == t.Columns.Count - 1 : t.Columns[c].Align == PromptAlign.Left;
+            if (stretch) ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthStretch);
+            else ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthFixed, widths[c] + share);
+        }
+        if (scroll) ImGui.TableSetupScrollFreeze(0, 1);
+
+        // Moves to column c of the table's own columns (the radio button column sits before the ways' first).
+        static void At(int c, int lead) => ImGui.TableSetColumnIndex(c < lead ? c : c + 1);
+        ImGui.TableNextRow();
+        var headerBottom = 0f;
+        for (var c = 0; c < t.Columns.Count; c++)
+        {
+            At(c, lead);
+            Cell(t.Columns[c].Name, t.Columns[c].Align, Muted);
+            headerBottom = Math.Max(headerBottom, ImGui.GetItemRectMax().Y);
+        }
+        Line(x, width, headerBottom + padding.Y);
+        foreach (var item in t.Items)
+        {
+            var q = item.Choice;
+            for (var w = 0; w < item.Ways.Count; w++)
+            {
+                ImGui.TableNextRow();
+                if (q is { } chosen)
+                {
+                    ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(ChoiceBg));
+                    if (request.Chosen[chosen] == w) ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(Accent with { W = 0.12f }));
+                }
+                if (w == 0)
+                    for (var c = 0; c < lead; c++)
+                    {
+                        At(c, lead);
+                        Cell(item.Lead[c], t.Columns[c].Align, null);
+                    }
+                var hint = item.Hints?[w];
+                if (q is { } pick)
+                {
+                    ImGui.TableSetColumnIndex(lead);
+                    if (ImGui.RadioButton($"##pick{pick}_{w}", request.Chosen[pick] == w)) request.Chosen[pick] = w;
+                    if (hint is not null && ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
+                }
+                for (var c = lead; c < t.Columns.Count; c++)
+                {
+                    At(c, lead);
+                    Cell(item.Ways[w][c - lead], t.Columns[c].Align, null);
+                    if (q is { } clicked && ImGui.IsItemClicked()) request.Chosen[clicked] = w;
+                    if (hint is not null && ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
+                }
+            }
+        }
+        if (t.Total is { } total)
+        {
+            ImGui.TableNextRow();
+            for (var c = 0; c < t.Columns.Count; c++)
+            {
+                At(c, lead);
                 if (c == 0) Line(x, width, ImGui.GetCursorScreenPos().Y - padding.Y);
                 Cell(total[c], t.Columns[c].Align, null);
             }

@@ -84,6 +84,24 @@ public class ApprovalPromptTests
     }
 
     [Fact]
+    public void A_pick_table_item_with_several_ways_answers_one_choice()
+    {
+        PromptColumn[] columns = [new("Item"), new("Qty"), new("Pay with"), new("Cost")];
+        var one = new PromptPickItem(["Dark Matter", "3"], [["Gil", "840"]]);
+        var two = new PromptPickItem(["Prism", "20"], [["Mendacity", "2"], ["Gil", "10,000"]], Choice: 0);
+        var ok = Plain with { Sections = [new PromptPicks(columns, [one, two])], Choices = [new PromptChoice("How to pay?", ["a", "b"])] };
+        ok.Check();
+        Assert.Contains("needs one of the window's choices",
+            Assert.Throws<ArgumentException>((ok with { Sections = [new PromptPicks(columns, [one, two with { Choice = null }])] }).Check).Message);
+        Assert.Contains("1 options for 2 ways",
+            Assert.Throws<ArgumentException>((ok with { Choices = [new PromptChoice("How to pay?", ["a"])] }).Check).Message);
+        Assert.Contains("3 cells for 4 columns",
+            Assert.Throws<ArgumentException>((ok with { Sections = [new PromptPicks(columns, [one with { Ways = [["Gil"]] }])] }).Check).Message);
+        Assert.Contains("picked in two places",
+            Assert.Throws<ArgumentException>((ok with { Sections = [new PromptPicks(columns, [two, two])] }).Check).Message);
+    }
+
+    [Fact]
     public void Button_labels_cant_carry_an_imgui_id() =>
         Assert.Throws<ArgumentException>((Plain with { DeclineLabel = "Decline##approve" }).Check);
 
