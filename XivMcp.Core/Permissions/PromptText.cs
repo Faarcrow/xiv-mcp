@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 
 namespace XivMcp.Permissions;
@@ -14,4 +15,8 @@ public static class PromptText
     public static string Number(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
 
     public static string Gil(long n) => $"{Number(n)} {GilIcon}";
+
+    /// <summary>A span of time as windows write it: "42 min", "17 h", "3 days" (cut down, not rounded).</summary>
+    public static string Duration(TimeSpan t) =>
+        t.TotalMinutes < 90 ? $"{Math.Max(1, (int)t.TotalMinutes)} min" : t.TotalHours < 48 ? $"{(int)t.TotalHours} h" : $"{(int)t.TotalDays} days";
 }

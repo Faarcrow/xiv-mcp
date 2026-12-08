@@ -9,6 +9,15 @@ public class ApprovalPromptTests
 {
     private static readonly ApprovalPrompt Plain = new() { Title = "Buy 3 items?" };
 
+    [Theory]
+    [InlineData(0.2, "1 min")]
+    [InlineData(42, "42 min")]
+    [InlineData(89, "89 min")]
+    [InlineData(17 * 60 + 50, "17 h")]
+    [InlineData(3 * 24 * 60, "3 days")]
+    public void Durations_are_written_short_and_cut_down(double minutes, string text) =>
+        Assert.Equal(text, PromptText.Duration(TimeSpan.FromMinutes(minutes)));
+
     [Fact]
     public void Defaults_say_who_asks_and_name_the_buttons()
     {

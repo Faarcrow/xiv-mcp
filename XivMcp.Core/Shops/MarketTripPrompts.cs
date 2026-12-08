@@ -101,7 +101,7 @@ public static class MarketTripPrompts
         var elsewhere = o.Buys.Where(b => b.World != v.Here).ToList();
         if (elsewhere.Count == 0) return "now";
         var seen = elsewhere.Select(b => v.Uploaded(b.ItemId, b.World)).OfType<DateTime>().ToList();
-        return seen.Count == 0 ? "" : $"{Age(v.Now - seen.Min())} ago";
+        return seen.Count == 0 ? "" : $"{Duration(v.Now - seen.Min())} ago";
     }
 
     /// <summary>Where a plan goes: "Only Odin", or "Odin, Zodiark (prices 4 h old), back to Odin".</summary>
@@ -117,10 +117,9 @@ public static class MarketTripPrompts
     public static string WithAge(TripOption o, uint world, TripView v)
     {
         var ages = o.Buys.Where(b => b.World == world).Select(b => v.Uploaded(b.ItemId, world)).OfType<DateTime>().ToList();
-        return ages.Count == 0 ? v.WorldName(world) : $"{v.WorldName(world)} (prices {Age(v.Now - ages.Min())} old)";
+        return ages.Count == 0 ? v.WorldName(world) : $"{v.WorldName(world)} (prices {Duration(v.Now - ages.Min())} old)";
     }
 
-    public static string Age(TimeSpan t) => t.TotalMinutes < 90 ? $"{Math.Max(1, (int)t.TotalMinutes)} min" : t.TotalHours < 48 ? $"{(int)t.TotalHours} h" : $"{(int)t.TotalDays} days";
 
     /// <summary>The question when picking a plan at the start: how many worlds besides this one (and the base world).</summary>
     public static string HowMany(TripView v) => $"How many worlds besides {Names(new[] { v.Here, v.BaseWorld }.Distinct().Select(v.WorldName).ToList())}?";
@@ -143,7 +142,7 @@ public static class MarketTripPrompts
         {
             foreach (var world in o.Buys.Where(b => b.ItemId == line.ItemId).GroupBy(b => b.World))
             {
-                var seen = world.Key == v.Here ? "now" : v.Uploaded(line.ItemId, world.Key) is { } t ? $"{Age(v.Now - t)} ago" : "";
+                var seen = world.Key == v.Here ? "now" : v.Uploaded(line.ItemId, world.Key) is { } t ? $"{Duration(v.Now - t)} ago" : "";
                 rows.Add([Item(line), Number(world.Sum(b => (long)b.Quantity)), Gil(world.Sum(b => b.Cost)), seen, v.WorldName(world.Key)]);
             }
             if (o.Items.First(i => i.ItemId == line.ItemId).Missing is > 0 and var missing)

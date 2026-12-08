@@ -191,15 +191,20 @@ internal static class VentureTools
                     var r = FindRetainer(name);
                     if (!r.Running) throw new ToolException($"{r.Name} is not on a running venture ({VentureState(r.VentureId, r.VentureComplete)}).");
                     var task = Svc.Data.GetExcelSheet<RetainerTask>().GetRowOrDefault(r.VentureId);
-                    return (Retainer: r, Venture: task is { } t ? VentureName(t) : $"venture {r.VentureId}", Quick: task is { } q && IsQuick(q));
+                    // A venture for one item (hunting, mining...) is shown as that item, with its icon.
+                    var item = task is { IsRandom: false } n && n.RowId != QuickExplorationId
+                        ? Svc.Data.GetExcelSheet<RetainerTaskNormal>().GetRowOrDefault(n.Task.RowId)?.Item.RowId : null;
+                    return (Retainer: r, Venture: task is { } t ? VentureName(t) : $"venture {r.VentureId}", Item: item is > 0 ? item : null);
                 }).ConfigureAwait(false);
 
                 (await Consent.Ask(new Permissions.ApprovalPrompt
                 {
                     Title = $"Recall {target.Retainer.Name} from their venture?",
-                    Context = $"{target.Retainer.Name} is on {target.Venture} ({(target.Quick ? "quick" : "long")} venture), " +
-                              $"{VentureState(target.Retainer.VentureId, target.Retainer.VentureComplete)}.",
-                    IfApproved = "The venture is cancelled; its progress and rewards are lost.",
+                    // "Aria is out for [icon] Lignum Vitae Log, back in 17 h.": how long is left says how much would be lost.
+                    Context = Permissions.PromptParagraph.Of($"{target.Retainer.Name} is {(target.Item is null ? "on " : "out for ")}",
+                        new Permissions.PromptCell(target.Venture, target.Item),
+                        $", back in {Permissions.PromptText.Duration(DateTimeOffset.FromUnixTimeSeconds(target.Retainer.VentureComplete) - DateTimeOffset.UtcNow)}."),
+                    IfApproved = "Its rewards are lost.",
                     Irreversible = true,
                     Source = args.Caller?.Name,
                 }, ct).ConfigureAwait(false)).OrThrow();
