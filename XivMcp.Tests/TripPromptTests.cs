@@ -107,7 +107,8 @@ public class TripPromptTests
         var p = Replan();
         // 7,433 left: logs 4,000 fit, ore 2,200 fits (6,200), matter 1,600 would pass it and stops, shards 297 still fit.
         Assert.Equal($"buys what fits in the 7,433 {G} left. These won't be bought:", p.IfDeclined);
-        Assert.Equal(new[] { new PromptCell("5x Grade 4 Dark Matter", Matter) }, p.IfDeclinedItems);
+        Assert.Equal(new[] { new PromptCell("Grade 4 Dark Matter", Matter, Count: 5) }, p.IfDeclinedItems);
+        Assert.Equal("5x Grade 4 Dark Matter", p.IfDeclinedItems[0].Plain);
         Assert.Equal("Stay on Odin: buys what fits in the 7,433 ₽ left. These won't be bought:".Replace("₽", G), $"{p.DeclinedLead} {p.IfDeclined}");
     }
 

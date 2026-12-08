@@ -109,7 +109,7 @@ internal static class PromptJson
                                Text(o, "note", limits.Outcome));
     }
 
-    /// <summary>A table cell or list item: its text, or { text, item?, hq? } with the item whose game icon goes before the text.</summary>
+    /// <summary>A table cell or list item: its text, or { text, item?, hq?, count? } with the item whose game icon goes before the text, and how many.</summary>
     public static PromptCell Cell(JsonNode? node, int? max, string what, bool emptyOk)
     {
         if (node is not JsonObject cell) return new PromptCell(Clean(node, what, max, emptyOk));
@@ -119,7 +119,13 @@ internal static class PromptJson
             JsonValue v when v.TryGetValue<uint>(out var id) && id > 0 => id,
             _ => throw new ToolException($"A {what}'s 'item' is an item id (a positive whole number)."),
         };
-        return new PromptCell(cell["text"] is { } text ? Clean(text, what, max, emptyOk) : Clean(JsonValue.Create(""), what, max, emptyOk), item, Bool(cell, "hq"));
+        var count = cell["count"] switch
+        {
+            null => (long?)null,
+            JsonValue v when v.TryGetValue<long>(out var n) && n >= 0 => n,
+            _ => throw new ToolException($"A {what}'s 'count' is a whole number."),
+        };
+        return new PromptCell(cell["text"] is { } text ? Clean(text, what, max, emptyOk) : Clean(JsonValue.Create(""), what, max, emptyOk), item, Bool(cell, "hq"), count);
     }
 
     /// <summary>At least one, and at most <paramref name="max"/> when there is a limit.</summary>

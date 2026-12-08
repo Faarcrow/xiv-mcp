@@ -391,7 +391,8 @@ internal static class GrandCompanyTools
                 : [new("Item"), new("Seals", PromptAlign.Right)],
             handIns.Select(h =>
             {
-                var item = new PromptCell(Label(h) + (h.Mission is { Star: true } ? " (starred)" : ""), h.ItemId, h.HighQuality);
+                var item = new PromptCell(Items.Name(h.ItemId) + (h.Mission is not null && h.HighQuality ? " (HQ)" : "") + (h.Mission is { Star: true } ? " (starred)" : ""),
+                                          h.ItemId, h.HighQuality, h.Mission is null ? null : h.Quantity);
                 return (IReadOnlyList<PromptCell>)(missions
                     ? [h.Mission is { } m ? Job(m.JobId) : "", item, h.Mission is null ? "" : PromptText.Number(h.Exp), PromptText.Number(h.Seals)]
                     : [item, PromptText.Number(h.Seals)]);

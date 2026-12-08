@@ -72,7 +72,7 @@ For plugins that do not use `XivMcpClient.cs`.
 }
 ```
 
-`capability` and `title` are required, the rest optional. Rows and `total` have one cell per column, and a cell or list item is a string or `{ "text", "item", "hq" }`: the item's game icon (gil is item 1) goes before the text; `note` is a muted line under the table (at most 300 characters). Other keys are refused (`summary` was API 2). Limits: title 120 characters, context 600 in at most 5 lines (blank lines dropped), 8 facts, 30 list items, 6 columns and 30 rows; over a limit, the request fails with the limit named. See [approvals during a call](/docs/developer/plugin-api/approvals) for how the window shows it.
+`capability` and `title` are required, the rest optional. Rows and `total` have one cell per column, and a cell or list item is a string or `{ "text", "item", "hq", "count" }`: the count ("5x") and the item's game icon (gil is item 1) go before the text; `note` is a muted line under the table (at most 300 characters). Other keys are refused (`summary` was API 2). Limits: title 120 characters, context 600 in at most 5 lines (blank lines dropped), 8 facts, 30 list items, 6 columns and 30 rows; over a limit, the request fails with the limit named. See [approvals during a call](/docs/developer/plugin-api/approvals) for how the window shows it.
 
 ### Dependencies
 

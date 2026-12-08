@@ -279,13 +279,7 @@ internal sealed class ConsentWindow : Window
             {
                 ImGui.Bullet();
                 ImGui.SameLine();
-                if (item.Item is { } id)
-                {
-                    if (ItemIcon(id, item.Hq) is { } icon) ImGui.Image(icon.Handle, new Vector2(IconSize));
-                    else ImGui.Dummy(new Vector2(IconSize));
-                    ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
-                }
-                ImGui.TextWrapped(item.Text);
+                Ui.Item(item.Item, item.Text, item.Hq, item.Count);
             }
         }
         if (list.Items.Count <= PromptTable.VisibleRows)
@@ -304,21 +298,7 @@ internal sealed class ConsentWindow : Window
         t.Rows.Select(r => r[c]).Append(column.Name).Concat(t.Total is { } total ? new[] { total[c] } : Array.Empty<PromptCell>())
          .Max(CellWidth)).ToArray();
 
-    private static float CellWidth(PromptCell cell) => ImGui.CalcTextSize(cell.Text).X + (cell.Item is null ? 0 : IconSize + ImGui.GetStyle().ItemInnerSpacing.X);
-
-    /// <summary>Item icons are as tall as a line of text.</summary>
-    private static float IconSize => ImGui.GetTextLineHeight();
-
-    /// <summary>Game icon ids by item id, read once from the Item sheet (0: the item has none).</summary>
-    private static readonly Dictionary<uint, uint> ItemIcons = new();
-
-    /// <summary>The item's game icon, or null while it loads or when there is none. Framework thread (drawing).</summary>
-    private static Dalamud.Interface.Textures.TextureWraps.IDalamudTextureWrap? ItemIcon(uint item, bool hq)
-    {
-        if (!ItemIcons.TryGetValue(item, out var icon))
-            ItemIcons[item] = icon = Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(item)?.Icon ?? 0u;
-        return icon == 0 ? null : Svc.Textures.GetFromGameIcon(new Dalamud.Interface.Textures.GameIconLookup(icon, hq)).GetWrapOrDefault();
-    }
+    private static float CellWidth(PromptCell cell) => Ui.ItemWidth(cell.Item, cell.Text, cell.Count);
 
     /// <summary>How wide the table is with nothing wrapped: its columns, the gaps between them, and the scrollbar when it scrolls.</summary>
     private static float NaturalWidth(PromptTable t) =>
@@ -387,7 +367,7 @@ internal sealed class ConsentWindow : Window
         }
     }
 
-    /// <summary>A table cell: an item's icon (or its space while it loads) before the text; numbers on one line, text wrapped at the column's edge.</summary>
+    /// <summary>A table cell (see <see cref="Ui.Item"/>): numbers on one line, right-aligned; text wrapped at the column's edge.</summary>
     private static void Cell(PromptCell cell, PromptAlign align, Vector4? color)
     {
         var right = align == PromptAlign.Right;
@@ -396,16 +376,7 @@ internal sealed class ConsentWindow : Window
             var room = ImGui.GetContentRegionAvail().X - CellWidth(cell);
             if (room > 0) ImGui.SetCursorPosX(ImGui.GetCursorPosX() + room);
         }
-        if (cell.Item is { } item)
-        {
-            if (ItemIcon(item, cell.Hq) is { } icon) ImGui.Image(icon.Handle, new Vector2(IconSize));
-            else ImGui.Dummy(new Vector2(IconSize));
-            ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
-        }
-        ImGui.PushTextWrapPos(right ? -1 : 0);
-        if (color is { } c) ImGui.TextColored(c, cell.Text);
-        else ImGui.TextUnformatted(cell.Text);
-        ImGui.PopTextWrapPos();
+        Ui.Item(cell.Item, cell.Text, cell.Hq, cell.Count, color: color, wrapPos: right ? -1 : 0);
     }
 
     /// <summary>A thin rule across the table at <paramref name="y"/>, drawn past the column's clipping (inside the table's own area).</summary>

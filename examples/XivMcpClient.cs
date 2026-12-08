@@ -237,14 +237,16 @@ public sealed record McpApprovalTable(IReadOnlyList<(string Name, bool AlignRigh
                                       string? Heading = null, IReadOnlyList<McpCell>? Total = null, string? Note = null);
 
 /// <summary>
-/// A table cell or list item in the approval window: its text, and optionally the item whose game icon goes before it (gil is item 1;
-/// <paramref name="Hq"/> for the HQ icon). Plain strings convert to cells by themselves.
+/// A table cell or list item in the approval window: its text, optionally the item whose game icon goes before it (gil is item 1;
+/// <paramref name="Hq"/> for the HQ icon), and how many, shown before the icon ("5x", the icon, the name). Plain strings convert to
+/// cells by themselves.
 /// </summary>
-public sealed record McpCell(string Text, uint? Item = null, bool Hq = false)
+public sealed record McpCell(string Text, uint? Item = null, bool Hq = false, long? Count = null)
 {
     public static implicit operator McpCell(string text) => new(text);
 
-    internal JsonNode ToJson() => Item is null ? JsonValue.Create(Text) : new JsonObject { ["text"] = Text, ["item"] = Item, ["hq"] = Hq };
+    internal JsonNode ToJson() => Item is null && Count is null ? JsonValue.Create(Text)
+        : new JsonObject { ["text"] = Text, ["item"] = Item, ["hq"] = Hq, ["count"] = Count };
 }
 
 /// <summary>

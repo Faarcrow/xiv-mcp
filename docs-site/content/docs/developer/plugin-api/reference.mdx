@@ -91,7 +91,7 @@ public sealed record McpApprovalTable(
     IReadOnlyList<McpCell>? Total = null,
     string? Note = null);
 
-public sealed record McpCell(string Text, uint? Item = null, bool Hq = false);
+public sealed record McpCell(string Text, uint? Item = null, bool Hq = false, long? Count = null);
 ```
 
 What the approval window shows for `RequestApprovalAsync`: the question, why it comes now, label and value facts, a bulleted list, a table (numbers right-aligned, `Total` set apart by a line, `Note` a muted line under it), and an `McpCell` puts an item's game icon before its text (plain strings convert to cells), and what approving and declining do. See [Approvals during a call](/docs/developer/plugin-api/approvals) for the order, the limits and how to word it.

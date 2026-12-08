@@ -140,10 +140,10 @@ public sealed record ApprovalPrompt
         foreach (var section in Sections)
             parts.Add(section switch
             {
-                PromptList l => (l.Heading is null ? "" : l.Heading + ": ") + string.Join("; ", l.Items.Select(i => i.Text)) + ".",
+                PromptList l => (l.Heading is null ? "" : l.Heading + ": ") + string.Join("; ", l.Items.Select(i => i.Plain)) + ".",
                 PromptFacts f => (f.Heading is null ? "" : f.Heading + ": ") + string.Join("; ", f.Facts.Select(x => $"{x.Label}: {x.Value}")) + ".",
                 PromptTable t => (t.Heading is null ? "" : t.Heading + ": ") +
-                                 string.Join("; ", (t.Total is null ? t.Rows : t.Rows.Append(t.Total)).Select(r => string.Join(", ", r.Select(c => c.Text).Where(c => c.Length > 0)))) + "." +
+                                 string.Join("; ", (t.Total is null ? t.Rows : t.Rows.Append(t.Total)).Select(r => string.Join(", ", r.Select(c => c.Plain).Where(c => c.Length > 0)))) + "." +
                                  (t.Note is null ? "" : " " + t.Note),
                 _ => "",
             });
@@ -152,7 +152,7 @@ public sealed record ApprovalPrompt
         if (!string.IsNullOrWhiteSpace(IfApproved)) parts.Add($"{ApprovedLead} {IfApproved}" + Items(IfApprovedItems));
         if (!string.IsNullOrWhiteSpace(IfDeclined)) parts.Add($"{DeclinedLead} {IfDeclined}" + Items(IfDeclinedItems));
         return string.Join(" ", parts.Where(p => p.Length > 0));
-        static string Items(IReadOnlyList<PromptCell> items) => items.Count == 0 ? "" : " " + string.Join("; ", items.Select(i => i.Text)) + ".";
+        static string Items(IReadOnlyList<PromptCell> items) => items.Count == 0 ? "" : " " + string.Join("; ", items.Select(i => i.Plain)) + ".";
     }
 }
 
@@ -175,14 +175,21 @@ public sealed record PromptFacts(IReadOnlyList<PromptFact> Facts, string? Headin
 public enum PromptAlign { Left, Right }
 
 /// <summary>
-/// A table cell or list item: its text, and the item whose game icon goes before it (<paramref name="Item"/>, gil being item 1; <paramref name="Hq"/>
-/// for its HQ icon). Plain text converts to a cell by itself.
+/// A table cell or list item: its text, the item whose game icon goes before it (<paramref name="Item"/>, gil being item 1;
+/// <paramref name="Hq"/> for its HQ icon), and how many, drawn before the icon ("5x", then the icon, then the name). Plain text
+/// converts to a cell by itself.
 /// </summary>
-public sealed record PromptCell(string Text, uint? Item = null, bool Hq = false)
+public sealed record PromptCell(string Text, uint? Item = null, bool Hq = false, long? Count = null)
 {
     public static implicit operator PromptCell(string text) => new(text);
 
-    public override string ToString() => Text;
+    /// <summary>The count before the icon, as drawn: "5x".</summary>
+    public string? CountText => Count is { } n ? $"{PromptText.Number(n)}x" : null;
+
+    /// <summary>The cell as plain text, for logs: "5x Grade 4 Dark Matter".</summary>
+    public string Plain => CountText is { } c ? $"{c} {Text}" : Text;
+
+    public override string ToString() => Plain;
 }
 
 /// <summary>A table column; numbers go right-aligned.</summary>
