@@ -32,13 +32,16 @@ internal static class PromptJson
     public static string? Text(JsonObject o, string key, int? max, bool keepLines = false) =>
         o[key] is { } node && Clean(node, $"'{key}'", max, true, keepLines) is { Length: > 0 } s ? s : null;
 
-    /// <summary>A string, its control characters made spaces (line breaks kept where asked), trimmed and at most <paramref name="max"/> long.</summary>
-    public static string Clean(JsonNode? node, string what, int? max, bool emptyOk, bool keepLines = false)
+    /// <summary>
+    /// A string, its control characters made spaces (line breaks kept where asked), trimmed (unless <paramref name="trim"/> is off: a
+    /// run of a paragraph keeps the spaces between it and the next) and at most <paramref name="max"/> long.
+    /// </summary>
+    public static string Clean(JsonNode? node, string what, int? max, bool emptyOk, bool keepLines = false, bool trim = true)
     {
         if (node is not JsonValue v || !v.TryGetValue<string>(out var raw)) throw new ToolException($"{what} must be a string.");
         var sb = new StringBuilder(raw.Length);
         foreach (var c in raw) sb.Append(c == '\n' && keepLines ? c : char.IsControl(c) ? ' ' : c);
-        var s = sb.ToString().Trim();
+        var s = trim ? sb.ToString().Trim() : sb.ToString();
         if (s.Length > max) throw new ToolException($"{what} is {s.Length} characters long; at most {max}.");
         if (s.Length == 0 && !emptyOk) throw new ToolException($"A {what} is empty.");
         return s;
@@ -110,9 +113,9 @@ internal static class PromptJson
     }
 
     /// <summary>A table cell or list item: its text, or { text, item?, hq?, count? } with the item whose game icon goes before the text, and how many.</summary>
-    public static PromptCell Cell(JsonNode? node, int? max, string what, bool emptyOk)
+    public static PromptCell Cell(JsonNode? node, int? max, string what, bool emptyOk, bool trim = true)
     {
-        if (node is not JsonObject cell) return new PromptCell(Clean(node, what, max, emptyOk));
+        if (node is not JsonObject cell) return new PromptCell(Clean(node, what, max, emptyOk, keepLines: !trim, trim: trim));
         var item = cell["item"] switch
         {
             null => (uint?)null,
@@ -125,7 +128,7 @@ internal static class PromptJson
             JsonValue v when v.TryGetValue<long>(out var n) && n >= 0 => n,
             _ => throw new ToolException($"A {what}'s 'count' is a whole number."),
         };
-        return new PromptCell(cell["text"] is { } text ? Clean(text, what, max, emptyOk) : Clean(JsonValue.Create(""), what, max, emptyOk), item, Bool(cell, "hq"), count);
+        return new PromptCell(cell["text"] is { } text ? Clean(text, what, max, emptyOk, keepLines: !trim, trim: trim) : "", item, Bool(cell, "hq"), count);
     }
 
     /// <summary>At least one, and at most <paramref name="max"/> when there is a limit.</summary>

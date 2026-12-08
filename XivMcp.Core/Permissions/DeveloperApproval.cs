@@ -75,7 +75,7 @@ public static class DeveloperApproval
             Title = PromptJson.Text(window, "title", null) ?? throw new ToolException("A window needs a 'title'."),
             // A string, or runs: strings and { text, item, count } with the item's icon, as one wrapped paragraph.
             Context = window["context"] is JsonArray runs
-                ? new PromptParagraph(runs.Select(r => PromptJson.Cell(r, null, "context run", true)).ToList())
+                ? new PromptParagraph(runs.Select(r => PromptJson.Cell(r, null, "context run", true, trim: false)).ToList())
                 : PromptJson.Context(window, none),
             Facts = window["facts"] is { } facts ? PromptJson.Facts(facts, none, "'facts'") : [],
             Sections = sections,
