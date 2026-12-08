@@ -68,8 +68,7 @@ internal sealed class ConsentWindow : Window
         var tableWidth = p.Sections.OfType<PromptTable>().Select(NaturalWidth)
             .Concat(p.Sections.OfType<PromptPicks>().Select(PicksWidth))
             .Concat(p.Choices.Where((c, q) => !inPicks.Contains(q) && c is { Columns: not null, Rows: not null })
-                             .Select(c => ImGui.GetStyle().CellPadding.X * 2 + ImGui.GetFrameHeight() + ImGui.GetStyle().CellPadding.X * 2 + 1 +
-                                          NaturalWidth(new PromptTable(c.Columns!, c.Rows!))))
+                             .Select(c => ImGui.GetStyle().CellPadding.X * 2 + ImGui.GetFrameHeight() + Gap + NaturalWidth(new PromptTable(c.Columns!, c.Rows!))))
             .DefaultIfEmpty(0).Max();
         var widest = Math.Max(NarrowWidth * Ui.Scale, Math.Min(WideWidth * Ui.Scale, ImGui.GetMainViewport().Size.X * 0.6f));
         var wrap = Math.Clamp(ImGui.GetCursorPosX() + tableWidth, NarrowWidth * Ui.Scale, widest);
@@ -191,29 +190,22 @@ internal sealed class ConsentWindow : Window
     private static void ChoiceTable(Consent.Request request, int q, PromptTable t)
     {
         var width = ImGui.GetContentRegionAvail().X;
-        var widths = ColumnWidths(t);
         var padding = ImGui.GetStyle().CellPadding;
         var radio = ImGui.GetFrameHeight();
-        var natural = radio + padding.X * 2 + 1 + NaturalWidth(t);
-        var fits = natural <= width;
-        var share = fits ? (width - natural) / t.Columns.Count : 0;
+        var fit = Fit(t, width - radio - t.Columns.Count * Gap);
+        var (flags, height) = Scrolling(t.Rows.Count, false, fit.TooWide, radio + padding.Y * 2);
         var x = ImGui.GetCursorScreenPos().X;
-        using var table = ImRaii.Table("##options", t.Columns.Count + 1, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX, new Vector2(width, 0));
+        using var table = ImRaii.Table("##options", t.Columns.Count + 1, flags, new Vector2(width, height));
         if (!table) return;
         ImGui.TableSetupColumn("##pick", ImGuiTableColumnFlags.WidthFixed, radio);
-        for (var c = 0; c < t.Columns.Count; c++)
-        {
-            var stretch = fits ? c == t.Columns.Count - 1 : t.Columns[c].Align == PromptAlign.Left;
-            if (stretch) ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthStretch);
-            else ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthFixed, widths[c] + share);
-        }
+        for (var c = 0; c < t.Columns.Count; c++) ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthFixed, fit.Widths[c]);
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
         var headerBottom = 0f;
         for (var c = 0; c < t.Columns.Count; c++)
         {
             ImGui.TableNextColumn();
-            Cell(t.Columns[c].Name, t.Columns[c].Align, Muted);
+            Cell(t.Columns[c].Name, t.Columns[c].Align, Muted, wrap: false);
             headerBottom = Math.Max(headerBottom, ImGui.GetItemRectMax().Y);
         }
         Line(x, width, headerBottom + padding.Y);
@@ -320,48 +312,71 @@ internal sealed class ConsentWindow : Window
 
     private static float CellWidth(PromptCell cell) => Ui.CellWidth(cell);
 
+    /// <summary>The narrowest a cell can wrap to: its count and icon, then its longest word.</summary>
+    private static float MinCellWidth(PromptCell cell) =>
+        Ui.CellWidth(cell, "") + cell.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => ImGui.CalcTextSize(w).X).DefaultIfEmpty(0).Max();
+
+    /// <summary>What separates two columns: the cell padding on both sides and the line between them.</summary>
+    private static float Gap => ImGui.GetStyle().CellPadding.X * 2 + 1;
+
+    /// <summary>
+    /// The columns' widths in <paramref name="room"/> (the width for their text, gaps left out), see <see cref="PromptLayout.Columns"/>:
+    /// numbers keep their width, text columns can wrap down to their longest word, headers never wrap. <paramref name="dropdown"/> is
+    /// a column holding dropdowns, which shows the picked way on one line: it gets the arrow's room and doesn't shrink.
+    /// </summary>
+    private static PromptLayout.Fit Fit(PromptTable t, float room, int dropdown = -1)
+    {
+        var natural = ColumnWidths(t);
+        var minimum = t.Columns.Select((column, c) => column.Align == PromptAlign.Right ? natural[c]
+            : t.Rows.Select(r => r[c]).Concat(t.Total is { } total ? new[] { total[c] } : Array.Empty<PromptCell>())
+               .Select(MinCellWidth).Append(CellWidth(column.Name)).Max()).ToArray();
+        if (dropdown >= 0 && dropdown < natural.Length) minimum[dropdown] = natural[dropdown] += DropdownExtra();
+        return PromptLayout.Columns(natural, minimum, room);
+    }
+
+    /// <summary>
+    /// A table's flags and height: rows past <see cref="PromptTable.VisibleRows"/> scroll under the headers; a table too wide even
+    /// wrapped scrolls sideways too (a scrolling table needs its height given: the visible rows, the headers and the scrollbar).
+    /// </summary>
+    private static (ImGuiTableFlags Flags, float Height) Scrolling(int rows, bool scroll, bool tooWide, float rowHeight)
+    {
+        var flags = ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX;
+        if (!scroll && !tooWide) return (flags, 0);
+        flags |= ImGuiTableFlags.ScrollY | (tooWide ? ImGuiTableFlags.ScrollX : 0);
+        return (flags, rowHeight * (Math.Min(rows, PromptTable.VisibleRows) + 1) + (tooWide ? ImGui.GetStyle().ScrollbarSize : 0));
+    }
+
     /// <summary>How wide the table is with nothing wrapped: its columns, the gaps between them, and the scrollbar when it scrolls.</summary>
     private static float NaturalWidth(PromptTable t) =>
-        ColumnWidths(t).Sum() + (t.Columns.Count - 1) * (ImGui.GetStyle().CellPadding.X * 2 + 1) + (Scrolls(t) ? ImGui.GetStyle().ScrollbarSize : 0);
+        ColumnWidths(t).Sum() + (t.Columns.Count - 1) * Gap + (Scrolls(t) ? ImGui.GetStyle().ScrollbarSize : 0);
 
     /// <summary>
     /// The game-list style: muted headers with one line under them, no borders, numbers right-aligned, faint stripes on long tables,
     /// the total set apart by a line. More rows than <see cref="PromptTable.VisibleRows"/> scroll under the headers. The table fills
-    /// the window's width: each column gets its widest text plus an equal share of the room left, so no one column takes all the
-    /// slack. When the text is wider than the window, text columns share what is left and wrap.
+    /// the window's width (see <see cref="Fit"/>): each column gets its widest text plus an equal share of the room left; when the
+    /// text is wider than the window, the widest text columns wrap, never below their longest word; wider still, it scrolls sideways.
     /// </summary>
     private static void Table(PromptTable t, float wrap)
     {
         var scroll = Scrolls(t);
-        var widths = ColumnWidths(t);
-        var room = wrap - ImGui.GetCursorPosX();
-        var fits = NaturalWidth(t) <= room;
-        var share = fits ? (room - NaturalWidth(t)) / t.Columns.Count : 0;
-        var width = room;
+        var width = wrap - ImGui.GetCursorPosX();
         var padding = ImGui.GetStyle().CellPadding;
+        var fit = Fit(t, width - (t.Columns.Count - 1) * Gap - (scroll ? ImGui.GetStyle().ScrollbarSize : 0));
         var rowHeight = ImGui.GetTextLineHeight() + padding.Y * 2;
-        var flags = ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX | (scroll ? ImGuiTableFlags.ScrollY : 0);
+        var (flags, height) = Scrolling(t.Rows.Count + (t.Total is null ? 0 : 1), scroll, fit.TooWide, rowHeight);
         var x = ImGui.GetCursorScreenPos().X;
-        using var table = ImRaii.Table("##table", t.Columns.Count, flags, new Vector2(width, scroll ? rowHeight * (PromptTable.VisibleRows + 1) : 0));
+        using var table = ImRaii.Table("##table", t.Columns.Count, flags, new Vector2(width, height));
         if (!table) return;
-        // Columns get their width up front (a fixed column only fits what it drew last frame): their widest text and their share of
-        // the room. The last one takes what rounding leaves, so a right-aligned number ends where the rules do. Too wide for the
-        // window: number columns stay as they are and never wrap, text columns share the rest and wrap.
-        for (var c = 0; c < t.Columns.Count; c++)
-        {
-            var column = t.Columns[c];
-            var stretch = fits ? c == t.Columns.Count - 1 : column.Align == PromptAlign.Left;
-            if (stretch) ImGui.TableSetupColumn(column.Name, ImGuiTableColumnFlags.WidthStretch);
-            else ImGui.TableSetupColumn(column.Name, ImGuiTableColumnFlags.WidthFixed, widths[c] + share);
-        }
-        if (scroll) ImGui.TableSetupScrollFreeze(0, 1);
+        // Columns get their width up front: a fixed column only fits what it drew last frame.
+        for (var c = 0; c < t.Columns.Count; c++) ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthFixed, fit.Widths[c]);
+        if (scroll || fit.TooWide) ImGui.TableSetupScrollFreeze(0, 1);
 
         ImGui.TableNextRow();
         var headerBottom = 0f;
         for (var c = 0; c < t.Columns.Count; c++)
         {
             ImGui.TableNextColumn();
-            Cell(t.Columns[c].Name, t.Columns[c].Align, Muted);
+            Cell(t.Columns[c].Name, t.Columns[c].Align, Muted, wrap: false);
             headerBottom = Math.Max(headerBottom, ImGui.GetItemRectMax().Y);
         }
         Line(x, width, headerBottom + padding.Y);
@@ -406,35 +421,27 @@ internal sealed class ConsentWindow : Window
     private static void Picks(Consent.Request request, PromptPicks t, float wrap)
     {
         var lead = t.Items.Count > 0 ? t.Items[0].Lead.Count : 0;
-        var plain = Flatten(t);
-        var widths = ColumnWidths(plain);
         var at = lead + t.PickAt;
-        if (t.Items.Any(i => i.Ways.Count > 1) && at < widths.Length) widths[at] += DropdownExtra();
         var padding = ImGui.GetStyle().CellPadding;
         var width = wrap - ImGui.GetCursorPosX();
-        var natural = PicksWidth(t);
-        var fits = natural <= width;
-        var share = fits ? (width - natural) / t.Columns.Count : 0;
-        var scroll = t.Items.Count + (t.Total is null ? 0 : 1) > PromptTable.VisibleRows;
+        var rows = t.Items.Count + (t.Total is null ? 0 : 1);
+        var scroll = rows > PromptTable.VisibleRows;
+        var fit = Fit(Flatten(t), width - (t.Columns.Count - 1) * Gap - (scroll ? ImGui.GetStyle().ScrollbarSize : 0),
+                      t.Items.Any(i => i.Ways.Count > 1) ? at : -1);
         var rowHeight = ImGui.GetFrameHeight() + padding.Y * 2;
+        var (flags, height) = Scrolling(rows, scroll, fit.TooWide, rowHeight);
         var x = ImGui.GetCursorScreenPos().X;
-        var flags = ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX | (scroll ? ImGuiTableFlags.ScrollY : 0);
-        using var table = ImRaii.Table("##picks", t.Columns.Count, flags, new Vector2(width, scroll ? rowHeight * (PromptTable.VisibleRows + 1) : 0));
+        using var table = ImRaii.Table("##picks", t.Columns.Count, flags, new Vector2(width, height));
         if (!table) return;
-        for (var c = 0; c < t.Columns.Count; c++)
-        {
-            var stretch = fits ? c == t.Columns.Count - 1 : t.Columns[c].Align == PromptAlign.Left;
-            if (stretch) ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthStretch);
-            else ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthFixed, widths[c] + share);
-        }
-        if (scroll) ImGui.TableSetupScrollFreeze(0, 1);
+        for (var c = 0; c < t.Columns.Count; c++) ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthFixed, fit.Widths[c]);
+        if (scroll || fit.TooWide) ImGui.TableSetupScrollFreeze(0, 1);
 
         ImGui.TableNextRow();
         var headerBottom = 0f;
         for (var c = 0; c < t.Columns.Count; c++)
         {
             ImGui.TableNextColumn();
-            Cell(t.Columns[c].Name, t.Columns[c].Align, Muted);
+            Cell(t.Columns[c].Name, t.Columns[c].Align, Muted, wrap: false);
             headerBottom = Math.Max(headerBottom, ImGui.GetItemRectMax().Y);
         }
         Line(x, width, headerBottom + padding.Y);

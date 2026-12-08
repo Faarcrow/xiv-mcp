@@ -168,17 +168,19 @@ internal static partial class ShopTools
                 var columns = new List<PromptColumn> { new("Item"), new("Qty", PromptAlign.Right) };
                 if (get) columns.Add(new("You get", PromptAlign.Right));
                 columns.AddRange([new("Pay with"), new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right)]);
-                // The total, once nothing is left to pick: in its currency's row when there is one currency, else spelled out.
-                IReadOnlyList<PromptCell>? total = active.Count < 2 || choosing.Count > 0 ? null
-                    : totals.Count == 1 ? ["Total", "", new PromptCell(Items.Name(totals[0].Key), totals[0].Key == PaymentOption.CompanyCredits ? null : totals[0].Key),
-                                           PromptText.Number(totals[0].Value), ""]
-                    : ["Total", "", "", PaymentPlan.Amounts(totals.Select(t => (t.Key, t.Value)), Items.Name), ""];
+                // The total, once nothing is left to pick: in its currency's row when there is one currency; several get a table of
+                // their own under the list (below).
+                IReadOnlyList<PromptCell>? total = active.Count < 2 || choosing.Count > 0 || totals.Count != 1 ? null
+                    : ["Total", "", new PromptCell(Items.Name(totals[0].Key), totals[0].Key == PaymentOption.CompanyCredits ? null : totals[0].Key),
+                       PromptText.Number(totals[0].Value), ""];
                 if (total is not null && get) total = [total[0], total[1], "", .. total.Skip(2)];
                 sections.Add(new PromptPicks(columns, listed.Select(l => new PromptPickItem(
                     [new PromptCell(l.Name + (l.UsesApproval ? " (standing approval)" : ""), l.ItemId), PromptText.Number(l.Need)],
                     Ways(l).Select(o => PaymentPlan.Way(o, l.Need, Items.Name, get)).ToList(),
                     choosing.Contains(l) ? choosing.IndexOf(l) : null,
                     Ways(l).Select(o => (string?)PaymentPlan.Where(o)).ToList())).ToList(), Total: total) { PickAt = get ? 1 : 0 });
+                if (choosing.Count == 0 && PaymentPlan.Totals(active.Select(l => (l.Way!, l.Need)).ToList(), Items.Name) is { } byCurrency)
+                    sections.Add(byCurrency);
             }
             if (lines.Any(l => l.Left is not null))
                 sections.Add(new PromptList(lines.Where(l => l.Left is not null).Select(l => new PromptCell($"{l.Name}: {l.Left}", l.ItemId)).ToList(), "Not bought"));

@@ -200,9 +200,30 @@ public static class PaymentPlan
     /// <summary>Whether its trades give more than <paramref name="quantity"/> (10 per trade, 15 wanted: 20).</summary>
     public static bool GivesMore(PaymentOption o, int quantity) => Gets(o, quantity) > quantity;
 
-    /// <summary>Amounts of currencies for the approval window, gil with the game's symbol: "1,132 ₽ and 3 Allagan Tomestone of Poetics".</summary>
-    public static string Amounts(IEnumerable<(uint ItemId, long Amount)> amounts, Func<uint, string> name) =>
-        string.Join(" and ", amounts.Select(a => Amount(a.ItemId, a.Amount, name)));
+    /// <summary>
+    /// What a shop list paying with several currencies costs in all, as a table under it: one row per currency (in the order the list
+    /// first uses them) with its icon, what the ways chosen cost in it, and what the player has, so it shows at a glance whether
+    /// there is enough. Null for one currency (its total is a row of the list) and when no currency pays for more than one item: then
+    /// the list's own rows say it all.
+    /// </summary>
+    public static PromptTable? Totals(IReadOnlyList<(PaymentOption Way, int Quantity)> lines, Func<uint, string> name)
+    {
+        var currencies = new List<(uint ItemId, long Cost, long Held, int Uses)>();
+        foreach (var (way, quantity) in lines)
+            foreach (var c in way.Costs)
+            {
+                var i = currencies.FindIndex(x => x.ItemId == c.ItemId);
+                var cost = c.Amount * way.Trades(quantity);
+                if (i < 0) currencies.Add((c.ItemId, cost, c.Held, 1));
+                else currencies[i] = currencies[i] with { Cost = currencies[i].Cost + cost, Uses = currencies[i].Uses + 1 };
+            }
+        if (currencies.Count < 2 || currencies.All(c => c.Uses == 1)) return null;
+        return new PromptTable([new("Pay with"), new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right)],
+            currencies.Select(c => (IReadOnlyList<PromptCell>)
+                [new PromptCell(name(c.ItemId), c.ItemId is 0 or PaymentOption.CompanyCredits ? null : c.ItemId), PromptText.Number(c.Cost), PromptText.Number(c.Held)])
+                .ToList(),
+            "Total");
+    }
 
     private static string Amount(uint itemId, long amount, Func<uint, string> name) =>
         itemId == PaymentOption.Gil ? PromptText.Gil(amount) : $"{PromptText.Number(amount)} {name(itemId)}";

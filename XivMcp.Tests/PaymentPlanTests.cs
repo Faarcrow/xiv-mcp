@@ -175,10 +175,28 @@ public class PaymentPlanTests
         Assert.Equal("Past Irregular Tomestone Exchange, 10 per trade", PaymentPlan.Where(past));
     }
 
+    private static PaymentOption Token(uint id, uint amount, long held) => new("Exchange", [1], 1, [new PaymentCost(id, amount, held)], []);
+
     [Fact]
-    public void Gil_reads_as_the_games_symbol_next_to_other_currencies() =>
-        Assert.Equal($"1,132 {Permissions.PromptText.GilIcon} and 3 Irregular Tomestone of Mendacity",
-                     PaymentPlan.Amounts([(PaymentOption.Gil, 1132L), (Mendacity, 3L)], Name));
+    public void A_list_paying_with_several_currencies_totals_each_in_a_row_of_its_own()
+    {
+        // Glamour pieces each paid with one of several tokens: each token's total, and what the player has of it.
+        var totals = PaymentPlan.Totals([(Token(Mendacity, 2, 9), 1), (Token(AstronomyI, 2, 4), 1), (Token(Mendacity, 2, 9), 2)], Name)!;
+        Assert.Equal(["Pay with", "Cost", "You have"], totals.Columns.Select(c => c.Name));
+        Assert.Equal(["Irregular Tomestone of Mendacity", "6", "9"], totals.Rows[0].Select(c => c.Text));
+        Assert.Equal(Mendacity, totals.Rows[0][0].Item);
+        Assert.Equal("2", totals.Rows[1][1].Text);
+        Assert.Equal("Total", totals.Heading);
+    }
+
+    [Fact]
+    public void No_totals_table_when_the_rows_say_it_all()
+    {
+        // One currency: its total is a row of the list.
+        Assert.Null(PaymentPlan.Totals([(Token(Mendacity, 2, 9), 1), (Token(Mendacity, 2, 9), 1)], Name));
+        // Every currency pays for one item: each row already is its total.
+        Assert.Null(PaymentPlan.Totals([(Token(Mendacity, 2, 9), 1), (Token(AstronomyI, 2, 4), 1)], Name));
+    }
 
     [Fact]
     public void Gil_wins_when_a_gil_shop_sells_it_unless_the_caller_names_another_way()
