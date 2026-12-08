@@ -64,6 +64,14 @@ public class GameLocaleTests
     }
 
     [Fact]
+    public void A_number_may_come_with_text_around_it()
+    {
+        // The game's own row for a bare number is a gil amount: its gil symbol follows.
+        var locale = GameLocale.FromSamples("1.234.567\uE049", "13,2 %", "15.12.", "8:05", "20:05");
+        Assert.Equal("1.234.567", locale.Number(1_234_567));
+    }
+
+    [Fact]
     public void Padded_hours_stay_padded()
     {
         var locale = GameLocale.FromSamples("1,234,567", "13.2", "15/12", "08:05", "20:05");

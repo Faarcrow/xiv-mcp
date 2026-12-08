@@ -87,14 +87,14 @@ public sealed class GameLocale
     public string DateTime(DateTimeOffset t) => DateTime(t.ToLocalTime().DateTime);
 
     /// <summary>
-    /// The conventions read off what the game writes for the sample values: <paramref name="number"/> for 1,234,567,
-    /// <paramref name="decimalNumber"/> for 13.2 (anything may follow, "13,2 %"), <paramref name="dayMonth"/> for 15 December, and
+    /// The conventions read off what the game writes for the sample values: <paramref name="number"/> for 1,234,567 (text may come
+    /// around it: the game's row writes its gil symbol after), <paramref name="decimalNumber"/> for 13.2 (anything may follow, "13,2 %"), <paramref name="dayMonth"/> for 15 December, and
     /// <paramref name="am"/> and <paramref name="pm"/> for 8:05 and 20:05. Throws <see cref="FormatException"/> when a sample doesn't
     /// read as one, so the caller can fall back.
     /// </summary>
     public static GameLocale FromSamples(string number, string decimalNumber, string dayMonth, string am, string pm, string source = "the game")
     {
-        var thousands = Regex.Match(number, @"^1(\D+)234(\D+)567$") is { Success: true } n && n.Groups[1].Value == n.Groups[2].Value
+        var thousands = Regex.Match(number, @"^\D*1(\D+)234(\D+)567\D*$") is { Success: true } n && n.Groups[1].Value == n.Groups[2].Value
             ? n.Groups[1].Value : throw new FormatException($"The game wrote 1,234,567 as \"{Shown(number)}\".");
         var @decimal = Regex.Match(decimalNumber, @"^13(\D+?)2(\D*)$") is { Success: true } d
             ? d.Groups[1].Value : throw new FormatException($"The game wrote 13.2 as \"{Shown(decimalNumber)}\".");
@@ -121,7 +121,8 @@ public sealed class GameLocale
 
         var locale = new GameLocale(thousands, @decimal, date, time, amText, pmText, source);
         // What it writes must be what the game wrote.
-        if (locale.Number(SampleNumber) != number || locale.DayMonth(SampleAm) != dayMonth || locale.Time(SampleAm) != am || locale.Time(SamplePm) != pm)
+        if (!number.Contains(locale.Number(SampleNumber), StringComparison.Ordinal) || locale.DayMonth(SampleAm) != dayMonth ||
+            locale.Time(SampleAm) != am || locale.Time(SamplePm) != pm)
             throw new FormatException($"The game's samples don't read as one convention: \"{Shown(number)}\", \"{Shown(dayMonth)}\", \"{Shown(am)}\", \"{Shown(pm)}\".");
         return locale;
     }
