@@ -164,19 +164,21 @@ internal static partial class ShopTools
             if (listed.Count > 0)
             {
                 var totals = ShoppingPlan.Totals(Planned(lines)).ToList();
-                var columns = new List<PromptColumn> { new("Item"), new("Qty", PromptAlign.Right), new("Pay with"), new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right) };
+                // You get sits next to Qty: it is about the item, not the currency.
+                var columns = new List<PromptColumn> { new("Item"), new("Qty", PromptAlign.Right) };
                 if (get) columns.Add(new("You get", PromptAlign.Right));
+                columns.AddRange([new("Pay with"), new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right)]);
                 // The total, once nothing is left to pick: in its currency's row when there is one currency, else spelled out.
                 IReadOnlyList<PromptCell>? total = active.Count < 2 || choosing.Count > 0 ? null
                     : totals.Count == 1 ? ["Total", "", new PromptCell(Items.Name(totals[0].Key), totals[0].Key == PaymentOption.CompanyCredits ? null : totals[0].Key),
                                            PromptText.Number(totals[0].Value), ""]
                     : ["Total", "", "", PaymentPlan.Amounts(totals.Select(t => (t.Key, t.Value)), Items.Name), ""];
-                if (total is not null && get) total = [.. total, ""];
+                if (total is not null && get) total = [total[0], total[1], "", .. total.Skip(2)];
                 sections.Add(new PromptPicks(columns, listed.Select(l => new PromptPickItem(
                     [new PromptCell(l.Name + (l.UsesApproval ? " (standing approval)" : ""), l.ItemId), PromptText.Number(l.Need)],
                     Ways(l).Select(o => PaymentPlan.Way(o, l.Need, Items.Name, get)).ToList(),
                     choosing.Contains(l) ? choosing.IndexOf(l) : null,
-                    Ways(l).Select(o => (string?)PaymentPlan.Where(o)).ToList())).ToList(), Total: total));
+                    Ways(l).Select(o => (string?)PaymentPlan.Where(o)).ToList())).ToList(), Total: total) { PickAt = get ? 1 : 0 });
             }
             if (lines.Any(l => l.Left is not null))
                 sections.Add(new PromptList(lines.Where(l => l.Left is not null).Select(l => new PromptCell($"{l.Name}: {l.Left}", l.ItemId)).ToList(), "Not bought"));
@@ -514,7 +516,6 @@ internal static partial class ShopTools
                     // What it costs, laid out like the shop list's ways: the currency with its icon, the cost, what you have, and what
                     // you get when a trade gives more than asked.
                     var way = costs is null ? null : new PaymentOption(window.Name, [], (uint)units, costs, []);
-                    var get = way is not null && PaymentPlan.GivesMore(way, line.Need);
                     steps.Add("Waiting for approval in game.");
                     (await Consent.Ask(new ApprovalPrompt
                     {
@@ -523,10 +524,12 @@ internal static partial class ShopTools
                         Facts = way is null ? [new("Cost", "shown in the shop window")] : [],
                         Sections = way is null ? [] :
                         [
-                            new PromptTable(get
-                                    ? [new("Pay with"), new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right), new("You get", PromptAlign.Right)]
-                                    : [new("Pay with"), new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right)],
-                                [PaymentPlan.Way(way, line.Need, Items.Name, get)]),
+                            // What a trade gives more than asked is about the item, so it is said under the table, not in the currency's row.
+                            new PromptTable([new("Pay with"), new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right)],
+                                [PaymentPlan.Way(way, line.Need, Items.Name)],
+                                Note: PaymentPlan.GivesMore(way, line.Need)
+                                    ? $"Trades give {PromptText.Number(units)} each: you get {PromptText.Number(PaymentPlan.Gets(way, line.Need))}."
+                                    : null),
                         ],
                         Source = args.Caller?.Name,
                         Timeout = ConsentTimeout,

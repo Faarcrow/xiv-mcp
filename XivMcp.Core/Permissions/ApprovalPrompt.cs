@@ -104,6 +104,8 @@ public sealed record ApprovalPrompt
         var picked = new HashSet<int>();
         foreach (var p in Sections.OfType<PromptPicks>())
         {
+            if (p.Items.Any(i => i.Ways.Count > 1 && i.Ways.Any(w => p.PickAt < 0 || p.PickAt >= w.Count)))
+                throw new ArgumentException($"The table '{p.Heading}' picks in way cell {p.PickAt}, which its ways don't have.");
             if (p.Total is { } total && total.Count != p.Columns.Count)
                 throw new ArgumentException($"The total of the table '{p.Heading}' has {total.Count} cells for {p.Columns.Count} columns.");
             foreach (var item in p.Items)
@@ -217,7 +219,11 @@ public sealed record PromptList(IReadOnlyList<PromptCell> Items, string? Heading
 /// (pay with, cost, you have), the same for every item, so a list where some items have one way and others several reads as one.
 /// </summary>
 public sealed record PromptPicks(IReadOnlyList<PromptColumn> Columns, IReadOnlyList<PromptPickItem> Items, string? Heading = null,
-                                 IReadOnlyList<PromptCell>? Total = null, string? Note = null) : PromptSection(Heading);
+                                 IReadOnlyList<PromptCell>? Total = null, string? Note = null) : PromptSection(Heading)
+{
+    /// <summary>Which of the ways' cells holds the dropdown (and shows the picked way when closed): its first by default.</summary>
+    public int PickAt { get; init; }
+}
 
 /// <summary>
 /// An item of a <see cref="PromptPicks"/> table: its own cells, its ways (the cells after them, one row each), the index of the

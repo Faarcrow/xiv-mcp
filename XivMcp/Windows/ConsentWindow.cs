@@ -404,7 +404,8 @@ internal sealed class ConsentWindow : Window
         var lead = t.Items.Count > 0 ? t.Items[0].Lead.Count : 0;
         var plain = Flatten(t);
         var widths = ColumnWidths(plain);
-        if (t.Items.Any(i => i.Ways.Count > 1) && lead < widths.Length) widths[lead] += DropdownExtra();
+        var at = lead + t.PickAt;
+        if (t.Items.Any(i => i.Ways.Count > 1) && at < widths.Length) widths[at] += DropdownExtra();
         var padding = ImGui.GetStyle().CellPadding;
         var width = wrap - ImGui.GetCursorPosX();
         var natural = PicksWidth(t);
@@ -450,7 +451,7 @@ internal sealed class ConsentWindow : Window
                     Down();
                     Cell(item.Lead[c], t.Columns[c].Align, null);
                 }
-                else if (c == lead && q is { } pick) Dropdown(request, pick, item, t.Columns.Skip(lead).ToList());
+                else if (c == at && q is { } pick) Dropdown(request, pick, item, t.Columns.Skip(lead).ToList(), t.PickAt);
                 else if (way is not null)
                 {
                     Down();
@@ -471,10 +472,10 @@ internal sealed class ConsentWindow : Window
     }
 
     /// <summary>
-    /// An item's dropdown in a pick table: closed, the picked way's first cell (icon and name) or "Choose…"; open, every way as a row
+    /// An item's dropdown in a pick table: closed, the picked way's cell <paramref name="shown"/> (icon and name) or "Choose…"; open, every way as a row
     /// of all its cells under the ways' column names, the picked one selected, a way's hint on hover.
     /// </summary>
-    private static void Dropdown(Consent.Request request, int q, PromptPickItem item, IReadOnlyList<PromptColumn> columns)
+    private static void Dropdown(Consent.Request request, int q, PromptPickItem item, IReadOnlyList<PromptColumn> columns, int shown)
     {
         var picked = request.Chosen[q];
         // The list opens as wide as its ways need (not as narrow as the dropdown), each column its widest text, nothing wrapped.
@@ -521,7 +522,7 @@ internal sealed class ConsentWindow : Window
         }
         if (ImGuiP.BeginComboPreview())
         {
-            if (picked >= 0) Ui.Item(item.Ways[picked][0].Item, item.Ways[picked][0].Text, item.Ways[picked][0].Hq, item.Ways[picked][0].Count, wrapPos: -1);
+            if (picked >= 0 && item.Ways[picked][shown] is var cell) Ui.Item(cell.Item, cell.Text, cell.Hq, cell.Count, wrapPos: -1);
             else ImGui.TextColored(Muted, "Choose…");
             ImGuiP.EndComboPreview();
         }

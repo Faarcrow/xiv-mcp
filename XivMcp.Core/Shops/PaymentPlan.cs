@@ -175,28 +175,30 @@ public static class PaymentPlan
     }
 
     /// <summary>
-    /// A way to pay for <paramref name="quantity"/> as cells of the shop's pick table: Pay with (the currency, with its icon), Cost and
-    /// You have (plain numbers: the currency is named beside them), and with <paramref name="get"/> how many its trades give.
+    /// A way to pay for <paramref name="quantity"/> as cells of the shop's pick table: with <paramref name="get"/> first how many of the
+    /// item its trades give (next to the quantity asked, as it is about the item), then Pay with (the currency, with its icon), Cost
+    /// and You have (plain numbers: the currency is named beside them).
     /// </summary>
     public static IReadOnlyList<PromptCell> Way(PaymentOption o, int quantity, Func<uint, string> name, bool get = false)
     {
         var trades = o.Trades(quantity);
         var first = o.Costs.Count > 0 ? o.Costs[0].ItemId : 0;
-        var cells = new List<PromptCell>
-        {
-            new(string.Join(" and ", o.Costs.Select(c => name(c.ItemId))), first is 0 or PaymentOption.CompanyCredits ? null : first),
-            string.Join(" and ", o.Costs.Select(c => PromptText.Number(c.Amount * trades))),
-            string.Join(" and ", o.Costs.Select(c => PromptText.Number(c.Held))),
-        };
-        if (get) cells.Add(PromptText.Number(trades * Math.Max(1, o.Units)));
+        var cells = new List<PromptCell>();
+        if (get) cells.Add(PromptText.Number(Gets(o, quantity)));
+        cells.Add(new(string.Join(" and ", o.Costs.Select(c => name(c.ItemId))), first is 0 or PaymentOption.CompanyCredits ? null : first));
+        cells.Add(string.Join(" and ", o.Costs.Select(c => PromptText.Number(c.Amount * trades))));
+        cells.Add(string.Join(" and ", o.Costs.Select(c => PromptText.Number(c.Held))));
         return cells;
     }
+
+    /// <summary>How many of the item the trades for <paramref name="quantity"/> give (10 per trade, 15 wanted: 20).</summary>
+    public static long Gets(PaymentOption o, int quantity) => o.Trades(quantity) * Math.Max(1, o.Units);
 
     /// <summary>Where a way to pay is bought, and how many a trade gives: what the pick table shows on hover.</summary>
     public static string Where(PaymentOption o) => o.Shop + (o.Units > 1 ? $", {PromptText.Number(o.Units)} per trade" : "");
 
     /// <summary>Whether its trades give more than <paramref name="quantity"/> (10 per trade, 15 wanted: 20).</summary>
-    public static bool GivesMore(PaymentOption o, int quantity) => o.Trades(quantity) * Math.Max(1, o.Units) > quantity;
+    public static bool GivesMore(PaymentOption o, int quantity) => Gets(o, quantity) > quantity;
 
     /// <summary>Amounts of currencies for the approval window, gil with the game's symbol: "1,132 ₽ and 3 Allagan Tomestone of Poetics".</summary>
     public static string Amounts(IEnumerable<(uint ItemId, long Amount)> amounts, Func<uint, string> name) =>

@@ -129,7 +129,10 @@ public static class DeveloperApproval
             return new PromptPickItem(lead, ways, choice, hints);
         }).ToList();
         return new PromptPicks(columns, items, PromptJson.Text(o, "heading", null),
-                               o["total"] is { } total ? PromptJson.Cells(total, columns.Count, none, $"{what}.total") : null, PromptJson.Text(o, "note", null));
+                               o["total"] is { } total ? PromptJson.Cells(total, columns.Count, none, $"{what}.total") : null, PromptJson.Text(o, "note", null))
+        {
+            PickAt = o["pickAt"] is JsonValue at && at.TryGetValue<int>(out var n) ? n : 0,
+        };
     }
 
     private static PromptCell[] Strings(JsonObject o, string key) => o[key] switch
