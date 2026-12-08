@@ -375,11 +375,11 @@ internal static partial class NavigationTools
                 {
                     if (ward is not null && spot.Territory == 0)
                         throw new ToolException($"The game data does not say where {spot.Name} stands, so 'ward' cannot be used for them.");
-                    return await GoToNpc(spot, steps, ct, ward).ConfigureAwait(false);
+                    return await GoToNpc(spot, steps, ct, ward, workarounds).ConfigureAwait(false);
                 }
                 // Several NPCs of the name, none placed: one loaded around the player is the one; otherwise it would be a guess.
                 var ids = found.Unplaced.ToHashSet();
-                return await WalkTo(found.Name, o => ids.Contains(o.BaseId), steps, ct, float.MaxValue).ConfigureAwait(false)
+                return await WalkTo(found.Name, o => ids.Contains(o.BaseId), steps, ct, float.MaxValue, workarounds).ConfigureAwait(false)
                        ?? throw new ToolException($"{ids.Count} NPCs are named {found.Name}, and the game data does not say where they stand, so the nearest " +
                                                   $"cannot be told. Go near one first, or name one by its id ({string.Join(", ", found.Unplaced.Take(6))}).");
             }
@@ -393,7 +393,7 @@ internal static partial class NavigationTools
                 // Any loaded one, however far (an aetheryte 146 yalms off was missed with the 120-yalm limit), else one the zone has.
                 // In another ward of a housing district, the loaded ones are this ward's.
                 var loadedAreThere = ward is null || await Game.Run(() => CurrentWard() == ward).ConfigureAwait(false);
-                return (loadedAreThere ? await WalkTo(name!, Named, steps, ct, float.MaxValue).ConfigureAwait(false) : null)
+                return (loadedAreThere ? await WalkTo(name!, Named, steps, ct, float.MaxValue, workarounds).ConfigureAwait(false) : null)
                        ?? await ObjectInZone(name!, ward, steps, ct).ConfigureAwait(false)
                        ?? throw new ToolException($"No object named '{name}' in this zone.");
             }

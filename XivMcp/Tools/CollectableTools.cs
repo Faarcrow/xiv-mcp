@@ -77,7 +77,7 @@ internal static class CollectableTools
                 {
                     if (!config.AllowGameNavigation) throw new ToolException("No Collectable Appraiser nearby and 'Game & navigation' is off; go to one first.");
                     var spot = await AppraiserSpot(args.UInt("npc"), plan.Npcs, workarounds, ct).ConfigureAwait(false);
-                    if (spot is not null) await NavigationTools.GoToNpc(spot, steps, ct).ConfigureAwait(false);
+                    if (spot is not null) await NavigationTools.GoToNpc(spot, steps, ct, workarounds: workarounds).ConfigureAwait(false);
                     else await AskForAppraiser(plan.Npcs, steps, ct).ConfigureAwait(false);
                     npc = await Game.Run(() => NearbyAppraiser(plan.Npcs)).ConfigureAwait(false) ?? throw new ToolException("Arrived, but no appraiser is in reach.");
                 }

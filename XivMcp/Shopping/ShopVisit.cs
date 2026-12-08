@@ -73,9 +73,9 @@ internal static class ShopVisit
 
     /// <summary>
     /// Travels into reach of the NPC: MappingTheRealm finds it by id; without it, a spot the game data has is shown the way. The
-    /// workshop's mammet is reached through the free company's house instead.
+    /// workshop's mammet is reached through the free company's house instead. <paramref name="workarounds"/> counts MappingTheRealm's.
     /// </summary>
-    public static async Task GoTo(uint npc, bool navigation, List<string> steps, CancellationToken ct)
+    public static async Task GoTo(uint npc, bool navigation, List<string> steps, CancellationToken ct, Integrations.WorkaroundLog? workarounds = null)
     {
         if (await Game.Run(() => ShopWindows.Open() is not null ||
                                  Game.NearestTargetable(o => o.BaseId == npc, 4) is not null).ConfigureAwait(false)) return;
@@ -84,9 +84,9 @@ internal static class ShopVisit
         if (npc == CreditShop.WorkshopMammet)
             await NavigationTools.GoToWorkshopNpc(npc, name, steps, ct).ConfigureAwait(false);
         else if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
-            await NavigationTools.GoToNpc(new NavigationTools.NpcSpot(npc, name, 0, 0, default, false), steps, ct).ConfigureAwait(false);
+            await NavigationTools.GoToNpc(new NavigationTools.NpcSpot(npc, name, 0, 0, default, false), steps, ct, workarounds: workarounds).ConfigureAwait(false);
         else if (Npcs.Locate(npc, name) is { } spot)
-            await NavigationTools.GoToNpc(spot, steps, ct).ConfigureAwait(false);
+            await NavigationTools.GoToNpc(spot, steps, ct, workarounds: workarounds).ConfigureAwait(false);
         else
             throw new ToolException($"Travelling to {name} needs MappingTheRealm (the game data does not say where {name} stands). Go there, then call again.");
     }

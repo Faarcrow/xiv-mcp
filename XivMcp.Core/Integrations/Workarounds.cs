@@ -125,5 +125,14 @@ public static class MappingTheRealmWorkarounds
         "MappingTheRealm picks the nearest company chest by travel time alone, and may teleport to another city although your zone has one.",
         "1.0.0.23");
 
-    public static IReadOnlyList<Workaround> All { get; } = [NearestVendor, BellInZone, ChestInZone];
+    // Flying to Tataroga in Mor Dhona (2026-12-08, from Ul'dah, twice), the route landed on the ledge about 4 yalms above him and failed
+    // there: in range on the ground plane, out of it in height. Walking there from the aetheryte works. The landing spot is vnavmesh's
+    // path (1.2.3.15), which MappingTheRealm follows (its author, 2026-12-08: a path through colliders is vnavmesh's to fix), so check
+    // this again after a vnavmesh update as well. NavigationTools.RouteToReach does it, with GroundRetry deciding.
+    public static readonly Workaround WalkAfterBadLanding = new("walk_after_bad_landing",
+        "When a route stops out of reach right by the NPC or object, such as on a ledge above it, goes back to where you came into the zone and walks there without flying.",
+        "MappingTheRealm can land you on a ledge above an NPC that has no way down, and the route fails there.",
+        "1.0.0.23");
+
+    public static IReadOnlyList<Workaround> All { get; } = [NearestVendor, BellInZone, ChestInZone, WalkAfterBadLanding];
 }

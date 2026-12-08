@@ -221,7 +221,7 @@ internal static partial class ShopTools
             {
                 var npcName = Npcs.Name(visit.Npc);
                 var here = visit.Lines.Select(i => lines[i]).ToList();
-                try { await ShopVisit.GoTo(visit.Npc, config.AllowGameNavigation, steps, ct).ConfigureAwait(false); }
+                try { await ShopVisit.GoTo(visit.Npc, config.AllowGameNavigation, steps, ct, workarounds).ConfigureAwait(false); }
                 catch (ToolException e)
                 {
                     // One reason for the whole stop, naming the other vendors of its items: the player or the assistant picks one.

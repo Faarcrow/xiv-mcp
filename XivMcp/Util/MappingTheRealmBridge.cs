@@ -41,15 +41,17 @@ internal static class MappingTheRealmBridge
     private sealed class MovementOptions
     {
         public bool? UseAetherytes { get; init; }
+        public bool? UseFlight { get; init; }
         public int? MinimumGilReserve { get; init; }
     }
 
     /// <param name="teleports">False: no teleports for this route (the aethernet, mount and walking only).</param>
-    private static object? Options(bool teleports = true)
+    /// <param name="flight">False: no flying for this route (MappingTheRealm lands first when the character flies).</param>
+    private static object? Options(bool teleports = true, bool flight = true)
     {
         var reserve = GilReserve();
-        if (teleports && reserve is null) return null;
-        return new MovementOptions { UseAetherytes = teleports ? null : false, MinimumGilReserve = reserve };
+        if (teleports && flight && reserve is null) return null;
+        return new MovementOptions { UseAetherytes = teleports ? null : false, UseFlight = flight ? null : false, MinimumGilReserve = reserve };
     }
 
     /// <summary>Loaded and answering on its IPC with API 6 or newer; an older one is not used. Framework thread.</summary>
@@ -80,24 +82,26 @@ internal static class MappingTheRealmBridge
     /// loaded object). With a position, the placement there; without one, MappingTheRealm looks the id up in the zone itself.
     /// </summary>
     /// <param name="teleports">False: no teleports for this route (the aethernet, mount and walking only).</param>
-    public static Task ToInteractable(uint territory, Vector3? position, uint baseId, float range, CancellationToken ct, bool teleports = true) =>
+    /// <param name="flight">False: no flying for this route.</param>
+    public static Task ToInteractable(uint territory, Vector3? position, uint baseId, float range, CancellationToken ct, bool teleports = true,
+                                      bool flight = true) =>
         position is { } at
             ? Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint, float, object?, Task>("MappingTheRealm.PathToInteractable")
-                .InvokeFunc(territory, at, baseId, range, Options(teleports)), ct)
+                .InvokeFunc(territory, at, baseId, range, Options(teleports, flight)), ct)
             : Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, uint, float, object?, Task>("MappingTheRealm.PathToInteractableById")
-                .InvokeFunc(territory, baseId, range, Options(teleports)), ct);
+                .InvokeFunc(territory, baseId, range, Options(teleports, flight)), ct);
 
     /// <summary>
     /// Into reach of an NPC (its ENpc id) wherever MappingTheRealm has it placed, its placement in the current zone first. For an NPC
     /// the game data does not place (many town NPCs only stand in their zone's layout).
     /// </summary>
-    public static Task ToEnpc(uint enpcId, CancellationToken ct) =>
-        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, object?, Task>("MappingTheRealm.PathToEnpc").InvokeFunc(enpcId, Options()), ct);
+    public static Task ToEnpc(uint enpcId, CancellationToken ct, bool flight = true) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, object?, Task>("MappingTheRealm.PathToEnpc").InvokeFunc(enpcId, Options(flight: flight)), ct);
 
     /// <summary>To a place in a zone, into the game's interaction range of whichever of these NPCs or objects is there.</summary>
-    public static Task ToAnyInteractable(uint territory, Vector3 position, uint[] baseIds, CancellationToken ct) =>
+    public static Task ToAnyInteractable(uint territory, Vector3 position, uint[] baseIds, CancellationToken ct, bool flight = true) =>
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint[], object?, Task>("MappingTheRealm.PathToAnyInteractable")
-            .InvokeFunc(territory, position, baseIds, Options()), ct);
+            .InvokeFunc(territory, position, baseIds, Options(flight: flight)), ct);
 
     /// <summary>
     /// To reachable ground within <paramref name="radius"/> of a point in a zone; <paramref name="withHeight"/> false measures on the
@@ -117,9 +121,9 @@ internal static class MappingTheRealmBridge
             .InvokeFunc(territory, ward, plot, Options()), ct);
 
     /// <summary>Into the game's interaction range of an NPC or object near a position, in a given ward of a housing district.</summary>
-    public static Task ToHousingInteractable(uint territory, Vector3 position, uint baseId, int ward, CancellationToken ct) =>
+    public static Task ToHousingInteractable(uint territory, Vector3 position, uint baseId, int ward, CancellationToken ct, bool flight = true) =>
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint, int, object?, Task>("MappingTheRealm.PathToHousingInteractable")
-            .InvokeFunc(territory, position, baseId, ward, Options()), ct);
+            .InvokeFunc(territory, position, baseId, ward, Options(flight: flight)), ct);
 
     /// <summary>
     /// Whether MappingTheRealm has a way from the player to a place (its transport graph: unlocked zones, attuned aetherytes, the gil
