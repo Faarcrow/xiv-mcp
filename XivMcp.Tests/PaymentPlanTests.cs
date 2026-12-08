@@ -159,7 +159,14 @@ public class PaymentPlanTests
         var past = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48);
         Assert.Equal("3 Irregular Tomestone of Mendacity (you have 48): Past Irregular Tomestone Exchange, 10 per trade",
                      PaymentPlan.Describe(past, 25, Name));
+        // The approval window's table: only what it costs.
+        Assert.Equal("3 Irregular Tomestone of Mendacity", PaymentPlan.Cost(past, 25, Name));
     }
+
+    [Fact]
+    public void Gil_reads_in_lower_case_next_to_other_currencies() =>
+        Assert.Equal("1,132 gil and 3 Irregular Tomestone of Mendacity",
+                     PaymentPlan.Amounts([(PaymentOption.Gil, 1132L), (Mendacity, 3L)], Name));
 
     [Fact]
     public void Gil_wins_when_a_gil_shop_sells_it_unless_the_caller_names_another_way()

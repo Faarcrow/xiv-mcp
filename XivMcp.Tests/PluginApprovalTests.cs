@@ -32,7 +32,7 @@ public class PluginApprovalTests
         Assert.Equal([PromptAlign.Left, PromptAlign.Right], table.Columns.Select(c => c.Align));
         Assert.Equal(["Total", "1,200"], table.Total);
         Assert.Equal("Buys them now.", prompt.IfApproved);
-        Assert.Equal("Nothing is bought.", prompt.Declined);
+        Assert.Equal("Nothing is bought.", prompt.IfDeclined);
         prompt.Check();
     }
 

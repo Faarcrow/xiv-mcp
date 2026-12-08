@@ -14,7 +14,6 @@ namespace XivMcp.Permissions;
 public sealed record ApprovalPrompt
 {
     public const string Assistant = "your AI assistant";
-    public const string NothingIsDone = "Nothing is done.";
     public const string CantBeUndone = "This can't be undone.";
     public const string NothingWasDone = "nothing was done";
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(2);
@@ -43,7 +42,7 @@ public sealed record ApprovalPrompt
     /// <summary>What approving does, when the title alone doesn't say it all.</summary>
     public string? IfApproved { get; init; }
 
-    /// <summary>What declining (or not answering) does; <see cref="NothingIsDone"/> when not set.</summary>
+    /// <summary>What declining (or not answering) does, when it does more than nothing: the window leaves the line out otherwise.</summary>
     public string? IfDeclined { get; init; }
 
     /// <summary>The approve button's label instead of "Approve once". XIV MCP's own tools only.</summary>
@@ -67,8 +66,6 @@ public sealed record ApprovalPrompt
     public TimeSpan Timeout { get; init; } = DefaultTimeout;
 
     public string Asker => string.IsNullOrWhiteSpace(Source) ? Assistant : Source;
-
-    public string Declined => string.IsNullOrWhiteSpace(IfDeclined) ? NothingIsDone : IfDeclined;
 
     public string ApproveText => string.IsNullOrWhiteSpace(ApproveLabel) ? "Approve once" : ApproveLabel;
 
@@ -120,7 +117,7 @@ public sealed record ApprovalPrompt
         if (Irreversible) parts.Add(CantBeUndone);
         if (!string.IsNullOrWhiteSpace(Warning)) parts.Add(Warning);
         if (!string.IsNullOrWhiteSpace(IfApproved)) parts.Add($"If approved: {IfApproved}");
-        parts.Add($"If declined: {Declined}");
+        if (!string.IsNullOrWhiteSpace(IfDeclined)) parts.Add($"If declined: {IfDeclined}");
         return string.Join(" ", parts.Where(p => p.Length > 0));
     }
 }

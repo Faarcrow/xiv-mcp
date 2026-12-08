@@ -330,7 +330,6 @@ internal static partial class FashionTools
                 : "This plate was asked for by number.",
             Sections = holds.Count > 0 ? [new Permissions.PromptList(holds, $"Plate {plate} holds now")] : [],
             IfApproved = "XIV MCP puts its looks on this plate; what it holds now is lost.",
-            IfDeclined = "No glamour plate is changed.",
         }, "no glamour plate was changed", caller, ct).ConfigureAwait(false);
     }
 

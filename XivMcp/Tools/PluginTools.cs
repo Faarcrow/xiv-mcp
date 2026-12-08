@@ -485,7 +485,6 @@ internal static class PluginTools
                         IfApproved = !wasLoaded ? "The file is written."
                                    : reload ? "The plugin is unloaded, the file written, and the plugin loaded again."
                                    : "The file is written while the plugin runs: it may write its own settings over it.",
-                        IfDeclined = "The file is left as it is.",
                         Source = args.Caller?.Name,
                     }, default).ConfigureAwait(false)).OrThrow();
 

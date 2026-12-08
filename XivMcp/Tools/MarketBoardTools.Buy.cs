@@ -196,7 +196,6 @@ internal static partial class MarketBoardTools
                     Sections = [one ? PlanTable(fitting[0], lines, WorldName, "The plan") : WantedTable(lines)],
                     Choices = one ? [] : [new PromptChoice("Which plan?", fitting.Select(o => Describe(o, here, setup.Base.Id, uploaded, WorldName)).ToList())],
                     IfApproved = one ? $"{Describe(fitting[0], here, setup.Base.Id, uploaded, WorldName)}." : null,
-                    IfDeclined = "Nothing is bought.",
                     Source = args.Caller?.Name,
                     Timeout = ConsentTimeout,
                 };

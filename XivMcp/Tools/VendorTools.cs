@@ -254,7 +254,7 @@ internal static class VendorTools
                       " can be bought back from the merchant's buyback tab, or the retainer's \"Item buyback\", until that closes.",
             Sections = names.Count == 1 ? [] : [new Permissions.PromptList(names)],
             Warning = "Untradable items can't be bought from other players again.",
-            IfDeclined = (names.Count == 1 ? "It is kept" : "They are kept") + (others ? "; the rest of the list is sold." : "."),
+            IfDeclined = others ? (names.Count == 1 ? "It is kept; the rest of the list is sold." : "They are kept; the rest of the list is sold.") : null,
             Risk = Permissions.RiskLevel.High,
             OfferSession = offerSession,
             Source = caller?.Name,

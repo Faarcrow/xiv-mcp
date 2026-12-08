@@ -55,7 +55,7 @@ internal sealed class ConsentApprovalGate : IApprovalGate
             Facts = facts,
             Sections = sections,
             IfApproved = asked?.IfApproved,
-            IfDeclined = asked?.IfDeclined ?? (asked is null ? "The tool doesn't run." : $"{request.Provider.DisplayName} is told you declined."),
+            IfDeclined = asked is null ? null : asked.IfDeclined ?? $"{request.Provider.DisplayName} is told you declined.",
             Source = request.Caller is { } caller && !caller.StartsWith(ApprovalPrompt.Assistant, StringComparison.Ordinal)
                 ? $"{caller}, using the third-party plugin {request.Provider.DisplayName}"
                 : $"the third-party plugin {request.Provider.DisplayName}",
@@ -85,7 +85,6 @@ internal sealed class ConsentApprovalGate : IApprovalGate
         {
             Title = $"{who}{request.Summary}",
             Facts = facts,
-            IfDeclined = "The tool doesn't run.",
             Source = request.Caller,
             Risk = risk,
             // Critical tools ask every time; a plugin's "always" only lasts its session (the player's own setting stays).

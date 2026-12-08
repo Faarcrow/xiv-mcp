@@ -10,10 +10,9 @@ public class ApprovalPromptTests
     private static readonly ApprovalPrompt Plain = new() { Title = "Buy 3 items?" };
 
     [Fact]
-    public void Defaults_say_who_asks_and_that_declining_does_nothing()
+    public void Defaults_say_who_asks_and_name_the_buttons()
     {
         Assert.Equal("your AI assistant", Plain.Asker);
-        Assert.Equal("Nothing is done.", Plain.Declined);
         Assert.Equal("Approve once", Plain.ApproveText);
         Assert.Equal("Decline", Plain.DeclineText);
         Assert.Equal(TimeSpan.FromMinutes(2), Plain.Timeout);
@@ -96,7 +95,6 @@ public class ApprovalPromptTests
         };
         p.Check();
         Assert.Equal("Spend 524 gil more than you approved? Two listings on Ragnarok sold. Spent so far: 7,372 gil. Left: 7,433 gil. " +
-                     "Still to buy: Lignum Vitae Log, 10; Total. Worlds: Zodiark; Cerberus. This can't be undone. If approved: Also visits Zodiark. " +
-                     "If declined: Nothing is done.", p.Describe());
+                     "Still to buy: Lignum Vitae Log, 10; Total. Worlds: Zodiark; Cerberus. This can't be undone. If approved: Also visits Zodiark.", p.Describe());
     }
 }

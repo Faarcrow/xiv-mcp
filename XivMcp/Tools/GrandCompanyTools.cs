@@ -348,7 +348,6 @@ internal static class GrandCompanyTools
                 new PromptChoice($"{plan.PastCap.Count} item{(plan.PastCap.Count == 1 ? "" : "s")} past the seal cap",
                     ["Leave them out", $"Hand them in anyway ({plan.SealsLost:N0} seals lost)"]),
             ],
-            IfDeclined = "Nothing is handed in.",
             Source = args.Caller?.Name,
             Timeout = ConsentTimeout,
         };

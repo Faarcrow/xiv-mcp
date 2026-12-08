@@ -156,24 +156,22 @@ internal static partial class ShopTools
             string Describe(PaymentOption o, int need) => PaymentPlan.Describe(o, need, Items.Name);
             var active = lines.Where(l => l.Active).ToList();
             var sections = new List<PromptSection>();
+            // The cost per line, and a total when there is more than one and nothing is left to pick.
             if (active.Count > 0)
-                sections.Add(new PromptTable([new("Item"), new("Qty", PromptAlign.Right), new("Paid with")],
-                    active.Select(l => (IReadOnlyList<string>)[l.Name, $"{l.Need:N0}", Describe(l.Way!, l.Need) + (l.UsesApproval ? " (standing approval)" : "")]).ToList(),
-                    "To buy"));
+                sections.Add(new PromptTable([new("Item"), new("Qty", PromptAlign.Right), new("Cost", PromptAlign.Right)],
+                    active.Select(l => (IReadOnlyList<string>)[l.Name + (l.UsesApproval ? " (standing approval)" : ""), $"{l.Need:N0}",
+                                                              PaymentPlan.Cost(l.Way!, l.Need, Items.Name)]).ToList(),
+                    Total: active.Count > 1 && choosing.Count == 0
+                        ? ["Total", "", PaymentPlan.Amounts(ShoppingPlan.Totals(Planned(lines)).Select(t => (t.Key, t.Value)), Items.Name)]
+                        : null));
             if (lines.Any(l => l.Left is not null))
                 sections.Add(new PromptList(lines.Where(l => l.Left is not null).Select(l => $"{l.Name}: {l.Left}").ToList(), "Not bought"));
             var prompt = new ApprovalPrompt
             {
                 Title = (rehearse ? "Rehearse: " : "") + (single ? $"Buy {lines[0].Name}?" : $"Buy {active.Count + choosing.Count} items?"),
-                Facts = active.Count > 1
-                    ? [new("In all", string.Join(", ", ShoppingPlan.Totals(Planned(lines)).Select(t => $"{t.Value:N0} {Items.Name(t.Key)}")) +
-                                     (choosing.Count > 0 ? ", and the items you choose how to pay for below" : ""))]
-                    : [],
+                Context = rehearse ? "Nothing is bought, but teleports cost gil as usual." : null,
                 Sections = sections,
                 Choices = choosing.Select(l => new PromptChoice($"{l.Need}x {l.Name}: how to pay?", l.Decision!.Options.Select(o => Describe(o, l.Need)).ToList())).ToList(),
-                IfApproved = rehearse
-                    ? "XIV MCP goes to the vendors and opens the shops, but buys nothing. Teleports cost gil as usual."
-                    : "XIV MCP goes to the vendors and buys them.",
                 Source = args.Caller?.Name,
                 Timeout = ConsentTimeout,
             };

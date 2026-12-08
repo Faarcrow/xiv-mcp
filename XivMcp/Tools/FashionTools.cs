@@ -851,7 +851,6 @@ internal static partial class FashionTools
                     Sections = [new PromptList(names)],
                     Irreversible = true,
                     Risk = RiskLevel.High,
-                    IfDeclined = "Nothing is thrown away.",
                 }, ct).ConfigureAwait(false)).OrThrow("the pieces were kept");
             }
             catch (ToolException ex)

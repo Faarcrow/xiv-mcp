@@ -165,6 +165,14 @@ public static class PaymentPlan
         return $"{costs}: {o.Shop}{per}";
     }
 
+    /// <summary>What the quantity costs, as the approval window's table says it: "840 gil", "3 Irregular Tomestone of Mendacity and 20 gil".</summary>
+    public static string Cost(PaymentOption o, int quantity, Func<uint, string> name) =>
+        Amounts(o.Costs.Select(c => (c.ItemId, c.Amount * o.Trades(quantity))), name);
+
+    /// <summary>Amounts of currencies in words, gil in lower case as the game writes it in sentences: "1,132 gil and 3 Allagan Tomestone of Poetics".</summary>
+    public static string Amounts(IEnumerable<(uint ItemId, long Amount)> amounts, Func<uint, string> name) =>
+        string.Join(" and ", amounts.Select(a => $"{a.Amount:N0} {(a.ItemId == PaymentOption.Gil ? "gil" : name(a.ItemId))}"));
+
     private static string Explain(string why, IReadOnlyList<PaymentOption> options, int quantity, Func<uint, string> name) =>
         options.Count == 0 ? why : why + " Ways to pay: " + string.Join("; ", options.Select(o =>
             Describe(o, quantity, name) + (o.Locked is { } locked ? $" ({locked})" : ""))) + ".";
