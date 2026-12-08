@@ -155,7 +155,7 @@ public sealed record ApprovalPrompt
         ? $"No answer in game within {Timeout.TotalSeconds:0} s; {otherwise}. Ask the player to watch for the XIV MCP approval window."
         : $"The player declined in game; {otherwise}.";
 
-    /// <summary>The whole question as plain text, for the log or for telling the assistant what the player saw.</summary>
+    /// <summary>The whole question as plain text, for the log or for telling the assistant what the player saw: the gil symbol as "gil".</summary>
     public string Describe()
     {
         var parts = new List<string> { Title.Plain };
@@ -179,7 +179,7 @@ public sealed record ApprovalPrompt
         if (!string.IsNullOrWhiteSpace(Warning)) parts.Add(Warning);
         if (!string.IsNullOrWhiteSpace(IfApproved)) parts.Add($"{ApprovedLead} {IfApproved}" + Items(IfApprovedItems));
         if (!string.IsNullOrWhiteSpace(IfDeclined)) parts.Add($"{DeclinedLead} {IfDeclined}" + Items(IfDeclinedItems));
-        return string.Join(" ", parts.Where(p => p.Length > 0));
+        return string.Join(" ", parts.Where(p => p.Length > 0)).Replace(PromptText.GilIcon, "gil");
         static string Items(IReadOnlyList<PromptCell> items) => items.Count == 0 ? "" : " " + string.Join("; ", items.Select(i => i.Plain)) + ".";
     }
 }
@@ -210,11 +210,7 @@ public sealed record PromptFact(string Label, string Value);
 public abstract record PromptSection(string? Heading);
 
 /// <summary>Things named one per bullet, an item's icon before its name.</summary>
-public sealed record PromptList(IReadOnlyList<PromptCell> Items, string? Heading = null) : PromptSection(Heading)
-{
-    /// <summary>A list of plain text.</summary>
-    public static PromptList Texts(IEnumerable<string> items, string? heading = null) => new(items.Select(i => new PromptCell(i)).ToList(), heading);
-}
+public sealed record PromptList(IReadOnlyList<PromptCell> Items, string? Heading = null) : PromptSection(Heading);
 
 /// <summary>
 /// A table whose items can offer a pick: one row per item, or, for an item with several ways, one row per way with a radio button

@@ -33,8 +33,6 @@ internal sealed class ConfigPolicyStore(Configuration config) : IPolicyStore
 /// <summary>Approvals for third-party tools go through the in-game approval window.</summary>
 internal sealed class ConsentApprovalGate : IApprovalGate
 {
-    public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
-
     public async Task<ApprovalDecision> RequestAsync(ApprovalRequest request, CancellationToken ct)
     {
         if (request.Area is not null) return await AskBuiltIn(request, ct).ConfigureAwait(false);
@@ -65,7 +63,6 @@ internal sealed class ConsentApprovalGate : IApprovalGate
             OfferAlways = request.Capabilities.Any(c => c.Risk != RiskLevel.Critical),
             Irreversible = worst == RiskLevel.Critical,
             Warning = worst == RiskLevel.Critical ? "XIV MCP asks every time." : null,
-            Timeout = Timeout,
         };
         return (await Consent.Ask(prompt, ct).ConfigureAwait(false)).Decision;
     }
@@ -91,7 +88,6 @@ internal sealed class ConsentApprovalGate : IApprovalGate
             // Critical tools ask every time; a plugin's "always" only lasts its session (the player's own setting stays).
             OfferSession = risk != RiskLevel.Critical,
             OfferAlways = risk != RiskLevel.Critical,
-            Timeout = Timeout,
         };
         return (await Consent.Ask(prompt, ct).ConfigureAwait(false)).Decision;
     }

@@ -161,11 +161,11 @@ public class FashionPlannerTests
         var outfit = Plan(Outfit(new()
         {
             [Neck] = [Worn(109), Has(4326, PieceSource.Vendor, matches: true, price: 300)],
-            [Hands] = [Worn(104, stain: (byte)Black), Has(5003, PieceSource.Retainer, stain: 0) with { Retainer = "Bram" }],
+            [Hands] = [Worn(104, stain: (byte)Black), Has(5003, PieceSource.Retainer, stain: 0) with { Retainer = "Kestrel" }],
         }));
         var table = FashionOutfitText.Table(outfit, slot => slot is Hands or Legs ? Permissions.PromptCell.OfDye("Charcoal Grey", 0x333333) : null, marketCap: 50_000);
         Assert.Equal(["Slot", "Piece", "From", "Cost", "Dye"], table.Columns.Select(c => c.Name));
-        Assert.Equal(["Hands", "item 5003", "Bram", "", "Charcoal Grey"], table.Rows[0].Select(c => c.Text));
+        Assert.Equal(["Hands", "item 5003", "Kestrel", "", "Charcoal Grey"], table.Rows[0].Select(c => c.Text));
         Assert.Equal(["Legs", "worn 106", "worn", "", "Charcoal Grey"], table.Rows[1].Select(c => c.Text));
         Assert.Equal(["Neck", "item 4326", "vendor", $"300 {G}", ""], table.Rows[2].Select(c => c.Text));
         // Pieces with their icons, dyes with their color.

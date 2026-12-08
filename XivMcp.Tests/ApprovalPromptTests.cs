@@ -147,7 +147,8 @@ public class ApprovalPromptTests
         {
             Title = "Spend 524 gil more than you approved?",
             Context = "Two listings on Ragnarok sold.",
-            Facts = [new("Spent so far", "7,372 gil"), new("Left", "7,433 gil")],
+            // The window's gil symbol reads "gil" for the assistant.
+            Facts = [new("Spent so far", PromptText.Gil(7_372)), new("Left", "7,433 gil")],
             Sections =
             [
                 new PromptTable([new("Item"), new("Qty", PromptAlign.Right)], [["Lignum Vitae Log", "10"]], "Still to buy", ["Total", ""]),

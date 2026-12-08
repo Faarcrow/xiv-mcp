@@ -208,7 +208,7 @@ internal static partial class ShopTools
                 var held = await Game.Run(() => ShopOffers.Held(currency, false, 0)).ConfigureAwait(false);
                 var prompt = new ApprovalPrompt
                 {
-                    Title = $"Approve spending {Items.Name(currency)}?",
+                    Title = PromptParagraph.Of("Approve spending ", new PromptCell(Items.Name(currency), currency), "?"),
                     Context = purpose,
                     Facts =
                     [

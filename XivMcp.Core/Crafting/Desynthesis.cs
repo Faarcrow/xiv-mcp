@@ -64,13 +64,13 @@ public static class Desynthesis
             ? $"{twice.First().Name} is listed more than once; list each item once."
             : null;
 
+    /// <summary>An item's name in the table, with its icon when its id is known.</summary>
+    private static PromptCell Item(DesynthCount i) => new(i.Name, i.ItemId == 0 ? null : i.ItemId);
+
     /// <summary>
     /// The in-game question for the whole list. One item is named in the title; several are counted there, and each has its own
     /// row in a table. How many are HQ is told, since those are often worth more.
     /// </summary>
-    /// <summary>An item's name in the table, with its icon when its id is known.</summary>
-    private static PromptCell Item(DesynthCount i) => new(i.Name, i.ItemId == 0 ? null : i.ItemId);
-
     public static ApprovalPrompt Approval(IReadOnlyList<DesynthCount> items)
     {
         // One item: "Desynthesize 5x [icon] Cobalt Ingot?", saying how many are HQ.
@@ -83,7 +83,8 @@ public static class Desynthesis
             Sections = items.Count == 1 ? [] :
             [
                 new PromptTable(hq ? [new("Item"), new("Qty", PromptAlign.Right), new("HQ", PromptAlign.Right)] : [new("Item"), new("Qty", PromptAlign.Right)],
-                    items.Select(i => (IReadOnlyList<PromptCell>)(hq ? [Item(i), $"{i.Count}", i.Hq == 0 ? "" : $"{i.Hq}"] : [Item(i), $"{i.Count}"])).ToList()),
+                    items.Select(i => (IReadOnlyList<PromptCell>)(hq ? [Item(i), PromptText.Number(i.Count), i.Hq == 0 ? "" : PromptText.Number(i.Hq)]
+                                                                       : [Item(i), PromptText.Number(i.Count)])).ToList()),
             ],
             Irreversible = true,
             Risk = RiskLevel.Critical,

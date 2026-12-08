@@ -343,8 +343,8 @@ internal sealed class PluginApi : IDisposable
     }
 
     /// <summary>
-    /// During a call: asks whether the tool may now do something it declared ({"capability": "spend_gil", "summary": "Buy 3 potions for
-    /// 1,200 gil"}). Returns an approval id; poll GetApproval until it is "approved" or "denied".
+    /// During a call: asks whether the tool may now do something it declared ({"capability": "spend_gil", "title": "Buy 3 potions for
+    /// 1,200 gil?"}, see <see cref="PluginApproval"/>). Returns an approval id; poll GetApproval until it is "approved" or "denied".
     /// </summary>
     private string RequestApproval(string callId, string requestJson)
     {

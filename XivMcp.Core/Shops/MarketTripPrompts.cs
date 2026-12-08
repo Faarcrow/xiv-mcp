@@ -123,7 +123,6 @@ public static class MarketTripPrompts
         return ages.Count == 0 ? v.WorldName(world) : $"{v.WorldName(world)} (prices {Duration(v.Now - ages.Min())} old)";
     }
 
-
     /// <summary>The question when picking a plan at the start: how many worlds besides this one (and the base world).</summary>
     public static string HowMany(TripView v) => $"How many worlds besides {Names(new[] { v.Here, v.BaseWorld }.Distinct().Select(v.WorldName).ToList())}?";
 

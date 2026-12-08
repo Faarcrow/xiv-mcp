@@ -418,8 +418,7 @@ For plugins that don't use `XivMcpClient.cs`. XIV MCP's gates are named `XivMcp.
     "total": ["Total", "", "1,200"],
     "note": "Prices from the vendor in Limsa Lominsa."
   },
-  "ifApproved": "Buys them from the nearest vendor.",
-  "ifDeclined": "Nothing is bought."
+  "ifApproved": "Walks to the nearest vendor first."
 }
 ```
 

@@ -147,9 +147,9 @@ public class VendorSaleTests
     [Fact]
     public void Selling_from_a_retainer_counts_only_its_inventory()
     {
-        Assert.Equal("None in Ada's inventory.", VendorSale.Refusal(vendorsBuy: true, held: 0, inSaddlebag: 4, inGearset: false, atShop: false, retainer: "Ada"));
-        Assert.Equal("Vendors do not buy this item.", VendorSale.Refusal(vendorsBuy: false, held: 3, inSaddlebag: 0, inGearset: false, atShop: false, retainer: "Ada"));
-        Assert.Null(VendorSale.Refusal(vendorsBuy: true, held: 3, inSaddlebag: 0, inGearset: true, atShop: false, retainer: "Ada"));
-        Assert.Null(VendorSale.Refusal(vendorsBuy: true, held: 3, inSaddlebag: 2, inGearset: false, atShop: false, retainer: "Ada"));
+        Assert.Equal("None in Vesper's inventory.", VendorSale.Refusal(vendorsBuy: true, held: 0, inSaddlebag: 4, inGearset: false, atShop: false, retainer: "Vesper"));
+        Assert.Equal("Vendors do not buy this item.", VendorSale.Refusal(vendorsBuy: false, held: 3, inSaddlebag: 0, inGearset: false, atShop: false, retainer: "Vesper"));
+        Assert.Null(VendorSale.Refusal(vendorsBuy: true, held: 3, inSaddlebag: 0, inGearset: true, atShop: false, retainer: "Vesper"));
+        Assert.Null(VendorSale.Refusal(vendorsBuy: true, held: 3, inSaddlebag: 2, inGearset: false, atShop: false, retainer: "Vesper"));
     }
 }

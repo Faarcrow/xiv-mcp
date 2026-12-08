@@ -27,7 +27,7 @@ public class ListingSplitTests
     [Fact]
     public void ListingsMustFitOnTheRetainer()
     {
-        Assert.Null(ListingSplit.Room("Ada", 14, 6));
-        Assert.Equal("Ada has 16 of 20 listings, so 4 more fit; this asks for 5.", ListingSplit.Room("Ada", 16, 5));
+        Assert.Null(ListingSplit.Room("Vesper", 14, 6));
+        Assert.Equal("Vesper has 16 of 20 listings, so 4 more fit; this asks for 5.", ListingSplit.Room("Vesper", 16, 5));
     }
 }
