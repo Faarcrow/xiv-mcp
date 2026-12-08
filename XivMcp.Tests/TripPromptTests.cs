@@ -129,10 +129,11 @@ public class TripPromptTests
         var four = Plan([Zodiark, Cerberus, 90, 91], L(Log, Zodiark, 300, 10), L(Ore, Cerberus, 100, 20));
         WorldNames[90] = "Lich";
         WorldNames[91] = "Shiva";
-        var c = MarketTripPrompts.Plans("Which worlds?", [odin, zodiark, four], o => o.ExtraWorlds, View());
+        var c = MarketTripPrompts.Plans(MarketTripPrompts.HowMany(View()), [odin, zodiark, four], o => o.ExtraWorlds, View());
+        Assert.Equal("How many worlds besides Odin?", c.Label);
         new ApprovalPrompt { Title = "x", Choices = [c] }.Check();
         // How many worlds and how old the prices are, not which worlds: their names show on hover.
-        Assert.Equal(["Extra worlds", "Cost", "Saves", "Seen"], c.Columns!.Select(x => x.Name));
+        Assert.Equal(["Worlds", "Cost", "Saves", "Seen"], c.Columns!.Select(x => x.Name));
         Assert.Equal(["0", $"6,700 {G}", "", "now"], c.Rows![0]);
         Assert.Equal(["1", $"5,820 {G}", $"880 {G}", "4 h ago"], c.Rows[1]);
         Assert.Equal(["4", $"5,000 {G}", $"1,700 {G}", "7 h ago"], c.Rows[2]);

@@ -74,7 +74,8 @@ public static class MarketTripPrompts
         long? Saves(TripOption o) => plain is not null && o != plain && o.Missing == plain.Missing && o.Gil < plain.Gil ? plain.Gil - o.Gil : null;
         var saves = options.Any(o => Saves(o) is not null);
         var missing = options.Any(o => o.Missing > 0);
-        var columns = new List<PromptColumn> { new("Extra worlds", PromptAlign.Right), new(costHeader, PromptAlign.Right) };
+        // The question says which worlds these are besides: the column only counts them.
+        var columns = new List<PromptColumn> { new("Worlds", PromptAlign.Right), new(costHeader, PromptAlign.Right) };
         if (saves) columns.Add(new("Saves", PromptAlign.Right));
         if (missing) columns.Add(new("Not found", PromptAlign.Right));
         columns.Add(new("Seen", PromptAlign.Right));
@@ -119,6 +120,9 @@ public static class MarketTripPrompts
     }
 
     public static string Age(TimeSpan t) => t.TotalMinutes < 90 ? $"{Math.Max(1, (int)t.TotalMinutes)} min" : t.TotalHours < 48 ? $"{(int)t.TotalHours} h" : $"{(int)t.TotalDays} days";
+
+    /// <summary>The question when picking a plan at the start: how many worlds besides this one (and the base world).</summary>
+    public static string HowMany(TripView v) => $"How many worlds besides {Names(new[] { v.Here, v.BaseWorld }.Distinct().Select(v.WorldName).ToList())}?";
 
     /// <summary>Worlds to add, as a title or button says them: the name of one, else how many ("2 more worlds").</summary>
     private static string Worlds(IReadOnlyList<string> names) => names.Count == 1 ? names[0] : $"{names.Count} more worlds";
@@ -226,7 +230,7 @@ public static class MarketTripPrompts
             Context = string.Join("\n", context),
             Facts = facts,
             Sections = [WantedTable(r.Lines, "Still to buy") with { Note = r.Fits.Any(o => o.Buys.Any(b => b.World != v.Here)) ? UniversalisNote : null }],
-            Choices = [Plans("Which worlds?", r.Fits, NewWorlds, v, "Cost of the rest")],
+            Choices = [Plans("How many more worlds?", r.Fits, NewWorlds, v, "Cost of the rest")],
             IfDeclined = declined,
             IfDeclinedItems = notBought,
             DeclineLabel = keep,
