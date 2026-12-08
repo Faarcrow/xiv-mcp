@@ -175,6 +175,7 @@ internal static class VentureTools
             """,
         ReadOnly = false,
         Destructive = true,
+        AsksInCall = true,
         Handler = async (args, ct) =>
         {
             if (!config.AllowItemsRetainers)

@@ -43,9 +43,10 @@ internal sealed class ConsentApprovalGate : IApprovalGate
         // its call (its own parts) follows, its facts under their own heading so they can't pass for XIV MCP's.
         var facts = new List<PromptFact> { new("Tool", request.Tool) };
         facts.AddRange(request.Capabilities.Select(c => new PromptFact(c.Title, $"{c.Description} ({c.Risk.ToString().ToLowerInvariant()} risk)")));
-        if (!string.IsNullOrWhiteSpace(request.ArgsPreview) && request.ArgsPreview != "{}") facts.Add(new("Arguments", request.ArgsPreview));
         var asked = request.Prompt;
+        // The call's arguments under their own heading: their names come from the call, so they can't pass for XIV MCP's facts.
         var sections = new List<PromptSection>();
+        if (request.Arguments is { Count: > 0 } arguments) sections.Add(new PromptFacts(arguments, "Arguments"));
         if (asked?.Facts.Count > 0) sections.Add(new PromptFacts(asked.Facts, $"From {request.Provider.DisplayName}"));
         sections.AddRange(asked?.Sections ?? []);
         var prompt = new ApprovalPrompt
@@ -78,13 +79,13 @@ internal sealed class ConsentApprovalGate : IApprovalGate
             new("Permission", $"{request.Area}, {(request.Write ? "changes" : "reading")} (set to Ask)"),
         };
         facts.AddRange(request.Capabilities.Select(c => new PromptFact(c.Title, c.Description)));
-        if (!string.IsNullOrWhiteSpace(request.ArgsPreview) && request.ArgsPreview != "{}") facts.Add(new("Arguments", request.ArgsPreview));
         var risk = request.Capabilities.Count > 0 ? request.Capabilities.Max(c => c.Risk) : request.Write ? RiskLevel.Medium : RiskLevel.Low;
         var who = request.Provider.Trust == XivMcp.Mcp.ProviderTrust.Maintained ? $"{request.Provider.DisplayName}: " : "";
         var prompt = new ApprovalPrompt
         {
             Title = $"{who}{request.Summary}",
             Facts = facts,
+            Sections = request.Arguments is { Count: > 0 } arguments ? [new PromptFacts(arguments, "Arguments")] : [],
             Source = request.Caller,
             Risk = risk,
             // Critical tools ask every time; a plugin's "always" only lasts its session (the player's own setting stays).

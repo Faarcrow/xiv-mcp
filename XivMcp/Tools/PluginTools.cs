@@ -81,6 +81,7 @@ internal static class PluginTools
                 }
                 """,
             ReadOnly = false,
+            AsksInCall = true,
             Handler = async (args, _) =>
             {
                 RequireEnabled();
@@ -88,7 +89,7 @@ internal static class PluginTools
                 var plugin = DalamudInternals.Find(XivMcp.Api.PluginNames.Clean(args.String("plugin") ?? throw new ToolException("'plugin' is required.")));
                 DalamudInternals.EnsureNotSelf(plugin);
                 // Turning plugins on or off can switch off protections of their own: the player decides each time, unless they allowed it for good.
-                if (!config.TogglePluginsWithoutAsking)
+                if (args.MustAsk || !config.TogglePluginsWithoutAsking)
                     (await Consent.Ask(new Permissions.ApprovalPrompt
                     {
                         Title = Permissions.PromptParagraph.Of($"{(enabled ? "Enable" : "Disable")} the plugin ", Shown(plugin), "?"),
@@ -137,6 +138,7 @@ internal static class PluginTools
                 }
                 """,
             ReadOnly = false,
+            AsksInCall = true,
             Handler = async (args, _) =>
             {
                 RequireEnabled();
@@ -179,6 +181,7 @@ internal static class PluginTools
                 }
                 """,
             ReadOnly = false,
+            AsksInCall = true,
             Handler = async (args, ct) =>
             {
                 RequireEnabled();
@@ -202,7 +205,7 @@ internal static class PluginTools
                 if (checkOnly || updates.Count == 0)
                     return new { available, updated = Array.Empty<object>(), note = updates.Count == 0 ? "Everything is up to date." : null };
 
-                if (!config.TogglePluginsWithoutAsking)
+                if (args.MustAsk || !config.TogglePluginsWithoutAsking)
                     (await Consent.Ask(new Permissions.ApprovalPrompt
                     {
                         Title = updates.Count == 1 ? Permissions.PromptParagraph.Of("Update ", Permissions.PromptCell.OfPlugin(available[0].name, available[0].plugin), "?")
@@ -289,6 +292,7 @@ internal static class PluginTools
                 }
                 """,
             ReadOnly = false,
+            AsksInCall = true,
             Handler = async (args, _) =>
             {
                 RequireEnabled();
@@ -306,7 +310,7 @@ internal static class PluginTools
                     throw new ToolException(refusal);
 
                 // A collection turns many plugins on or off at once, automation among them: the player decides each time, unless allowed for good.
-                if (!config.TogglePluginsWithoutAsking)
+                if (args.MustAsk || !config.TogglePluginsWithoutAsking)
                 {
                     static List<Permissions.PromptCell> Cells(IEnumerable<XivMcp.Integrations.CollectionPlugin> plugins) =>
                         plugins.Select(p => Permissions.PromptCell.OfPlugin(p.Name, p.InternalName)).ToList();
@@ -456,6 +460,7 @@ internal static class PluginTools
                 """,
             ReadOnly = false,
             Destructive = true,
+            AsksInCall = true,
             Handler = async (args, _) =>
             {
                 RequireEnabled();

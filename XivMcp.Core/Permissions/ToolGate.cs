@@ -17,7 +17,7 @@ public enum ApprovalDecision { Denied, ApprovedOnce, ApprovedForSession, AlwaysA
 /// <see cref="Caller"/> is who asks for the call (shown to the player): the assistant, or a plugin running XIV MCP's tools.
 /// <see cref="Prompt"/> is what a plugin asks during its call (<see cref="ToolGate.RequestRuntimeApprovalAsync"/>), shown under XIV
 /// MCP's own lines about the plugin and the capability.</remarks>
-public sealed record ApprovalRequest(ToolProvider Provider, string Tool, IReadOnlyList<Capability> Capabilities, string Summary, string? ArgsPreview,
+public sealed record ApprovalRequest(ToolProvider Provider, string Tool, IReadOnlyList<Capability> Capabilities, string Summary, IReadOnlyList<PromptFact>? Arguments,
                                      string? Area = null, bool Write = true, string? Caller = null, ApprovalPrompt? Prompt = null);
 
 /// <summary>Asks the player (an approval window in game). Unanswered requests should end as <see cref="ApprovalDecision.Denied"/>.</summary>
@@ -167,7 +167,7 @@ public sealed class ToolGate(IPolicyStore store, IApprovalGate gate, IGameProbe 
             else
             {
                 var asked = PluginPolicy.Sections(tool).Select(Capabilities.Find).OfType<Capability>().ToList();
-                var answer = await gate.RequestAsync(new ApprovalRequest(provider, tool.Name, asked, FirstSentence(tool.Description), preview, Write: !tool.ReadOnly, Caller: caller.Name), ct)
+                var answer = await gate.RequestAsync(new ApprovalRequest(provider, tool.Name, asked, FirstSentence(tool.Description), PromptText.Arguments(args.Raw), Write: !tool.ReadOnly, Caller: caller.Name), ct)
                                        .ConfigureAwait(false);
                 if (answer == ApprovalDecision.Denied)
                 {
@@ -382,7 +382,7 @@ public sealed class ToolGate(IPolicyStore store, IApprovalGate gate, IGameProbe 
             {
                 var caps = BuiltInCapabilities.Of(tool).Select(Capabilities.Find).OfType<Capability>().Where(c => c.Id != Capabilities.ReadGame).ToList();
                 var answer = await gate.RequestAsync(new ApprovalRequest(tool.Provider, tool.Name, caps, ToolSummaries.For(tool.Name) ?? FirstSentence(tool.Description),
-                    Preview(args.Raw.ToJsonString()), area, access == Access.Write, caller.Name), ct).ConfigureAwait(false);
+                    PromptText.Arguments(args.Raw), area, access == Access.Write, caller.Name), ct).ConfigureAwait(false);
                 if (answer == ApprovalDecision.Denied)
                 {
                     audit.Add(Entry("denied"));

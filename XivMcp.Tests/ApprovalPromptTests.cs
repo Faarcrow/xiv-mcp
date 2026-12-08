@@ -19,6 +19,20 @@ public class ApprovalPromptTests
         Assert.Equal(text, PromptText.Duration(TimeSpan.FromMinutes(minutes)));
 
     [Fact]
+    public void A_calls_arguments_are_one_fact_each()
+    {
+        var args = System.Text.Json.Nodes.JsonNode.Parse("""
+            { "collection": "Questionable", "enabled": false, "items": [{ "item": "Hi-Potion", "quantity": 3 }], "note": null, "long": "%LONG%" }
+            """.Replace("%LONG%", new string('a', 100)))!.AsObject();
+        var facts = PromptText.Arguments(args);
+        Assert.Equal(["collection", "enabled", "items", "note", "long"], facts.Select(f => f.Label));
+        // Strings as they are, anything else as compact JSON.
+        Assert.Equal(["Questionable", "false", """[{"item":"Hi-Potion","quantity":3}]""", "null"], facts.Take(4).Select(f => f.Value));
+        Assert.Equal(PromptText.ArgumentMax, facts[4].Value.Length);
+        Assert.EndsWith("…", facts[4].Value);
+    }
+
+    [Fact]
     public void Defaults_say_who_asks_and_name_the_buttons()
     {
         Assert.Equal("your AI assistant", Plain.Asker);

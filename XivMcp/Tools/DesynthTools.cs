@@ -82,6 +82,7 @@ internal static class DesynthTools
                 """,
             ReadOnly = false,
             Destructive = true,
+            AsksInCall = true,
             Handler = async (args, ct) =>
             {
                 var wanted = (args.Array("items") ?? throw new ToolException("'items' is required.")).OfType<JsonObject>()
