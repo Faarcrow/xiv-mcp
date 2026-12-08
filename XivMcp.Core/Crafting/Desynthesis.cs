@@ -82,7 +82,6 @@ public static class Desynthesis
             ],
             Irreversible = true,
             Risk = RiskLevel.Critical,
-            IfApproved = "The items are gone; what they give goes to your bags.",
         };
     }
 }

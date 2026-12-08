@@ -92,7 +92,6 @@ internal static class PluginTools
                     (await Consent.Ask(new Permissions.ApprovalPrompt
                     {
                         Title = $"{(enabled ? "Enable" : "Disable")} the plugin {DalamudInternals.Name(plugin)}?",
-                        IfApproved = enabled ? "It loads now." : "It unloads now.",
                         Source = args.Caller?.Name,
                     }, default).ConfigureAwait(false)).OrThrow();
 
@@ -146,7 +145,6 @@ internal static class PluginTools
                 (await Consent.Ask(new Permissions.ApprovalPrompt
                 {
                     Title = $"Reload the plugin {DalamudInternals.Name(plugin)}?",
-                    IfApproved = "It unloads and loads again now.",
                     Source = args.Caller?.Name,
                 }, default).ConfigureAwait(false)).OrThrow();
 
@@ -482,9 +480,8 @@ internal static class PluginTools
                             new Permissions.PromptTable([new("Setting"), new("Now"), new("New")],
                                 applied.Select(c => (IReadOnlyList<string>)[c.path, Value(c.before, c.added), Value(c.after, false)]).ToList()),
                         ],
-                        IfApproved = !wasLoaded ? "The file is written."
-                                   : reload ? "The plugin is unloaded, the file written, and the plugin loaded again."
-                                   : "The file is written while the plugin runs: it may write its own settings over it.",
+                        IfApproved = wasLoaded && reload ? "The plugin is unloaded while the file is written, then loaded again." : null,
+                        Warning = wasLoaded && !reload ? "The plugin is running: it may write its own settings over these." : null,
                         Source = args.Caller?.Name,
                     }, default).ConfigureAwait(false)).OrThrow();
 

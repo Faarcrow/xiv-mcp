@@ -329,7 +329,6 @@ internal static partial class FashionTools
                 ? "Every glamour plate is in use. Choose a plate XIV MCP may use in /xivmcp (Items & retainers) to stop this question."
                 : "This plate was asked for by number.",
             Sections = holds.Count > 0 ? [new Permissions.PromptList(holds, $"Plate {plate} holds now")] : [],
-            IfApproved = "XIV MCP puts its looks on this plate; what it holds now is lost.",
         }, "no glamour plate was changed", caller, ct).ConfigureAwait(false);
     }
 

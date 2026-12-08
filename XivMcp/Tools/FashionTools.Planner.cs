@@ -783,7 +783,6 @@ internal static partial class FashionTools
             Title = $"{what} for the Fashion Report?",
             Context = "No outfit reaches the score without changing what you set up on these pieces.",
             Sections = [new Permissions.PromptList(lines, "Changes")],
-            IfDeclined = "Nothing is changed, and no outfit is presented.",
             Source = caller?.Name,
             Timeout = ConsentTimeout,
         }, ct).ConfigureAwait(false)).Approved;

@@ -395,7 +395,8 @@ public class FashionApprovalTests
     {
         var prompt = FashionApproval.Prompt(Status(open: false, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
                                             spend: FashionApproval.SpendLine(vendorBuys: 1, marketBuys: 2, maxUnitPrice: 50_000))!;
-        Assert.Equal("It buys 1 item from a vendor and 2 on the market board, at most 50,000 gil each there (up to 100,000 gil).", prompt.IfApproved);
+        Assert.Equal(new Permissions.PromptFact("Buys", "1 item from a vendor and 2 on the market board, at most 50,000 gil each there (up to 100,000 gil)"),
+                     Assert.Single(prompt.Facts));
     }
 
     [Fact]
@@ -405,13 +406,13 @@ public class FashionApprovalTests
         var prompt = FashionApproval.Prompt(Status(open: false, thisWeeks: true, current: 460), FashionApproval.SetLines(Set),
                                             spend: FashionApproval.SpendLine(0, 0, 50_000))!;
         Assert.StartsWith("Judging is closed", prompt.Context);
-        Assert.Null(prompt.IfApproved);
+        Assert.Empty(prompt.Facts);
     }
 
     [Fact]
     public void Vendor_purchases_alone_name_no_market_price()
     {
-        Assert.Equal("It buys 2 items from vendors.", FashionApproval.SpendLine(2, 0, 50_000));
+        Assert.Equal("2 items from vendors", FashionApproval.SpendLine(2, 0, 50_000));
     }
 
     [Theory]

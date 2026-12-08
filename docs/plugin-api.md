@@ -161,14 +161,14 @@ var approval = new McpApproval($"Buy {basket.Items.Count} items for {basket.Gil:
     Table = new McpApprovalTable([("Item", false), ("Qty", true), ("Gil", true)],
                                  basket.Items.Select(i => (IReadOnlyList<string>)[i.Name, $"{i.Count}", $"{i.Gil:N0}"]).ToList(),
                                  "The basket", Total: ["Total", "", $"{basket.Gil:N0}"]),
-    IfDeclined = "Nothing is bought; the duty queue waits.",
+    IfDeclined = "The duty queue waits until you buy them yourself.",
 };
 if (!await call.RequestApprovalAsync(McpCapabilities.SpendGil, approval)) ...
 ```
 
-- **The window's order is fixed:** your plugin's name and title, your context, the tool and capability (XIV MCP's lines, which you can't change), your facts under "From &lt;your plugin&gt;", your list and table, and what approving and declining do. Empty parts are skipped. Without `IfDeclined`, *If you decline* reads "&lt;your plugin&gt; is told you declined."
+- **The window's order is fixed:** your plugin's name and title, your context, the tool and capability (XIV MCP's lines, which you can't change), your facts under "From &lt;your plugin&gt;", your list and table, and what approving and declining do. Empty parts are skipped. Without them, the window says nothing about either answer.
 - **Write the title as a question** with the real numbers. Put numbers in `Facts` or the table rather than in sentences, and right-align number columns.
-- **The buttons are XIV MCP's.** Plugins can't relabel them or add choices; say what each answer does in `IfApproved` and `IfDeclined`.
+- **The buttons are XIV MCP's.** Plugins can't relabel them or add choices. Use `IfApproved` and `IfDeclined` only for what the title and facts don't already say: a side effect, or what declining leaves behind. Don't repeat the title in other words.
 - **Limits:** title 120 characters, context 600 in at most 5 lines, 8 facts, a list of 30 items, a table of 6 columns and 30 rows. A request over a limit is refused (the call fails with the limit named), never cut.
 - Returns `true` right away if the player allows the capability (or set this tool to *Allow* on its own), `false` if it's denied, and otherwise shows an approval window and waits (two minutes, then `false`).
 - **For a capability set to *Ask*, the player is asked twice:** before the call, and again here. The exception is if they chose *Approve for this session* or *Always allow* the first time. So only ask here when your question adds something, like the price.

@@ -55,7 +55,7 @@ internal sealed class ConsentApprovalGate : IApprovalGate
             Facts = facts,
             Sections = sections,
             IfApproved = asked?.IfApproved,
-            IfDeclined = asked is null ? null : asked.IfDeclined ?? $"{request.Provider.DisplayName} is told you declined.",
+            IfDeclined = asked?.IfDeclined,
             Source = request.Caller is { } caller && !caller.StartsWith(ApprovalPrompt.Assistant, StringComparison.Ordinal)
                 ? $"{caller}, using the third-party plugin {request.Provider.DisplayName}"
                 : $"the third-party plugin {request.Provider.DisplayName}",

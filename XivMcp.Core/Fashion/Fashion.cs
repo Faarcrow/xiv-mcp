@@ -275,7 +275,7 @@ public static class FashionApproval
     /// The question before starting anyway, or null when there is nothing to ask. Asked when judging is closed, or the set is not this
     /// week's: then the context says so and <paramref name="outfit"/> (the lines saying what would be worn, bought and dyed) is listed,
     /// so the player sees it. Without <paramref name="setNeeded"/> (an outfit planned from the hints), only the hints have to be this
-    /// week's. <paramref name="spend"/> (<see cref="SpendLine"/>) says what approving costs.
+    /// week's. <paramref name="spend"/> (<see cref="SpendLine"/>) is what the job buys, shown as a fact.
     /// </summary>
     public static ApprovalPrompt? Prompt(ReportStatus status, IReadOnlyList<string> outfit, bool setNeeded = true, string? spend = null)
     {
@@ -294,7 +294,7 @@ public static class FashionApproval
             Title = "Start the Fashion Report job anyway?",
             Context = string.Join(" ", reasons),
             Sections = oldSet && outfit.Count > 0 ? [new PromptList(outfit, "The outfit")] : [],
-            IfApproved = spend,
+            Facts = spend is null ? [] : [new PromptFact("Buys", spend)],
         };
     }
 
@@ -307,11 +307,11 @@ public static class FashionApproval
         if (vendorBuys + marketBuys == 0) return null;
         static string Items(int n) => n == 1 ? "1 item" : $"{n} items";
         var vendor = vendorBuys == 0 ? null : $"{Items(vendorBuys)} from {(vendorBuys == 1 ? "a vendor" : "vendors")}";
-        if (marketBuys == 0) return $"It buys {vendor}.";
+        if (marketBuys == 0) return vendor;
         var market = $"{(vendor is null ? Items(marketBuys) : marketBuys.ToString(CultureInfo.InvariantCulture))} on the market board, at most " +
                      $"{maxUnitPrice.ToString("N0", CultureInfo.InvariantCulture)} gil each there (up to " +
                      $"{((long)maxUnitPrice * marketBuys).ToString("N0", CultureInfo.InvariantCulture)} gil)";
-        return vendor is null ? $"It buys {market}." : $"It buys {vendor} and {market}.";
+        return vendor is null ? market : $"{vendor} and {market}";
     }
 
     /// <summary>

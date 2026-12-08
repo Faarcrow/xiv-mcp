@@ -39,10 +39,13 @@ public sealed record ApprovalPrompt
     /// <summary>Anything else the player must not miss, highlighted.</summary>
     public string? Warning { get; init; }
 
-    /// <summary>What approving does, when the title alone doesn't say it all.</summary>
+    /// <summary>
+    /// What else approving does, that the title, facts and buttons don't say: a side effect, something lost that isn't obvious.
+    /// Never the title again in other words; leave it out when there is nothing more.
+    /// </summary>
     public string? IfApproved { get; init; }
 
-    /// <summary>What declining (or not answering) does, when it does more than nothing: the window leaves the line out otherwise.</summary>
+    /// <summary>What declining (or not answering) leaves behind, when it is more than nothing happening: the window leaves the line out otherwise.</summary>
     public string? IfDeclined { get; init; }
 
     /// <summary>The approve button's label instead of "Approve once". XIV MCP's own tools only.</summary>

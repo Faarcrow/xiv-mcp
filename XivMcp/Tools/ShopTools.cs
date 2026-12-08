@@ -217,7 +217,6 @@ internal static partial class ShopTools
                         new("On", items.Count == 0 ? "any item" : string.Join(", ", items.Select(Items.Name))),
                         new("Valid for", $"{hours} hour{(hours == 1 ? "" : "s")}, unless you revoke it in /xivmcp → Jobs"),
                     ],
-                    IfApproved = "Your assistant can buy with it, within these limits.",
                     Source = args.Caller?.Name,
                     Timeout = ApprovalQuestionTimeout,
                 };

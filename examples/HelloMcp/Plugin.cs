@@ -130,7 +130,6 @@ public sealed class Plugin : IDalamudPlugin
                     Context = "Hello MCP only pretends: nothing is bought, and no gil is spent.",
                     Table = new McpApprovalTable([("Item", false), ("Qty", true), ("Gil", true)], [[item, "1", $"{gil:N0}"]], "The basket"),
                     IfApproved = $"Hello MCP says in chat that it bought {item}.",
-                    IfDeclined = "The pretend purchase is called off.",
                 });
                 if (!approved) throw new McpToolException("The player declined the purchase; nothing was bought.");
                 await Framework.RunOnFrameworkThread(() => Chat.Print($"Pretended to buy {item} for {gil:N0} gil.", "Hello MCP"));

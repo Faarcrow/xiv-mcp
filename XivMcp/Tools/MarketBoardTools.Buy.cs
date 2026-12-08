@@ -193,9 +193,9 @@ internal static partial class MarketBoardTools
                     Context = !travels ? null
                             : setup.Base.Id != here ? $"The trip ends on {WorldName(setup.Base.Id)}. Prices on other worlds are from Universalis and are checked on arrival."
                             : $"Other worlds are reached by World Visit, and the trip comes back to {WorldName(here)}. Their prices are from Universalis and are checked on arrival.",
+                    Facts = one && travels ? [new("Route", Route(fitting[0], here, setup.Base.Id, uploaded, WorldName))] : [],
                     Sections = [one ? PlanTable(fitting[0], lines, WorldName, "The plan") : WantedTable(lines)],
                     Choices = one ? [] : [new PromptChoice("Which plan?", fitting.Select(o => Describe(o, here, setup.Base.Id, uploaded, WorldName)).ToList())],
-                    IfApproved = one ? $"{Describe(fitting[0], here, setup.Base.Id, uploaded, WorldName)}." : null,
                     Source = args.Caller?.Name,
                     Timeout = ConsentTimeout,
                 };
@@ -484,12 +484,17 @@ internal static partial class MarketBoardTools
     /// </summary>
     private static string Describe(TripOption o, uint here, uint baseWorld, Dictionary<uint, Dictionary<uint, DateTime>> uploaded, Func<uint, string> worldName)
     {
+        var missing = o.Missing > 0 ? $", {o.Missing} still missing" : "";
+        return $"{Route(o, here, baseWorld, uploaded, worldName)}: {o.Gil:N0} gil{missing}";
+    }
+
+    /// <summary>Where a plan goes: "Only Odin", or "Odin, Zodiark (prices 4 h old), back to Odin".</summary>
+    private static string Route(TripOption o, uint here, uint baseWorld, Dictionary<uint, Dictionary<uint, DateTime>> uploaded, Func<uint, string> worldName)
+    {
         var worlds = new List<string> { worldName(here) };
         worlds.AddRange(o.ExtraWorlds.Select(w => WithAge(o, w, uploaded, worldName)));
-        var where = worlds.Count == 1 && baseWorld == here ? $"Only {worlds[0]}"
-                  : string.Join(", ", worlds) + (baseWorld == here ? ", back to " + worldName(here) : $", ending on {worldName(baseWorld)}");
-        var missing = o.Missing > 0 ? $", {o.Missing} still missing" : "";
-        return $"{where}: {o.Gil:N0} gil{missing}";
+        return worlds.Count == 1 && baseWorld == here ? $"Only {worlds[0]}"
+             : string.Join(", ", worlds) + (baseWorld == here ? ", back to " + worldName(here) : $", ending on {worldName(baseWorld)}");
     }
 
     /// <summary>A world of a plan, with how old the Universalis prices the plan uses there are.</summary>
@@ -584,15 +589,14 @@ internal static partial class MarketBoardTools
             var over = capped ? spent + o.Gil - cap : 0;
             var added = NewWorlds(o);
             var addedNames = added.Select(worldName).ToList();
+            if (added.Count > 0)
+                context.Add($"Prices on {Names(added.Select(w => WithAge(o, w, uploaded, worldName)).ToList())} are from Universalis and are checked on arrival.");
             return new ApprovalPrompt
             {
                 Title = over > 0 ? $"Spend {over:N0} gil more {thanLimit}?" : added.Count > 0 ? $"Also visit {Names(addedNames)}?" : "Change the market board plan?",
                 Context = string.Join(" ", context),
-                Facts = facts,
+                Facts = [.. facts, new("New total", $"{spent + o.Gil:N0} gil")],
                 Sections = [PlanTable(o, lines, worldName, "Still to buy")],
-                IfApproved = (added.Count > 0
-                                 ? $"Also visits {Names(added.Select(w => WithAge(o, w, uploaded, worldName)).ToList())}: prices from Universalis, checked on arrival. "
-                                 : "") + $"{spent + o.Gil:N0} gil in all" + (o.Missing > 0 ? $"; {o.Missing} still missing." : "."),
                 IfDeclined = ifDeclined,
                 ApproveLabel = added.Count > 0 ? $"Visit {string.Join(" + ", addedNames)}" + (over > 0 ? $" (+{over:N0} gil)" : "")
                              : over > 0 ? $"Spend {over:N0} gil more" : null,
