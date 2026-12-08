@@ -66,9 +66,10 @@ internal sealed class ConsentWindow : Window
         // Every kind of table counts: plain tables, pick tables, and questions whose options are table rows.
         var inPicks = p.Sections.OfType<PromptPicks>().SelectMany(t => t.Items).Select(i => i.Choice).OfType<int>().ToHashSet();
         var tableWidth = p.Sections.OfType<PromptTable>().Select(NaturalWidth)
-            .Concat(p.Sections.OfType<PromptPicks>().Select(t => RadioColumn() + NaturalWidth(Flatten(t))))
+            .Concat(p.Sections.OfType<PromptPicks>().Select(PicksWidth))
             .Concat(p.Choices.Where((c, q) => !inPicks.Contains(q) && c is { Columns: not null, Rows: not null })
-                             .Select(c => ImGui.GetStyle().CellPadding.X * 2 + RadioColumn() + NaturalWidth(new PromptTable(c.Columns!, c.Rows!))))
+                             .Select(c => ImGui.GetStyle().CellPadding.X * 2 + ImGui.GetFrameHeight() + ImGui.GetStyle().CellPadding.X * 2 + 1 +
+                                          NaturalWidth(new PromptTable(c.Columns!, c.Rows!))))
             .DefaultIfEmpty(0).Max();
         var widest = Math.Max(NarrowWidth * Ui.Scale, Math.Min(WideWidth * Ui.Scale, ImGui.GetMainViewport().Size.X * 0.6f));
         var wrap = Math.Clamp(ImGui.GetCursorPosX() + tableWidth, NarrowWidth * Ui.Scale, widest);
@@ -101,7 +102,7 @@ internal sealed class ConsentWindow : Window
                     break;
                 case PromptPicks picks:
                     Picks(request, picks, wrap);
-                    if (picks.Items.Any(i => i.Choice is { } c && request.Chosen[c] < 0)) ImGui.TextColored(Muted, "Pick one for each highlighted item to approve.");
+                    if (picks.Items.Any(i => i.Choice is { } c && request.Chosen[c] < 0)) ImGui.TextColored(Muted, "Choose one for each highlighted item to approve.");
                     if (picks.Note is { Length: > 0 } pickNote) ImGui.TextColored(Muted, pickNote);
                     break;
             }
@@ -382,87 +383,78 @@ internal sealed class ConsentWindow : Window
         }
     }
 
-    /// <summary>A pick table's rows as drawn, as a plain table for widths: an item's own cells only on its first way.</summary>
+    /// <summary>A pick table's every way as a row, as a plain table for the columns' widths (a picked way can be any of them).</summary>
     private static PromptTable Flatten(PromptPicks t) => new(t.Columns,
-        t.Items.SelectMany(i => i.Ways.Select((w, n) => (IReadOnlyList<PromptCell>)(n == 0 ? i.Lead : i.Lead.Select(_ => new PromptCell(""))).Concat(w).ToList())).ToList(),
-        Total: t.Total);
+        t.Items.SelectMany(i => i.Ways.Select(w => (IReadOnlyList<PromptCell>)i.Lead.Concat(w).ToList())).ToList(), Total: t.Total);
 
-    /// <summary>A radio button column with its cell padding and the line between columns.</summary>
-    private static float RadioColumn() => ImGui.GetFrameHeight() + ImGui.GetStyle().CellPadding.X * 2 + 1;
+    /// <summary>What a dropdown adds to its column: the arrow and the frame's padding.</summary>
+    private static float DropdownExtra() => ImGui.GetFrameHeight() + ImGui.GetStyle().FramePadding.X * 2;
+
+    /// <summary>How wide a pick table is with nothing wrapped.</summary>
+    private static float PicksWidth(PromptPicks t) => NaturalWidth(Flatten(t)) + (t.Items.Any(i => i.Ways.Count > 1) ? DropdownExtra() : 0);
 
     /// <summary>
-    /// A pick table (<see cref="PromptPicks"/>): the item's own columns, a radio button column, then the ways' columns, laid out like
-    /// <see cref="Table"/>. An item with several ways has a row per way on the question box's background, each with a radio button;
-    /// a click on the button or the way's text picks it, the picked way is lightly highlighted, and a way's hint shows on hover.
+    /// A pick table (<see cref="PromptPicks"/>), laid out like <see cref="Table"/>: one row per item. An item with several ways has a
+    /// dropdown in its first way column, on the question box's background until picked: closed, it shows the picked way (its icon and
+    /// name) or "Choose…"; open, it lists every way with all its cells, a way's hint showing on hover. Once picked, the row shows that
+    /// way's cells. The other cells of a dropdown's row sit on its middle line.
     /// </summary>
     private static void Picks(Consent.Request request, PromptPicks t, float wrap)
     {
         var lead = t.Items.Count > 0 ? t.Items[0].Lead.Count : 0;
-        // The rows as drawn, for the columns' widths: an item's own cells only on its first way.
         var plain = Flatten(t);
         var widths = ColumnWidths(plain);
+        if (t.Items.Any(i => i.Ways.Count > 1) && lead < widths.Length) widths[lead] += DropdownExtra();
         var padding = ImGui.GetStyle().CellPadding;
-        var radio = ImGui.GetFrameHeight();
         var width = wrap - ImGui.GetCursorPosX();
-        var natural = radio + padding.X * 2 + 1 + NaturalWidth(plain);
+        var natural = PicksWidth(t);
         var fits = natural <= width;
         var share = fits ? (width - natural) / t.Columns.Count : 0;
-        var scroll = Scrolls(plain);
-        var rowHeight = ImGui.GetTextLineHeight() + padding.Y * 2;
+        var scroll = t.Items.Count + (t.Total is null ? 0 : 1) > PromptTable.VisibleRows;
+        var rowHeight = ImGui.GetFrameHeight() + padding.Y * 2;
         var x = ImGui.GetCursorScreenPos().X;
         var flags = ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX | (scroll ? ImGuiTableFlags.ScrollY : 0);
-        using var table = ImRaii.Table("##picks", t.Columns.Count + 1, flags, new Vector2(width, scroll ? rowHeight * (PromptTable.VisibleRows + 1) : 0));
+        using var table = ImRaii.Table("##picks", t.Columns.Count, flags, new Vector2(width, scroll ? rowHeight * (PromptTable.VisibleRows + 1) : 0));
         if (!table) return;
         for (var c = 0; c < t.Columns.Count; c++)
         {
-            if (c == lead) ImGui.TableSetupColumn("##pick", ImGuiTableColumnFlags.WidthFixed, radio);
             var stretch = fits ? c == t.Columns.Count - 1 : t.Columns[c].Align == PromptAlign.Left;
             if (stretch) ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthStretch);
             else ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthFixed, widths[c] + share);
         }
         if (scroll) ImGui.TableSetupScrollFreeze(0, 1);
 
-        // Moves to column c of the table's own columns (the radio button column sits before the ways' first).
-        static void At(int c, int lead) => ImGui.TableSetColumnIndex(c < lead ? c : c + 1);
         ImGui.TableNextRow();
         var headerBottom = 0f;
         for (var c = 0; c < t.Columns.Count; c++)
         {
-            At(c, lead);
+            ImGui.TableNextColumn();
             Cell(t.Columns[c].Name, t.Columns[c].Align, Muted);
             headerBottom = Math.Max(headerBottom, ImGui.GetItemRectMax().Y);
         }
         Line(x, width, headerBottom + padding.Y);
         foreach (var item in t.Items)
         {
+            ImGui.TableNextRow();
             var q = item.Choice;
-            for (var w = 0; w < item.Ways.Count; w++)
+            var picked = q is { } chosen ? request.Chosen[chosen] : 0;
+            if (q is not null && picked < 0) ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(ChoiceBg));
+            var way = picked >= 0 ? item.Ways[picked] : null;
+            // A dropdown is a frame tall: the row's text goes down by its padding, onto the same middle line.
+            void Down() { if (q is not null) ImGui.SetCursorPosY(ImGui.GetCursorPosY() + ImGui.GetStyle().FramePadding.Y); }
+            for (var c = 0; c < t.Columns.Count; c++)
             {
-                ImGui.TableNextRow();
-                if (q is { } chosen)
+                ImGui.TableNextColumn();
+                if (c < lead)
                 {
-                    ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(ChoiceBg));
-                    if (request.Chosen[chosen] == w) ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(Accent with { W = 0.12f }));
+                    Down();
+                    Cell(item.Lead[c], t.Columns[c].Align, null);
                 }
-                if (w == 0)
-                    for (var c = 0; c < lead; c++)
-                    {
-                        At(c, lead);
-                        Cell(item.Lead[c], t.Columns[c].Align, null);
-                    }
-                var hint = item.Hints?[w];
-                if (q is { } pick)
+                else if (c == lead && q is { } pick) Dropdown(request, pick, item, t.Columns.Skip(lead).ToList());
+                else if (way is not null)
                 {
-                    ImGui.TableSetColumnIndex(lead);
-                    if (ImGui.RadioButton($"##pick{pick}_{w}", request.Chosen[pick] == w)) request.Chosen[pick] = w;
-                    if (hint is not null && ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
-                }
-                for (var c = lead; c < t.Columns.Count; c++)
-                {
-                    At(c, lead);
-                    Cell(item.Ways[w][c - lead], t.Columns[c].Align, null);
-                    if (q is { } clicked && ImGui.IsItemClicked()) request.Chosen[clicked] = w;
-                    if (hint is not null && ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
+                    Down();
+                    Cell(way[c - lead], t.Columns[c].Align, null);
                 }
             }
         }
@@ -471,10 +463,62 @@ internal sealed class ConsentWindow : Window
             ImGui.TableNextRow();
             for (var c = 0; c < t.Columns.Count; c++)
             {
-                At(c, lead);
+                ImGui.TableNextColumn();
                 if (c == 0) Line(x, width, ImGui.GetCursorScreenPos().Y - padding.Y);
                 Cell(total[c], t.Columns[c].Align, null);
             }
+        }
+    }
+
+    /// <summary>
+    /// An item's dropdown in a pick table: closed, the picked way's first cell (icon and name) or "Choose…"; open, every way as a row
+    /// of all its cells under the ways' column names, the picked one selected, a way's hint on hover.
+    /// </summary>
+    private static void Dropdown(Consent.Request request, int q, PromptPickItem item, IReadOnlyList<PromptColumn> columns)
+    {
+        var picked = request.Chosen[q];
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.BeginCombo($"##pick{q}", "", (ImGuiComboFlags)ImGuiComboFlagsPrivate.CustomPreview | ImGuiComboFlags.HeightLarge))
+        {
+            using (var ways = ImRaii.Table($"##ways{q}", columns.Count, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX))
+            {
+                if (ways)
+                {
+                    foreach (var column in columns) ImGui.TableSetupColumn(column.Name);
+                    ImGui.TableNextRow();
+                    foreach (var column in columns)
+                    {
+                        ImGui.TableNextColumn();
+                        Cell(column.Name, column.Align, Muted);
+                    }
+                    for (var w = 0; w < item.Ways.Count; w++)
+                    {
+                        ImGui.TableNextRow();
+                        ImGui.TableNextColumn();
+                        // The whole row picks the way; its cells are drawn over it.
+                        if (ImGui.Selectable($"##way{q}_{w}", picked == w, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap))
+                        {
+                            request.Chosen[q] = w;
+                            ImGui.CloseCurrentPopup();
+                        }
+                        if (item.Hints?[w] is { } hint && ImGui.IsItemHovered()) ImGui.SetTooltip(hint);
+                        ImGui.SameLine(0, 0);
+                        Cell(item.Ways[w][0], columns[0].Align, null);
+                        for (var c = 1; c < columns.Count; c++)
+                        {
+                            ImGui.TableNextColumn();
+                            Cell(item.Ways[w][c], columns[c].Align, null);
+                        }
+                    }
+                }
+            }
+            ImGui.EndCombo();
+        }
+        if (ImGuiP.BeginComboPreview())
+        {
+            if (picked >= 0) Ui.Item(item.Ways[picked][0].Item, item.Ways[picked][0].Text, item.Ways[picked][0].Hq, item.Ways[picked][0].Count, wrapPos: -1);
+            else ImGui.TextColored(Muted, "Choose…");
+            ImGuiP.EndComboPreview();
         }
     }
 
