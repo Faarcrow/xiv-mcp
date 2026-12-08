@@ -347,7 +347,8 @@ internal static class LongRunningTools
     /// Gets the character ready for Artisan. Crafting is refused while a gathering node is open (e.g. right after a gather_until
     /// step), so the node is left. Right after a fight (a farm_monster_drops step) the game refuses the job change Artisan needs
     /// ("unable to change classes or jobs at this time"), and Artisan then pauses its list for good, so this waits (up to 90 s) for
-    /// the combat flag to clear.
+    /// the combat flag to clear. A travel step can leave the character mounted, and Artisan then fails every craft "Unable to execute
+    /// command while mounted" until it turns itself off (seen 2026-12-08 after a MappingTheRealm trip), so the mount is left first.
     /// </summary>
     /// <param name="waitForFight">False for a direct call, which has to answer within the AI app's minute: during a fight it is
     /// refused instead, before anything is changed.</param>
@@ -357,6 +358,7 @@ internal static class LongRunningTools
             throw new ToolException("The character is in combat, and Artisan cannot change the job during a fight. Finish the fight first, then " +
                                     "try again (as a job step, it waits for the fight to end by itself).");
         await LeaveGatheringNode(ct).ConfigureAwait(false);
+        await NavigationTools.GetOffMount([], ct).ConfigureAwait(false);
         for (var i = 0; i < 90 && await Game.Run(() => Svc.Condition[ConditionFlag.InCombat]).ConfigureAwait(false); i++)
             await Task.Delay(1000, ct).ConfigureAwait(false);
     }
