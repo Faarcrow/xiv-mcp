@@ -41,6 +41,9 @@ public static class MarketTripPrompts
 {
     public const string UniversalisNote = "Prices seen on Universalis are checked again on arrival.";
 
+    /// <summary>What a question asked during a trip starts with.</summary>
+    public const string MidTrip = "Mid-trip: ";
+
     /// <summary>A plan for the log and the assistant: where it goes, what it costs, what it leaves missing.</summary>
     public static string Describe(TripOption o, TripView v)
     {
@@ -165,7 +168,8 @@ public static class MarketTripPrompts
 
     /// <summary>
     /// The question in the middle of a trip, when the plan on the worlds already approved costs more than the cap, or misses items
-    /// other worlds have, or other worlds have it for less. The title says what approving changes (more worlds, more gil, or both);
+    /// other worlds have, or other worlds have it for less. The title starts "Mid-trip: ", so it isn't taken for the trip's first
+    /// question, and says what approving changes (more worlds, more gil, or both);
     /// the decline button's line says what declining buys and, by the trip's own rule (<see cref="TripBuying"/>), what it won't.
     /// </summary>
     public static ApprovalPrompt Replan(TripReplan r, TripView v)
@@ -217,10 +221,10 @@ public static class MarketTripPrompts
             var added = NewWorlds(o).Select(v.WorldName).ToList();
             return new ApprovalPrompt
             {
-                Title = added.Count > 0 && over > 0 ? $"Visit {Worlds(added)} for {Gil(over)} more?"
-                      : added.Count > 0 ? $"Also visit {Worlds(added)}?"
-                      : over > 0 ? $"Spend {Gil(over)} more {thanLimit}?"
-                      : "Change the market board plan?",
+                Title = MidTrip + (added.Count > 0 && over > 0 ? $"visit {Worlds(added)} for {Gil(over)} more?"
+                      : added.Count > 0 ? $"also visit {Worlds(added)}?"
+                      : over > 0 ? $"spend {Gil(over)} more {thanLimit}?"
+                      : "change the market board plan?"),
                 Context = new PromptParagraph(context),
                 Facts = facts,
                 Sections = [PlanTable(o, r.Lines, v, "Still to buy")],
@@ -232,7 +236,7 @@ public static class MarketTripPrompts
         }
         return new ApprovalPrompt
         {
-            Title = r.Dearer ? $"Spend more {thanLimit}?" : found > 0 ? "Visit more worlds for the missing items?" : "Visit other worlds to spend less?",
+            Title = MidTrip + (r.Dearer ? $"spend more {thanLimit}?" : found > 0 ? "visit more worlds for the missing items?" : "visit other worlds to spend less?"),
             Context = new PromptParagraph(context),
             Facts = facts,
             Sections = [WantedTable(r.Lines, "Still to buy") with { Note = r.Fits.Any(o => o.Buys.Any(b => b.World != v.Here)) ? UniversalisNote : null }],
