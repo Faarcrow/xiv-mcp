@@ -85,7 +85,10 @@ internal sealed class ConsentWindow : Window
             {
                 case PromptFacts facts: Pairs("##facts", facts.Facts.Select(f => (f.Label, f.Value)).ToList(), wrap); break;
                 case PromptList list: List(list, wrap); break;
-                case PromptTable table: Table(table, wrap); break;
+                case PromptTable table:
+                    Table(table, wrap);
+                    if (table.Note is { Length: > 0 } note) ImGui.TextColored(Muted, note);
+                    break;
             }
         }
         for (var q = 0; q < p.Choices.Count; q++)
@@ -119,7 +122,7 @@ internal sealed class ConsentWindow : Window
             : $"Requested by {p.Asker}. Without an answer in {left:0} s: \"{p.DeclineText}\".");
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
-        Buttons(request);
+        Buttons(request, wrap);
     }
 
     /// <summary>
@@ -285,10 +288,16 @@ internal sealed class ConsentWindow : Window
         ImGui.PopClipRect();
     }
 
-    private static void Buttons(Consent.Request request)
+    /// <summary>
+    /// The buttons share the window's width equally, each at least as wide as its label with room on both sides (a long label makes
+    /// its button wider, and the window with it).
+    /// </summary>
+    private static void Buttons(Consent.Request request, float wrap)
     {
         var p = request.Prompt;
-        float Width(string label) => Math.Max(150 * Ui.Scale, ImGui.CalcTextSize(label).X + ImGui.GetStyle().FramePadding.X * 2);
+        var count = 2 + (p.OfferSession ? 1 : 0) + (p.OfferAlways ? 1 : 0);
+        var share = (wrap - ImGui.GetCursorPosX() - ImGui.GetStyle().ItemSpacing.X * (count - 1)) / count;
+        float Width(string label) => Math.Max(share, ImGui.CalcTextSize(label).X + ImGui.GetStyle().FramePadding.X * 6);
         // The approve buttons wake up a moment after the request appears (a click meant for the game can't approve it); Decline
         // always works. With choices, approving needs every one answered.
         var armed = DateTime.UtcNow - request.AskedUtc >= ArmDelay && request.AllChosen;

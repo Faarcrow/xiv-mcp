@@ -120,7 +120,8 @@ public sealed record ApprovalPrompt
                 PromptList l => (l.Heading is null ? "" : l.Heading + ": ") + string.Join("; ", l.Items) + ".",
                 PromptFacts f => (f.Heading is null ? "" : f.Heading + ": ") + string.Join("; ", f.Facts.Select(x => $"{x.Label}: {x.Value}")) + ".",
                 PromptTable t => (t.Heading is null ? "" : t.Heading + ": ") +
-                                 string.Join("; ", (t.Total is null ? t.Rows : t.Rows.Append(t.Total)).Select(r => string.Join(", ", r.Where(c => c.Length > 0)))) + ".",
+                                 string.Join("; ", (t.Total is null ? t.Rows : t.Rows.Append(t.Total)).Select(r => string.Join(", ", r.Where(c => c.Length > 0)))) + "." +
+                                 (t.Note is null ? "" : " " + t.Note),
                 _ => "",
             });
         if (Irreversible) parts.Add(CantBeUndone);
@@ -149,11 +150,12 @@ public enum PromptAlign { Left, Right }
 public sealed record PromptColumn(string Name, PromptAlign Align = PromptAlign.Left);
 
 /// <summary>
-/// A table: muted headers with a line under them, no borders. <paramref name="Total"/> is a last row set apart by a line. Long tables
-/// scroll under their headers, so every row stays reachable.
+/// A table: muted headers with a line under them, no borders. <paramref name="Total"/> is a last row set apart by a line, and
+/// <paramref name="Note"/> a muted line under the table (where its numbers come from, say). Long tables scroll under their headers,
+/// so every row stays reachable.
 /// </summary>
 public sealed record PromptTable(IReadOnlyList<PromptColumn> Columns, IReadOnlyList<IReadOnlyList<string>> Rows, string? Heading = null,
-                                 IReadOnlyList<string>? Total = null) : PromptSection(Heading)
+                                 IReadOnlyList<string>? Total = null, string? Note = null) : PromptSection(Heading)
 {
     /// <summary>Rows shown before the table scrolls.</summary>
     public const int VisibleRows = 12;

@@ -218,7 +218,7 @@ internal static class XivMcpWindowTools
             Description = "Development builds only: shows a made-up approval window in game, to review how a window looks before a tool shows it.\n" +
                           "Nothing happens whatever the player answers; the answer (the button pressed, the options picked) comes back. 'window' " +
                           "has every part XIV MCP's own tools can set: title (required), context, facts [{label, value}], sections (in order: " +
-                          "{type:\"list\", heading?, items}, {type:\"table\", heading?, columns [{name, align: left|right}], rows, total?}, " +
+                          "{type:\"list\", heading?, items}, {type:\"table\", heading?, columns [{name, align: left|right}], rows, total?, note?}, " +
                           "{type:\"facts\", heading?, facts}), choices [{label, options}], irreversible, warning, risk (low, medium, high, " +
                           "critical), ifApproved, ifDeclined, approveLabel, declineLabel, offerSession, offerAlways, source, timeoutSeconds " +
                           "(5-600, default 120). It waits up to 50 s for the answer; if the window is still up, call again with its 'id' to wait more.",

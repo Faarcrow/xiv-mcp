@@ -414,14 +414,15 @@ For plugins that don't use `XivMcpClient.cs`. XIV MCP's gates are named `XivMcp.
     "heading": "The basket",
     "columns": [{ "name": "Item" }, { "name": "Qty", "align": "right" }, { "name": "Gil", "align": "right" }],
     "rows": [["Hi-Potion", "3", "1,200"]],
-    "total": ["Total", "", "1,200"]
+    "total": ["Total", "", "1,200"],
+    "note": "Prices from the vendor in Limsa Lominsa."
   },
   "ifApproved": "Buys them from the nearest vendor.",
   "ifDeclined": "Nothing is bought."
 }
 ```
 
-`capability` and `title` are required, the rest optional. Rows and `total` have one string per column. Other keys are refused (`summary` was API 2). Limits: title 120 characters, context 600 in at most 5 lines (blank lines dropped), 8 facts, 30 list items, 6 columns and 30 rows; over a limit, the request fails with the limit named.
+`capability` and `title` are required, the rest optional. Rows and `total` have one string per column; `note` is a muted line under the table (at most 300 characters). Other keys are refused (`summary` was API 2). Limits: title 120 characters, context 600 in at most 5 lines (blank lines dropped), 8 facts, 30 list items, 6 columns and 30 rows; over a limit, the request fails with the limit named.
 
 ### Tool definition
 

@@ -88,10 +88,11 @@ public sealed record McpApprovalTable(
     IReadOnlyList<(string Name, bool AlignRight)> Columns,
     IReadOnlyList<IReadOnlyList<string>> Rows,
     string? Heading = null,
-    IReadOnlyList<string>? Total = null);
+    IReadOnlyList<string>? Total = null,
+    string? Note = null);
 ```
 
-What the approval window shows for `RequestApprovalAsync`: the question, why it comes now, label and value facts, a bulleted list, a table (numbers right-aligned, `Total` set apart by a line), and what approving and declining do. See [Approvals during a call](/docs/developer/plugin-api/approvals) for the order, the limits and how to word it.
+What the approval window shows for `RequestApprovalAsync`: the question, why it comes now, label and value facts, a bulleted list, a table (numbers right-aligned, `Total` set apart by a line, `Note` a muted line under it), and what approving and declining do. See [Approvals during a call](/docs/developer/plugin-api/approvals) for the order, the limits and how to word it.
 
 ## Results and errors
 

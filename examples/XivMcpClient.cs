@@ -220,6 +220,7 @@ public sealed record McpApproval(string Title)
                 ["columns"] = new JsonArray(t.Columns.Select(c => (JsonNode)new JsonObject { ["name"] = c.Name, ["align"] = c.AlignRight ? "right" : "left" }).ToArray()),
                 ["rows"] = new JsonArray(t.Rows.Select(r => (JsonNode)Cells(r)).ToArray()),
                 ["total"] = t.Total is null ? null : Cells(t.Total),
+                ["note"] = t.Note,
             };
         }
         if (IfApproved is not null) json["ifApproved"] = IfApproved;
@@ -228,9 +229,12 @@ public sealed record McpApproval(string Title)
     }
 }
 
-/// <summary>A table in the approval window. Right-align numbers; <paramref name="Total"/> is a last row set apart by a line.</summary>
+/// <summary>
+/// A table in the approval window. Right-align numbers; <paramref name="Total"/> is a last row set apart by a line, and
+/// <paramref name="Note"/> a muted line under the table (where its numbers come from, say).
+/// </summary>
 public sealed record McpApprovalTable(IReadOnlyList<(string Name, bool AlignRight)> Columns, IReadOnlyList<IReadOnlyList<string>> Rows,
-                                      string? Heading = null, IReadOnlyList<string>? Total = null);
+                                      string? Heading = null, IReadOnlyList<string>? Total = null, string? Note = null);
 
 /// <summary>
 /// A step of a job: a tool (built-in or any plugin's) and its arguments. Arguments may use "{{stepId.path}}" placeholders. Declare

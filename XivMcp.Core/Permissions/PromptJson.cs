@@ -84,7 +84,7 @@ internal static class PromptJson
 
     public static PromptTable Table(JsonNode node, PromptLimits limits, string what)
     {
-        var o = node as JsonObject ?? throw new ToolException($"{what} is {{ heading?, columns, rows, total? }}.");
+        var o = node as JsonObject ?? throw new ToolException($"{what} is {{ heading?, columns, rows, total?, note? }}.");
         var columns = (o["columns"] as JsonArray ?? throw new ToolException($"{what} needs 'columns': [{{ name, align? }}].")).Select(c =>
         {
             var col = c as JsonObject ?? throw new ToolException("Each column is { name, align? } (align: \"left\" or \"right\").");
@@ -105,7 +105,8 @@ internal static class PromptJson
         }
         var rows = (o["rows"] as JsonArray ?? throw new ToolException($"{what} needs 'rows'.")).Select(r => Row(r, "row")).ToList();
         Count(rows.Count, limits.Rows, what, "rows");
-        return new PromptTable(columns, rows, Text(o, "heading", limits.Heading), o["total"] is { } total ? Row(total, "total") : null);
+        return new PromptTable(columns, rows, Text(o, "heading", limits.Heading), o["total"] is { } total ? Row(total, "total") : null,
+                               Text(o, "note", limits.Outcome));
     }
 
     /// <summary>At least one, and at most <paramref name="max"/> when there is a limit.</summary>
