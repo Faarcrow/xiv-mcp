@@ -49,10 +49,10 @@ public sealed record ApprovalPrompt
     public string? IfDeclined { get; init; }
 
     /// <summary>Things listed under the <see cref="IfApproved"/> line, one per bullet (what it buys, say), instead of a run-on sentence.</summary>
-    public IReadOnlyList<string> IfApprovedItems { get; init; } = [];
+    public IReadOnlyList<PromptCell> IfApprovedItems { get; init; } = [];
 
     /// <summary>Things listed under the <see cref="IfDeclined"/> line, one per bullet (what won't be bought, say).</summary>
-    public IReadOnlyList<string> IfDeclinedItems { get; init; } = [];
+    public IReadOnlyList<PromptCell> IfDeclinedItems { get; init; } = [];
 
     /// <summary>The approve button's label instead of "Approve once". XIV MCP's own tools only.</summary>
     public string? ApproveLabel { get; init; }
@@ -140,7 +140,7 @@ public sealed record ApprovalPrompt
         foreach (var section in Sections)
             parts.Add(section switch
             {
-                PromptList l => (l.Heading is null ? "" : l.Heading + ": ") + string.Join("; ", l.Items) + ".",
+                PromptList l => (l.Heading is null ? "" : l.Heading + ": ") + string.Join("; ", l.Items.Select(i => i.Text)) + ".",
                 PromptFacts f => (f.Heading is null ? "" : f.Heading + ": ") + string.Join("; ", f.Facts.Select(x => $"{x.Label}: {x.Value}")) + ".",
                 PromptTable t => (t.Heading is null ? "" : t.Heading + ": ") +
                                  string.Join("; ", (t.Total is null ? t.Rows : t.Rows.Append(t.Total)).Select(r => string.Join(", ", r.Select(c => c.Text).Where(c => c.Length > 0)))) + "." +
@@ -152,7 +152,7 @@ public sealed record ApprovalPrompt
         if (!string.IsNullOrWhiteSpace(IfApproved)) parts.Add($"{ApprovedLead} {IfApproved}" + Items(IfApprovedItems));
         if (!string.IsNullOrWhiteSpace(IfDeclined)) parts.Add($"{DeclinedLead} {IfDeclined}" + Items(IfDeclinedItems));
         return string.Join(" ", parts.Where(p => p.Length > 0));
-        static string Items(IReadOnlyList<string> items) => items.Count == 0 ? "" : " " + string.Join("; ", items) + ".";
+        static string Items(IReadOnlyList<PromptCell> items) => items.Count == 0 ? "" : " " + string.Join("; ", items.Select(i => i.Text)) + ".";
     }
 }
 
@@ -162,8 +162,12 @@ public sealed record PromptFact(string Label, string Value);
 /// <summary>A part of <see cref="ApprovalPrompt.Sections"/>, under an optional heading.</summary>
 public abstract record PromptSection(string? Heading);
 
-/// <summary>Things named one per bullet.</summary>
-public sealed record PromptList(IReadOnlyList<string> Items, string? Heading = null) : PromptSection(Heading);
+/// <summary>Things named one per bullet, an item's icon before its name.</summary>
+public sealed record PromptList(IReadOnlyList<PromptCell> Items, string? Heading = null) : PromptSection(Heading)
+{
+    /// <summary>A list of plain text.</summary>
+    public static PromptList Texts(IEnumerable<string> items, string? heading = null) => new(items.Select(i => new PromptCell(i)).ToList(), heading);
+}
 
 /// <summary>More label and value pairs, under their own heading: a third-party plugin's, kept apart from XIV MCP's own facts.</summary>
 public sealed record PromptFacts(IReadOnlyList<PromptFact> Facts, string? Heading = null) : PromptSection(Heading);
@@ -171,7 +175,7 @@ public sealed record PromptFacts(IReadOnlyList<PromptFact> Facts, string? Headin
 public enum PromptAlign { Left, Right }
 
 /// <summary>
-/// A table cell: its text, and the item whose game icon goes before it (<paramref name="Item"/>, gil being item 1; <paramref name="Hq"/>
+/// A table cell or list item: its text, and the item whose game icon goes before it (<paramref name="Item"/>, gil being item 1; <paramref name="Hq"/>
 /// for its HQ icon). Plain text converts to a cell by itself.
 /// </summary>
 public sealed record PromptCell(string Text, uint? Item = null, bool Hq = false)

@@ -200,7 +200,7 @@ public sealed record McpApproval(string Title)
     public string? Context { get; init; }
     public IReadOnlyList<(string Label, string Value)> Facts { get; init; } = [];
     public string? ListHeading { get; init; }
-    public IReadOnlyList<string> List { get; init; } = [];
+    public IReadOnlyList<McpCell> List { get; init; } = [];
     public McpApprovalTable? Table { get; init; }
     public string? IfApproved { get; init; }
     public string? IfDeclined { get; init; }
@@ -210,10 +210,10 @@ public sealed record McpApproval(string Title)
         var json = new JsonObject { ["title"] = Title };
         if (Context is not null) json["context"] = Context;
         if (Facts.Count > 0) json["facts"] = new JsonArray(Facts.Select(f => (JsonNode)new JsonObject { ["label"] = f.Label, ["value"] = f.Value }).ToArray());
-        if (List.Count > 0) json["list"] = new JsonObject { ["heading"] = ListHeading, ["items"] = new JsonArray(List.Select(i => (JsonNode)JsonValue.Create(i)).ToArray()) };
+        if (List.Count > 0) json["list"] = new JsonObject { ["heading"] = ListHeading, ["items"] = new JsonArray(List.Select(i => i.ToJson()).ToArray()) };
         if (Table is { } t)
         {
-            static JsonArray Cells(IEnumerable<string> cells) => new(cells.Select(c => (JsonNode)JsonValue.Create(c)).ToArray());
+            static JsonArray Cells(IEnumerable<McpCell> cells) => new(cells.Select(c => c.ToJson()).ToArray());
             json["table"] = new JsonObject
             {
                 ["heading"] = t.Heading,
@@ -233,8 +233,19 @@ public sealed record McpApproval(string Title)
 /// A table in the approval window. Right-align numbers; <paramref name="Total"/> is a last row set apart by a line, and
 /// <paramref name="Note"/> a muted line under the table (where its numbers come from, say).
 /// </summary>
-public sealed record McpApprovalTable(IReadOnlyList<(string Name, bool AlignRight)> Columns, IReadOnlyList<IReadOnlyList<string>> Rows,
-                                      string? Heading = null, IReadOnlyList<string>? Total = null, string? Note = null);
+public sealed record McpApprovalTable(IReadOnlyList<(string Name, bool AlignRight)> Columns, IReadOnlyList<IReadOnlyList<McpCell>> Rows,
+                                      string? Heading = null, IReadOnlyList<McpCell>? Total = null, string? Note = null);
+
+/// <summary>
+/// A table cell or list item in the approval window: its text, and optionally the item whose game icon goes before it (gil is item 1;
+/// <paramref name="Hq"/> for the HQ icon). Plain strings convert to cells by themselves.
+/// </summary>
+public sealed record McpCell(string Text, uint? Item = null, bool Hq = false)
+{
+    public static implicit operator McpCell(string text) => new(text);
+
+    internal JsonNode ToJson() => Item is null ? JsonValue.Create(Text) : new JsonObject { ["text"] = Text, ["item"] = Item, ["hq"] = Hq };
+}
 
 /// <summary>
 /// A step of a job: a tool (built-in or any plugin's) and its arguments. Arguments may use "{{stepId.path}}" placeholders. Declare

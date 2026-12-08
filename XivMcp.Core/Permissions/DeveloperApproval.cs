@@ -96,10 +96,10 @@ public static class DeveloperApproval
         return prompt;
     }
 
-    private static string[] Strings(JsonObject o, string key) => o[key] switch
+    private static PromptCell[] Strings(JsonObject o, string key) => o[key] switch
     {
         null => [],
-        JsonArray a => a.Select(x => PromptJson.Clean(x, $"An item of '{key}'", null, false)).ToArray(),
-        _ => throw new ToolException($"'{key}' is a list of strings."),
+        JsonArray a => a.Select(x => PromptJson.Cell(x, null, $"item of '{key}'", false)).ToArray(),
+        _ => throw new ToolException($"'{key}' is a list of strings or {{ text, item }}."),
     };
 }

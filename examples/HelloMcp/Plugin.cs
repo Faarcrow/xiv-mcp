@@ -128,7 +128,9 @@ public sealed class Plugin : IDalamudPlugin
                 var approved = await call.RequestApprovalAsync(McpCapabilities.SpendGil, new McpApproval($"Buy {item} for {gil:N0} gil?")
                 {
                     Context = "Hello MCP only pretends: nothing is bought, and no gil is spent.",
-                    Table = new McpApprovalTable([("Item", false), ("Qty", true), ("Gil", true)], [[item, "1", $"{gil:N0}"]], "The basket"),
+                    // A cell can name the item it shows, for its icon (4552 is Hi-Potion; the default item).
+                    Table = new McpApprovalTable([("Item", false), ("Qty", true), ("Gil", true)],
+                                                 [[new McpCell(item, item == "Hi-Potion" ? 4552u : null), "1", $"{gil:N0}"]], "The basket"),
                     IfApproved = $"Hello MCP says in chat that it bought {item}.",
                 });
                 if (!approved) throw new McpToolException("The player declined the purchase; nothing was bought.");

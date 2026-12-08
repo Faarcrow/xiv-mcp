@@ -328,7 +328,7 @@ internal static partial class FashionTools
             Context = ask == PlateAsk.AllInUse
                 ? "Every glamour plate is in use. Choose a plate XIV MCP may use in /xivmcp (Items & retainers) to stop this question."
                 : "This plate was asked for by number.",
-            Sections = holds.Count > 0 ? [new Permissions.PromptList(holds, $"Plate {plate} holds now")] : [],
+            Sections = holds.Count > 0 ? [Permissions.PromptList.Texts(holds, $"Plate {plate} holds now")] : [],
         }, "no glamour plate was changed", caller, ct).ConfigureAwait(false);
     }
 
@@ -341,7 +341,7 @@ internal static partial class FashionTools
         {
             Title = $"Apply glamour plate {plate} to your worn gear?",
             Context = "These pieces show another look now. Each keeps the plate's look, and the look it shows now is gone from it.",
-            Sections = [new Permissions.PromptList(lost)],
+            Sections = [Permissions.PromptList.Texts(lost)],
             IfDeclined = $"Plate {plate} is saved, not applied.",
         }, $"glamour plate {plate} was saved, not applied", caller, ct).ConfigureAwait(false);
     }

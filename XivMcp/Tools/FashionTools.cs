@@ -843,12 +843,12 @@ internal static partial class FashionTools
             // Destroying items can't be undone: the player approves in game, seeing what goes.
             try
             {
-                var names = await Game.Run(() => discard.Select(Items.Name).ToList()).ConfigureAwait(false);
+                var pieces = await Game.Run(() => discard.Select(id => new PromptCell(Items.Name(id), id)).ToList()).ConfigureAwait(false);
                 (await Consent.Ask(new ApprovalPrompt
                 {
-                    Title = $"Throw away {names.Count} piece{(names.Count == 1 ? "" : "s")} bought for the Fashion Report?",
-                    Context = $"Only pieces worth up to {maxValue:N0} gil are thrown away; the others stay.",
-                    Sections = [new PromptList(names)],
+                    Title = $"Throw away {pieces.Count} piece{(pieces.Count == 1 ? "" : "s")} bought for the Fashion Report?",
+                    Context = $"Only pieces worth up to {PromptText.Gil(maxValue)} are thrown away; the others stay.",
+                    Sections = [new PromptList(pieces)],
                     Irreversible = true,
                     Risk = RiskLevel.High,
                 }, ct).ConfigureAwait(false)).OrThrow("the pieces were kept");

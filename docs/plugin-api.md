@@ -167,6 +167,7 @@ if (!await call.RequestApprovalAsync(McpCapabilities.SpendGil, approval)) ...
 ```
 
 - **The window's order is fixed:** your plugin's name and title, your context, the tool and capability (XIV MCP's lines, which you can't change), your facts under "From &lt;your plugin&gt;", your list and table, and what approving and declining do. Empty parts are skipped. Without them, the window says nothing about either answer.
+- **Icons:** a table cell or list item can be an `McpCell(text, item)`: the item's game icon goes before the text (gil is item 1, `hq: true` for the HQ icon). Plain strings work as before.
 - **Write the title as a question** with the real numbers. Put numbers in `Facts` or the table rather than in sentences, and right-align number columns.
 - **The buttons are XIV MCP's.** Plugins can't relabel them or add choices. Use `IfApproved` and `IfDeclined` only for what the title and facts don't already say: a side effect, or what declining leaves behind. Don't repeat the title in other words.
 - **Limits:** title 120 characters, context 600 in at most 5 lines, 8 facts, a list of 30 items, a table of 6 columns and 30 rows. A request over a limit is refused (the call fails with the limit named), never cut.
@@ -413,7 +414,7 @@ For plugins that don't use `XivMcpClient.cs`. XIV MCP's gates are named `XivMcp.
   "table": {
     "heading": "The basket",
     "columns": [{ "name": "Item" }, { "name": "Qty", "align": "right" }, { "name": "Gil", "align": "right" }],
-    "rows": [["Hi-Potion", "3", "1,200"]],
+    "rows": [[{ "text": "Hi-Potion", "item": 4552 }, "3", "1,200"]],
     "total": ["Total", "", "1,200"],
     "note": "Prices from the vendor in Limsa Lominsa."
   },
@@ -422,7 +423,7 @@ For plugins that don't use `XivMcpClient.cs`. XIV MCP's gates are named `XivMcp.
 }
 ```
 
-`capability` and `title` are required, the rest optional. Rows and `total` have one string per column; `note` is a muted line under the table (at most 300 characters). Other keys are refused (`summary` was API 2). Limits: title 120 characters, context 600 in at most 5 lines (blank lines dropped), 8 facts, 30 list items, 6 columns and 30 rows; over a limit, the request fails with the limit named.
+`capability` and `title` are required, the rest optional. Rows and `total` have one cell per column, and a cell or list item is a string or `{ "text", "item", "hq" }`: the item's game icon (gil is item 1) goes before the text; `note` is a muted line under the table (at most 300 characters). Other keys are refused (`summary` was API 2). Limits: title 120 characters, context 600 in at most 5 lines (blank lines dropped), 8 facts, 30 list items, 6 columns and 30 rows; over a limit, the request fails with the limit named.
 
 ### Tool definition
 

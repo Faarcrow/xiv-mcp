@@ -79,7 +79,7 @@ internal static class PromptJson
         var o = node as JsonObject ?? throw new ToolException($"{what} is {{ heading?, items }}.");
         var items = o["items"] as JsonArray ?? throw new ToolException($"{what} needs 'items', a list of strings.");
         Count(items.Count, limits.Items, what, "items");
-        return new PromptList(items.Select(i => Clean(i, "list item", limits.Item, false)).ToList(), Text(o, "heading", limits.Heading));
+        return new PromptList(items.Select(i => Cell(i, limits.Item, "list item", false)).ToList(), Text(o, "heading", limits.Heading));
     }
 
     public static PromptTable Table(JsonNode node, PromptLimits limits, string what)
@@ -101,24 +101,25 @@ internal static class PromptJson
         {
             var cells = r as JsonArray ?? throw new ToolException($"A {kind} is a list of cells, one per column.");
             if (cells.Count != columns.Count) throw new ToolException($"A {kind} has {cells.Count} cells for {columns.Count} columns.");
-            return cells.Select(Cell).ToList();
-        }
-        // A cell is its text, or { text, item?, hq? } with the item whose game icon goes before the text.
-        PromptCell Cell(JsonNode? c)
-        {
-            if (c is not JsonObject cell) return new PromptCell(Clean(c, "cell", limits.Cell, true));
-            var item = cell["item"] switch
-            {
-                null => (uint?)null,
-                JsonValue v when v.TryGetValue<uint>(out var id) && id > 0 => id,
-                _ => throw new ToolException("A cell's 'item' is an item id (a positive whole number)."),
-            };
-            return new PromptCell(cell["text"] is { } text ? Clean(text, "cell", limits.Cell, true) : "", item, Bool(cell, "hq"));
+            return cells.Select(c => Cell(c, limits.Cell, "cell", true)).ToList();
         }
         var rows = (o["rows"] as JsonArray ?? throw new ToolException($"{what} needs 'rows'.")).Select(r => Row(r, "row")).ToList();
         Count(rows.Count, limits.Rows, what, "rows");
         return new PromptTable(columns, rows, Text(o, "heading", limits.Heading), o["total"] is { } total ? Row(total, "total") : null,
                                Text(o, "note", limits.Outcome));
+    }
+
+    /// <summary>A table cell or list item: its text, or { text, item?, hq? } with the item whose game icon goes before the text.</summary>
+    public static PromptCell Cell(JsonNode? node, int? max, string what, bool emptyOk)
+    {
+        if (node is not JsonObject cell) return new PromptCell(Clean(node, what, max, emptyOk));
+        var item = cell["item"] switch
+        {
+            null => (uint?)null,
+            JsonValue v when v.TryGetValue<uint>(out var id) && id > 0 => id,
+            _ => throw new ToolException($"A {what}'s 'item' is an item id (a positive whole number)."),
+        };
+        return new PromptCell(cell["text"] is { } text ? Clean(text, what, max, emptyOk) : Clean(JsonValue.Create(""), what, max, emptyOk), item, Bool(cell, "hq"));
     }
 
     /// <summary>At least one, and at most <paramref name="max"/> when there is a limit.</summary>

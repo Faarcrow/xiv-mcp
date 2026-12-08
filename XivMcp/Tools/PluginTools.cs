@@ -304,7 +304,7 @@ internal static class PluginTools
                     (await Consent.Ask(new Permissions.ApprovalPrompt
                     {
                         Title = $"Turn {(enabled ? "on" : "off")} the plugin collection {target.Name}?",
-                        Sections = [new Permissions.PromptList(target.Plugins.ToList(), enabled ? "Loads" : "Unloads, unless another collection keeps them")],
+                        Sections = [Permissions.PromptList.Texts(target.Plugins, enabled ? "Loads" : "Unloads, unless another collection keeps them")],
                         Source = args.Caller?.Name,
                     }, default).ConfigureAwait(false)).OrThrow();
 

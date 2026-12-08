@@ -165,7 +165,7 @@ internal static partial class ShopTools
                         ? ["Total", "", PaymentPlan.Amounts(ShoppingPlan.Totals(Planned(lines)).Select(t => (t.Key, t.Value)), Items.Name)]
                         : null));
             if (lines.Any(l => l.Left is not null))
-                sections.Add(new PromptList(lines.Where(l => l.Left is not null).Select(l => $"{l.Name}: {l.Left}").ToList(), "Not bought"));
+                sections.Add(new PromptList(lines.Where(l => l.Left is not null).Select(l => new PromptCell($"{l.Name}: {l.Left}", l.ItemId)).ToList(), "Not bought"));
             var prompt = new ApprovalPrompt
             {
                 Title = (rehearse ? "Rehearse: " : "") + (single ? $"Buy {lines[0].Name}?" : $"Buy {active.Count + choosing.Count} items?"),

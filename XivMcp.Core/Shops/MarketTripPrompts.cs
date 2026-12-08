@@ -197,7 +197,8 @@ public static class MarketTripPrompts
         // What declining does: the plan on these worlds, bought by the trip's rule with the gil left.
         var need = r.Lines.Where(l => l.Need > 0).ToDictionary(l => l.ItemId, l => l.Need);
         var unbought = TripBuying.Left(r.Within, r.Stay, need, left);
-        var notBought = r.Lines.Where(l => unbought.GetValueOrDefault(l.ItemId) > 0).Select(l => $"{Number(unbought[l.ItemId])} {l.Label}").ToList();
+        var notBought = r.Lines.Where(l => unbought.GetValueOrDefault(l.ItemId) > 0)
+                         .Select(l => new PromptCell($"{Number(unbought[l.ItemId])}x {l.Label}", l.ItemId, l.Hq == true)).ToList();
         var on = r.Stay.Count == 1 ? "" : $" on {stayNames}";
         var declined = r.Within.Buys.Count == 0 ? "nothing more is bought."
                      : r.Dearer ? $"buys what fits in the {Gil(left)} left{on}."

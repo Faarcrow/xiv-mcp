@@ -252,7 +252,7 @@ internal static class VendorTools
             Title = names.Count == 1 ? $"Sell {names[0]}?" : $"Sell {names.Count} untradable items?",
             Context = (names.Count == 1 ? "It is untradable. It" : "They") +
                       " can be bought back from the merchant's buyback tab, or the retainer's \"Item buyback\", until that closes.",
-            Sections = names.Count == 1 ? [] : [new Permissions.PromptList(names)],
+            Sections = names.Count == 1 ? [] : [new Permissions.PromptList(untradable.Select(i => new Permissions.PromptCell(i.Name.ExtractText(), i.RowId)).ToList())],
             Warning = "Untradable items can't be bought from other players again.",
             IfDeclined = others ? (names.Count == 1 ? "It is kept; the rest of the list is sold." : "They are kept; the rest of the list is sold.") : null,
             Risk = Permissions.RiskLevel.High,

@@ -216,7 +216,7 @@ internal sealed class ConsentWindow : Window
     }
 
     /// <summary>An outcome line, and its items as bullets under it, indented.</summary>
-    private static void Outcome(string lead, string text, IReadOnlyList<string> items, float wrap)
+    private static void Outcome(string lead, string text, IReadOnlyList<PromptCell> items, float wrap)
     {
         Lead(lead, text, wrap);
         if (items.Count == 0) return;
@@ -273,12 +273,19 @@ internal sealed class ConsentWindow : Window
     {
         static void Items(PromptList list)
         {
-            // BulletText never wraps: a bullet, then the text wrapped beside it (at the window's wrap, or a scrolling child's edge).
+            // BulletText never wraps: a bullet, an item's icon, then the text wrapped beside them (at the window's wrap, or a
+            // scrolling child's edge).
             foreach (var item in list.Items)
             {
                 ImGui.Bullet();
                 ImGui.SameLine();
-                ImGui.TextWrapped(item);
+                if (item.Item is { } id)
+                {
+                    if (ItemIcon(id, item.Hq) is { } icon) ImGui.Image(icon.Handle, new Vector2(IconSize));
+                    else ImGui.Dummy(new Vector2(IconSize));
+                    ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
+                }
+                ImGui.TextWrapped(item.Text);
             }
         }
         if (list.Items.Count <= PromptTable.VisibleRows)

@@ -293,7 +293,7 @@ public static class FashionApproval
         {
             Title = "Start the Fashion Report job anyway?",
             Context = string.Join(" ", reasons),
-            Sections = oldSet && outfit.Count > 0 ? [new PromptList(outfit, "The outfit")] : [],
+            Sections = oldSet && outfit.Count > 0 ? [PromptList.Texts(outfit, "The outfit")] : [],
             Facts = spend is null ? [] : [new PromptFact("Buys", spend)],
         };
     }
