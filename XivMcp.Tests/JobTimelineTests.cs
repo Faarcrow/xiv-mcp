@@ -63,6 +63,16 @@ public class JobTimelineTests
     }
 
     [Fact]
+    public void A_log_lines_time_is_todays_or_yesterdays_in_utc()
+    {
+        var now = new DateTime(2026, 12, 8, 0, 10, 0, DateTimeKind.Utc);
+        Assert.Equal(new DateTime(2026, 12, 8, 0, 5, 3, DateTimeKind.Utc), JobTimeline.LogMoment("00:05:03", now));
+        // Written before midnight.
+        Assert.Equal(new DateTime(2026, 12, 7, 23, 59, 0, DateTimeKind.Utc), JobTimeline.LogMoment("23:59:00", now));
+        Assert.Null(JobTimeline.LogMoment("", now));
+    }
+
+    [Fact]
     public void Latest_progress_is_the_last_line_reported_by_that_step()
     {
         string[] log =

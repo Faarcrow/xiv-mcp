@@ -429,16 +429,16 @@ internal static partial class FashionTools
     }
 
     /// <summary>
-    /// Asks the player in game before preparing a set that can't be presented as it is: judging is closed, or the set is an earlier
-    /// week's. Nothing is asked when neither is true. Declining (or no answer) stops the call, and the error repeats what the player
-    /// was told so the assistant knows why.
+    /// Asks the player in game before preparing an outfit that can't be presented now: judging is closed, or it was planned from an
+    /// earlier week's hints. Nothing is asked when neither is true. Declining (or no answer) stops the call, and the error says why it
+    /// asked so the assistant knows.
     /// </summary>
     private static async Task ApproveUnready(ReportStatus status, Planned plan, Wearer? back, long marketCap, Permissions.Caller? caller, CancellationToken ct)
     {
         var outfit = await Game.Run(() => plan.Table(marketCap)).ConfigureAwait(false);
         if (FashionApproval.Prompt(status, outfit, plan.WearerLine(back)) is not { } prompt) return;
         prompt = prompt with { Source = caller?.Name, Timeout = ConsentTimeout };
-        (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow(note: $"The approval said: {prompt.Describe()}");
+        (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow(note: "It asked because: " + string.Join(" ", FashionApproval.Reasons(status, Locale.ToolText.Time)));
     }
 
     private static unsafe bool Unlocked() => QuestManager.IsQuestComplete(UnlockQuest);

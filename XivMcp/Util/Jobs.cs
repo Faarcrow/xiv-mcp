@@ -729,7 +729,8 @@ internal sealed class JobManager : IDisposable, ICache
 
     private static void AddLog(Job job, string line)
     {
-        job.Log.Add($"{DateTime.UtcNow:HH:mm:ss} {line}");
+        // UTC, ":" whatever the culture: the window splits the time off by that shape (JobTimeline.SplitLog).
+        job.Log.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{DateTime.UtcNow:HH:mm:ss} {line}"));
         if (job.Log.Count > 200) job.Log.RemoveRange(0, job.Log.Count - 200);
         job.UpdatedUtc = DateTime.UtcNow;
     }

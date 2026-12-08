@@ -350,6 +350,9 @@ public class FashionApprovalTests
 {
     private static readonly Permissions.PromptTable Outfit = new([new("Slot"), new("Piece"), new("From")], [["Head", "Hat", "bags"]], "The outfit");
 
+    // As the English client in Europe writes the time, in UTC so the test reads the same on every machine.
+    private static string Time(DateTimeOffset t) => Locale.GameLocale.For("en", 3, false).DateTime(t.UtcDateTime);
+
     private static ReportStatus Status(bool open, int week = 460, int current = 461) =>
         new(week, current, week == current, false, null, open, new DateTime(2026, 11, 27, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc));
 
@@ -363,8 +366,8 @@ public class FashionApprovalTests
     [Fact]
     public void Before_friday_with_last_weeks_hints_both_reasons_are_given_with_the_outfit()
     {
-        var prompt = FashionApproval.Prompt(Status(open: false), Outfit)!;
-        Assert.Equal("Judging is closed until Fri 27 Nov 08:00 UTC: the outfit would be prepared, not presented. " +
+        var prompt = FashionApproval.Prompt(Status(open: false), Outfit, time: Time)!;
+        Assert.Equal("Judging is closed until 27/11 8:00: the outfit would be prepared, not presented. " +
                      "fashionreportxiv.com hasn't posted this week's hints yet: this outfit is for week 460.", prompt.Context?.Plain);
         Assert.Same(Outfit, Assert.Single(prompt.Sections));
     }
@@ -380,13 +383,18 @@ public class FashionApprovalTests
     [Fact]
     public void This_weeks_hints_while_judging_is_closed_only_say_so_and_show_the_outfit()
     {
-        var prompt = FashionApproval.Prompt(Status(open: false, current: 460), Outfit, "As your PLD gear set: the job changes to it first.")!;
-        Assert.Equal("Judging is closed until Fri 27 Nov 08:00 UTC: the outfit would be prepared, not presented. " +
+        var prompt = FashionApproval.Prompt(Status(open: false, current: 460), Outfit, "As your PLD gear set: the job changes to it first.", Time)!;
+        Assert.Equal("Judging is closed until 27/11 8:00: the outfit would be prepared, not presented. " +
                      "As your PLD gear set: the job changes to it first.", prompt.Context?.Plain);
         Assert.Same(Outfit, Assert.Single(prompt.Sections));
         // An outfit that changes nothing has no table.
         Assert.Empty(FashionApproval.Prompt(Status(open: false, current: 460), Outfit with { Rows = [] })!.Sections);
     }
+
+    [Fact]
+    public void The_assistant_is_told_why_in_text_that_reads_the_same_everywhere() =>
+        Assert.Equal(["Judging is closed until 2026-11-27T08:00+00:00: the outfit would be prepared, not presented."],
+                     FashionApproval.Reasons(Status(open: false, current: 460), t => t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mmzzz", System.Globalization.CultureInfo.InvariantCulture)));
 
     [Theory]
     [InlineData(1, 2, false)] // the same as agreed

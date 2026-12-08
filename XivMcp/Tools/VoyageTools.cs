@@ -172,7 +172,7 @@ internal static class VoyageTools
         {
             status = remaining > TimeSpan.Zero ? "Voyaging" : "Returned",
             returnsAt = ret,
-            returnsAtLocal = ret.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+            returnsAtLocal = Locale.ToolText.Time(ret),
             remaining = remaining > TimeSpan.Zero ? $"{(int)remaining.TotalHours}h {remaining.Minutes:00}m" : null,
             readyToCollect = remaining <= TimeSpan.Zero,
             current = route,

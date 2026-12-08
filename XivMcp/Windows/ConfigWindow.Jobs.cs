@@ -672,6 +672,8 @@ internal sealed partial class ConfigWindow
         foreach (var line in lines)
         {
             var (time, text) = JobTimeline.SplitLog(line);
+            // The log keeps UTC (it is the assistant's too); the player reads it in their time, as the game writes it.
+            if (JobTimeline.LogMoment(time, DateTime.UtcNow) is { } at) time = Locale.GameLocale.Current.Time(at.ToLocalTime(), seconds: true);
             using (Ui.MonoFont()) ImGui.TextColored(Muted with { W = 0.7f }, time);
             ImGui.SameLine();
             ImGui.TextUnformatted(text);

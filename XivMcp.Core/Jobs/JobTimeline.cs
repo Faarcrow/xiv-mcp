@@ -67,6 +67,17 @@ public static class JobTimeline
     /// <summary>"3m 12s left" until <paramref name="ends"/>, "done" after it.</summary>
     public static string Left(DateTime ends, DateTime now) => ends > now ? $"{Compact(ends - now)} left" : "done";
 
+    /// <summary>
+    /// When a log line was written, from its time of day (UTC, "HH:mm:ss"): today's, or yesterday's when that would be later than
+    /// <paramref name="utcNow"/>. Null for a line without one.
+    /// </summary>
+    public static DateTime? LogMoment(string time, DateTime utcNow)
+    {
+        if (!TimeSpan.TryParseExact(time, @"hh\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture, out var of)) return null;
+        var moment = DateTime.SpecifyKind(utcNow.Date + of, DateTimeKind.Utc);
+        return moment > utcNow.AddMinutes(1) ? moment.AddDays(-1) : moment;
+    }
+
     /// <summary>A log line "HH:mm:ss text" as its time and its text (time empty when the line has none).</summary>
     public static (string Time, string Text) SplitLog(string line) =>
         line.Length > 9 && line[2] == ':' && line[5] == ':' && line[8] == ' ' ? (line[..8], line[9..]) : ("", line);

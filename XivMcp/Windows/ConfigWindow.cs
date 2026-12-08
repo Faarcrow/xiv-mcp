@@ -171,7 +171,7 @@ internal sealed partial class ConfigWindow : Window
 
             // Clients are tracked since the server (re)started — e.g. after a plugin reload clients show up again on their next request.
             var clients = server.Clients();
-            var since = server.StartedUtc is { } s ? s.ToLocalTime().ToString("HH:mm") : "-";
+            var since = server.StartedUtc is { } s ? s.ToLocalTime().ToString("t") : "-";
             if (clients.Count == 0)
             {
                 ImGui.TextColored(Muted, $"No requests since the server started at {since}");
@@ -185,7 +185,7 @@ internal sealed partial class ConfigWindow : Window
                 ImGui.SameLine();
                 ImGui.TextColored(recent.Count > 0 ? Cyan : Muted, clientText);
                 Tooltip($"{server.RequestCount} requests since {since}\n\n" +
-                        string.Join("\n", clients.Select(c => $"{c.Name}: last request {c.LastSeenUtc.ToLocalTime():HH:mm:ss}" + (c.EventStream ? ", listening for notifications" : ""))));
+                        string.Join("\n", clients.Select(c => $"{c.Name}: last request {c.LastSeenUtc.ToLocalTime():T}" + (c.EventStream ? ", listening for notifications" : ""))));
             }
         }
 

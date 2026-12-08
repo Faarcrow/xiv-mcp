@@ -26,6 +26,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ProgressTracker progress;
     private readonly StorageTracker storage;
     private readonly SalesTracker sales;
+    private readonly GameLocaleReader locale;
     private readonly CharacterRoster roster;
     private JobManager? jobs;
     internal JobManager? Jobs => jobs;
@@ -78,6 +79,7 @@ public sealed class Plugin : IDalamudPlugin
         progress = new ProgressTracker();
         storage = new StorageTracker();
         sales = new SalesTracker();
+        locale = new GameLocaleReader();
         roster = new CharacterRoster();
         compat = new PluginCompat();
         setAside = XivMcp.Tools.QuestionableTools.WatchSetAside();
@@ -117,7 +119,7 @@ public sealed class Plugin : IDalamudPlugin
             .Concat(CollectableTools.Create(Config, compat))
             .Concat(GrandCompanyTools.Create(Config))
             .Concat(TimerTools.Create())
-            .Append(VentureTools.RecallTool(Config, compat))
+            .Append(VentureTools.RecallTool(Config, compat, retainers))
             .Concat(CraftPlanTools.Create(Config, retainers))
             .Concat(LongRunningTools.Create(Config))
             .Concat(DutyTools.Create(Config, () => jobs!, CallingClient))
@@ -194,7 +196,7 @@ public sealed class Plugin : IDalamudPlugin
         // After the settings window: both press controls through its queue, whose frame starts in the overlay's Update.
         overlayWindow = new OverlayWindow(this, configWindow);
         windows.AddWindow(overlayWindow);
-        pluginInterface.UiBuilder.Draw += windows.Draw;
+        pluginInterface.UiBuilder.Draw += DrawWindows;
         pluginInterface.UiBuilder.OpenConfigUi += configWindow.Toggle;
         pluginInterface.UiBuilder.OpenMainUi += configWindow.Toggle;
 
@@ -229,11 +231,23 @@ public sealed class Plugin : IDalamudPlugin
         });
     }
 
+    /// <summary>
+    /// XIV MCP's windows write numbers, dates and times as the game does (<see cref="Locale.GameLocale"/>), not as Windows' regional
+    /// settings would: .NET's own formatting in them follows it too. Restored after, so the game and other plugins keep theirs.
+    /// </summary>
+    private void DrawWindows()
+    {
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = Locale.GameLocale.Current.Culture;
+        try { windows.Draw(); }
+        finally { System.Globalization.CultureInfo.CurrentCulture = previous; }
+    }
+
     public void Dispose()
     {
         UiEventRecorder.Dispose();
         Svc.Commands.RemoveHandler(Command);
-        Svc.PluginInterface.UiBuilder.Draw -= windows.Draw;
+        Svc.PluginInterface.UiBuilder.Draw -= DrawWindows;
         Svc.PluginInterface.UiBuilder.OpenConfigUi -= configWindow.Toggle;
         Svc.PluginInterface.UiBuilder.OpenMainUi -= configWindow.Toggle;
         Approvals.AbandonWaiting(); // their questions close now unanswered, not declined by the player
@@ -257,6 +271,7 @@ public sealed class Plugin : IDalamudPlugin
         progress.Dispose();
         storage.Dispose();
         sales.Dispose();
+        locale.Dispose();
         roster.Dispose();
         compat.Dispose();
         setAside.Dispose();

@@ -75,6 +75,30 @@ public class ToolGateTests
     }
 
     [Fact]
+    public async Task A_call_writes_numbers_the_same_on_every_machine_and_leaves_the_callers_culture_alone()
+    {
+        Enable();
+        // A Windows region writing as pt-PT does: a space between thousands, a comma before decimals.
+        var region = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.InvariantCulture.Clone();
+        region.NumberFormat.NumberGroupSeparator = " ";
+        region.NumberFormat.NumberDecimalSeparator = ",";
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = region;
+        try
+        {
+            async Task<object?> Body()
+            {
+                var early = $"{1234.5:N1}";
+                await Task.Yield();
+                return $"{early} {9876543:N0}";
+            }
+            Assert.Equal("1,234.5 9,876,543", await Gate().InvokeAsync(Tool([], Body, readOnly: true), Args(), default));
+            Assert.Same(region, System.Globalization.CultureInfo.CurrentCulture);
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
+
+    [Fact]
     public async Task Read_only_tools_of_an_enabled_plugin_run_without_asking_and_are_audited()
     {
         Enable();

@@ -34,15 +34,20 @@ Read `AGENTS.local.md` too when it exists (machine setup and personal rules, kep
 - The plugin has no NuGet dependencies beyond the Dalamud SDK: write small algorithms in Core (a 13 MB solver library
   was rejected next to the 4 MB plugin).
 - Don't encode a game rule seen neither in game nor in the game data.
+- Numbers, dates and times: text the player reads follows the game, never Windows' region (`XivMcp.Locale.GameLocale`:
+  `GameLocale.Current` for prompts, `PromptText.Number`/`Gil`; XIV MCP's windows draw with its culture, so "N0", "t", "g"
+  there follow it). Text for the assistant (messages, notes, errors in results) follows one fixed convention
+  (`XivMcp.Locale.ToolText`): the gate runs every tool call in it, and moments in text go through `ToolText.Time` (ISO 8601
+  with the offset; a bare "16:00" doesn't say UTC or local). Values in a result's JSON stay numbers and dates.
 
 ## Build and test
 - `dotnet build XivMcp.slnx` (.NET 10). The plugin project needs Dalamud in `%APPDATA%\XIVLauncher\addon\Hooks\dev`;
   Core and Tests don't.
-- `dotnet test --project XivMcp.Tests/XivMcp.Tests.csproj` (about 1,600 tests, seconds). One class or one test: add
+- `dotnet test --project XivMcp.Tests/XivMcp.Tests.csproj` (about 1,900 tests, seconds). One class or one test: add
   `--filter-class XivMcp.Tests.GuideTests` or `--filter-method <full name>` (exact names). VSTest's
   `--filter FullyQualifiedName~GuideTests` works too but matches substrings (it also runs PluginGuideTests).
-- Expected texts use `1,000`-style numbers: under another number format set `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`, or
-  9 tests fail.
+- The test run uses `ToolText`'s culture as the gate does for tool calls (`XivMcp.Tests/TestCulture.cs`), so the tests pass
+  under any Windows region.
 - CI (`.github/workflows/test.yml`, windows-latest): `dotnet test XivMcp.Tests -c Release`, then a Release build of
   `XivMcp/XivMcp.csproj`.
 

@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
+using XivMcp.Locale;
 using XivMcp.Permissions;
 
 namespace XivMcp.Fashion;
@@ -272,19 +273,29 @@ public sealed record ReportStatus(int Week, int CurrentWeek, bool HintsAreThisWe
 public static class FashionApproval
 {
     /// <summary>
-    /// The question before starting anyway, or null when there is nothing to ask: asked when judging is closed, or the outfit was
-    /// planned from an earlier week's hints (the site hasn't posted this week's). The context says why; <paramref name="outfit"/>
-    /// (<see cref="FashionOutfitText.Table"/>) shows what would be worn, bought and dyed; <paramref name="wearer"/> is a sentence on
-    /// the gear set the job changes to first, when it does.
+    /// Why the job would start with an outfit that can't be presented now: judging is closed (until when, written by
+    /// <paramref name="time"/>), or the outfit was planned from an earlier week's hints. Empty when it can be presented.
     /// </summary>
-    public static ApprovalPrompt? Prompt(ReportStatus status, PromptTable outfit, string? wearer = null)
+    public static IReadOnlyList<string> Reasons(ReportStatus status, Func<DateTimeOffset, string> time)
     {
         var reasons = new List<string>();
         if (!status.JudgingOpen)
-            reasons.Add($"Judging is closed until {status.JudgingOpensUtc.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)} UTC: " +
+            reasons.Add($"Judging is closed until {time(new DateTimeOffset(DateTime.SpecifyKind(status.JudgingOpensUtc, DateTimeKind.Utc)))}: " +
                         "the outfit would be prepared, not presented.");
         if (!status.HintsAreThisWeeks)
             reasons.Add($"fashionreportxiv.com hasn't posted this week's hints yet: this outfit is for week {status.Week}.");
+        return reasons;
+    }
+
+    /// <summary>
+    /// The question before starting anyway, or null when there is nothing to ask (see <see cref="Reasons"/>). The context says why,
+    /// the time as the game writes it for the player (<paramref name="time"/>, <see cref="GameLocale.Current"/> by default);
+    /// <paramref name="outfit"/> (<see cref="FashionOutfitText.Table"/>) shows what would be worn, bought and dyed;
+    /// <paramref name="wearer"/> is a sentence on the gear set the job changes to first, when it does.
+    /// </summary>
+    public static ApprovalPrompt? Prompt(ReportStatus status, PromptTable outfit, string? wearer = null, Func<DateTimeOffset, string>? time = null)
+    {
+        var reasons = Reasons(status, time ?? (t => GameLocale.Current.DateTime(t))).ToList();
         if (reasons.Count == 0) return null;
         if (wearer is not null) reasons.Add(wearer);
         return new ApprovalPrompt

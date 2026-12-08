@@ -163,7 +163,7 @@ internal static class VentureTools
     }
 
     /// <summary>recall_venture: cancels a running venture, only after the player approved it in game.</summary>
-    public static McpTool RecallTool(Configuration config, PluginCompat compat) => new()
+    public static McpTool RecallTool(Configuration config, PluginCompat compat, RetainerTracker retainers) => new()
     {
         Name = "recall_venture",
         Description = "Recalls a retainer from a running venture early (the venture report's \"Recall\"), losing the venture's progress.\n" +
@@ -186,30 +186,32 @@ internal static class VentureTools
             try
             {
                 await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
-                await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
-                var target = await Game.Run(() =>
+                // The venture is known before the bell: the game keeps every retainer's venture in memory after a bell visit this
+                // session, and the retainer cache has it from the last visit. So the player is asked first, and the bell is only used
+                // once they approve. Without either, or when only the cache says the retainer is idle (it may be older than a venture
+                // sent from another PC), the bell tells.
+                var known = await Game.Run(() => Known(name, retainers)).ConfigureAwait(false);
+                if (known is not { } k || !k.Live && !k.Retainer.Running)
                 {
-                    var r = FindRetainer(name);
-                    if (!r.Running) throw new ToolException($"{r.Name} is not on a running venture ({VentureState(r.VentureId, r.VentureComplete)}).");
-                    var task = Svc.Data.GetExcelSheet<RetainerTask>().GetRowOrDefault(r.VentureId);
-                    // A venture for one item (hunting, mining...) is shown as that item, with its icon.
-                    var item = task is { IsRandom: false } n && n.RowId != QuickExplorationId
-                        ? Svc.Data.GetExcelSheet<RetainerTaskNormal>().GetRowOrDefault(n.Task.RowId)?.Item.RowId : null;
-                    return (Retainer: r, Venture: task is { } t ? VentureName(t) : $"venture {r.VentureId}", Item: item is > 0 ? item : null);
-                }).ConfigureAwait(false);
-
-                (await Consent.Ask(new Permissions.ApprovalPrompt
-                {
-                    Title = $"Recall {target.Retainer.Name} from their venture?",
-                    // "Aria is out for [icon] Lignum Vitae Log, back in 17 h.": how long is left says how much would be lost.
-                    Context = Permissions.PromptParagraph.Of($"{target.Retainer.Name} is {(target.Item is null ? "on " : "out for ")}",
-                        new Permissions.PromptCell(target.Venture, target.Item),
-                        $", back in {Permissions.PromptText.Duration(DateTimeOffset.FromUnixTimeSeconds(target.Retainer.VentureComplete) - DateTimeOffset.UtcNow)}."),
-                    IfApproved = "They come back empty-handed.",
-                    Irreversible = true,
-                    Source = args.Caller?.Name,
-                }, ct).ConfigureAwait(false)).OrThrow();
+                    await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
+                    known = (await Game.Run(() => FindRetainer(name)).ConfigureAwait(false), true);
+                }
+                var target = await Game.Run(() => Describe(known.Value.Retainer)).ConfigureAwait(false);
+                await AskRecall(target, args.Caller, ct).ConfigureAwait(false);
                 steps.Add("Approved in game.");
+
+                await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
+                var live = await Game.Run(() => FindRetainer(target.Retainer.Name)).ConfigureAwait(false);
+                if (!live.Running)
+                    throw new ToolException($"{live.Name} is back from the venture already ({VentureState(live.VentureId, live.VentureComplete)}); nothing was recalled.");
+                if (live.VentureId != target.Retainer.VentureId || live.VentureComplete != target.Retainer.VentureComplete)
+                {
+                    // The cache was older than this venture: the player approved another one, so they are asked about this one.
+                    steps.Add("The bell shows another venture than the one approved; asking again.");
+                    target = await Game.Run(() => Describe(live)).ConfigureAwait(false);
+                    await AskRecall(target, args.Caller, ct).ConfigureAwait(false);
+                    steps.Add("Approved in game.");
+                }
 
                 await RetainerUi.GoTo(RetainerTarget.Menu(target.Retainer.Name), compat, args.Caller, ct).ConfigureAwait(false);
                 steps.Add($"Opened {target.Retainer.Name}.");
@@ -378,6 +380,55 @@ internal static class VentureTools
         public bool Running => VentureId != 0 && DateTimeOffset.FromUnixTimeSeconds(VentureComplete) > DateTimeOffset.UtcNow;
     }
 
+    /// <summary>A retainer on a venture, as the recall question names it: the venture's name, and its item when it is for one.</summary>
+    private sealed record RecallTarget(LiveRetainer Retainer, string Venture, uint? Item);
+
+    /// <summary>
+    /// The retainer without the bell: from the game's memory (Live: loaded at a bell this session, and ventures only change at a bell),
+    /// else from the retainer cache. Null when neither has it. Framework thread.
+    /// </summary>
+    private static unsafe (LiveRetainer Retainer, bool Live)? Known(string name, RetainerTracker retainers)
+    {
+        var rm = RetainerManager.Instance();
+        if (rm != null && rm->IsReady) return (FindRetainer(name), true);
+        if (retainers.Get(Svc.PlayerState.ContentId) is not { } cached) return null;
+        var all = cached.Retainers.Select(r => new LiveRetainer(r.Name, r.ClassJob, r.Level, r.VentureId, r.VentureComplete)).ToList();
+        return Match(all, name) is { } found ? (found, false) : null;
+    }
+
+    /// <summary>A retainer by name: exactly, else the first whose name starts with it.</summary>
+    private static LiveRetainer? Match(IEnumerable<LiveRetainer> retainers, string name)
+    {
+        var list = retainers.ToList();
+        return list.FirstOrDefault(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+               ?? list.FirstOrDefault(r => r.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>What the retainer is out on, for the question; refuses a retainer that isn't on a running venture. Framework thread.</summary>
+    private static RecallTarget Describe(LiveRetainer r)
+    {
+        if (!r.Running) throw new ToolException($"{r.Name} is not on a running venture ({VentureState(r.VentureId, r.VentureComplete)}).");
+        var task = Svc.Data.GetExcelSheet<RetainerTask>().GetRowOrDefault(r.VentureId);
+        // A venture for one item (hunting, mining...) is shown as that item, with its icon.
+        var item = task is { IsRandom: false } n && n.RowId != QuickExplorationId
+            ? Svc.Data.GetExcelSheet<RetainerTaskNormal>().GetRowOrDefault(n.Task.RowId)?.Item.RowId : null;
+        return new RecallTarget(r, task is { } t ? VentureName(t) : $"venture {r.VentureId}", item is > 0 ? item : null);
+    }
+
+    /// <summary>Asks the player in game whether to recall; throws when they decline.</summary>
+    private static async Task AskRecall(RecallTarget target, Permissions.Caller? caller, CancellationToken ct) =>
+        (await Consent.Ask(new Permissions.ApprovalPrompt
+        {
+            Title = $"Recall {target.Retainer.Name} from their venture?",
+            // "Aria is out for [icon] Lignum Vitae Log, back in 17 h.": how long is left says how much would be lost.
+            Context = Permissions.PromptParagraph.Of($"{target.Retainer.Name} is {(target.Item is null ? "on " : "out for ")}",
+                new Permissions.PromptCell(target.Venture, target.Item),
+                $", back in {Permissions.PromptText.Duration(DateTimeOffset.FromUnixTimeSeconds(target.Retainer.VentureComplete) - DateTimeOffset.UtcNow)}."),
+            IfApproved = "They come back empty-handed.",
+            Irreversible = true,
+            Source = caller?.Name,
+        }, ct).ConfigureAwait(false)).OrThrow();
+
     private static unsafe List<LiveRetainer> AllRetainers()
     {
         var rm = RetainerManager.Instance();
@@ -438,21 +489,8 @@ internal static class VentureTools
     /// <summary>Quick ventures: quick exploration and the 1-hour targeted ventures (as opposed to 18-24 hour explorations).</summary>
     private static bool IsQuick(RetainerTask task) => task.RowId == QuickExplorationId || task.MaxTimemin <= 60;
 
-    private static unsafe LiveRetainer FindRetainer(string name)
-    {
-        var rm = RetainerManager.Instance();
-        if (rm == null || !rm->IsReady) throw new ToolException("Retainer data is not loaded. Open the retainer list at a summoning bell.");
-        LiveRetainer? fuzzy = null;
-        for (var i = 0u; i < rm->GetRetainerCount(); i++)
-        {
-            var r = rm->GetRetainerBySortedIndex(i);
-            if (r == null || r->RetainerId == 0) continue;
-            var live = new LiveRetainer(r->NameString, r->ClassJob, r->Level, r->VentureId, r->VentureComplete);
-            if (live.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) return live;
-            if (live.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase)) fuzzy ??= live;
-        }
-        return fuzzy ?? throw new ToolException($"No retainer named '{name}'.");
-    }
+    private static LiveRetainer FindRetainer(string name) =>
+        Match(AllRetainers(), name) ?? throw new ToolException($"No retainer named '{name}'.");
 
     // ------------------------------------------------------------------ the venture windows
 
