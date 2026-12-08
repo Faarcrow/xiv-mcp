@@ -413,8 +413,8 @@ internal static class RetainerUi
         {
             Title = $"Dismiss {retainer} and lose the buyback?",
             // Without XIV MCP's sales (or with its record lost to a reload) the game's "Item buyback" holds items XIV MCP knows nothing about.
-            Context = check.Sales.Count > 0 ? null : "XIV MCP doesn't know what its \"Item buyback\" holds: check it in the retainer's menu.",
-            Sections = check.Sales.Count > 0 ? [BuybackRule.Table(check.Sales, check.Total)] : [],
+            Context = check.Sales.Count > 0 ? BuybackRule.Summary(check.Sales, $"through {retainer}")
+                                            : "XIV MCP doesn't know what its \"Item buyback\" holds: check it in the retainer's menu.",
             Irreversible = true,
             Risk = Permissions.RiskLevel.High,
             OfferSession = offerSession,

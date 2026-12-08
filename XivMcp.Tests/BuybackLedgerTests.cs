@@ -145,16 +145,32 @@ public class BuybackLedgerTests
         Assert.Equal(expected, BuybackRule.UnitValue(hq, nq, hqAverage, any));
     }
 
+    private const string G = Permissions.PromptText.GilIcon;
+
     [Fact]
-    public void The_question_lists_each_sale_and_the_total()
+    public void The_question_says_how_many_items_and_what_they_are_worth()
     {
-        var table = BuybackRule.Table([Sale(10, 1_000), Sale(1, null, id: 9, hq: true)], null);
-        Assert.Equal(["Item 5", "10", $"10,000 {Permissions.PromptText.GilIcon}"], table.Rows[0].Select(c => c.Text));
-        Assert.Equal(["Item 9 (HQ)", "1", "unknown"], table.Rows[1].Select(c => c.Text));
-        // The item's name carries the item, for its icon (the HQ one when HQ).
-        Assert.Equal(new Permissions.PromptCell("Item 9 (HQ)", 9, true), table.Rows[1][0]);
-        Assert.Equal(["Total", "", "unknown"], table.Total);
-        Assert.Equal(["Total", "", $"10,000 {Permissions.PromptText.GilIcon}"], BuybackRule.Table([Sale(10, 1_000)], 10_000).Total);
-        (new Permissions.ApprovalPrompt { Title = "x", Sections = [table] }).Check();
+        Assert.Equal($"XIV MCP sold 2 items here, worth 10,500 {G} on the market board.",
+                     BuybackRule.Summary([Sale(10, 1_000), Sale(1, 500, id: 9)], "here").Plain);
+        // Two sales of one item are one item.
+        Assert.Equal($"XIV MCP sold 2 items through Aria, worth 12,500 {G} on the market board.",
+                     BuybackRule.Summary([Sale(10, 1_000), Sale(1, 500, id: 9), Sale(2, 1_000)], "through Aria").Plain);
+    }
+
+    [Fact]
+    public void One_item_is_named_with_its_count_and_icon()
+    {
+        var line = BuybackRule.Summary([Sale(4, 100, id: 9, hq: true), Sale(6, 100, id: 9, hq: true)], "here");
+        Assert.Equal($"XIV MCP sold 10x Item 9 (HQ) here, worth 1,000 {G} on the market board.", line.Plain);
+        Assert.Contains(new Permissions.PromptCell("Item 9 (HQ)", 9, true, 10), line.Runs);
+    }
+
+    [Fact]
+    public void Items_without_a_market_price_make_the_value_a_floor()
+    {
+        Assert.Equal($"XIV MCP sold 3 items here, worth at least 10,000 {G} (2 have no market price).",
+                     BuybackRule.Summary([Sale(10, 1_000), Sale(1, null, id: 9), Sale(1, null, id: 8)], "here").Plain);
+        Assert.Equal("XIV MCP sold 2 items here, none with a market price.", BuybackRule.Summary([Sale(1, null), Sale(1, null, id: 9)], "here").Plain);
+        Assert.Equal("XIV MCP sold 1x Item 5 here, which has no market price.", BuybackRule.Summary([Sale(1, null)], "here").Plain);
     }
 }

@@ -84,7 +84,7 @@ internal static class Buyback
         ApprovalPrompt Prompt(bool offerSession) => new()
         {
             Title = "Close the shop and lose the buyback?",
-            Sections = [BuybackRule.Table(check.Sales, check.Total)],
+            Context = BuybackRule.Summary(check.Sales, "here"),
             Irreversible = true,
             Risk = RiskLevel.High,
             OfferSession = offerSession,

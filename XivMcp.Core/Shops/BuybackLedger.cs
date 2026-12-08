@@ -60,16 +60,23 @@ public static class BuybackRule
         ((hq ? averageHq : averageNq) ?? average) is double v and > 0 ? (long)Math.Round(v) : null;
 
     /// <summary>
-    /// The approval window's table: one row per sale with its market value, and the total. A note says where the values come from, so
-    /// the cells hold plain amounts.
+    /// The approval window's line on what would be lost, <paramref name="where"/> being "here" or "through Name": how many items XIV MCP
+    /// sold there (one named, with its count and icon) and their market value, a floor when some have no market price. The items
+    /// themselves are in the game's buyback list, next to what the player sold, which XIV MCP knows nothing about.
     /// </summary>
-    public static PromptTable Table(IReadOnlyList<BuybackSale> sales, long? total) => new(
-        [new("Item"), new("Qty", PromptAlign.Right), new("Market value", PromptAlign.Right)],
-        sales.Select(s => (IReadOnlyList<PromptCell>)[new PromptCell($"{s.Name}{(s.Hq ? " (HQ)" : "")}", s.ItemId, s.Hq), PromptText.Number(s.Quantity), s.UnitValue is { } v ? PromptText.Gil(v * s.Quantity) : "unknown"])
-             .ToList(),
-        "Sold by XIV MCP",
-        ["Total", "", total is { } t ? PromptText.Gil(t) : "unknown"],
-        "From recent sales on your world (Universalis).");
+    public static PromptParagraph Summary(IReadOnlyList<BuybackSale> sales, string where)
+    {
+        var items = sales.GroupBy(s => (s.ItemId, s.Hq)).ToList();
+        var unpriced = items.Count(g => g.Any(s => s.UnitValue is null));
+        var known = sales.Sum(s => (s.UnitValue ?? 0) * s.Quantity);
+        PromptCell what = items.Count == 1
+            ? new PromptCell($"{items[0].First().Name}{(items[0].Key.Hq ? " (HQ)" : "")}", items[0].Key.ItemId, items[0].Key.Hq, items[0].Sum(s => (long)s.Quantity))
+            : new PromptCell($"{PromptText.Number(items.Count)} items");
+        var worth = unpriced == 0 ? $", worth {PromptText.Gil(known)} on the market board."
+                  : unpriced == items.Count ? (items.Count == 1 ? ", which has no market price." : ", none with a market price.")
+                  : $", worth at least {PromptText.Gil(known)} ({PromptText.Number(unpriced)} {(unpriced == 1 ? "has" : "have")} no market price).";
+        return PromptParagraph.Of("XIV MCP sold ", what, $" {where}{worth}");
+    }
 }
 
 /// <summary>
