@@ -49,6 +49,16 @@ public class ExchangeRowsTests
     }
 
     [Fact]
+    public void An_hq_cost_is_the_item_paid_with()
+    {
+        // Talan's Master Crafting Tomes: Master Alchemist I for an HQ Growth Formula Delta Concentrate (agent id 1005474).
+        var cost = ExchangeCost.FromAgent(1_005_474, 1, 1);
+        Assert.Equal(new ExchangeCost(5474, 1, 1, true), cost);
+        Assert.Equal(0, ExchangeRows.Pick([new ExchangeRow(0, [cost])], [5474u])!.Index);
+        Assert.False(ExchangeCost.FromAgent(28, 100, 720).Hq);
+    }
+
+    [Fact]
     public void Without_an_affordable_row_the_first_is_taken_and_none_without_rows()
     {
         var rows = new[] { new ExchangeRow(3, [new(Philosophy, 1, 0)]), new ExchangeRow(4, []) };

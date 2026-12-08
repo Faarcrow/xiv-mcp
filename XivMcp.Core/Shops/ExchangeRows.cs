@@ -3,8 +3,20 @@ using System.Linq;
 
 namespace XivMcp.Shops;
 
-/// <summary>What one trade of an exchange row costs: an item (or currency) id, how many, and how many the player has.</summary>
-public readonly record struct ExchangeCost(uint ItemId, uint Amount, uint Owned);
+/// <summary>
+/// What one trade of an exchange row costs: an item (or currency) id, how many, how many the player has, and whether it must be HQ.
+/// </summary>
+public readonly record struct ExchangeCost(uint ItemId, uint Amount, uint Owned, bool Hq = false)
+{
+    private const uint HqOffset = 1_000_000;
+
+    /// <summary>
+    /// A cost as the shop agent keeps it: an HQ item it asks for carries the game's HQ offset (Talan's master recipe books ask
+    /// 1005474, an HQ Growth Formula Delta Concentrate, seen in game 2026-12-08).
+    /// </summary>
+    public static ExchangeCost FromAgent(uint itemId, uint amount, uint owned) =>
+        itemId > HqOffset ? new(itemId - HqOffset, amount, owned, true) : new(itemId, amount, owned);
+}
 
 /// <summary>A row of an open exchange window (ShopExchangeItem, ShopExchangeCurrency) that gives the wanted item.</summary>
 public sealed record ExchangeRow(int Index, IReadOnlyList<ExchangeCost> Costs)

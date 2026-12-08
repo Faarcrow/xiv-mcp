@@ -104,7 +104,7 @@ internal sealed class ExchangeWindow(string name) : IShopWindow
             if (rows[i].ItemId != itemId) continue;
             var list = new List<ExchangeCost>();
             for (var c = i * 3; known && c < i * 3 + 3; c++)
-                if (costs[c].ItemId != 0) list.Add(new ExchangeCost(costs[c].ItemId, costs[c].ItemCount, costs[c].OwnedItemCount));
+                if (costs[c].ItemId != 0) list.Add(ExchangeCost.FromAgent(costs[c].ItemId, costs[c].ItemCount, costs[c].OwnedItemCount));
             if (list.Count == 0 && Name == "ShopExchangeCurrency" && CurrencyWindowCost(window, i, itemId) is { } cost) list.Add(cost);
             result.Add(new ExchangeRow(i, list));
         }
