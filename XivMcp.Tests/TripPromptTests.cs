@@ -126,6 +126,23 @@ public class TripPromptTests
     }
 
     [Fact]
+    public void Plans_to_pick_line_up_as_table_rows_however_many_worlds_they_add()
+    {
+        var odin = Plan([], L(Log, Odin, 400, 10), L(Ore, Odin, 150, 18));
+        var zodiark = Plan([Zodiark], L(Log, Zodiark, 312, 10), L(Ore, Odin, 150, 18));
+        var four = Plan([Zodiark, Cerberus, 90, 91], L(Log, Zodiark, 300, 10), L(Ore, Cerberus, 100, 20));
+        WorldNames[90] = "Lich";
+        WorldNames[91] = "Shiva";
+        var c = MarketTripPrompts.Plans("Which worlds?", [odin, zodiark, four], o => o.ExtraWorlds, "none", View());
+        new ApprovalPrompt { Title = "x", Choices = [c] }.Check();
+        Assert.Equal(["Extra worlds", "Cost", "Saves"], c.Columns!.Select(x => x.Name));
+        Assert.Equal(["none", $"6,700 {G}", ""], c.Rows![0]);
+        Assert.Equal(["Zodiark", $"5,820 {G}", $"880 {G}"], c.Rows[1]);
+        Assert.Equal(["Zodiark, Cerberus, Lich and Shiva", $"5,000 {G}", $"1,700 {G}"], c.Rows[2]);
+        Assert.Equal($"Also Zodiark: 5,820 {G} (880 {G} less)", c.Options[1]);
+    }
+
+    [Fact]
     public void Without_an_approved_cap_the_window_shows_no_approved_gil()
     {
         var within = Plan([], L(Log, Odin, 400, 10));

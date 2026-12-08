@@ -62,6 +62,32 @@ public static class MarketTripPrompts
     }
 
     /// <summary>
+    /// The plans to pick from as a table question: the worlds each adds (<paramref name="none"/> for the plan without other worlds),
+    /// what it costs, what it saves over that plan (when it finds as much), and what it can't find. The Saves and Not found columns
+    /// only when a plan has something in them. <paramref name="added"/> gives a plan's worlds to name.
+    /// </summary>
+    public static PromptChoice Plans(string label, IReadOnlyList<TripOption> options, Func<TripOption, IReadOnlyList<uint>> added, string none,
+                                     TripView v, string costHeader = "Cost")
+    {
+        var plain = options.FirstOrDefault(o => added(o).Count == 0);
+        long? Saves(TripOption o) => plain is not null && o != plain && o.Missing == plain.Missing && o.Gil < plain.Gil ? plain.Gil - o.Gil : null;
+        var saves = options.Any(o => Saves(o) is not null);
+        var missing = options.Any(o => o.Missing > 0);
+        var columns = new List<PromptColumn> { new("Extra worlds"), new(costHeader, PromptAlign.Right) };
+        if (saves) columns.Add(new("Saves", PromptAlign.Right));
+        if (missing) columns.Add(new("Not found", PromptAlign.Right));
+        var rows = options.Select(o =>
+        {
+            var worlds = added(o);
+            var row = new List<string> { worlds.Count == 0 ? none : Names(worlds.Select(v.WorldName).ToList()), Gil(o.Gil) };
+            if (saves) row.Add(Saves(o) is { } s ? Gil(s) : "");
+            if (missing) row.Add(o.Missing > 0 ? Number(o.Missing) : "");
+            return (IReadOnlyList<string>)row;
+        }).ToList();
+        return new PromptChoice(label, options.Select(o => Option(o, v, plain)).ToList()) { Columns = columns, Rows = rows };
+    }
+
+    /// <summary>
     /// The note under a list of plans that go to other worlds: their prices are Universalis', up to how old, checked on arrival. Null
     /// when no plan buys on another world.
     /// </summary>
@@ -194,9 +220,7 @@ public static class MarketTripPrompts
             Context = string.Join("\n", context),
             Facts = facts,
             Sections = [WantedTable(r.Lines, "Still to buy") with { Note = AgeNote(r.Fits, v) }],
-            Choices = [new PromptChoice("Which worlds?", r.Fits.Select(o =>
-                (NewWorlds(o) is { Count: > 0 } added ? $"Also {Names(added.Select(v.WorldName).ToList())}" : $"Only {stayNames}") +
-                $": {Gil(o.Gil)} for the rest" + (o.Missing > 0 ? $", {o.Missing} not found" : "")).ToList())],
+            Choices = [Plans("Which worlds?", r.Fits, NewWorlds, "none", v, "Cost of the rest")],
             IfDeclined = declined,
             IfDeclinedItems = notBought,
             DeclineLabel = keep,

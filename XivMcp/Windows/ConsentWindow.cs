@@ -144,6 +144,12 @@ internal sealed class ConsentWindow : Window
             ImGui.SameLine();
             ImGui.TextColored(Muted, "pick one to approve");
         }
+        if (choice is { Columns: { } columns, Rows: { } rows })
+        {
+            Row();
+            ChoiceTable(request, q, new PromptTable(columns, rows));
+            return;
+        }
         for (var i = 0; i < choice.Options.Count; i++)
         {
             Row();
@@ -153,6 +159,55 @@ internal sealed class ConsentWindow : Window
             ImGui.TextUnformatted(choice.Options[i]);
             ImGui.PopTextWrapPos();
             if (ImGui.IsItemClicked()) request.Chosen[q] = i;
+        }
+    }
+
+    /// <summary>
+    /// A question's options as table rows, in the box: a radio button, then the option's cells, laid out like <see cref="Table"/>
+    /// (headers muted with a line under them, numbers right-aligned, the room left shared by the columns). A click on the radio
+    /// button or on any of the row's text picks it, and the picked row is lightly highlighted.
+    /// </summary>
+    private static void ChoiceTable(Consent.Request request, int q, PromptTable t)
+    {
+        var width = ImGui.GetContentRegionAvail().X;
+        var widths = ColumnWidths(t);
+        var padding = ImGui.GetStyle().CellPadding;
+        var radio = ImGui.GetFrameHeight();
+        var natural = radio + padding.X * 2 + 1 + NaturalWidth(t);
+        var fits = natural <= width;
+        var share = fits ? (width - natural) / t.Columns.Count : 0;
+        var x = ImGui.GetCursorScreenPos().X;
+        using var table = ImRaii.Table("##options", t.Columns.Count + 1, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX, new Vector2(width, 0));
+        if (!table) return;
+        ImGui.TableSetupColumn("##pick", ImGuiTableColumnFlags.WidthFixed, radio);
+        for (var c = 0; c < t.Columns.Count; c++)
+        {
+            var stretch = fits ? c == t.Columns.Count - 1 : t.Columns[c].Align == PromptAlign.Left;
+            if (stretch) ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthStretch);
+            else ImGui.TableSetupColumn(t.Columns[c].Name, ImGuiTableColumnFlags.WidthFixed, widths[c] + share);
+        }
+        ImGui.TableNextRow();
+        ImGui.TableNextColumn();
+        var headerBottom = 0f;
+        for (var c = 0; c < t.Columns.Count; c++)
+        {
+            ImGui.TableNextColumn();
+            Cell(t.Columns[c].Name, t.Columns[c].Align, Muted);
+            headerBottom = Math.Max(headerBottom, ImGui.GetItemRectMax().Y);
+        }
+        Line(x, width, headerBottom + padding.Y);
+        for (var r = 0; r < t.Rows.Count; r++)
+        {
+            ImGui.TableNextRow();
+            if (request.Chosen[q] == r) ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(Accent with { W = 0.12f }));
+            ImGui.TableNextColumn();
+            if (ImGui.RadioButton($"##choice{q}_{r}", request.Chosen[q] == r)) request.Chosen[q] = r;
+            for (var c = 0; c < t.Columns.Count; c++)
+            {
+                ImGui.TableNextColumn();
+                Cell(t.Rows[r][c], t.Columns[c].Align, null);
+                if (ImGui.IsItemClicked()) request.Chosen[q] = r;
+            }
         }
     }
 

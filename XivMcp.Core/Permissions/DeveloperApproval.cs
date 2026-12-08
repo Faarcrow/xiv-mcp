@@ -46,10 +46,14 @@ public static class DeveloperApproval
         var choices = (window["choices"] as JsonArray ?? (window["choices"] is null ? [] : throw new ToolException("'choices' is a list of { label, options }.")))
             .Select((node, i) =>
             {
-                var o = node as JsonObject ?? throw new ToolException($"choices[{i}] is {{ label, options }}.");
-                var options = o["options"] as JsonArray ?? throw new ToolException($"choices[{i}] needs 'options', a list of strings.");
-                return new PromptChoice(PromptJson.Text(o, "label", null) ?? throw new ToolException($"choices[{i}] has no 'label'."),
-                                        options.Select(x => PromptJson.Clean(x, "option", null, false)).ToList());
+                var o = node as JsonObject ?? throw new ToolException($"choices[{i}] is {{ label, options }} or {{ label, columns, rows }}.");
+                var label = PromptJson.Text(o, "label", null) ?? throw new ToolException($"choices[{i}] has no 'label'.");
+                // As a table: one row per option; the options' plain names default to their rows' cells.
+                var table = o["columns"] is null ? null : PromptJson.Table(o, none, $"choices[{i}]");
+                var options = o["options"] is JsonArray given ? given.Select(x => PromptJson.Clean(x, "option", null, false)).ToList()
+                            : table?.Rows.Select(r => string.Join(", ", r.Where(c => c.Length > 0))).ToList()
+                            ?? throw new ToolException($"choices[{i}] needs 'options', a list of strings, or 'columns' and 'rows'.");
+                return new PromptChoice(label, options) { Columns = table?.Columns, Rows = table?.Rows };
             }).ToList();
         var risk = PromptJson.Text(window, "risk", 20) switch
         {

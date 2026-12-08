@@ -165,6 +165,15 @@ public class PaymentPlanTests
     }
 
     [Fact]
+    public void Ways_to_pay_line_up_as_cost_what_you_have_and_where()
+    {
+        var past = Prisms("Past Irregular Tomestone Exchange", 1769931, Mendacity, 48);
+        var c = PaymentPlan.Ways("25x Prism: how to pay?", [past], 25, Name);
+        Assert.Equal(["Cost", "You have", "Where"], c.Columns!.Select(x => x.Name));
+        Assert.Equal(["3 Irregular Tomestone of Mendacity", "48", "Past Irregular Tomestone Exchange, 10 per trade"], c.Rows![0]);
+    }
+
+    [Fact]
     public void Gil_reads_as_the_games_symbol_next_to_other_currencies() =>
         Assert.Equal($"1,132 {Permissions.PromptText.GilIcon} and 3 Irregular Tomestone of Mendacity",
                      PaymentPlan.Amounts([(PaymentOption.Gil, 1132L), (Mendacity, 3L)], Name));

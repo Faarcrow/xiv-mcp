@@ -111,6 +111,13 @@ public sealed record ApprovalPrompt
                     throw new ArgumentException($"The total of the table '{t.Heading}' has {total.Count} cells for {t.Columns.Count} columns.");
             }
         if (Choices.FirstOrDefault(c => c.Options.Count == 0) is { } empty) throw new ArgumentException($"The choice '{empty.Label}' has no options.");
+        foreach (var c in Choices.Where(c => c.Columns is not null || c.Rows is not null))
+        {
+            if (c.Columns is not { Count: > 0 } columns || c.Rows is not { } rows) throw new ArgumentException($"The choice '{c.Label}' needs both columns and rows.");
+            if (rows.Count != c.Options.Count) throw new ArgumentException($"The choice '{c.Label}' has {rows.Count} rows for {c.Options.Count} options.");
+            if (rows.FirstOrDefault(r => r.Count != columns.Count) is { } row)
+                throw new ArgumentException($"A row of the choice '{c.Label}' has {row.Count} cells for {columns.Count} columns.");
+        }
         if ((ApproveLabel ?? "").Contains("##") || (DeclineLabel ?? "").Contains("##")) throw new ArgumentException("Button labels can't contain '##'.");
     }
 
@@ -179,8 +186,18 @@ public sealed record PromptTable(IReadOnlyList<PromptColumn> Columns, IReadOnlyL
     public const int StripedFrom = 6;
 }
 
-/// <summary>A question of <see cref="ApprovalPrompt.Choices"/>: its label and the options to pick one from.</summary>
-public sealed record PromptChoice(string Label, IReadOnlyList<string> Options);
+/// <summary>
+/// A question of <see cref="ApprovalPrompt.Choices"/>: its label and the options to pick one from. With <see cref="Columns"/> and
+/// <see cref="Rows"/> the options are drawn as a table, one row per option with a radio button before its cells, so options with
+/// several parts (worlds, cost, savings) line up however long they get; <see cref="Options"/> stay their plain names (log, picks).
+/// </summary>
+public sealed record PromptChoice(string Label, IReadOnlyList<string> Options)
+{
+    public IReadOnlyList<PromptColumn>? Columns { get; init; }
+
+    /// <summary>One row per option, in the same order, one cell per column.</summary>
+    public IReadOnlyList<IReadOnlyList<string>>? Rows { get; init; }
+}
 
 /// <summary>The player's answer to an <see cref="ApprovalPrompt"/>: the decision, the option picked per choice, whether time ran out.</summary>
 public sealed record PromptAnswer(ApprovalDecision Decision, IReadOnlyList<int> Picks, bool TimedOut, ApprovalPrompt Prompt)

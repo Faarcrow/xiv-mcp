@@ -76,6 +76,14 @@ public class ApprovalPromptTests
         Assert.Throws<ArgumentException>((Plain with { Choices = [new PromptChoice("How to pay?", [])] }).Check);
 
     [Fact]
+    public void A_choice_table_has_a_row_per_option()
+    {
+        var c = new PromptChoice("Which?", ["a", "b"]) { Columns = [new("Worlds")], Rows = [["a"]] };
+        Assert.Contains("1 rows for 2 options", Assert.Throws<ArgumentException>((Plain with { Choices = [c] }).Check).Message);
+        Assert.Throws<ArgumentException>((Plain with { Choices = [new PromptChoice("Which?", ["a"]) { Columns = [new("Worlds")] }] }).Check);
+    }
+
+    [Fact]
     public void Button_labels_cant_carry_an_imgui_id() =>
         Assert.Throws<ArgumentException>((Plain with { DeclineLabel = "Decline##approve" }).Check);
 

@@ -219,7 +219,7 @@ internal static class XivMcpWindowTools
                           "Nothing happens whatever the player answers; the answer (the button pressed, the options picked) comes back. 'window' " +
                           "has every part XIV MCP's own tools can set: title (required), context, facts [{label, value}], sections (in order: " +
                           "{type:\"list\", heading?, items}, {type:\"table\", heading?, columns [{name, align: left|right}], rows, total?, note?}, " +
-                          "{type:\"facts\", heading?, facts}), choices [{label, options}], irreversible, warning, risk (low, medium, high, " +
+                          "{type:\"facts\", heading?, facts}), choices [{label, options} or {label, columns, rows} for options as table rows], irreversible, warning, risk (low, medium, high, " +
                           "critical), ifApproved, ifDeclined, ifApprovedItems / ifDeclinedItems (bullets under those lines), approveLabel, declineLabel, offerSession, offerAlways, source, timeoutSeconds " +
                           "(5-600, default 120). It waits up to 50 s for the answer; if the window is still up, call again with its 'id' to wait more.",
             InputSchema = """

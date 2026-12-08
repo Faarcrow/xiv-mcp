@@ -171,8 +171,7 @@ internal static partial class ShopTools
                 Title = (rehearse ? "Rehearse: " : "") + (single ? $"Buy {lines[0].Name}?" : $"Buy {active.Count + choosing.Count} items?"),
                 Context = rehearse ? "Nothing is bought, but teleports cost gil as usual." : null,
                 Sections = sections,
-                Choices = choosing.Select(l => new PromptChoice($"{PromptText.Number(l.Need)}x {l.Name}: how to pay?",
-                                                                l.Decision!.Options.Select(o => PaymentPlan.Choice(o, l.Need, Items.Name)).ToList())).ToList(),
+                Choices = choosing.Select(l => PaymentPlan.Ways($"{PromptText.Number(l.Need)}x {l.Name}: how to pay?", l.Decision!.Options, l.Need, Items.Name)).ToList(),
                 Source = args.Caller?.Name,
                 Timeout = ConsentTimeout,
             };

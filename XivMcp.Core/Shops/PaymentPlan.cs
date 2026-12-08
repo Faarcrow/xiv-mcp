@@ -178,6 +178,22 @@ public static class PaymentPlan
         return $"{costs}: {o.Shop}" + (o.Units > 1 ? $", {PromptText.Number(o.Units)} per trade" : "");
     }
 
+    /// <summary>
+    /// The ways to pay for <paramref name="quantity"/> as a table question: what each costs, what you have of it, and where (with
+    /// how many a trade gives).
+    /// </summary>
+    public static PromptChoice Ways(string label, IReadOnlyList<PaymentOption> options, int quantity, Func<uint, string> name) =>
+        new(label, options.Select(o => Choice(o, quantity, name)).ToList())
+        {
+            Columns = [new("Cost", PromptAlign.Right), new("You have", PromptAlign.Right), new("Where")],
+            Rows = options.Select(o => (IReadOnlyList<string>)
+            [
+                Cost(o, quantity, name),
+                string.Join(" and ", o.Costs.Select(c => c.ItemId == PaymentOption.Gil ? PromptText.Gil(c.Held) : PromptText.Number(c.Held))),
+                o.Shop + (o.Units > 1 ? $", {PromptText.Number(o.Units)} per trade" : ""),
+            ]).ToList(),
+        };
+
     /// <summary>Amounts of currencies for the approval window, gil with the game's symbol: "1,132 ₽ and 3 Allagan Tomestone of Poetics".</summary>
     public static string Amounts(IEnumerable<(uint ItemId, long Amount)> amounts, Func<uint, string> name) =>
         string.Join(" and ", amounts.Select(a => Amount(a.ItemId, a.Amount, name)));

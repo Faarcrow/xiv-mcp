@@ -49,6 +49,20 @@ public class DeveloperApprovalTests
     }
 
     [Fact]
+    public void A_choice_can_list_its_options_as_table_rows()
+    {
+        var c = Assert.Single(DeveloperApproval.Parse("""
+            { "title": "Buy?", "choices": [{ "label": "Which worlds?", "columns": [{ "name": "Extra worlds" }, { "name": "Cost", "align": "right" }],
+              "rows": [["none", "6,497"], ["Zodiark", "5,617"]] }] }
+            """).Choices);
+        Assert.Equal(["none, 6,497", "Zodiark, 5,617"], c.Options);
+        Assert.Equal(2, c.Rows!.Count);
+        Assert.Contains("1 cells for 2 columns", Assert.Throws<ToolException>(() => DeveloperApproval.Parse("""
+            { "title": "Buy?", "choices": [{ "label": "Which?", "columns": [{ "name": "A" }, { "name": "B" }], "rows": [["x"]] }] }
+            """)).Message);
+    }
+
+    [Fact]
     public void A_title_alone_is_a_window_with_the_defaults()
     {
         var prompt = DeveloperApproval.Parse("""{ "title": "Buy it?" }""");
