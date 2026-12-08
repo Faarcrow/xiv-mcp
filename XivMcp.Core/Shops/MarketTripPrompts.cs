@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using XivMcp.Permissions;
+using static XivMcp.Permissions.PromptText;
+
+namespace XivMcp.Shops;
+
+/// <summary>An item of a market board list still to buy, as the windows name it: how many, and the most per item.</summary>
+public sealed record TripLine(uint ItemId, string Name, bool? Hq, int Need, int Max)
+{
+    public string Label => Name + (Hq is { } hq ? hq ? " (HQ)" : " (NQ)" : "");
+}
+
+/// <summary>
+/// A listing that was not as planned when the trip came to buy it: gone, changed (<paramref name="NewQuantity"/>,
+/// <paramref name="NewCost"/>), or refused by the game when bought. <paramref name="Cost"/> is the whole listing's, tax included.
+/// </summary>
+public sealed record ListingChange(uint World, string Item, uint Quantity, long Cost, uint? NewQuantity = null, long? NewCost = null, bool Refused = false);
+
+/// <summary>
+/// Where the trip stands, for its windows: the world the character is on, the base world, world names, and when Universalis last saw
+/// an item's listings on a world (null when it didn't).
+/// </summary>
+public sealed record TripView(uint Here, uint BaseWorld, Func<uint, string> WorldName, Func<uint, uint, DateTime?> Uploaded, DateTime Now);
+
+/// <summary>
+/// The market board trip's question in the middle of a trip. <paramref name="Fits"/> are the plans offered (the plan on the worlds
+/// already approved first when it only costs more); <paramref name="Within"/> is the plan on those worlds, which declining keeps to;
+/// <paramref name="Dearer"/>: it costs more than <paramref name="Cap"/>. <paramref name="CapApproved"/>: the cap is gil the player
+/// approved in a window, else the "ask above" setting, or none (<see cref="long.MaxValue"/>). <paramref name="Stay"/> are the worlds
+/// declining keeps to, in the order the trip goes (this world first, the base world last); <paramref name="Change"/> is why it planned
+/// again, if a listing was the reason.
+/// </summary>
+public sealed record TripReplan(IReadOnlyList<TripLine> Lines, IReadOnlyList<TripOption> Fits, TripOption Within, bool Dearer, long Cap, bool CapApproved,
+                                long Spent, IReadOnlySet<uint> ApprovedWorlds, IReadOnlyList<uint> Stay, ListingChange? Change);
+
+/// <summary>The market board trip's approval windows and the plan descriptions it logs.</summary>
+public static class MarketTripPrompts
+{
+    public const string UniversalisNote = "Prices seen on Universalis are checked again on arrival.";
+
+    /// <summary>A plan for the log and the assistant: where it goes, what it costs, what it leaves missing.</summary>
+    public static string Describe(TripOption o, TripView v)
+    {
+        var missing = o.Missing > 0 ? $", {o.Missing} still missing" : "";
+        return $"{Route(o, v)}: {o.Gil:N0} gil{missing}";
+    }
+
+    /// <summary>A plan as a choice in a window: where it goes, what it costs, what it can't find.</summary>
+    public static string Option(TripOption o, TripView v) => $"{Route(o, v)}: {Gil(o.Gil)}" + (o.Missing > 0 ? $", {o.Missing} not found" : "");
+
+    /// <summary>Where a plan goes: "Only Odin", or "Odin, Zodiark (prices 4 h old), back to Odin".</summary>
+    public static string Route(TripOption o, TripView v)
+    {
+        var worlds = new List<string> { v.WorldName(v.Here) };
+        worlds.AddRange(o.ExtraWorlds.Select(w => WithAge(o, w, v)));
+        return worlds.Count == 1 && v.BaseWorld == v.Here ? $"Only {worlds[0]}"
+             : string.Join(", ", worlds) + (v.BaseWorld == v.Here ? ", back to " + v.WorldName(v.Here) : $", ending on {v.WorldName(v.BaseWorld)}");
+    }
+
+    /// <summary>A world of a plan, with how old the Universalis prices the plan uses there are.</summary>
+    public static string WithAge(TripOption o, uint world, TripView v)
+    {
+        var ages = o.Buys.Where(b => b.World == world).Select(b => v.Uploaded(b.ItemId, world)).OfType<DateTime>().ToList();
+        return ages.Count == 0 ? v.WorldName(world) : $"{v.WorldName(world)} (prices {Age(v.Now - ages.Min())} old)";
+    }
+
+    public static string Age(TimeSpan t) => t.TotalMinutes < 90 ? $"{Math.Max(1, (int)t.TotalMinutes)} min" : t.TotalHours < 48 ? $"{(int)t.TotalHours} h" : $"{(int)t.TotalDays} days";
+
+    /// <summary>"A", "A and B", "A, B and C".</summary>
+    public static string Names(IReadOnlyList<string> names) =>
+        names.Count <= 1 ? string.Concat(names) : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
+
+    /// <summary>
+    /// What a plan buys: per item and world, how many, what they cost, when the price was seen (now for this world, read live; else
+    /// Universalis' age) and where; a row for what it can't find; the total. A note says Universalis prices are checked on arrival.
+    /// </summary>
+    public static PromptTable PlanTable(TripOption o, IReadOnlyList<TripLine> lines, TripView v, string heading)
+    {
+        var rows = new List<IReadOnlyList<string>>();
+        foreach (var line in lines.Where(l => o.Items.Any(i => i.ItemId == l.ItemId)))
+        {
+            foreach (var world in o.Buys.Where(b => b.ItemId == line.ItemId).GroupBy(b => b.World))
+            {
+                var seen = world.Key == v.Here ? "now" : v.Uploaded(line.ItemId, world.Key) is { } t ? $"{Age(v.Now - t)} ago" : "";
+                rows.Add([line.Label, Number(world.Sum(b => (long)b.Quantity)), Gil(world.Sum(b => b.Cost)), seen, v.WorldName(world.Key)]);
+            }
+            if (o.Items.First(i => i.ItemId == line.ItemId).Missing is > 0 and var missing)
+                rows.Add([line.Label, Number(missing), "", "", "not listed"]);
+        }
+        return new PromptTable(
+            [new("Item"), new("Qty", PromptAlign.Right), new("Cost", PromptAlign.Right), new("Seen", PromptAlign.Right), new("World")],
+            rows, heading, ["Total", "", Gil(o.Gil), "", ""],
+            o.Buys.Any(b => b.World != v.Here) ? UniversalisNote : null);
+    }
+
+    /// <summary>The list as asked: how many of each, and the most per item.</summary>
+    public static PromptTable WantedTable(IReadOnlyList<TripLine> lines, string heading) => new(
+        [new("Item"), new("Qty", PromptAlign.Right), new("At most each", PromptAlign.Right)],
+        lines.Where(l => l.Need > 0).Select(l => (IReadOnlyList<string>)[l.Label, Number(l.Need), Gil(l.Max)]).ToList(),
+        heading);
+
+    /// <summary>
+    /// The question in the middle of a trip, when the plan on the worlds already approved costs more than the cap, or misses items
+    /// other worlds have, or other worlds have it for less. The title says what approving changes (more worlds, more gil, or both);
+    /// the decline button's line says what declining buys and, by the trip's own rule (<see cref="TripBuying"/>), what it won't.
+    /// </summary>
+    public static ApprovalPrompt Replan(TripReplan r, TripView v)
+    {
+        var capped = r.Cap != long.MaxValue;
+        var left = capped ? Math.Max(0, r.Cap - r.Spent) : long.MaxValue;
+        var stayNames = Names(r.Stay.Select(v.WorldName).ToList());
+        var thanLimit = r.CapApproved ? "than you approved" : "than your \"ask above\" limit";
+        var keep = r.Stay.Count == 1 ? $"Stay on {stayNames}" : r.CapApproved ? "Keep to what I approved" : "Keep to the plan";
+        List<uint> NewWorlds(TripOption o) => o.ExtraWorlds.Where(w => !r.ApprovedWorlds.Contains(w)).ToList();
+        static string Items(int n) => n == 1 ? "1 item" : $"{n} items";
+
+        var context = new List<string>();
+        if (r.Change is { } c)
+        {
+            var listing = $"The {v.WorldName(c.World)} listing of {Number(c.Quantity)} {c.Item} for {Gil(c.Cost)}";
+            context.Add(c.Refused ? $"{listing} could not be bought."
+                      : c.NewCost is { } cost ? $"{listing} changed to {Number(c.NewQuantity ?? c.Quantity)} for {Gil(cost)}."
+                      : $"{listing} is gone.");
+        }
+        // Only what the offered plans really do better: more items found, or the same for less gil.
+        var found = r.Within.Missing - r.Fits.Min(o => o.Missing);
+        var saved = r.Within.Gil - r.Fits.Where(o => o.Missing == r.Within.Missing).Select(o => o.Gil).DefaultIfEmpty(r.Within.Gil).Min();
+        context.Add(r.Dearer ? $"The rest now costs {Gil(r.Within.Gil)} on {stayNames}."
+                  : found > 0 ? $"{Items(r.Within.Missing)} still needed {(r.Within.Missing == 1 ? "isn't" : "aren't")} listed on {stayNames}; " +
+                                $"other worlds have {(found == r.Within.Missing ? "them" : Number(found))}."
+                  : $"Other worlds have the rest for {Gil(saved)} less.");
+
+        // What declining does: the plan on these worlds, bought by the trip's rule with the gil left.
+        var need = r.Lines.Where(l => l.Need > 0).ToDictionary(l => l.ItemId, l => l.Need);
+        var unbought = TripBuying.Left(r.Within, r.Stay, need, left);
+        var notBought = r.Lines.Where(l => unbought.GetValueOrDefault(l.ItemId) > 0).Select(l => $"{Number(unbought[l.ItemId])} {l.Label}").ToList();
+        var on = r.Stay.Count == 1 ? "" : $" on {stayNames}";
+        var declined = r.Within.Buys.Count == 0 ? "nothing more is bought."
+                     : r.Dearer ? $"buys what fits in the {Gil(left)} left{on}."
+                     : $"buys the rest{on} for {Gil(r.Within.Gil)}.";
+        // Prices on the worlds still to visit may be different by then.
+        if (notBought.Count > 0) declined += r.Within.Buys.All(b => b.World == v.Here) ? " These won't be bought:" : " At the prices seen, these won't be bought:";
+        IReadOnlyList<PromptFact> facts = !capped ? [new("Spent so far", Gil(r.Spent))]
+            : [new(r.CapApproved ? "Approved" : "Ask above", Gil(r.Cap)), new("Spent so far", Gil(r.Spent)), new("Left", Gil(left))];
+
+        if (r.Fits.Count == 1)
+        {
+            var o = r.Fits[0];
+            var over = capped ? r.Spent + o.Gil - r.Cap : 0;
+            var added = NewWorlds(o).Select(v.WorldName).ToList();
+            return new ApprovalPrompt
+            {
+                Title = added.Count > 0 && over > 0 ? $"Visit {Names(added)} for {Gil(over)} more?"
+                      : added.Count > 0 ? $"Also visit {Names(added)}?"
+                      : over > 0 ? $"Spend {Gil(over)} more {thanLimit}?"
+                      : "Change the market board plan?",
+                Context = string.Join("\n", context),
+                Facts = facts,
+                Sections = [PlanTable(o, r.Lines, v, "Still to buy")],
+                IfDeclined = declined,
+                IfDeclinedItems = notBought,
+                ApproveLabel = added.Count == 1 ? $"Visit {added[0]}" : added.Count > 1 ? $"Visit {added.Count} more worlds" : over > 0 ? $"Spend {Gil(over)} more" : null,
+                DeclineLabel = keep,
+            };
+        }
+        return new ApprovalPrompt
+        {
+            Title = r.Dearer ? $"Spend more {thanLimit}?" : found > 0 ? "Visit more worlds for the missing items?" : "Visit other worlds to spend less?",
+            Context = string.Join("\n", context),
+            Facts = facts,
+            Sections = [WantedTable(r.Lines, "Still to buy") with { Note = r.Fits.Any(o => NewWorlds(o).Count > 0) ? UniversalisNote : null }],
+            Choices = [new PromptChoice("Which plan?", r.Fits.Select(o =>
+                (NewWorlds(o) is { Count: > 0 } added ? $"Also {Names(added.Select(w => WithAge(o, w, v)).ToList())}" : $"Only {stayNames}") +
+                $": {Gil(o.Gil)} for the rest" + (o.Missing > 0 ? $", {o.Missing} not found" : "")).ToList())],
+            IfDeclined = declined,
+            IfDeclinedItems = notBought,
+            DeclineLabel = keep,
+        };
+    }
+}

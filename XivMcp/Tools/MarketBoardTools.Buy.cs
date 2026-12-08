@@ -187,15 +187,20 @@ internal static partial class MarketBoardTools
                 // One plan: approving is choosing it. Several: the player picks one.
                 var one = fitting.Count == 1;
                 var travels = setup.Base.Id != here || fitting.Any(o => o.ExtraWorlds.Count > 0);
+                var view = View(here, setup.Base.Id, uploaded, WorldName);
                 var prompt = new ApprovalPrompt
                 {
                     Title = lines.Count == 1 ? $"Buy {lines[0].Wanted}x {lines[0].Name} on the market board?" : $"Buy {lines.Count} items on the market board?",
                     Context = !travels ? null
-                            : setup.Base.Id != here ? $"The trip ends on {WorldName(setup.Base.Id)}. Prices on other worlds are from Universalis and are checked on arrival."
-                            : $"Other worlds are reached by World Visit, and the trip comes back to {WorldName(here)}. Their prices are from Universalis and are checked on arrival.",
-                    Facts = one && travels ? [new("Route", Route(fitting[0], here, setup.Base.Id, uploaded, WorldName))] : [],
-                    Sections = [one ? PlanTable(fitting[0], lines, WorldName, "The plan") : WantedTable(lines)],
-                    Choices = one ? [] : [new PromptChoice("Which plan?", fitting.Select(o => Describe(o, here, setup.Base.Id, uploaded, WorldName)).ToList())],
+                            : setup.Base.Id != here ? $"The trip ends on {WorldName(setup.Base.Id)}."
+                            : $"Other worlds are reached by World Visit, and the trip comes back to {WorldName(here)}.",
+                    Facts = one && travels ? [new("Route", MarketTripPrompts.Route(fitting[0], view))] : [],
+                    Sections =
+                    [
+                        one ? MarketTripPrompts.PlanTable(fitting[0], Trip(lines), view, "The plan")
+                            : MarketTripPrompts.WantedTable(Trip(lines), "To buy") with { Note = travels ? MarketTripPrompts.UniversalisNote : null },
+                    ],
+                    Choices = one ? [] : [new PromptChoice("Which plan?", fitting.Select(o => MarketTripPrompts.Option(o, view)).ToList())],
                     Source = args.Caller?.Name,
                     Timeout = ConsentTimeout,
                 };
@@ -321,15 +326,15 @@ internal static partial class MarketBoardTools
     {
         var changes = new Dictionary<uint, int>();
         var asked = false;
-        // Where this round's log lines start: what the previous round noted (a listing gone or changed) is why it plans again.
-        var roundStart = replans.Count;
+        // What the previous round found not as planned (a listing gone, changed or refused): why this round plans again.
+        ListingChange? lastChange = null;
         IReadOnlyList<uint> planned = [];
         // On the last stop, and with this_world_only, the plan can only use this world.
         var nowhere = new HashSet<uint>();
         while (lines.Any(l => l.Need > 0))
         {
-            var cause = replans.Skip(roundStart).LastOrDefault(r => r.EndsWith("; planning again.", StringComparison.Ordinal));
-            roundStart = replans.Count;
+            var change = lastChange;
+            lastChange = null;
             var excluded = visited.Concat(unreachable).Where(w => w != here).ToHashSet();
             // Items that changed too often here are left to other worlds.
             var listings = All(known).Where(l => l.World != here || changes.GetValueOrDefault(l.ItemId) < ChangesPerItem).ToList();
@@ -353,7 +358,12 @@ internal static partial class MarketBoardTools
                 if (fits.Count > 0)
                 {
                     asked = true;
-                    var prompt = ReplanPrompt(lines, fits, withinPicked, dearer, cap, capApproved, spent, here, baseWorld, approvedWorlds, visited, unreachable, uploaded, worldName, cause)
+                    // Declining keeps to these worlds, in the order the trip goes: this one first, the base world last.
+                    var stay = new List<uint> { here };
+                    stay.AddRange(approvedWorlds.Where(w => w != here && w != baseWorld && !visited.Contains(w) && !unreachable.Contains(w)).OrderBy(worldName));
+                    if (baseWorld != here) stay.Add(baseWorld);
+                    var prompt = MarketTripPrompts.Replan(new TripReplan(Trip(lines), fits, withinPicked, dearer, cap, capApproved, spent, approvedWorlds, stay, change),
+                                                          View(here, baseWorld, uploaded, worldName))
                                  with { Source = args.Caller?.Name, Timeout = ConsentTimeout };
                     var answer = await Consent.Ask(prompt, ct).ConfigureAwait(false);
                     if (answer.Approved)
@@ -371,15 +381,15 @@ internal static partial class MarketBoardTools
             // A standing approval caps only the gil: the worlds its plan goes to are part of the trip.
             if (approval is not null) approvedWorlds.UnionWith(plan.ExtraWorlds);
             planned = plan.ExtraWorlds;
-            var share = plan.Buys.Where(b => b.World == here).GroupBy(b => b.ItemId).ToList();
+            var share = TripBuying.Order(plan, here);
             if (share.Count == 0) return (cap, capApproved, spent, planned);
             var changed = false;
-            foreach (var group in share)
+            foreach (var (itemId, group) in share)
             {
-                var line = lines.First(l => l.ItemId == group.Key);
+                var line = lines.First(l => l.ItemId == itemId);
                 var fresh = await MarketBoardSession.Read(line.ItemId, ct).ConfigureAwait(false);
                 SetLive(known, here, line.ItemId, fresh, own, vanished);
-                foreach (var listing in group.OrderBy(b => b.UnitPrice))
+                foreach (var listing in group)
                 {
                     if (line.Need <= 0) break;
                     var live = fresh.Listings.FirstOrDefault(l => l.ListingId == listing.Id);
@@ -393,6 +403,7 @@ internal static partial class MarketBoardTools
                     {
                         replans.Add($"{worldName(here)}: the listing of {listing.Quantity} {line.Name} at {listing.UnitPrice:N0} " +
                                     (live is null ? "was gone" : $"changed to {live.Quantity} at {live.UnitPrice:N0}") + "; planning again.");
+                        lastChange = new ListingChange(here, line.Name, listing.Quantity, listing.Cost, live?.Quantity, live?.Cost);
                         Forget(known, here, listing.Id);
                         changed = true;
                         changes[line.ItemId] = changes.GetValueOrDefault(line.ItemId) + 1;
@@ -423,6 +434,7 @@ internal static partial class MarketBoardTools
                     if (!await MarketBoardSession.Buy(line.ItemId, live.ListingId, live.Quantity, ct).ConfigureAwait(false))
                     {
                         replans.Add($"{worldName(here)}: the listing of {live.Quantity} {line.Name} at {live.UnitPrice:N0} could not be bought (sold or refused); planning again.");
+                        lastChange = new ListingChange(here, line.Name, live.Quantity, live.Cost, Refused: true);
                         vanished.Add(live.ListingId);
                         Forget(known, here, live.ListingId);
                         changed = true;
@@ -442,7 +454,7 @@ internal static partial class MarketBoardTools
                 if (changed) break;
             }
             // Nothing bought, changed or stopped here this round: the plan has nothing more for this world.
-            if (!changed && share.All(g => lines.First(l => l.ItemId == g.Key) is var l && (l.Need == 0 || l.Stopped is not null))) continue;
+            if (!changed && share.All(g => lines.First(l => l.ItemId == g.ItemId) is var l && (l.Need == 0 || l.Stopped is not null))) continue;
             if (!changed) return (cap, capApproved, spent, planned);
         }
         return (cap, capApproved, spent, planned);
@@ -478,144 +490,14 @@ internal static partial class MarketBoardTools
 
     private static unsafe long Gil() => FFXIVClientStructs.FFXIV.Client.Game.InventoryManager.Instance()->GetGil();
 
-    /// <summary>
-    /// A plan as the player reads it: the worlds it goes to (this one first, the base world last), how fresh the other worlds' prices
-    /// are, what it costs, what it leaves missing.
-    /// </summary>
-    private static string Describe(TripOption o, uint here, uint baseWorld, Dictionary<uint, Dictionary<uint, DateTime>> uploaded, Func<uint, string> worldName)
-    {
-        var missing = o.Missing > 0 ? $", {o.Missing} still missing" : "";
-        return $"{Route(o, here, baseWorld, uploaded, worldName)}: {o.Gil:N0} gil{missing}";
-    }
+    /// <summary>How the trip stands, for <see cref="MarketTripPrompts"/>.</summary>
+    private static TripView View(uint here, uint baseWorld, Dictionary<uint, Dictionary<uint, DateTime>> uploaded, Func<uint, string> worldName) =>
+        new(here, baseWorld, worldName, (item, world) => uploaded.TryGetValue(item, out var w) && w.TryGetValue(world, out var t) ? t : null, DateTime.UtcNow);
 
-    /// <summary>Where a plan goes: "Only Odin", or "Odin, Zodiark (prices 4 h old), back to Odin".</summary>
-    private static string Route(TripOption o, uint here, uint baseWorld, Dictionary<uint, Dictionary<uint, DateTime>> uploaded, Func<uint, string> worldName)
-    {
-        var worlds = new List<string> { worldName(here) };
-        worlds.AddRange(o.ExtraWorlds.Select(w => WithAge(o, w, uploaded, worldName)));
-        return worlds.Count == 1 && baseWorld == here ? $"Only {worlds[0]}"
-             : string.Join(", ", worlds) + (baseWorld == here ? ", back to " + worldName(here) : $", ending on {worldName(baseWorld)}");
-    }
+    private static List<TripLine> Trip(List<Line> lines) => lines.Select(l => new TripLine(l.ItemId, l.Name, l.Hq, l.Need, l.Max)).ToList();
 
-    /// <summary>A world of a plan, with how old the Universalis prices the plan uses there are.</summary>
-    private static string WithAge(TripOption o, uint world, Dictionary<uint, Dictionary<uint, DateTime>> uploaded, Func<uint, string> worldName)
-    {
-        var ages = o.Buys.Where(b => b.World == world).Select(b => uploaded.GetValueOrDefault(b.ItemId)?.GetValueOrDefault(world)).OfType<DateTime>().ToList();
-        return ages.Count == 0 ? worldName(world) : $"{worldName(world)} (prices {Age(DateTime.UtcNow - ages.Min())} old)";
-    }
-
-    /// <summary>"A", "A and B", "A, B and C".</summary>
-    private static string Names(IReadOnlyList<string> names) =>
-        names.Count <= 1 ? string.Concat(names) : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
-
-    /// <summary>What a plan buys, per item and world, with the gil, a total row, and the units it can't find.</summary>
-    private static PromptTable PlanTable(TripOption o, List<Line> lines, Func<uint, string> worldName, string heading)
-    {
-        var rows = new List<IReadOnlyList<string>>();
-        foreach (var line in lines.Where(l => o.Items.Any(i => i.ItemId == l.ItemId)))
-        {
-            var name = line.Name + (line.Hq is { } hq ? hq ? " (HQ)" : " (NQ)" : "");
-            foreach (var world in o.Buys.Where(b => b.ItemId == line.ItemId).GroupBy(b => b.World))
-                rows.Add([name, $"{world.Sum(b => (long)b.Quantity):N0}", worldName(world.Key), $"{world.Sum(b => b.Cost):N0}"]);
-            if (o.Items.First(i => i.ItemId == line.ItemId).Missing is > 0 and var missing)
-                rows.Add([name, $"{missing:N0}", "not found", ""]);
-        }
-        return new PromptTable([new("Item"), new("Qty", PromptAlign.Right), new("World"), new("Gil", PromptAlign.Right)], rows, heading,
-                               ["Total", "", "", $"{o.Gil:N0}"]);
-    }
-
-    /// <summary>The list as asked: how many of each, and the most per item.</summary>
-    private static PromptTable WantedTable(List<Line> lines) => new(
-        [new("Item"), new("Qty", PromptAlign.Right), new("At most each", PromptAlign.Right)],
-        lines.Where(l => l.Need > 0).Select(l => (IReadOnlyList<string>)[l.Name + (l.Hq is { } hq ? hq ? " (HQ)" : " (NQ)" : ""), $"{l.Need:N0}", $"{l.Max:N0}"]).ToList(),
-        "To buy");
-
-    /// <summary>
-    /// The question during a trip when the plan within what was approved misses items other worlds have, or costs more gil than was
-    /// approved. <paramref name="fits"/> are the plans offered (with the approved worlds' own plan first when it only costs more).
-    /// The title says what approving changes: more gil, more worlds, or both; declining keeps to what was approved, and says what
-    /// that leaves missing. <paramref name="capApproved"/>: the cap is gil the player approved in a window; else it is the
-    /// "Ask for gil purchases above" setting, or none (<see cref="long.MaxValue"/>), and the window says so.
-    /// </summary>
-    private static ApprovalPrompt ReplanPrompt(List<Line> lines, List<TripOption> fits, TripOption within, bool dearer, long cap, bool capApproved, long spent,
-        uint here, uint baseWorld, HashSet<uint> approvedWorlds, HashSet<uint> visited, HashSet<uint> unreachable,
-        Dictionary<uint, Dictionary<uint, DateTime>> uploaded, Func<uint, string> worldName, string? cause)
-    {
-        var capped = cap != long.MaxValue;
-        var left = capped ? Math.Max(0, cap - spent) : long.MaxValue;
-        var needed = lines.Sum(l => l.Need);
-        // The worlds the trip keeps to: the player's choice when they approved it, else the plan XIV MCP made.
-        var theWorlds = capApproved ? "the worlds you approved" : "the planned worlds";
-        var thanLimit = capApproved ? "than you approved" : "than your \"ask above\" limit";
-        static string Items(int n) => n == 1 ? "1 item" : $"{n} items";
-        List<uint> NewWorlds(TripOption o) => o.ExtraWorlds.Where(w => !approvedWorlds.Contains(w)).ToList();
-        string Option(TripOption o) =>
-            (NewWorlds(o) is { Count: > 0 } added ? $"Also {Names(added.Select(w => WithAge(o, w, uploaded, worldName)).ToList())}" : $"Only {theWorlds}") +
-            $": {o.Gil:N0} gil for the rest, {spent + o.Gil:N0} in all" + (o.Missing > 0 ? $", {o.Missing} still missing" : "");
-
-        var context = new List<string>();
-        if (cause is not null) context.Add(cause[..^"; planning again.".Length] + ".");
-        // Only what the offered plans really do better: more items found, or the same for less gil.
-        var found = within.Missing - fits.Min(o => o.Missing);
-        var saved = within.Gil - fits.Where(o => o.Missing == within.Missing).Select(o => o.Gil).DefaultIfEmpty(within.Gil).Min();
-        context.Add(dearer
-            ? $"The rest of the list costs {within.Gil:N0} gil on {theWorlds}, more than the {left:N0} gil left."
-            : found > 0 ? $"{Capital(theWorlds)} don't have {Items(within.Missing)} still needed; other worlds have {(found == within.Missing ? "them" : found.ToString())}."
-            : $"Other worlds have the rest of the list for {saved:N0} gil less.");
-
-        // What declining does: the plan within the approval, cheapest listings first while the gil left lasts.
-        var bought = 0;
-        long cost = 0;
-        var still = lines.ToDictionary(l => l.ItemId, l => l.Need);
-        foreach (var b in within.Buys.OrderBy(b => (double)b.Cost / b.Quantity))
-        {
-            if (cost + b.Cost > left || still.GetValueOrDefault(b.ItemId) <= 0) continue;
-            cost += b.Cost;
-            var units = Math.Min((int)b.Quantity, still[b.ItemId]);
-            still[b.ItemId] -= units;
-            bought += units;
-        }
-        var stay = approvedWorlds.Where(w => !visited.Contains(w) && !unreachable.Contains(w)).Append(here).Append(baseWorld).Distinct().ToList();
-        var ifDeclined = within.Buys.Count == 0 ? $"Nothing more is bought; {Items(needed)} stay missing."
-                       : dearer ? $"Stays on {theWorlds} and buys what fits in the {left:N0} gil left: about {Items(needed - bought)} stay missing."
-                       : $"Stays on {theWorlds}: {within.Gil:N0} gil, {within.Missing} still missing.";
-        IReadOnlyList<PromptFact> facts = !capped ? [new("Spent so far", $"{spent:N0} gil")]
-            : [new(capApproved ? "Approved" : "Ask above", $"{cap:N0} gil"), new("Spent so far", $"{spent:N0} gil"), new("Left", $"{left:N0} gil")];
-        var keep = capApproved ? "Keep to what I approved" : "Keep to the plan";
-
-        if (fits.Count == 1)
-        {
-            var o = fits[0];
-            var over = capped ? spent + o.Gil - cap : 0;
-            var added = NewWorlds(o);
-            var addedNames = added.Select(worldName).ToList();
-            if (added.Count > 0)
-                context.Add($"Prices on {Names(added.Select(w => WithAge(o, w, uploaded, worldName)).ToList())} are from Universalis and are checked on arrival.");
-            return new ApprovalPrompt
-            {
-                Title = over > 0 ? $"Spend {over:N0} gil more {thanLimit}?" : added.Count > 0 ? $"Also visit {Names(addedNames)}?" : "Change the market board plan?",
-                Context = string.Join(" ", context),
-                Facts = [.. facts, new("New total", $"{spent + o.Gil:N0} gil")],
-                Sections = [PlanTable(o, lines, worldName, "Still to buy")],
-                IfDeclined = ifDeclined,
-                ApproveLabel = added.Count > 0 ? $"Visit {string.Join(" + ", addedNames)}" + (over > 0 ? $" (+{over:N0} gil)" : "")
-                             : over > 0 ? $"Spend {over:N0} gil more" : null,
-                DeclineLabel = added.Count > 0 && stay.Count == 1 ? $"Stay on {worldName(stay[0])}" : keep,
-            };
-        }
-        return new ApprovalPrompt
-        {
-            Title = dearer ? $"Spend more {thanLimit}?" : found > 0 ? "Visit more worlds for the missing items?" : "Visit other worlds to spend less?",
-            Context = string.Join(" ", context),
-            Facts = facts,
-            Sections = [WantedTable(lines) with { Heading = "Still to buy" }],
-            Choices = [new PromptChoice("Which plan?", fits.Select(Option).ToList())],
-            IfDeclined = ifDeclined,
-            DeclineLabel = keep,
-        };
-    }
-
-    private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+    private static string Describe(TripOption o, uint here, uint baseWorld, Dictionary<uint, Dictionary<uint, DateTime>> uploaded, Func<uint, string> worldName) =>
+        MarketTripPrompts.Describe(o, View(here, baseWorld, uploaded, worldName));
 
     /// <summary>With this_world_only: what the best trip would do better than buying here only, or null when it would not.</summary>
     private static string? TripWouldSave(TripOption? hereOnly, TripOption trip, uint here, uint home, Dictionary<uint, Dictionary<uint, DateTime>> uploaded,
@@ -630,8 +512,6 @@ internal static partial class MarketBoardTools
         return $"A trip would {gets ?? saves} ({Describe(trip, here, home, uploaded, worldName)}): " +
                (noNavigation ? "the player can allow Game & navigation in /xivmcp to go." : "run it without this_world_only as a job step to go.");
     }
-
-    private static string Age(TimeSpan t) => t.TotalMinutes < 90 ? $"{Math.Max(1, (int)t.TotalMinutes)} min" : t.TotalHours < 48 ? $"{(int)t.TotalHours} h" : $"{(int)t.TotalDays} days";
 
     private static string Cheapest(Line l, Dictionary<uint, List<TripListing>> known, Func<uint, string> worldName)
     {
