@@ -108,14 +108,9 @@ internal sealed class ConsentWindow : Window
         if (!string.IsNullOrWhiteSpace(p.Warning)) ImGui.TextColored(high ? Red : Amber, p.Warning);
 
         // What each answer does, when it says more than the title and the buttons do (declining that does nothing goes unsaid).
-        var outcomes = new List<(string, string)>();
-        if (!string.IsNullOrWhiteSpace(p.IfApproved)) outcomes.Add(("If you approve", p.IfApproved));
-        if (!string.IsNullOrWhiteSpace(p.IfDeclined)) outcomes.Add(("If you decline", p.IfDeclined));
-        if (outcomes.Count > 0)
-        {
-            ImGui.Spacing();
-            Pairs("##outcomes", outcomes, wrap);
-        }
+        if (!string.IsNullOrWhiteSpace(p.IfApproved) || !string.IsNullOrWhiteSpace(p.IfDeclined)) ImGui.Spacing();
+        if (!string.IsNullOrWhiteSpace(p.IfApproved)) Lead("If you approve:", p.IfApproved, wrap);
+        if (!string.IsNullOrWhiteSpace(p.IfDeclined)) Lead("If you decline:", p.IfDeclined, wrap);
 
         ImGui.Spacing();
         var left = Math.Max(0, (request.Deadline - DateTime.UtcNow).TotalSeconds);
@@ -125,6 +120,29 @@ internal sealed class ConsentWindow : Window
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
         Buttons(request);
+    }
+
+    /// <summary>
+    /// A sentence with a muted lead ("If you approve:"): the text goes on after the lead and wraps back to the left edge, like a
+    /// paragraph (ImGui would wrap it under its own start, as a hanging block).
+    /// </summary>
+    private static void Lead(string lead, string text, float wrap)
+    {
+        ImGui.TextColored(Muted, lead);
+        ImGui.SameLine(0, ImGui.CalcTextSize(" ").X);
+        var room = wrap - ImGui.GetCursorPosX();
+        var words = text.Split(' ');
+        var line = "";
+        var n = 0;
+        for (; n < words.Length; n++)
+        {
+            var longer = n == 0 ? words[0] : line + " " + words[n];
+            if (ImGui.CalcTextSize(longer).X > room) break;
+            line = longer;
+        }
+        if (n == 0) ImGui.NewLine();
+        else ImGui.TextUnformatted(line);
+        if (n < words.Length) ImGui.TextWrapped(string.Join(" ", words[n..]));
     }
 
     /// <summary>Label and value pairs in two columns: labels muted and never wrapped, values wrapped beside them.</summary>
