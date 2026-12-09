@@ -262,3 +262,67 @@ public class StepTitlesTests
         foreach (var tool in StepTitles.Tools) Assert.True(ToolSummaries.For(tool) is not null, $"{tool} is not a tool");
     }
 }
+
+public class JobViewTests
+{
+    private static readonly DateTime T0 = new(2026, 12, 9, 15, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void A_steps_time_belongs_to_its_run()
+    {
+        Assert.Equal("1:23", JobView.StepTime(true, false, T0, null, null, T0.AddSeconds(83)));
+        Assert.Equal("3m 12s left", JobView.StepTime(true, false, T0, null, T0.AddSeconds(200), T0.AddSeconds(8)));
+        Assert.Equal("1m 03s", JobView.StepTime(false, true, T0, T0.AddSeconds(63), null, T0.AddHours(1)));
+        Assert.Equal("<1s", JobView.StepTime(false, true, T0, T0.AddMilliseconds(400), null, T0.AddHours(1)));
+        // Not run yet, or queued again after a try: no time.
+        Assert.Null(JobView.StepTime(false, false, null, null, null, T0));
+        Assert.Null(JobView.StepTime(false, false, T0, T0.AddSeconds(5), null, T0.AddMinutes(1)));
+        // A resumed step's old end isn't this run's: no negative stopwatch.
+        Assert.Equal("0:00", JobView.StepTime(true, false, T0, null, null, T0.AddSeconds(-1)));
+    }
+
+    [Fact]
+    public void Time_left_is_exact_for_a_wait_and_estimated_from_a_steady_count()
+    {
+        var wait = new StatusSnapshot(new StatusLine("Waiting until 15:05", Ends: T0.AddMinutes(5)), null, T0);
+        Assert.Equal("4m 00s left", JobView.TimeLeft(wait, T0.AddMinutes(1)));
+        Assert.Null(JobView.TimeLeft(wait, T0.AddMinutes(6)));
+
+        var crafting = new StatusSnapshot(new StatusLine("Crafting Cordial (HQ)", 412, 999), null, T0, new StatusCount(T0, 230));
+        // 182 crafts in 9.5 minutes: 587 more take about 30.6 minutes.
+        Assert.Equal("~31 min left", JobView.TimeLeft(crafting, T0.AddMinutes(9.5)));
+        // Too early, or not moved enough: no guess.
+        Assert.Null(JobView.TimeLeft(crafting, T0.AddSeconds(30)));
+        Assert.Null(JobView.TimeLeft(crafting with { CountFrom = new StatusCount(T0, 411) }, T0.AddMinutes(9.5)));
+        Assert.Null(JobView.TimeLeft(new StatusSnapshot(new StatusLine("Gathering", 4), null, T0, new StatusCount(T0, 0)), T0.AddMinutes(10)));
+        Assert.Equal("2 h 05 min", JobView.Rough(TimeSpan.FromMinutes(125)));
+        Assert.Equal("1 min", JobView.Rough(TimeSpan.FromSeconds(20)));
+    }
+
+    [Fact]
+    public void A_counting_steps_segment_fills_with_its_count()
+    {
+        Assert.Equal(1f, JobView.Fill(true, null));
+        Assert.Equal(0.5f, JobView.Fill(false, new StatusLine("x", 5, 10)));
+        Assert.Equal(0f, JobView.Fill(false, new StatusLine("x", 5)));
+        Assert.Equal(1f, JobView.Fill(false, new StatusLine("x", 50, 10)));
+    }
+
+    [Fact]
+    public void The_count_starts_over_on_a_new_line_or_total()
+    {
+        var now = T0;
+        var sink = new StatusSink(() => now);
+        sink.Set(new StatusLine("Crafting", 3, 10));
+        now = now.AddMinutes(1);
+        sink.Count(5, null);
+        Assert.Equal(new StatusCount(T0, 3), sink.Snapshot.CountFrom);
+        sink.Set(new StatusLine("Crafting", 6, 20));
+        Assert.Equal(new StatusCount(now, 6), sink.Snapshot.CountFrom);
+        now = now.AddMinutes(1);
+        sink.Set(new StatusLine("Selling", 1, 4));
+        Assert.Equal(new StatusCount(now, 1), sink.Snapshot.CountFrom);
+        sink.Set(new StatusLine("Selling"));
+        Assert.Null(sink.Snapshot.CountFrom);
+    }
+}

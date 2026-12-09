@@ -84,6 +84,18 @@ internal sealed class JobManager : IDisposable, ICache
         public long BellStamp { get; set; }
         public List<string> Log { get; set; } = [];
 
+        /// <summary>When it last began to wait for its assistant (pending): a failed step, or steps changed without resuming.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public DateTime? PendingSince { get; set; }
+
+        /// <summary>When the client that runs it (its assistant, or its plugin) last read it: get_job, wait_for_job, list_jobs, a task's state.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public DateTime? ToldUtc { get; set; }
+
+        /// <summary>Pending, and its client has read it since it began to wait: the assistant knows (as far as XIV MCP can tell).</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool AssistantTold => ToldUtc is { } told && PendingSince is { } since && told >= since;
+
         /// <summary>Cancelled while finally steps were left: the other steps are skipped, these run, and then the job is cancelled.</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public bool Cancelling { get; set; }
@@ -213,6 +225,21 @@ internal sealed class JobManager : IDisposable, ICache
     {
         if (liveStatus is { } live && liveStatusJob == job.Id) return live.Snapshot;
         return job.Current?.LastStatus;
+    }
+
+    /// <summary>
+    /// Notes that the client running these jobs just read them (for "your assistant has been told" on the overlay). Only the windows
+    /// learn of it: nothing is saved or sent, so a waiting call that reads the job isn't woken by its own read.
+    /// </summary>
+    public void Told(IEnumerable<string> ids)
+    {
+        lock (sync)
+        {
+            var now = DateTime.UtcNow;
+            foreach (var id in ids)
+                if (jobs.FirstOrDefault(j => j.Id == id) is { } job) job.ToldUtc = now;
+            Interlocked.Increment(ref version);
+        }
     }
 
     /// <summary>A step run's milestones and warnings, in its job's log.</summary>
@@ -501,7 +528,12 @@ internal sealed class JobManager : IDisposable, ICache
                     throw new ToolException("action must be retry, skip, append or replace_remaining.");
             }
             if (resume) { job.State = JobState.Queued; job.Reason = null; }
-            else if (job.State != JobState.Paused) { job.State = JobState.Pending; job.Reason ??= "Changed; resume_job to continue."; }
+            else if (job.State != JobState.Paused)
+            {
+                if (job.State != JobState.Pending) job.PendingSince = DateTime.UtcNow;
+                job.State = JobState.Pending;
+                job.Reason ??= "Changed; resume_job to continue.";
+            }
             if (job.Current is null && job.State == JobState.Queued)
             {
                 Complete(job);
@@ -755,6 +787,7 @@ internal sealed class JobManager : IDisposable, ICache
         step.State = StepState.Failed;
         step.Error = error;
         job.State = JobState.Pending;
+        job.PendingSince = DateTime.UtcNow;
         var left = job.Steps.Where(s => s.Finally && s.State is StepState.Queued).Select(s => s.Note ?? s.Tool).ToList();
         job.Reason = job.Cancelling
             ? $"Step {step.Id} ({step.Tool}) failed while the job is being cancelled: {error}. Retry or skip it (update_job), or cancel again to stop at once."

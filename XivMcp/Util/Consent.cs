@@ -62,7 +62,7 @@ internal static class Consent
         Svc.Log.Information($"[MCP] {(prompt.Preview ? "Showing the player a preview" : "Asking the player")} ({prompt.Asker}): {prompt.Title}");
         Asked?.Invoke();
         Taskbar.Flash(); // the player may be in another window while the game waits for them
-        using var waiting = prompt.Preview ? null : XivMcp.Jobs.CallStatus.Push("Waiting for your approval", XivMcp.Jobs.Activities.Wait);
+        using var waiting = prompt.Preview ? null : XivMcp.Jobs.CallStatus.Push(WaitingText, XivMcp.Jobs.Activities.Wait);
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -87,6 +87,9 @@ internal static class Consent
             lock (Sync) Pending.Remove(request);
         }
     }
+
+    /// <summary>The status of a call while the player has its question: the overlay shows it on that call's row.</summary>
+    public const string WaitingText = "Waiting for your approval";
 
     /// <summary>The permission gate, whose session approvals and audit log the questions during a call share (set at startup).</summary>
     public static ToolGate? Gate { get; set; }

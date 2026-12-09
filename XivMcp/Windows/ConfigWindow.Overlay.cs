@@ -85,6 +85,11 @@ internal sealed partial class ConfigWindow
         Section(FontAwesomeIcon.ListUl, "Content");
         changed |= Check("Tool calls", s.ShowToolCalls, v => s.ShowToolCalls = v, "Tool calls your assistant is making right now.");
         changed |= Check("Background jobs", s.ShowJobs, v => s.ShowJobs = v, "Jobs that are running, or waiting for their turn.");
+        using (ImRaii.Disabled(!s.ShowJobs))
+            changed |= Check("Keep paused and waiting jobs", s.KeepStoppedJobs, v => s.KeepStoppedJobs = v,
+                "A paused job, or one waiting for your assistant after a step failed, stays on the overlay until it goes on or is cancelled. Off: it leaves after a few seconds like a finished one.");
+        changed |= Check("Show time left", s.ShowTimeLeft, v => s.ShowTimeLeft = v,
+            "How long is left, where a step can know: the end of a wait, or an estimate once its count has moved steadily (\"~14 min left\").");
         var after = s.ShowAfterMs;
         ImGui.SetNextItemWidth(260 * scale);
         if (ImGui.SliderInt("Show calls after##overlay-after", ref after, 0, 3000, "%d ms")) { s.ShowAfterMs = after; changed = true; }

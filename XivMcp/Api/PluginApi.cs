@@ -100,7 +100,7 @@ internal sealed class PluginApi : IDisposable
         Func<string, string, string>(P + "ReportStatus", Guard2(ReportStatus));
         Func<string, string, string>(P + "StartJob", Guard2(StartJob));
         // A plugin sees and controls only its own jobs (the calling plugin, from the call stack).
-        Func<string, string>(P + "GetJob", Guard1(id => Ok(new JsonObject { ["job"] = Job(m => { var j = OwnJob(m, id); return JobManager.Describe(j, m.StatusOf(j)); }) })));
+        Func<string, string>(P + "GetJob", Guard1(id => Ok(new JsonObject { ["job"] = Job(m => { var j = OwnJob(m, id); m.Told([j.Id]); return JobManager.Describe(j, m.StatusOf(j)); }) })));
         Func<string, string>(P + "ListJobs", Guard1(_ =>
         {
             var mine = ClientName(CallingPlugin());

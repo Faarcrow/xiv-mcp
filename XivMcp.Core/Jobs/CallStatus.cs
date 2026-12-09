@@ -16,11 +16,14 @@ public sealed record StatusLine(string Text, int? Done = null, int? Total = null
 /// <summary>A problem the call lives with ("Questionable hasn't moved on Clammed Up"), since it began; <see cref="From"/> as for a line.</summary>
 public sealed record StatusWarning(string Text, DateTime Since, string? From = null);
 
+/// <summary>Where a line's count stood when it began to be counted, for an estimate of the time left.</summary>
+public sealed record StatusCount(DateTime At, int Done);
+
 /// <summary>
-/// A call's status at one moment: the innermost line (a helper's "Flying to …" over the tool's own line), the warning, and when that
-/// line began. Immutable: windows read it every frame, the job keeps the last one of a step's run.
+/// A call's status at one moment: the innermost line (a helper's "Flying to …" over the tool's own line), the warning, when that
+/// line began, and where its count began. Immutable: windows read it every frame, the job keeps the last one of a step's run.
 /// </summary>
-public sealed record StatusSnapshot(StatusLine? Line, StatusWarning? Warning, DateTime? LineSince)
+public sealed record StatusSnapshot(StatusLine? Line, StatusWarning? Warning, DateTime? LineSince, StatusCount? CountFrom = null)
 {
     public static readonly StatusSnapshot Empty = new(null, null, null);
 
@@ -51,6 +54,7 @@ public sealed class StatusSink(Func<DateTime>? clock = null)
         public bool Scope { get; } = scope;
         public StatusLine? Line { get; set; }
         public DateTime? Since { get; set; }
+        public StatusCount? CountFrom { get; set; }
     }
 
     /// <summary>Sets the line of the innermost tool call (a nested call has its own); helpers' pushed lines stay on top of it.</summary>
@@ -71,7 +75,7 @@ public sealed class StatusSink(Func<DateTime>? clock = null)
         {
             var frame = frames.Last(f => f.Scope);
             if (frame.Line is null) return;
-            frame.Line = frame.Line with { Done = Math.Max(0, done), Total = total ?? frame.Line.Total };
+            Assign(frame, frame.Line with { Done = done, Total = total ?? frame.Line.Total });
             Publish();
         }
     }
@@ -163,14 +167,20 @@ public sealed class StatusSink(Func<DateTime>? clock = null)
         line = line is null ? null : CallStatus.Clean(line);
         if (line is not null && line.Text.Length == 0) line = null;
         // A new text starts a new line; a count or an end changing on the same text doesn't.
-        if (line?.Text != frame.Line?.Text) frame.Since = line is null ? null : now();
+        var newText = line?.Text != frame.Line?.Text;
+        if (newText) frame.Since = line is null ? null : now();
+        // The count's start: kept while the same line counts on toward the same total; a new text, a new total, or a count that went
+        // back starts it over.
+        if (line?.Done is not { } done) frame.CountFrom = null;
+        else if (newText || frame.CountFrom is null || line.Total != frame.Line?.Total || done < frame.CountFrom.Done)
+            frame.CountFrom = new StatusCount(now(), done);
         frame.Line = line;
     }
 
     private void Publish()
     {
         var top = frames.LastOrDefault(f => f.Line is not null);
-        snapshot = new StatusSnapshot(top?.Line, warning, top?.Since);
+        snapshot = new StatusSnapshot(top?.Line, warning, top?.Since, top?.CountFrom);
     }
 }
 

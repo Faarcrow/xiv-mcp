@@ -41,6 +41,12 @@ public sealed class OverlaySettings
     /// <summary>At most this many calls and jobs; the rest are counted.</summary>
     public int MaxItems { get; set; } = 4;
 
+    /// <summary>Paused jobs and jobs waiting for the assistant stay on the overlay until they go on or are cancelled.</summary>
+    public bool KeepStoppedJobs { get; set; } = true;
+
+    /// <summary>Show how long is left where a step can know: a wait's end, or an estimate from a steady count.</summary>
+    public bool ShowTimeLeft { get; set; } = true;
+
     public bool CanMove => !Locked && !ClickThrough;
     public bool CanClick => Interactive && !ClickThrough;
 

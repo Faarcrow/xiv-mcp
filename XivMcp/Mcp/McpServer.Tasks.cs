@@ -70,6 +70,7 @@ public sealed partial class McpServer
         try { job = JobManager.Instance?.Get(record.JobId); }
         catch (ToolException) { /* deleted: finished jobs are kept for a week */ }
         var state = job?.State.ToString().ToLowerInvariant();
+        if (job is not null) JobManager.Instance?.Told([job.Id]);
         var progress = job is null ? null : JobProgress(job);
         var taskState = JobTasks.StateOf(record, state, progress, Consent.Open.Count > 0, DateTime.UtcNow);
         if (!taskState.Ended || taskState.Status != "completed") return (taskState, null);

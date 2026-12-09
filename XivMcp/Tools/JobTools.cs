@@ -67,7 +67,9 @@ internal static class JobTools
             Handler = (args, _) =>
             {
                 var all = args.Bool("include_finished", true);
-                return Task.FromResult<object?>(manager().All().Where(j => all || !j.Finished).Select(j => JobManager.Describe(j)).ToList());
+                var listed = manager().All().Where(j => all || !j.Finished).ToList();
+                manager().Told(listed.Where(j => !j.Finished).Select(j => j.Id));
+                return Task.FromResult<object?>(listed.Select(j => JobManager.Describe(j)).ToList());
             },
         };
 
@@ -81,6 +83,7 @@ internal static class JobTools
             Handler = (args, _) =>
             {
                 var job = manager().Get(args.String("id") ?? throw new ToolException("'id' is required."));
+                manager().Told([job.Id]);
                 var lines = args.Int("log_lines", 30, 0, 200);
                 var brief = args.Bool("brief", false);
                 var current = job.Steps.FirstOrDefault(s => s.State is not (JobManager.StepState.Done or JobManager.StepState.Skipped));
@@ -246,7 +249,13 @@ internal static class JobTools
     }
 
     /// <summary>wait_for_job's answer, also the result of its task once the job stops.</summary>
-    internal static object WaitResult(JobManager.Job job, DateTime started) => new
+    internal static object WaitResult(JobManager.Job job, DateTime started)
+    {
+        JobManager.Instance?.Told([job.Id]);
+        return WaitAnswer(job, started);
+    }
+
+    private static object WaitAnswer(JobManager.Job job, DateTime started) => new
     {
         asOf = DateTime.UtcNow,
         waitedSeconds = Math.Round((DateTime.UtcNow - started).TotalSeconds),

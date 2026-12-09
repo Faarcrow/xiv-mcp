@@ -314,7 +314,7 @@ internal sealed partial class ConfigWindow
 
         // Progress bar and figures.
         var doneSteps = job.Steps.Count(s => s.State is StepState.Done or StepState.Skipped);
-        DrawStepBar(job, inner);
+        DrawStepBar(job, inner, plugin.Jobs?.StatusOf(job));
         DrawJobFigures(job, doneSteps, now);
 
         if (job.Reason is { } reason && job.State is not (JobState.Completed or JobState.Running) && reason != "Cancelled.")
@@ -370,8 +370,11 @@ internal sealed partial class ConfigWindow
         ImGui.SetWindowFontScale(1f);
     }
 
-    /// <summary>One segment per step in its state's colour (a plain bar for very long jobs); the running step pulses.</summary>
-    internal static void DrawStepBar(JobManager.Job job, float width)
+    /// <summary>
+    /// One segment per step in its state's colour (a plain bar for very long jobs); the running step's segment fills as far as its count
+    /// (<paramref name="status"/>), and pulses while it has none.
+    /// </summary>
+    internal static void DrawStepBar(JobManager.Job job, float width, XivMcp.Jobs.StatusSnapshot? status = null)
     {
         var scale = Ui.Scale;
         var height = 6 * scale;
@@ -379,6 +382,8 @@ internal sealed partial class ConfigWindow
         var dl = ImGui.GetWindowDrawList();
         var count = job.Steps.Count;
         var empty = ImGui.GetColorU32(new Vector4(1, 1, 1, 0.08f));
+        var current = job.Current;
+        var fill = current is { State: StepState.Running } ? XivMcp.Jobs.JobView.Fill(false, status?.Line) : 0f;
         if (count == 0)
         {
             dl.AddRectFilled(pos, pos + new Vector2(width, height), empty, height / 2);
@@ -391,10 +396,16 @@ internal sealed partial class ConfigWindow
             {
                 var s = job.Steps[i];
                 var a = pos + new Vector2(i * (segment + gap), 0);
+                if (s.State == StepState.Running)
+                {
+                    // Counting: as far as the count, the rest faint; not counting: the whole segment pulses.
+                    dl.AddRectFilled(a, a + new Vector2(segment, height), fill > 0 ? ImGui.GetColorU32(Accent with { W = 0.18f }) : ImGui.GetColorU32(Accent with { W = 0.45f + 0.55f * Pulse(3.2f) }), 2 * scale);
+                    if (fill > 0) dl.AddRectFilled(a, a + new Vector2(segment * fill, height), ImGui.GetColorU32(Accent with { W = 0.9f }), 2 * scale);
+                    continue;
+                }
                 var c = s.State switch
                 {
                     StepState.Queued => new Vector4(1, 1, 1, 0.08f),
-                    StepState.Running => Accent with { W = 0.45f + 0.55f * Pulse(3.2f) },
                     StepState.Skipped => Muted with { W = 0.45f },
                     var other => StepColor(other) with { W = 0.85f },
                 };
@@ -403,7 +414,7 @@ internal sealed partial class ConfigWindow
         }
         else
         {
-            var done = job.Steps.Count(s => s.State is StepState.Done or StepState.Skipped);
+            var done = job.Steps.Count(s => s.State is StepState.Done or StepState.Skipped) + fill;
             dl.AddRectFilled(pos, pos + new Vector2(width, height), empty, height / 2);
             dl.AddRectFilled(pos, pos + new Vector2(width * done / count, height), ImGui.GetColorU32(JobColor(job.State) with { W = 0.85f }), height / 2);
         }
