@@ -194,7 +194,7 @@ internal sealed partial class ConfigWindow
             ImGui.SameLine();
             ImGui.TextUnformatted(Items.Name(a.CurrencyId));
             ImGui.SameLine();
-            ImGui.TextColored(Muted, $"{a.Purpose} · until {a.ExpiresUtc.ToLocalTime():g}");
+            ImGui.TextColored(Muted, $"{a.Purpose} · until {Locale.GameLocale.Current.When(a.ExpiresUtc)}");
             ImGui.SameLine();
             if (ImGui.SmallButton("Revoke")) Approvals.Revoke(a.Id);
         }
@@ -260,7 +260,7 @@ internal sealed partial class ConfigWindow
             StateBadge(cancelling ? "CANCELLING" : JobStateText(job.State), color);
             Tooltip(cancelling ? $"Cancelled: its finally steps run, then it ends. {JobStateTip(job.State)}" : JobStateTip(job.State));
             var by = string.IsNullOrWhiteSpace(job.Client) ? "" : $"by {job.Client} · ";
-            ImGui.TextColored(Muted, $"{by}started {job.CreatedUtc.ToLocalTime():t}");
+            ImGui.TextColored(Muted, $"{by}started {Locale.GameLocale.Current.When(job.CreatedUtc)}");
         }
 
         if (!job.Finished)
@@ -651,7 +651,7 @@ internal sealed partial class ConfigWindow
             ImGui.TextColored(Muted, "Result");
             using (Ui.MonoFont()) ImGui.TextUnformatted(ToolText.Truncate(result.ToJsonString(), 600));
         }
-        if (step.StartedUtc is { } started) ImGui.TextColored(Muted, $"Started {started.ToLocalTime():T}" + (step.FinishedUtc is { } f && step.State != StepState.Running ? $", ended {f.ToLocalTime():T}" : ""));
+        if (step.StartedUtc is { } started) ImGui.TextColored(Muted, $"Started {Locale.GameLocale.Current.When(started, seconds: true)}" + (step.FinishedUtc is { } f && step.State != StepState.Running ? $", ended {Locale.GameLocale.Current.When(f, seconds: true)}" : ""));
         ImGui.PopTextWrapPos();
     }
 

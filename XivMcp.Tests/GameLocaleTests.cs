@@ -72,6 +72,16 @@ public class GameLocaleTests
     }
 
     [Fact]
+    public void A_moment_of_another_day_says_its_day()
+    {
+        var en = GameLocale.For("en", region: 3, clock12: false);
+        var now = new DateTime(2026, 12, 9, 13, 50, 0);
+        Assert.Equal("13:41", en.When(new DateTime(2026, 12, 9, 13, 41, 44), now));
+        Assert.Equal("8/12 23:33", en.When(new DateTime(2026, 12, 8, 23, 33, 0), now));
+        Assert.Equal("10/12 8:00:05", en.When(new DateTime(2026, 12, 10, 8, 0, 5), now, seconds: true));
+    }
+
+    [Fact]
     public void Padded_hours_stay_padded()
     {
         var locale = GameLocale.FromSamples("1,234,567", "13.2", "15/12", "08:05", "20:05");
@@ -90,11 +100,11 @@ public class GameLocaleTests
     public void Text_for_the_assistant_writes_moments_as_iso_8601_with_their_offset()
     {
         var moment = new DateTimeOffset(2026, 12, 11, 8, 0, 0, TimeSpan.Zero);
-        var text = ToolText.Time(moment);
+        var text = ResultText.Time(moment);
         Assert.Matches(@"^\d{4}-\d\d-\d\dT\d\d:\d\d[+-]\d\d:\d\d$", text);
         Assert.Equal(moment, DateTimeOffset.Parse(text, System.Globalization.CultureInfo.InvariantCulture));
         // A DateTime without a kind is UTC.
-        Assert.Equal(moment, DateTimeOffset.Parse(ToolText.Time(new DateTime(2026, 12, 11, 8, 0, 0)), System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal("1,234,567", ToolText.Number(1_234_567));
+        Assert.Equal(moment, DateTimeOffset.Parse(ResultText.Time(new DateTime(2026, 12, 11, 8, 0, 0)), System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal("1,234,567", ResultText.Number(1_234_567));
     }
 }

@@ -454,7 +454,7 @@ internal sealed class ThirdPartyPanel(IThirdPartyHost host)
         {
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
-            ImGui.TextColored(Muted, e.Utc.ToLocalTime().ToString("t"));
+            ImGui.TextColored(Muted, Locale.GameLocale.Current.When(e.Utc));
             ImGui.TableNextColumn();
             ImGui.TextUnformatted((e.Kind == "approval" ? $"{e.Tool} (asked)" : e.Tool) + (showSource && e.ProviderId != "XivMcp" ? $" · {e.ProviderName}" : ""));
             ImGui.TableNextColumn();

@@ -438,7 +438,7 @@ internal static partial class FashionTools
         var outfit = await Game.Run(() => plan.Table(marketCap)).ConfigureAwait(false);
         if (FashionApproval.Prompt(status, outfit, plan.WearerLine(back)) is not { } prompt) return;
         prompt = prompt with { Source = caller?.Name, Timeout = ConsentTimeout };
-        (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow(note: "It asked because: " + string.Join(" ", FashionApproval.Reasons(status, Locale.ToolText.Time)));
+        (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow(note: "It asked because: " + string.Join(" ", FashionApproval.Reasons(status, Locale.ResultText.Time)));
     }
 
     private static unsafe bool Unlocked() => QuestManager.IsQuestComplete(UnlockQuest);

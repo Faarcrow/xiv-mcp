@@ -187,7 +187,7 @@ internal static class OceanFishingTools
                 return new
                 {
                     boarding = v.Boarding.ToString("u"),
-                    local = Locale.ToolText.Time(v.Boarding),
+                    local = Locale.ResultText.Time(v.Boarding),
                     inMinutes = v.Open ? 0 : (int)Math.Ceiling((v.Boarding - now).TotalMinutes),
                     open = v.Open,
                     indigo = which is "indigo" or "both" ? DescribeRoute(indigo) : null,
@@ -301,7 +301,7 @@ internal static class OceanFishingTools
         if (!OceanSchedule.BoardingOpen(DateTimeOffset.UtcNow))
         {
             var next = OceanSchedule.Upcoming(DateTimeOffset.UtcNow, 1, await Game.Run(() => TableSize).ConfigureAwait(false))[0];
-            throw new ToolException($"Boarding is closed. It opens at {Locale.ToolText.Time(next.Boarding)} (in {(int)Math.Ceiling((next.Boarding - DateTimeOffset.UtcNow).TotalMinutes)} minutes).");
+            throw new ToolException($"Boarding is closed. It opens at {Locale.ResultText.Time(next.Boarding)} (in {(int)Math.Ceiling((next.Boarding - DateTimeOffset.UtcNow).TotalMinutes)} minutes).");
         }
 
         var npc = await Game.Run(() => Npcs.Locate(Dryskthota, "Dryskthota")).ConfigureAwait(false)

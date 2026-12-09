@@ -312,7 +312,7 @@ internal static class FishingTools
 
     private static object Period(WeatherPeriod p, DateTimeOffset now) => new
     {
-        starts = Locale.ToolText.Time(p.Start),
+        starts = Locale.ResultText.Time(p.Start),
         inMinutes = Math.Max(0, (int)Math.Round((p.Start - now).TotalMinutes)),
         eorzeaTime = EorzeaTime.Format(EorzeaTime.Hour(p.Start)),
         weather = WeatherName(p.Weather),
@@ -321,8 +321,8 @@ internal static class FishingTools
 
     private static object Window(FishWindow w, DateTimeOffset now) => new
     {
-        starts = Locale.ToolText.Time(w.Start),
-        ends = Locale.ToolText.Time(w.End),
+        starts = Locale.ResultText.Time(w.Start),
+        ends = Locale.ResultText.Time(w.End),
         open = w.Start <= now,
         inMinutes = Math.Max(0, (int)Math.Round((w.Start - now).TotalMinutes)),
         minutes = Math.Round(w.Length.TotalMinutes, 1),

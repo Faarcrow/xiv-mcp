@@ -11,7 +11,7 @@ namespace XivMcp.Locale;
 /// client language, its region (Europe writes the day first in English) and its 12-hour clock setting, not by Windows' regional
 /// settings. Everything XIV MCP shows the player uses it: <see cref="Current"/> directly (approval prompts, which are built on any
 /// thread), and the windows, which draw with <see cref="Culture"/> as the current culture so .NET's own formatting ("N0", "t", "g")
-/// follows it too. Text for the assistant follows <see cref="ToolText"/> instead.
+/// follows it too. Text for the assistant follows <see cref="ResultText"/> instead.
 /// <para>
 /// The conventions are read off text the game writes (<see cref="FromSamples"/>): the plugin has the game's own text rows write known
 /// values; before it can (at the title screen), <see cref="For"/> gives the same from the samples the game writes per language.
@@ -81,6 +81,16 @@ public sealed class GameLocale
 
     /// <summary>"15/12 20:05", as the game's timers write a moment.</summary>
     public string DateTime(DateTime local) => $"{DayMonth(local)} {Time(local)}";
+
+    /// <summary>
+    /// A moment for a list of past or coming things: its time today ("20:05"), else its day too ("8/12 23:33"), so yesterday's
+    /// evening doesn't read as today's. Both local; <paramref name="seconds"/> as for <see cref="Time(System.DateTime, bool)"/>.
+    /// </summary>
+    public string When(DateTime local, DateTime nowLocal, bool seconds = false) =>
+        local.Date == nowLocal.Date ? Time(local, seconds) : $"{DayMonth(local)} {Time(local, seconds)}";
+
+    /// <summary>A UTC moment as <see cref="When(System.DateTime, System.DateTime, bool)"/>, against the clock now.</summary>
+    public string When(DateTime utc, bool seconds = false) => When(utc.ToLocalTime(), System.DateTime.Now, seconds);
 
     public string DayMonth(DateTimeOffset t) => DayMonth(t.ToLocalTime().DateTime);
     public string Time(DateTimeOffset t, bool seconds = false) => Time(t.ToLocalTime().DateTime, seconds);

@@ -426,7 +426,7 @@ public sealed class ToolGate(IPolicyStore store, IApprovalGate gate, IGameProbe 
     private async Task<object?> Run(McpTool tool, ToolArgs args, CancellationToken ct, bool inJob)
     {
         // What the call writes for the assistant reads the same on every machine; the caller's culture is back when this returns.
-        XivMcp.Locale.ToolText.Use();
+        XivMcp.Locale.ResultText.Use();
         if (!ActionLane.Needs(tool, args)) return await tool.Handler(args, ct).ConfigureAwait(false);
         using var turn = await Lane.EnterAsync(tool.Name, wait: inJob, ct).ConfigureAwait(false);
         return await tool.Handler(args, ct).ConfigureAwait(false);

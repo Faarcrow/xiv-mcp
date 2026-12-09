@@ -13,7 +13,7 @@ namespace XivMcp.Locale;
 /// <see cref="GameLocale"/> instead.
 /// </para>
 /// </summary>
-public static class ToolText
+public static class ResultText
 {
     public static CultureInfo Culture => CultureInfo.InvariantCulture;
 

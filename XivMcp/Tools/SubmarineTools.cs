@@ -108,7 +108,7 @@ internal static class SubmarineTools
                 {
                     await LoadVessels(ct).ConfigureAwait(false);
                     var vessel = await Game.Run(() => FindVessel(name)).ConfigureAwait(false);
-                    if (vessel.OnVoyage) throw new ToolException($"{vessel.Name} is out on a voyage until {Locale.ToolText.Time(vessel.Returns)}; repair it when it is back.");
+                    if (vessel.OnVoyage) throw new ToolException($"{vessel.Name} is out on a voyage until {Locale.ResultText.Time(vessel.Returns)}; repair it when it is back.");
                     var log = new List<string>();
                     await OpenVessel(vessel, log, ct).ConfigureAwait(false);
                     var repaired = await RepairParts(vessel, below, log, ct).ConfigureAwait(false);
@@ -150,7 +150,7 @@ internal static class SubmarineTools
                     var log = new List<string>();
                     foreach (var vessel in vessels)
                     {
-                        if (vessel.OnVoyage) throw new ToolException($"{vessel.Name} is still out on a voyage until {Locale.ToolText.Time(vessel.Returns)}.");
+                        if (vessel.OnVoyage) throw new ToolException($"{vessel.Name} is still out on a voyage until {Locale.ResultText.Time(vessel.Returns)}.");
                         await OpenVessel(vessel, log, ct).ConfigureAwait(false);
                         await Leave(ct).ConfigureAwait(false);
                         await Task.Delay(800, ct).ConfigureAwait(false);
@@ -218,7 +218,7 @@ internal static class SubmarineTools
                     string? lastError = null;
                     foreach (var vessel in vessels)
                     {
-                        if (vessel.OnVoyage) throw new ToolException($"{vessel.Name} is still out on a voyage until {Locale.ToolText.Time(vessel.Returns)}.");
+                        if (vessel.OnVoyage) throw new ToolException($"{vessel.Name} is still out on a voyage until {Locale.ResultText.Time(vessel.Returns)}.");
                         var log = new List<string>();
                         await OpenVessel(vessel, log, ct).ConfigureAwait(false);
                         // Finishing the voyage can raise its rank and unlock sectors: check the route against what it has now.
@@ -242,7 +242,7 @@ internal static class SubmarineTools
                             submersible = vessel.Name,
                             route = route is null ? "previous" : string.Join(" → ", route.Select(p => p.Name)),
                             repaired,
-                            returns = after.OnVoyage ? Locale.ToolText.Time(after.Returns) : null,
+                            returns = after.OnVoyage ? Locale.ResultText.Time(after.Returns) : null,
                             error,
                             log,
                         });

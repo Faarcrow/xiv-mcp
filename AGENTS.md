@@ -37,7 +37,7 @@ Read `AGENTS.local.md` too when it exists (machine setup and personal rules, kep
 - Numbers, dates and times: text the player reads follows the game, never Windows' region (`XivMcp.Locale.GameLocale`:
   `GameLocale.Current` for prompts, `PromptText.Number`/`Gil`; XIV MCP's windows draw with its culture, so "N0", "t", "g"
   there follow it). Text for the assistant (messages, notes, errors in results) follows one fixed convention
-  (`XivMcp.Locale.ToolText`): the gate runs every tool call in it, and moments in text go through `ToolText.Time` (ISO 8601
+  (`XivMcp.Locale.ResultText`): the gate runs every tool call in it, and moments in text go through `ResultText.Time` (ISO 8601
   with the offset; a bare "16:00" doesn't say UTC or local). Values in a result's JSON stay numbers and dates.
 
 ## Build and test
@@ -46,7 +46,7 @@ Read `AGENTS.local.md` too when it exists (machine setup and personal rules, kep
 - `dotnet test --project XivMcp.Tests/XivMcp.Tests.csproj` (about 1,900 tests, seconds). One class or one test: add
   `--filter-class XivMcp.Tests.GuideTests` or `--filter-method <full name>` (exact names). VSTest's
   `--filter FullyQualifiedName~GuideTests` works too but matches substrings (it also runs PluginGuideTests).
-- The test run uses `ToolText`'s culture as the gate does for tool calls (`XivMcp.Tests/TestCulture.cs`), so the tests pass
+- The test run uses `ResultText`'s culture as the gate does for tool calls (`XivMcp.Tests/TestCulture.cs`), so the tests pass
   under any Windows region.
 - CI (`.github/workflows/test.yml`, windows-latest): `dotnet test XivMcp.Tests -c Release`, then a Release build of
   `XivMcp/XivMcp.csproj`.
