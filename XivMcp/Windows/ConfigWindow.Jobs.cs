@@ -79,6 +79,17 @@ internal sealed partial class ConfigWindow
         _ => new Vector4(1, 1, 1, 0.35f),
     };
 
+    /// <summary>A step's state as an icon, the same in the overlay and the Jobs tab.</summary>
+    internal static FontAwesomeIcon StepIcon(StepState s) => s switch
+    {
+        StepState.Done => FontAwesomeIcon.Check,
+        StepState.Running => FontAwesomeIcon.Play,
+        StepState.Failed => FontAwesomeIcon.Times,
+        StepState.Interrupted => FontAwesomeIcon.Pause,
+        StepState.Skipped => FontAwesomeIcon.Forward,
+        _ => FontAwesomeIcon.Circle,
+    };
+
     private static string StepStateText(StepState s) => s switch
     {
         StepState.Done => "done",
@@ -254,10 +265,14 @@ internal sealed partial class ConfigWindow
         ImGui.SameLine(0, 10 * scale);
         using (ImRaii.Group())
         {
-            ImGui.TextColored(headerHovered ? new Vector4(1, 1, 1, 1) : new Vector4(0.92f, 0.93f, 0.95f, 1), job.Name);
-            ImGui.SameLine();
             var cancelling = job.Cancelling && !job.Finished;
-            StateBadge(cancelling ? "CANCELLING" : JobStateText(job.State), color);
+            var badge = cancelling ? "CANCELLING" : JobStateText(job.State);
+            var right = job.Finished ? Ui.IconWidth(FontAwesomeIcon.ChevronDown) : controlsWidth;
+            var name = Ui.Shorten(job.Name, left + inner - right - 8 * scale - ImGui.GetCursorPosX() - BadgeWidth(badge) - ImGui.GetStyle().ItemSpacing.X);
+            ImGui.TextColored(headerHovered ? new Vector4(1, 1, 1, 1) : new Vector4(0.92f, 0.93f, 0.95f, 1), name);
+            if (headerHovered && name != job.Name) ImGui.SetTooltip(job.Name);
+            ImGui.SameLine();
+            StateBadge(badge, color);
             Tooltip(cancelling ? $"Cancelled: its finally steps run, then it ends. {JobStateTip(job.State)}" : JobStateTip(job.State));
             var by = string.IsNullOrWhiteSpace(job.Client) ? "" : $"by {job.Client} · ";
             ImGui.TextColored(Muted, $"{by}started {Locale.GameLocale.Current.When(job.CreatedUtc)}");
@@ -312,6 +327,14 @@ internal sealed partial class ConfigWindow
 
         ImGui.SetCursorScreenPos(new Vector2(start.X, end.Y + 8 * scale));
         ImGui.Dummy(Vector2.Zero);
+    }
+
+    private static float BadgeWidth(string text)
+    {
+        ImGui.SetWindowFontScale(0.8f);
+        var width = ImGui.CalcTextSize(text).X;
+        ImGui.SetWindowFontScale(1f);
+        return width + 12 * Ui.Scale;
     }
 
     /// <summary>A small filled label: "RUNNING".</summary>
@@ -609,13 +632,7 @@ internal sealed partial class ConfigWindow
                 break;
             default:
                 dl.AddCircleFilled(center, radius, ImGui.GetColorU32(color with { W = state == StepState.Skipped ? 0.5f : 0.95f }));
-                var icon = state switch
-                {
-                    StepState.Done => FontAwesomeIcon.Check,
-                    StepState.Failed => FontAwesomeIcon.Times,
-                    StepState.Interrupted => FontAwesomeIcon.Pause,
-                    _ => FontAwesomeIcon.Forward,
-                };
+                var icon = StepIcon(state);
                 using (Ui.IconFont())
                 {
                     ImGui.SetWindowFontScale(0.55f);
@@ -628,8 +645,11 @@ internal sealed partial class ConfigWindow
         }
     }
 
-    /// <summary>How long a step took ("took 3m 12s"), or how long it has been running ("1:23").</summary>
-    private static string? StepDuration(JobManager.Step step, DateTime now) => step switch
+    /// <summary>
+    /// How long a step took ("3m 12s"), how long it has been running ("1:23"), or for a running wait how long it still waits; null
+    /// for a step that hasn't run or whose run has no end. The overlay and the Jobs tab both show this.
+    /// </summary>
+    internal static string? StepDuration(JobManager.Step step, DateTime now) => step switch
     {
         { State: StepState.Running, StartedUtc: { } s } when JobTimeline.WaitEnds(step.Tool, step.Args, s) is { } ends => JobTimeline.Left(ends, now),
         { State: StepState.Running, StartedUtc: { } s } => JobTimeline.Clock(now - s),

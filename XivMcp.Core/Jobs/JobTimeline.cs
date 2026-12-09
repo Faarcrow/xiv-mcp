@@ -82,13 +82,18 @@ public static class JobTimeline
     public static (string Time, string Text) SplitLog(string line) =>
         line.Length > 9 && line[2] == ':' && line[5] == ':' && line[8] == ' ' ? (line[..8], line[9..]) : ("", line);
 
-    /// <summary>The last progress line a step reported ("stepId: text" in the log), or null.</summary>
+    /// <summary>
+    /// The last progress line a step reported ("stepId: text" in the log) since its latest start ("Step stepId: tool started."),
+    /// or null: a resumed or retried step doesn't show what its earlier run said.
+    /// </summary>
     public static string? LatestProgress(IReadOnlyList<string> log, string stepId)
     {
         var prefix = stepId + ": ";
+        var start = "Step " + stepId + ": ";
         for (var i = log.Count - 1; i >= 0; i--)
         {
             var text = SplitLog(log[i]).Text;
+            if (text.StartsWith(start, StringComparison.Ordinal) && text.EndsWith(" started.", StringComparison.Ordinal)) return null;
             if (text.StartsWith(prefix, StringComparison.Ordinal)) return text[prefix.Length..];
         }
         return null;

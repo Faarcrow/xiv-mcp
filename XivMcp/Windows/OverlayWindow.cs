@@ -208,18 +208,24 @@ internal sealed class OverlayWindow : Window
         var color = JobColor(job.State);
         var start = ImGui.GetCursorPosX();
         var open = expanded.Contains(job.Id);
+        string shown;
         using (ImRaii.Group())
         {
             IconText(JobIcon(job.State), job.State == JobState.Running ? color with { W = 0.55f + 0.45f * Pulse() } : color);
             ImGui.SameLine();
-            ImGui.TextUnformatted(job.Name);
+            // The name gets what the chevron and the buttons leave; the full name is on hover.
+            var spacing = ImGui.GetStyle().ItemSpacing.X;
+            var chevron = Settings.CanClick ? spacing + Ui.IconWidth(FontAwesomeIcon.ChevronDown) : 0;
+            var buttons = Settings.CanClick && !job.Finished ? 3 * ImGui.GetFrameHeight() + 3 * spacing : 0;
+            shown = Ui.Shorten(job.Name, start + width - ImGui.GetCursorPosX() - chevron - buttons);
+            ImGui.TextUnformatted(shown);
             if (Settings.CanClick)
             {
                 ImGui.SameLine();
                 IconText(open ? FontAwesomeIcon.ChevronUp : FontAwesomeIcon.ChevronDown, Muted);
             }
         }
-        ToggleOnClick(job, open);
+        ToggleOnClick(job, open, shown != job.Name ? job.Name : null);
         DrawJobButtons(job, start + width, sample);
 
         DrawStepBar(job, width);
@@ -244,16 +250,20 @@ internal sealed class OverlayWindow : Window
         }
     }
 
-    /// <summary>Clicking a job's header shows or hides all its steps (when the overlay takes clicks).</summary>
-    private void ToggleOnClick(JobManager.Job job, bool open)
+    /// <summary>
+    /// Clicking a job's header shows or hides all its steps (when the overlay takes clicks). Hovering it shows
+    /// <paramref name="fullName"/>, the job's name when the header had to shorten it.
+    /// </summary>
+    private void ToggleOnClick(JobManager.Job job, bool open, string? fullName = null)
     {
         var pressed = settingsWindow.Controls.Consume($"overlay:job:{job.Id}:expand");
         if (Settings.CanClick && ImGui.IsItemHovered())
         {
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            Tooltip(open ? "Hide the steps" : "Show all steps");
+            Tooltip((fullName is null ? "" : fullName + "\n") + (open ? "Hide the steps" : "Show all steps"));
             pressed |= ImGui.IsItemClicked();
         }
+        else if (fullName is not null) Tooltip(fullName);
         if (!pressed) return;
         if (open) expanded.Remove(job.Id);
         else expanded.Add(job.Id);
@@ -277,9 +287,9 @@ internal sealed class OverlayWindow : Window
             IconText(StepIcon(step.State), step.State == StepState.Running ? color with { W = 0.55f + 0.45f * Pulse() } : color);
             ImGui.SameLine();
             var label = string.IsNullOrWhiteSpace(step.Note) ? step.Tool : step.Note!;
-            var time = StepTime(step, now);
+            var time = StepDuration(step, now) ?? "";
             var space = width - (ImGui.GetCursorPosX() - start) - ImGui.CalcTextSize(time).X - 12 * Ui.Scale;
-            ImGui.TextColored(isCurrent ? Bright : step.State is StepState.Done or StepState.Skipped ? Muted : Bright with { W = 0.75f }, Fit(label, space));
+            ImGui.TextColored(isCurrent ? Bright : step.State is StepState.Done or StepState.Skipped ? Muted : Bright with { W = 0.75f }, Ui.Shorten(label, space));
             if (ImGui.IsItemHovered() && label != step.Tool) Tooltip(step.Tool);
             if (time.Length > 0) RightAligned(time, start + width, Muted);
             if (isCurrent && step.State == StepState.Running && JobTimeline.LatestProgress(job.Log, step.Id) is { } progress)
@@ -301,24 +311,6 @@ internal sealed class OverlayWindow : Window
         }
         var more = job.Steps.Count - to;
         if (more > 0) ImGui.TextColored(Muted, $"   … {more} more step{(more == 1 ? "" : "s")}");
-    }
-
-    private static FontAwesomeIcon StepIcon(StepState s) => s switch
-    {
-        StepState.Done => FontAwesomeIcon.Check,
-        StepState.Running => FontAwesomeIcon.Play,
-        StepState.Failed => FontAwesomeIcon.Times,
-        StepState.Skipped => FontAwesomeIcon.Forward,
-        _ => FontAwesomeIcon.Circle,
-    };
-
-    /// <summary>The text, shortened with an ellipsis to fit <paramref name="room"/> pixels.</summary>
-    private static string Fit(string text, float room)
-    {
-        if (room <= 0 || ImGui.CalcTextSize(text).X <= room) return text;
-        var cut = text.Length;
-        while (cut > 1 && ImGui.CalcTextSize(text[..cut] + "…").X > room) cut--;
-        return text[..cut].TrimEnd() + "…";
     }
 
     private void DrawJobMinimal(JobManager.Job job, bool sample)
@@ -441,12 +433,6 @@ internal sealed class OverlayWindow : Window
         call is { Running: true, Ends: { } ends }
             ? JobTimeline.Left(ends, DateTime.UtcNow)
             : JobTimeline.Clock((call.Finished ?? DateTime.UtcNow) - call.Started);
-
-    /// <summary>How long a step has run; for a running wait step, how long it still waits.</summary>
-    internal static string StepTime(JobManager.Step step, DateTime now) =>
-        step is { State: StepState.Running, StartedUtc: { } began } && JobTimeline.WaitEnds(step.Tool, step.Args, began) is { } ends
-            ? JobTimeline.Left(ends, now)
-            : step.StartedUtc is { } start ? JobTimeline.Compact((step.FinishedUtc ?? now) - start) : "";
 
     // ---------------------------------------------------------------- helpers
 

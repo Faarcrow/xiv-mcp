@@ -120,11 +120,19 @@ internal sealed class JobManager : IDisposable, ICache
         // Steps saved under a tool's old name run as the tool now (XivMcp.Mcp.ToolRenames).
         foreach (var s in jobs.SelectMany(j => j.Steps).Where(s => XivMcp.Mcp.ToolRenames.Current(s.Tool) != s.Tool)) s.Tool = XivMcp.Mcp.ToolRenames.Current(s.Tool);
         // Whatever was running when the plugin stopped resumes only when someone says so.
-        foreach (var j in jobs.Where(j => Mine(j) && j.State is JobState.Running or JobState.Queued))
+        foreach (var j in jobs.Where(Mine))
         {
-            j.State = JobState.Paused;
-            j.Reason = "Paused because the plugin was reloaded; resume_job to continue.";
-            foreach (var s in j.Steps.Where(s => s.State == StepState.Running)) s.State = StepState.Interrupted;
+            if (j.State is JobState.Running or JobState.Queued)
+            {
+                j.State = JobState.Paused;
+                j.Reason = "Paused because the plugin was reloaded; resume_job to continue.";
+            }
+            // A step left running (also in a job paused at unload) stopped then, at the job's last change at the latest.
+            foreach (var s in j.Steps.Where(s => s.State == StepState.Running))
+            {
+                s.State = StepState.Interrupted;
+                s.FinishedUtc ??= j.UpdatedUtc;
+            }
         }
         Instance = this;
         _ = Task.Run(RunLoop);
@@ -140,6 +148,11 @@ internal sealed class JobManager : IDisposable, ICache
             {
                 j.State = JobState.Paused;
                 j.Reason = "Paused because the plugin was unloaded; resume_job to continue.";
+                foreach (var s in j.Steps.Where(s => s.State == StepState.Running))
+                {
+                    s.State = StepState.Interrupted;
+                    s.FinishedUtc = DateTime.UtcNow;
+                }
             }
             Save();
         }
@@ -230,7 +243,7 @@ internal sealed class JobManager : IDisposable, ICache
             static bool Unfinished(Step s) => s.State is StepState.Queued or StepState.Failed or StepState.Interrupted;
             if (steps.Count > 0) Validate(steps, new Job { Steps = XivMcp.Jobs.StepInsert.Insert(job.Steps, step, [], s => s.Id, Unfinished) });
             job.Steps = XivMcp.Jobs.FinallySteps.Arrange(XivMcp.Jobs.StepInsert.Insert(job.Steps, step, steps, s => s.Id, Unfinished), s => s.Finally);
-            AddLog(job, $"{step.Id}: added {steps.Count} step(s) after it.");
+            AddLog(job, $"Step {step.Id} added {steps.Count} step(s) after it.");
             Changed();
             return true;
         }
@@ -493,6 +506,7 @@ internal sealed class JobManager : IDisposable, ICache
                     job.Reason = null;
                     step.State = StepState.Running;
                     step.StartedUtc = DateTime.UtcNow;
+                    step.FinishedUtc = null; // a resumed or retried step: its earlier run's end is not this run's
                     step.Attempts++;
                     runningJobId = job.Id;
                     runningPassive = PassiveTools.Contains(step.Tool);
@@ -554,9 +568,9 @@ internal sealed class JobManager : IDisposable, ICache
             lock (sync)
             {
                 if ((error is not null || interrupted) && leftToPlayer)
-                    AddLog(job, $"{step.Id}: no recovery: the game is left as the player has it (a conversation they want to see, or they took over).");
+                    AddLog(job, $"Step {step.Id}: no recovery: the game is left as the player has it (a conversation they want to see, or they took over).");
                 if (recovery is { Actions.Count: > 0 } || recovery?.Problem is not null)
-                    AddLog(job, $"{step.Id}: recovery: {string.Join(" ", recovery.Actions)}{(recovery.Problem is { } p ? $" Not free: {p}" : " The character is free.")}");
+                    AddLog(job, $"Step {step.Id}: recovery: {string.Join(" ", recovery.Actions)}{(recovery.Problem is { } p ? $" Not free: {p}" : " The character is free.")}");
                 runningJobId = null;
                 runningPassive = false;
                 step.FinishedUtc = DateTime.UtcNow;

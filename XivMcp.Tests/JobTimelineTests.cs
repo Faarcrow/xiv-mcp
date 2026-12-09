@@ -87,6 +87,23 @@ public class JobTimelineTests
         Assert.Null(JobTimeline.LatestProgress(log, "missing"));
     }
 
+    [Fact]
+    public void A_resumed_step_shows_nothing_from_its_earlier_run()
+    {
+        string[] log =
+        [
+            "15:19:31 Step quests: do_quests started.",
+            "16:02:22 quests: Questionable has not moved for 2 minutes on Clammed Up.",
+            "16:02:25 Paused by stop_questing; resume_job to carry on.",
+            "16:02:25 Step quests interrupted (paused).",
+            "16:02:25 Step quests: recovery: closed Talk. The character is free.",
+            "16:02:27 Resumed.",
+            "16:02:27 Step quests: do_quests started.",
+        ];
+        Assert.Null(JobTimeline.LatestProgress(log, "quests"));
+        Assert.Equal("On Clammed Up.", JobTimeline.LatestProgress([.. log, "16:03:00 quests: On Clammed Up."], "quests"));
+    }
+
     [Theory]
     [InlineData(10, 0, 0)]
     [InlineData(10, 2, 0)]

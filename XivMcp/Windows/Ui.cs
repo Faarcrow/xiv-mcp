@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility;
@@ -25,6 +26,21 @@ internal static class Ui
     public static IDisposable IconFont() => Svc.PluginInterface.UiBuilder.IconFontHandle.Push();
 
     public static IDisposable MonoFont() => Svc.PluginInterface.UiBuilder.MonoFontHandle.Push();
+
+    /// <summary>The text, shortened with an ellipsis to fit <paramref name="room"/> pixels in the current font.</summary>
+    public static string Shorten(string text, float room)
+    {
+        if (room <= 0 || ImGui.CalcTextSize(text).X <= room) return text;
+        var cut = text.Length;
+        while (cut > 1 && ImGui.CalcTextSize(text[..cut] + "…").X > room) cut--;
+        return text[..cut].TrimEnd() + "…";
+    }
+
+    /// <summary>Width of a FontAwesome icon in the icon font at the current size.</summary>
+    public static float IconWidth(FontAwesomeIcon icon)
+    {
+        using (IconFont()) return ImGui.CalcTextSize(icon.ToIconString()).X;
+    }
 
     /// <summary>Undoes a push when disposed (e.g. <c>ImGui.PopTextWrapPos</c>), for <c>using</c> blocks.</summary>
     public sealed class Popper(Action pop) : IDisposable
