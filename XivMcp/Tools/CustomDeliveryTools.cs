@@ -432,16 +432,15 @@ internal static class CustomDeliveryTools
                 // window is theirs.
                 if (!plan.LeftToPlayer && await Game.Run(AcceptRankUp).ConfigureAwait(false)) statuses.Add("Accepted the rank-up rewards.");
                 var status = await Game.Run(() => SatisfierBridge.Status).ConfigureAwait(false);
-                if (status.Length > 0 && statuses.LastOrDefault() != status)
-                {
-                    statuses.Add(status);
-                    XivMcp.Jobs.CallStatus.Set(status, activity: XivMcp.Jobs.Activities.Deliver);
-                }
+                if (status.Length > 0 && statuses.LastOrDefault() != status) statuses.Add(status);
                 // Done once the planned deliveries are in. A rank-up brings new requests, which Satisfier would wait for in the
                 // turn-in window without the items: stop it there too. With a rank-up left to the player Satisfier runs to its end,
                 // closing the client's windows itself.
                 var now = await Game.Run(() => Find(c.Name)).ConfigureAwait(false);
                 if (now.DeliveriesLeft != lastLeft) { lastLeft = now.DeliveriesLeft; progressAt = DateTime.UtcNow; }
+                // Satisfier's own line (what it does now), with the deliveries handed in of those planned.
+                XivMcp.Jobs.CallStatus.Set(status.Length > 0 ? status : $"Delivering to {c.Name}", Math.Max(0, c.DeliveriesLeft - now.DeliveriesLeft),
+                                           plan.ToTurnIn > 0 ? plan.ToTurnIn : null, "deliveries", XivMcp.Jobs.Activities.Deliver);
                 // Checked before the conversation: the client's cutscene after the last turn-in still holds the character then.
                 rankedUp = now.Rank != c.Rank;
                 if (plan.Done(c.DeliveriesLeft - now.DeliveriesLeft, rankedUp))

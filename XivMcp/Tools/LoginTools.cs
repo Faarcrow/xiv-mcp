@@ -89,7 +89,8 @@ internal static class LoginTools
                     var target = await Game.Run(() => Resolve(name, args.String("world"), serviceAccount, roster)).ConfigureAwait(false);
                     if (target is null) return new { loggedIn = name, note = "Already logged in on this character." };
                     await Game.Run(() => { EnsureSafeToLogOut(); return true; }).ConfigureAwait(false);
-                    var who = await LobbyLogin.Run(target, TimeSpan.FromSeconds(args.Int("timeout_seconds", 300, 60, 1800)), steps.Add, ct).ConfigureAwait(false);
+                    var who = await LobbyLogin.Run(target, TimeSpan.FromSeconds(args.Int("timeout_seconds", 300, 60, 1800)),
+                                                   s => { steps.Add(s); XivMcp.Jobs.CallStatus.Set(s.TrimEnd('.'), activity: XivMcp.Jobs.Activities.Teleport); }, ct).ConfigureAwait(false);
                     // In game is not yet in the world: the zone still loads, and the next tool would find the character between areas.
                     await NavigationTools.WaitUntilSettled(ct).ConfigureAwait(false);
                     steps.Add("In the world.");
@@ -129,7 +130,8 @@ internal static class LoginTools
                         return new LobbyLogin.Target(Svc.Objects.LocalPlayer!.Name.TextValue, me, world.RowId, world.Name.ExtractText(), XivMcp.Util.Worlds.DataCenterId(world),
                                                      known is { ServiceAccount: >= 0 } k ? k.ServiceAccount : null);
                     }).ConfigureAwait(false);
-                    var who = await LobbyLogin.Run(target, TimeSpan.FromMinutes(5), steps.Add, ct, relog: true).ConfigureAwait(false);
+                    var who = await LobbyLogin.Run(target, TimeSpan.FromMinutes(5), s => { steps.Add(s); XivMcp.Jobs.CallStatus.Set(s.TrimEnd('.'), activity: XivMcp.Jobs.Activities.Teleport); }, ct,
+                                                   relog: true).ConfigureAwait(false);
                     await NavigationTools.WaitUntilSettled(ct).ConfigureAwait(false); // also gives the roster time to record the list
                     var account = roster.CurrentAccount;
                     return new

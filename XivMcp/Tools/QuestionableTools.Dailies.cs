@@ -217,6 +217,7 @@ internal static partial class QuestionableTools
                     return true;
                 }).ConfigureAwait(false);
                 look.NewRound();
+                System.Numerics.Vector3? lastPosition = null;
                 while (true)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -234,6 +235,9 @@ internal static partial class QuestionableTools
                         break;
                     }
                     var on = await Game.Run(() => QuestName(now.Current) ?? "Do dailies").ConfigureAwait(false);
+                    XivMcp.Jobs.CallStatus.Set(now.Current is null ? "Picking the next daily" : $"Daily: {on}",
+                                               activity: story?.PlayerInStory == true ? XivMcp.Jobs.Activities.Talk : QuestActivity(now, lastPosition));
+                    lastPosition = now.Position;
                     var verdict = await look.Judge(now, on).ConfigureAwait(false);
                     if (verdict == QuestionableStopAction.Wait) continue;
                     running = false;

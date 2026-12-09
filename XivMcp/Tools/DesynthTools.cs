@@ -124,8 +124,12 @@ internal static class DesynthTools
                     {
                         try
                         {
+                            var number = 0;
                             foreach (var plan in todo)
                             {
+                                XivMcp.Jobs.CallStatus.Set($"Desynthesizing {plan.Name}", number, todo.Count > 1 ? todo.Count : null,
+                                                           todo.Count > 1 ? "items" : null, XivMcp.Jobs.Activities.Craft);
+                                number++;
                                 if (stopped is not null)
                                 {
                                     results.Add(new { item = plan.Name, desynthesized = 0, note = "Not started: desynthesis stopped at an earlier item." });

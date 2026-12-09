@@ -193,6 +193,8 @@ internal static class RetainerTools
                     var results = new List<object>();
                     foreach (var t in transfers)
                     {
+                        XivMcp.Jobs.CallStatus.Set($"Moving {XivMcp.Util.Items.Name(t.ItemId)} from {t.From} to {t.To}", results.Count, transfers.Count > 1 ? transfers.Count : null,
+                                transfers.Count > 1 ? "items" : null, XivMcp.Jobs.Activities.Work);
                         var result = await RunTransfer(t, config, compat, args.Caller, ct).ConfigureAwait(false);
                         results.Add(result);
                         if (!result.Ok) break;
@@ -256,6 +258,7 @@ internal static class RetainerTools
                     foreach (var name in targets)
                     {
                         ct.ThrowIfCancellationRequested();
+                        XivMcp.Jobs.CallStatus.Set($"Looking through {name}'s inventory", results.Count, targets.Count > 1 ? targets.Count : null, targets.Count > 1 ? "retainers" : null, XivMcp.Jobs.Activities.Talk);
                         var started = DateTime.UtcNow;
                         try
                         {

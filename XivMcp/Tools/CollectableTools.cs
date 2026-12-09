@@ -89,9 +89,11 @@ internal static class CollectableTools
                 {
                     await OpenWindow(npc.Value, steps, ct).ConfigureAwait(false);
                     var done = 0;
+                    var toTurnIn = Math.Min(max, plan.Bags.Count);
                     foreach (var group in plan.Bags.GroupBy(c => c.ItemId))
                     {
                         var itemName = Items.Name(group.Key);
+                        XivMcp.Jobs.CallStatus.Set($"Turning in {itemName}", done, toTurnIn > 1 ? toTurnIn : null, toTurnIn > 1 ? "collectables" : null, XivMcp.Jobs.Activities.Deliver);
                         var job = JobTab(group.Key);
                         if (job is null) { steps.Add($"{itemName}: no crafting/gathering job known; skipped."); continue; }
                         await Act(() => { Fire(14, (uint)job.Value); return $"Job tab {job}."; }, ct).ConfigureAwait(false);

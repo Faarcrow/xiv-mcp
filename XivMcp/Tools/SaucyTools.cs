@@ -572,7 +572,7 @@ internal static class SaucyTools
                 if (played == 0) throw new ToolException($"Saucy stopped before a match began. Is {npc.Name} close enough to talk to, and is the match available (some opponents need a quest or a time of day)?");
                 if (goal is null) break;
                 var (owned, bags) = await Game.Run(Have).ConfigureAwait(false);
-                Progress("play_triple_triad", $"{totalMatches} matches; {goal.Missing(owned, bags).Count} card(s) still missing");
+                XivMcp.Jobs.CallStatus.Milestone($"{totalMatches} matches; {goal.Missing(owned, bags).Count} card(s) still missing");
                 if (goal.IsMet(owned, bags)) break;
                 if (runs >= MaxFarmRuns) throw new ToolException($"Still missing cards after {runs} runs; stopping so the job can be checked.");
                 await Task.Delay(2000, ct).ConfigureAwait(false);
@@ -617,7 +617,7 @@ internal static class SaucyTools
             var done = earlier + games - before;
             if (done != lastReported)
             {
-                Progress("play_triple_triad", $"{done} match{(done == 1 ? "" : "es")} against {npc}");
+                XivMcp.Jobs.CallStatus.Set($"Playing Triple Triad against {npc}", done, null, done == 1 ? "match" : "matches", XivMcp.Jobs.Activities.Think);
                 lastReported = done;
             }
             if (!running) return await Game.Run(() => SaucyBridge.GamesPlayed - before).ConfigureAwait(false);

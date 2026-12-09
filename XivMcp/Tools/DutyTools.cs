@@ -327,6 +327,12 @@ internal static class DutyTools
                         if (s.InDuty && !wasInDuty) runsStarted++;
                         if (!s.InDuty && wasInDuty) runsDone++;
                         wasInDuty = s.InDuty;
+                        // In the duty or between runs, with the items still wanted, else the runs done of those asked for.
+                        var (count, total, unit) = targets.Count > 0
+                            ? (targets.Sum(t => Math.Min(s.Have[t.Key], t.Value)), (int?)targets.Values.Sum(), targets.Count == 1 ? null : "items")
+                            : loops > 1 ? (runsDone, loops, "runs") : (0, (int?)null, (string?)null);
+                        XivMcp.Jobs.CallStatus.Set(s.InDuty ? $"In {plan.Duty.Name}" : runsStarted == 0 ? $"Going into {plan.Duty.Name}" : $"Between runs of {plan.Duty.Name}",
+                                                   total is null ? null : count, total, unit, s.InDuty ? XivMcp.Jobs.Activities.Fight : XivMcp.Jobs.Activities.Wait);
 
                         var running = s.Looping || !s.Stopped;
                         if (running) { seenRunning = true; stoppedPolls = 0; }

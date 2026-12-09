@@ -128,8 +128,10 @@ internal static class FeeshTools
             while (true)
             {
                 await Task.Delay(2000, ct).ConfigureAwait(false);
-                var line = await Game.Run(WahToolsBridge.CatchStatus).ConfigureAwait(false);
-                if (line != logged && !string.IsNullOrWhiteSpace(line)) XivMcp.Jobs.CallStatus.Set(logged = line, activity: XivMcp.Jobs.Activities.Fish);
+                var (line, have) = await Game.Run(() => (WahToolsBridge.CatchStatus(), Have())).ConfigureAwait(false);
+                // WahTools' own line (what it does now) with the fish caught of those wanted.
+                if (!string.IsNullOrWhiteSpace(line)) logged = line;
+                XivMcp.Jobs.CallStatus.Set(logged ?? $"Fishing for {name}", Math.Clamp(have - before, 0, quantity), quantity, null, XivMcp.Jobs.Activities.Fish);
                 var (end, why) = watch.Next(line, doneEvent, DateTime.UtcNow);
                 if (end == WatchEnd.Wait) continue;
                 // At the timeout WahTools is still at it: the finally stops it.

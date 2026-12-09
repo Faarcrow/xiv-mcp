@@ -351,6 +351,9 @@ internal static partial class QuestionableTools
                 }).ConfigureAwait(false);
 
                 var ids = batch.Select(q => q.QuestionableId).ToHashSet();
+                // "n of N": the quests done in this run, of those and the ones planned now.
+                var total = completed.Count + quests.Count;
+                System.Numerics.Vector3? lastPosition = null;
                 DateTime? elsewhereSince = null;
                 look.NewRound();
                 // A quest counts as done only when the game's quest state says so on two checks in a row.
@@ -384,6 +387,10 @@ internal static partial class QuestionableTools
                     if (accepting.Count > 0 && await Game.Run(() => accepting.All(IsAccepted)).ConfigureAwait(false))
                         break;
                     var on = (batch.FirstOrDefault(q => q.QuestionableId == s.Current) ?? first).Name;
+                    XivMcp.Jobs.CallStatus.Set(story?.PlayerInStory == true ? $"{on}: the story is yours to watch" : on,
+                                               total > 1 ? completed.Count : null, total > 1 ? total : null, total > 1 ? "quests" : null,
+                                               story?.PlayerInStory == true ? XivMcp.Jobs.Activities.Talk : QuestActivity(s, lastPosition));
+                    lastPosition = s.Position;
                     switch (await look.Judge(s, on).ConfigureAwait(false))
                     {
                         case QuestionableStopAction.Pause:

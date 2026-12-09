@@ -176,6 +176,7 @@ internal static class VendorTools
                     foreach (var (item, stacks, pick, refused, inSaddlebag) in plans)
                     {
                         var name = item.Name.ExtractText();
+                        XivMcp.Jobs.CallStatus.Set($"Selling {name}", results.Count, plans.Count > 1 ? plans.Count : null, plans.Count > 1 ? "items" : null, XivMcp.Jobs.Activities.Shop);
                         if (refused is not null)
                         {
                             results.Add(new { item = name, sold = 0, note = refused });

@@ -240,11 +240,15 @@ internal static partial class MarketBoardTools
                         steps.Add($"Read {lines.Count(l => l.Need > 0)} item(s) on {WorldName(here)}.");
                     }
                     atStart = false;
+                    // The trip's own line under what each stop does: the world, and the items bought of all wanted.
+                    XivMcp.Jobs.CallStatus.Set($"Buying on {WorldName(here)}", lines.Sum(l => Math.Min(l.Bought, l.Wanted)), lines.Sum(l => l.Wanted),
+                                               "items", XivMcp.Jobs.Activities.Shop);
                     var last = here == setup.Base.Id && planned.All(w => visited.Contains(w) || unreachable.Contains(w) || w == here);
                     (cap, capApproved, spent, planned) = await BuyHere(config, lines, here, setup.Base.Id, last, known, vanished, visited, unreachable, approvedWorlds, cap, capApproved, spent,
                                                           reserve, setup.Approval, owner, worldCost, thisWorldOnly, uploaded, WorldName, setup.Own,
                                                           () => { var v = devVanishPending; devVanishPending = false; return v; }, args, steps, replans, ct).ConfigureAwait(false);
                     visited.Add(here);
+                    XivMcp.Jobs.CallStatus.Count(lines.Sum(l => Math.Min(l.Bought, l.Wanted)));
                     if (last || lines.All(l => l.Need == 0) && here == setup.Base.Id) break;
 
                     // The next world: one the latest plan still goes to, else the base world.

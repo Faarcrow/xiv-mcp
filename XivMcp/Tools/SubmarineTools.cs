@@ -148,9 +148,11 @@ internal static class SubmarineTools
                     if (vessels.Count == 0) throw await Game.Run(NoneReturned).ConfigureAwait(false);
                     var before = await Game.Run(Fleet).ConfigureAwait(false);
                     var log = new List<string>();
+                    var collected = 0;
                     foreach (var vessel in vessels)
                     {
                         if (vessel.OnVoyage) throw new ToolException($"{vessel.Name} is still out on a voyage until {Locale.ResultText.Time(vessel.Returns)}.");
+                        XivMcp.Jobs.CallStatus.Set($"Collecting {vessel.Name}", collected++, vessels.Count > 1 ? vessels.Count : null, vessels.Count > 1 ? "submersibles" : null, XivMcp.Jobs.Activities.Work);
                         await OpenVessel(vessel, log, ct).ConfigureAwait(false);
                         await Leave(ct).ConfigureAwait(false);
                         await Task.Delay(800, ct).ConfigureAwait(false);
@@ -219,6 +221,7 @@ internal static class SubmarineTools
                     foreach (var vessel in vessels)
                     {
                         if (vessel.OnVoyage) throw new ToolException($"{vessel.Name} is still out on a voyage until {Locale.ResultText.Time(vessel.Returns)}.");
+                        XivMcp.Jobs.CallStatus.Set($"Sending out {vessel.Name}", deployed, vessels.Count > 1 ? vessels.Count : null, vessels.Count > 1 ? "submersibles" : null, XivMcp.Jobs.Activities.Work);
                         var log = new List<string>();
                         await OpenVessel(vessel, log, ct).ConfigureAwait(false);
                         // Finishing the voyage can raise its rank and unlock sectors: check the route against what it has now.

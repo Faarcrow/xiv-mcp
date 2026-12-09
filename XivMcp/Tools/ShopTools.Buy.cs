@@ -217,10 +217,15 @@ internal static partial class ShopTools
         compat.PauseClickers();
         try
         {
+            // The list's own line under what each stop does: where, and the items dealt with of the list.
+            var listed = lines.Count(l => l.Active);
+            int Handled() => lines.Count(l => l.Active && (l.Bought > 0 || l.Left is not null));
             foreach (var visit in visits)
             {
                 var npcName = Npcs.Name(visit.Npc);
                 var here = visit.Lines.Select(i => lines[i]).ToList();
+                XivMcp.Jobs.CallStatus.Set($"{(rehearse ? "Rehearsing at" : "Shopping at")} {npcName}", listed > 1 ? Handled() : null, listed > 1 ? listed : null,
+                                           listed > 1 ? "items" : null, XivMcp.Jobs.Activities.Shop);
                 try { await ShopVisit.GoTo(visit.Npc, config.AllowGameNavigation, steps, ct, workarounds).ConfigureAwait(false); }
                 catch (ToolException e)
                 {
@@ -257,6 +262,7 @@ internal static partial class ShopTools
                                 steps.Add($"{line.Name}: {e.Message}");
                                 if (await Game.Run(Items.FreeBagSlots).ConfigureAwait(false) == 0) { stopped = "Not bought: the bags are full."; break; }
                             }
+                            if (listed > 1) XivMcp.Jobs.CallStatus.Count(Handled(), listed);
                         }
                         try { await ShopVisit.Close(args.Caller, ct).ConfigureAwait(false); }
                         catch (ToolException e) when (Buyback.Declined(e))

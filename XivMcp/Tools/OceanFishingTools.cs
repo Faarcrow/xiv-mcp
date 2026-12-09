@@ -454,6 +454,12 @@ internal static class OceanFishingTools
                 await Task.Delay(5000, ct).ConfigureAwait(false);
                 var (onBoat, busy, now) = await Game.Run(() => (OnBoat, WahToolsBridge.Busy, ReadVoyage())).ConfigureAwait(false);
                 if (onBoat && now is { } read) voyage = read;
+                // On the boat: the voyage under way; else waiting for the next boat. Counted against the voyages asked for, if any.
+                var goal = target.Voyages ?? target.MaxVoyages;
+                XivMcp.Jobs.CallStatus.Set(onBoat ? $"Ocean fishing: voyage {progress.Voyages + 1}" + (voyage is { Points: > 0 } v ? $", {v.Points:N0} points so far" : "")
+                                                  : "Waiting for the next boat",
+                                           goal is null ? null : progress.Voyages, goal, goal is null ? null : "voyages",
+                                           onBoat ? XivMcp.Jobs.Activities.Fish : XivMcp.Jobs.Activities.Wait);
                 if (wasOnBoat && !onBoat && voyage is { } done)
                 {
                     points += done.Points;

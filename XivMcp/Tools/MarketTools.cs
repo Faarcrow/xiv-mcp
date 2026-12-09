@@ -274,8 +274,10 @@ internal static class MarketTools
                     var results = new List<object>();
                     var listedCount = 0;
                     string? failed = null;
+                    var toList = plans.Sum(p => p.Sizes.Count);
                     foreach (var plan in plans)
                     {
+                        XivMcp.Jobs.CallStatus.Set($"Listing {plan.Item.Name}", listedCount, toList > 1 ? toList : null, toList > 1 ? "listings" : null, XivMcp.Jobs.Activities.Shop);
                         var listings = new List<object>();
                         try
                         {
@@ -393,9 +395,11 @@ internal static class MarketTools
                     if (targets.Count == 0) throw new ToolException("No retainer with market listings (or the named retainers have none).");
 
                     var used = new HashSet<RepriceEntry>();
+                    var retainerNumber = 0;
                     foreach (var retainer in targets)
                     {
                         ct.ThrowIfCancellationRequested();
+                        XivMcp.Jobs.CallStatus.Set($"Repricing {retainer}'s listings", retainerNumber++, targets.Count > 1 ? targets.Count : null, targets.Count > 1 ? "retainers" : null, XivMcp.Jobs.Activities.Shop);
                         await RetainerUi.GoTo(RetainerTarget.SellList(retainer, SellListKind.Bags), compat, args.Caller, ct).ConfigureAwait(false);
                         await Task.Delay(500, ct).ConfigureAwait(false);
                         var listings = await Game.Run(ReadListings).ConfigureAwait(false);

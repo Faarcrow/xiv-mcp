@@ -261,6 +261,7 @@ internal static class InventoryActionTools
                     var messages = new List<string>();
                     for (var n = 0; n < quantity; n++)
                     {
+                        XivMcp.Jobs.CallStatus.Set($"Using {name}", quantity > 1 ? used : null, quantity > 1 ? quantity : null, null, XivMcp.Jobs.Activities.Work);
                         var (nq, hq) = await Game.RunLoggedIn(() => CountNqHq(item.RowId)).ConfigureAwait(false);
                         if (nq + hq == 0)
                         {

@@ -47,6 +47,16 @@ public sealed class CraftListProgress
 
     public bool Finished => Current is null;
 
+    /// <summary>
+    /// Where the list is, for the player: the item being crafted (the last one once all are done), and the crafts done of all the
+    /// list's crafts.
+    /// </summary>
+    public (string Item, int Done, int Total) Where()
+    {
+        var entries = recipes.GroupBy(r => r.RecipeId).Select(g => g.First()).ToList();
+        return ((Current ?? recipes.LastOrDefault())?.Item ?? "", entries.Sum(r => CraftsDone(r.RecipeId)), entries.Sum(r => r.Crafts));
+    }
+
     /// <summary>True when this run made at least one craft (earlier runs don't count).</summary>
     public bool MadeProgressThisRun => Done().Any(d => d.Value > Initial.GetValueOrDefault(d.Key));
 

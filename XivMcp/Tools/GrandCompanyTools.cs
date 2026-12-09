@@ -293,6 +293,8 @@ internal static class GrandCompanyTools
             {
                 try
                 {
+                    XivMcp.Jobs.CallStatus.Set($"Handing in {await Game.Run(() => Label(h)).ConfigureAwait(false)}", handed.Count, queue.Count,
+                                               queue.Count > 1 ? "items" : null, XivMcp.Jobs.Activities.Deliver);
                     await HandIn(h, anyway, steps, ct).ConfigureAwait(false);
                     handed.Add(h);
                     steps.Add($"Handed in {await Game.Run(() => Label(h)).ConfigureAwait(false)}.");

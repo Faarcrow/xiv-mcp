@@ -105,16 +105,19 @@ internal static class LongRunningTools
                             // Gather & Chill's message does not change while it waits: standing still is waiting when only items of
                             // timed nodes are left.
                             var waiting = targets.Where(t => have[t.Key] < t.Value).All(t => TimedOnlyItems.Value.Contains(t.Key));
-                            return (Have: have, Job: jobState, Message: message, Free: Items.FreeBagSlots(), Activity: GatherActivityNow(waiting));
+                            return (Have: have, Job: jobState, Message: message, Free: Items.FreeBagSlots(), Activity: GatherActivityNow(waiting),
+                                    Moving: Svc.Condition[ConditionFlag.Mounted] || Svc.Condition[ConditionFlag.InFlight] || Navigation.Moving);
                         }).ConfigureAwait(false);
                         var missing = targets.Where(t => state.Have[t.Key] < t.Value).ToList();
+                        // What it gathers now (the first item still missing), the items gathered of all wanted, and the session's end.
+                        var next = missing.Count > 0 ? Items.Name(missing[0].Key) : null;
+                        var (text, activity) = state.Activity.Waiting ? ($"Waiting for a timed node{(next is null ? "" : $" for {next}")}", XivMcp.Jobs.Activities.Wait)
+                            : state.Moving ? ($"On the way to a node{(next is null ? "" : $" for {next}")}", XivMcp.Jobs.Activities.Ride)
+                            : ($"Gathering {next ?? "the last items"}", XivMcp.Jobs.Activities.Gather);
+                        XivMcp.Jobs.CallStatus.Set(text, targets.Sum(t => Math.Min(state.Have[t.Key], t.Value)), targets.Values.Sum(),
+                                                   targets.Count == 1 ? null : "items", activity, session is { } ends ? started + ends : null);
                         var progress = string.Join(" · ", targets.Select(t => $"{Items.Name(t.Key)} {state.Have[t.Key]}/{t.Value}"));
-                        if (progress != lastProgress)
-                        {
-                            XivMcp.Jobs.CallStatus.Set(progress, targets.Sum(t => Math.Min(state.Have[t.Key], t.Value)), targets.Values.Sum(),
-                                                       activity: XivMcp.Jobs.Activities.Gather);
-                            lastProgress = progress;
-                        }
+                        if (progress != lastProgress) lastProgress = progress;
                         var minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1);
                         if (missing.Count == 0) return new { done = true, gathered = Describe(targets, state.Have), minutes };
                         if (state.Job is GatherChillBridge.JobState.Succeeded or GatherChillBridge.JobState.Failed or GatherChillBridge.JobState.Cancelled
@@ -381,6 +384,15 @@ internal static class LongRunningTools
             await Game.Run(() => { CraftGatherTools.StopArtisan(); return true; }).ConfigureAwait(false);
             await Settle(progress, counts, remember).ConfigureAwait(false);
         }
+        // What it crafts and how far it is ("Crafting Cordial (HQ) · 412 of 999 crafts"); while the solver works, that instead.
+        var solvingNow = false;
+        void Report()
+        {
+            var (item, done, total) = progress.Where();
+            XivMcp.Jobs.CallStatus.Set(solvingNow ? $"Working out how to craft {item}" : $"Crafting {item}", done, total, "crafts",
+                                       solvingNow ? XivMcp.Jobs.Activities.Think : XivMcp.Jobs.Activities.Craft);
+        }
+        Report();
         try
         {
             for (var tick = 1; ; tick++)
@@ -388,6 +400,7 @@ internal static class LongRunningTools
                 await Task.Delay(1000, ct).ConfigureAwait(false);
                 progress.Observe(await Game.Run(counts).ConfigureAwait(false), DateTime.UtcNow);
                 remember();
+                Report();
                 if (tick % 5 != 0 && !watch.AnswerDue(DateTime.UtcNow)) continue;
                 // A retainer plugin can open the retainer list right after a bell step; Artisan then waits forever.
                 if (await Game.Run(() => Svc.Condition[ConditionFlag.OccupiedSummoningBell]).ConfigureAwait(false))
@@ -400,6 +413,7 @@ internal static class LongRunningTools
                     CraftGatherTools.Ipc("Artisan.IsListRunning") == true || CraftGatherTools.Ipc("Artisan.IsBusy") == true,
                     CraftGatherTools.Ipc("Artisan.IsListPaused") == true,
                     RaphaelBusy())).ConfigureAwait(false);
+                solvingNow = solving;
                 var now = DateTime.UtcNow;
                 switch (watch.Check(now, running, paused, solving))
                 {

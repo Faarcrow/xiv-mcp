@@ -134,8 +134,10 @@ internal static class MeldTools
         try
         {
             await OpenWindow(advancedUnlocked, ct).ConfigureAwait(false);
+            var melded = 0;
             foreach (var step in plan)
             {
+                XivMcp.Jobs.CallStatus.Set("Melding materia", melded++, plan.Count > 1 ? plan.Count : null, plan.Count > 1 ? "materia" : null, XivMcp.Jobs.Activities.Craft);
                 var failures = 0;
                 while (true)
                 {

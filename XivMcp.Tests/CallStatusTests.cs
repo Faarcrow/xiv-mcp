@@ -454,3 +454,54 @@ public class StepEditsTests
         Assert.Equal(999, args["amount"]!.GetValue<int>());
     }
 }
+
+public class ToolActivitiesTests
+{
+    [Fact]
+    public void Every_tool_the_table_names_is_one_of_xiv_mcps_and_its_activity_is_known()
+    {
+        foreach (var tool in ToolActivities.Tools)
+        {
+            Assert.True(ToolSummaries.For(tool) is not null, $"{tool} is not a tool");
+            Assert.True(Activities.Known(ToolActivities.For(tool)), tool);
+        }
+        Assert.Equal(Activities.Craft, ToolActivities.For("craft_item"));
+        Assert.Equal(Activities.Work, ToolActivities.For("get_inventory"));
+        Assert.Equal(Activities.Fish, ToolActivities.For("myplugin_fish", Activities.Fish));
+        Assert.Equal(Activities.Work, ToolActivities.For("myplugin_fish", "swim"));
+    }
+
+    [Theory]
+    [InlineData("Interact", false, false, false, "talk")]
+    [InlineData("Interact", true, false, false, "travel.walk")]
+    [InlineData("Interact", true, true, false, "travel.ride")]
+    [InlineData("Interact", false, false, true, "fight")]
+    [InlineData("Combat", false, false, false, "fight")]
+    [InlineData("Craft", false, false, false, "craft")]
+    [InlineData("Gather", false, false, false, "gather")]
+    [InlineData("AttuneAetheryte", false, false, false, "travel.teleport")]
+    [InlineData("WaitForManualProgress", false, false, false, "wait")]
+    [InlineData(null, false, false, false, "talk")]
+    public void A_quest_step_is_acted_out_by_what_it_is(string? interaction, bool moving, bool mounted, bool combat, string activity) =>
+        Assert.Equal(activity, ToolActivities.ForQuestStep(interaction, moving, mounted, combat));
+}
+
+public class CraftListWhereTests
+{
+    [Fact]
+    public void A_list_says_what_it_crafts_and_how_far_it_is()
+    {
+        var t0 = new DateTime(2026, 12, 9, 15, 0, 0, DateTimeKind.Utc);
+        var recipes = new List<XivMcp.Crafting.ListRecipe>
+        {
+            new(1, "Grade 8 Tincture", 101, 3, 1, []),
+            new(2, "Cordial", 102, 10, 3, []),
+        };
+        var progress = new XivMcp.Crafting.CraftListProgress(recipes, new Dictionary<uint, int> { [101] = 0, [102] = 0 }, t0);
+        Assert.Equal(("Grade 8 Tincture", 0, 13), progress.Where());
+        progress.Observe(new Dictionary<uint, int> { [101] = 3, [102] = 6 }, t0.AddMinutes(1));
+        Assert.Equal(("Cordial", 5, 13), progress.Where());
+        progress.Observe(new Dictionary<uint, int> { [101] = 3, [102] = 30 }, t0.AddMinutes(2));
+        Assert.Equal(("Cordial", 13, 13), progress.Where());
+    }
+}

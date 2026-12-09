@@ -203,6 +203,7 @@ internal static partial class MarketBoardTools
                 var read = new List<object>();
                 foreach (var item in items)
                 {
+                    XivMcp.Jobs.CallStatus.Set($"Checking prices on {world.Name}", results.Count * items.Count + read.Count, order.Count * items.Count, "prices", XivMcp.Jobs.Activities.Shop);
                     try { read.Add(Describe(item.Name, await MarketBoardSession.Read(item.Id, ct).ConfigureAwait(false))); }
                     catch (ToolException e) { read.Add(new { item = item.Name, error = e.Message }); }
                 }

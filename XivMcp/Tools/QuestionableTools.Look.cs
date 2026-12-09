@@ -11,14 +11,28 @@ namespace XivMcp.Tools;
 internal static partial class QuestionableTools
 {
     /// <summary>Questionable and the character at one look during a run. Framework thread (<see cref="ReadLook"/>).</summary>
-    private sealed record Look(bool Running, bool Busy, System.Numerics.Vector3 Position, bool Waiting, string? StopKind, string? Current);
+    /// <summary>
+    /// One look at Questionable and the character. <see cref="Interaction"/>: its current step's kind (Interact, Combat…), for what the
+    /// status shows the character doing.
+    /// </summary>
+    private sealed record Look(bool Running, bool Busy, System.Numerics.Vector3 Position, bool Waiting, string? StopKind, string? Current,
+                               string? Interaction = null, bool Mounted = false, bool InCombat = false);
 
     private static Look ReadLook()
     {
         var running = IsRunning();
+        var c = Svc.Condition;
         return new(running, Busy(), Svc.Objects.LocalPlayer?.Position ?? default, running && QuestionableBridge.WaitingOnPlayer(),
-                   running ? null : QuestionableBridge.StopKind(), QuestionableBridge.CurrentQuestId());
+                   running ? null : QuestionableBridge.StopKind(), QuestionableBridge.CurrentQuestId(),
+                   running ? CurrentStep()?.InteractionType : null,
+                   c[Dalamud.Game.ClientState.Conditions.ConditionFlag.Mounted] || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight],
+                   c[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat]);
     }
+
+    /// <summary>What the character is doing on a quest, from this look and the one before (moved more than a yalm: travelling).</summary>
+    private static string QuestActivity(Look now, System.Numerics.Vector3? before) =>
+        XivMcp.Jobs.ToolActivities.ForQuestStep(now.Interaction, before is { } b && System.Numerics.Vector3.Distance(b, now.Position) > 1f,
+                                                now.Mounted, now.InCombat);
 
     /// <summary>
     /// What every look at Questionable during one of XIV MCP's runs does, for quest rounds and Do dailies alike: presses Skip at a
