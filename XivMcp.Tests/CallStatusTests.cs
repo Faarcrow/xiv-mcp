@@ -411,3 +411,46 @@ public class JobWordsTests
     [InlineData(null, "Paused")]
     public void A_pause_says_who_paused_it(string? reason, string words) => Assert.Equal(words, JobWords.Paused(reason));
 }
+
+public class StepEditsTests
+{
+    // a done, b failed (current), c and d queued.
+    private static readonly string[] Ids = ["a", "b", "c", "d"];
+    private static readonly bool[] Open = [false, true, true, true];
+
+    [Theory]
+    [InlineData("b", null, 1)]   // before the failed step: the new steps run first
+    [InlineData(null, "a", 1)]   // right after the last step that ran
+    [InlineData(null, "c", 3)]
+    [InlineData(null, "d", 4)]   // at the end
+    public void New_steps_go_among_the_steps_still_to_come(string? before, string? after, int at) =>
+        Assert.Equal(at, StepEdits.InsertAt(Ids, Open, before, after));
+
+    [Fact]
+    public void New_steps_never_go_among_steps_that_ran()
+    {
+        Assert.Throws<ToolException>(() => StepEdits.InsertAt(Ids, Open, "a", null));
+        Assert.Throws<ToolException>(() => StepEdits.InsertAt(["a", "b", "c"], [false, false, true], null, "a"));
+        Assert.Throws<ToolException>(() => StepEdits.InsertAt(Ids, Open, null, null));
+        Assert.Throws<ToolException>(() => StepEdits.InsertAt(Ids, Open, "b", "c"));
+        Assert.Contains("'a', 'b', 'c', 'd'", Assert.Throws<ToolException>(() => StepEdits.InsertAt(Ids, Open, "x", null)).Message);
+    }
+
+    [Fact]
+    public void Only_a_step_still_to_come_changes()
+    {
+        Assert.Equal(2, StepEdits.Changeable(Ids, Open, "c", "edit"));
+        Assert.Throws<ToolException>(() => StepEdits.Changeable(Ids, Open, "a", "edit"));
+        Assert.Throws<ToolException>(() => StepEdits.Changeable(Ids, Open, null, "remove"));
+    }
+
+    [Fact]
+    public void Edited_arguments_change_and_the_rest_stay()
+    {
+        var args = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse("""{ "item": "Cordial", "amount": 999, "stall_minutes": 5 }""")!;
+        var changes = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse("""{ "amount": 500, "stall_minutes": null }""")!;
+        var merged = StepEdits.Merge(args, changes);
+        Assert.Equal("""{"item":"Cordial","amount":500}""", merged.ToJsonString());
+        Assert.Equal(999, args["amount"]!.GetValue<int>());
+    }
+}

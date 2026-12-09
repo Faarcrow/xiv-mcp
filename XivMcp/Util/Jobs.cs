@@ -216,6 +216,9 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>Whether a job step of <paramref name="tool"/> would be accepted: the tool exists, the plugin it needs is loaded and its module is on.</summary>
     public bool CanRun(string tool) => tools.TryGet(tool, out var t) && t.IsAvailable && gate.IsListed(t);
 
+    /// <summary>A step update_job may still change: it hasn't run, or its run failed or was stopped by a pause.</summary>
+    private static bool StillToCome(Step s) => s.State is StepState.Queued or StepState.Failed or StepState.Interrupted;
+
     /// <summary>A tool call in a few words for the player (<see cref="StepTitles"/>), item ids named.</summary>
     public static string? TitleOf(string tool, JsonObject? args) =>
         StepTitles.For(tool, args, s => uint.TryParse(s, out var id) && id > 0 && Items.Name(id) is { Length: > 0 } name ? name : s);
@@ -498,9 +501,16 @@ internal sealed class JobManager : IDisposable, ICache
         wake.Release();
     }
 
-    /// <summary>Changes a job that is not running a step right now: retry / skip the current step, append or replace the remaining steps.</summary>
-    public Job Update(string id, string action, List<Step>? steps, bool resume)
+    /// <summary>One step's change for <see cref="Update"/>: which step (edit, remove), its new arguments and note, where new steps go (insert).</summary>
+    public sealed record StepChange(string? Step = null, JsonObject? Args = null, string? Note = null, string? Before = null, string? After = null);
+
+    /// <summary>
+    /// Changes a job that is not running a step right now: retry / skip the current step, append, insert or replace steps, edit or
+    /// remove one step still to come.
+    /// </summary>
+    public Job Update(string id, string action, List<Step>? steps, bool resume, StepChange? change = null)
     {
+        change ??= new StepChange();
         lock (sync)
         {
             var job = Find(id);
@@ -527,6 +537,36 @@ internal sealed class JobManager : IDisposable, ICache
                     job.Steps = XivMcp.Jobs.FinallySteps.Arrange(job.Steps.Concat(steps), s => s.Finally);
                     AddLog(job, $"Appended {steps.Count} step(s).");
                     break;
+                case "insert":
+                {
+                    Validate(steps ?? throw new ToolException("insert needs 'steps'."), job);
+                    Titled(steps);
+                    var at = StepEdits.InsertAt(job.Steps.Select(s => s.Id).ToList(), job.Steps.Select(StillToCome).ToList(), change.Before, change.After);
+                    job.Steps.InsertRange(at, steps);
+                    job.Steps = XivMcp.Jobs.FinallySteps.Arrange(job.Steps, s => s.Finally);
+                    AddLog(job, $"Inserted {steps.Count} step(s) {(change.Before is { Length: > 0 } b ? $"before {b}" : $"after {change.After}")}.");
+                    break;
+                }
+                case "edit":
+                {
+                    var step = job.Steps[StepEdits.Changeable(job.Steps.Select(s => s.Id).ToList(), job.Steps.Select(StillToCome).ToList(), change.Step, "edit")];
+                    if (change.Args is null && change.Note is null) throw new ToolException("edit needs 'args' (the arguments to change) or 'note'.");
+                    if (change.Args is { } changes)
+                    {
+                        step.Args = StepEdits.Merge(step.Args, changes);
+                        step.Title = TitleOf(step.Tool, step.Args);
+                    }
+                    if (change.Note is { } note) step.Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+                    AddLog(job, $"Edited step {step.Id}" + (change.Args is { Count: > 0 } a ? $": {string.Join(", ", a.Select(kv => kv.Key))}." : "."));
+                    break;
+                }
+                case "remove":
+                {
+                    var step = job.Steps[StepEdits.Changeable(job.Steps.Select(s => s.Id).ToList(), job.Steps.Select(StillToCome).ToList(), change.Step, "remove")];
+                    job.Steps.Remove(step);
+                    AddLog(job, $"Removed step {step.Id} ({step.Shown}).");
+                    break;
+                }
                 case "replace_remaining":
                     Validate(steps ?? throw new ToolException("replace_remaining needs 'steps'."), job);
                     Titled(steps);
@@ -537,7 +577,7 @@ internal sealed class JobManager : IDisposable, ICache
                     AddLog(job, $"Replaced the remaining steps with {steps.Count} step(s).");
                     break;
                 default:
-                    throw new ToolException("action must be retry, skip, append or replace_remaining.");
+                    throw new ToolException("action must be retry, skip, append, insert, edit, remove or replace_remaining.");
             }
             if (resume) { job.State = JobState.Queued; job.Reason = null; }
             else if (job.State != JobState.Paused)

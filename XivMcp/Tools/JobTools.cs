@@ -167,17 +167,24 @@ internal static class JobTools
         yield return new McpTool
         {
             Name = "update_job",
-            Description = "Changes a pending or paused background job: retry or skip the step, or add or replace steps.\n" +
-                          "action=retry runs the current step again; skip moves past it; append adds steps before its finally steps; " +
-                          "replace_remaining swaps every step not yet run, a failed or interrupted current one included (the first new step " +
-                          "becomes current, so don't skip afterwards; finally steps stay unless new ones are given). resume=true continues " +
-                          "right away.",
+            Description = "Changes a pending or paused background job: retry or skip the step, edit, remove or add steps.\n" +
+                          "action=retry runs the current step again; skip moves past it; edit changes one step still to come ('step', with " +
+                          "'args' to change, null removes an argument, and/or 'note'); remove drops one step still to come ('step'); insert " +
+                          "puts 'steps' before or after a step id ('before'/'after', only among steps still to come); append adds steps " +
+                          "before its finally steps; replace_remaining swaps every step not yet run, a failed or interrupted current one " +
+                          "included (the first new step becomes current, so don't skip afterwards; finally steps stay unless new ones are " +
+                          "given). Steps still to come: queued, failed or paused ones. resume=true continues right away.",
             InputSchema = $$"""
                 {
                   "type": "object",
                   "properties": {
                     "id": { "type": "string" },
-                    "action": { "type": "string", "enum": ["retry", "skip", "append", "replace_remaining"] },
+                    "action": { "type": "string", "enum": ["retry", "skip", "edit", "remove", "insert", "append", "replace_remaining"] },
+                    "step": { "type": "string", "description": "For edit and remove: the step's id (get_job lists them)." },
+                    "args": { "type": "object", "description": "For edit: the arguments to change; a null value removes that argument, the others stay." },
+                    "note": { "type": "string", "description": "For edit: the step's new title for the player (\"\" removes it)." },
+                    "before": { "type": "string", "description": "For insert: the step id the new steps go before." },
+                    "after": { "type": "string", "description": "For insert: the step id the new steps go after." },
                     {{StepsSchema}},
                     "resume": { "type": "boolean", "description": "Continue the job after the change (default false)." }
                   },
@@ -188,7 +195,11 @@ internal static class JobTools
             Handler = (args, _) =>
             {
                 var steps = args.Node("steps") is null ? null : ParseSteps(args.Node("steps"));
-                var job = manager().Update(args.String("id") ?? throw new ToolException("'id' is required."), args.String("action") ?? "", steps, args.Bool("resume", false));
+                if (args.Node("args") is { } changes and not JsonObject) throw new ToolException("'args' must be an object of argument values.");
+                var change = new JobManager.StepChange(args.String("step"), args.Node("args") as JsonObject is { } a ? (JsonObject)a.DeepClone() : null,
+                                                      args.Node("note") is null ? null : args.String("note") ?? "", args.String("before"), args.String("after"));
+                var job = manager().Update(args.String("id") ?? throw new ToolException("'id' is required."), args.String("action") ?? "", steps,
+                                           args.Bool("resume", false), change);
                 return Task.FromResult<object?>(JobManager.Describe(job));
             },
         };
