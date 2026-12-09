@@ -311,13 +311,13 @@ internal sealed class OverlayWindow : Window
     {
         ImGui.PushTextWrapPos(start + width);
         if (job.Cancelling) ImGui.TextColored(Muted, "Cancelling: its finally steps run first");
-        else if (job.State == JobState.Queued) ImGui.TextColored(Cyan, "Waiting for its turn");
-        else if (job.State == JobState.Paused) ImGui.TextColored(Amber, "Paused");
+        else if (job.State == JobState.Queued) ImGui.TextColored(Cyan, XivMcp.Jobs.JobWords.Queued);
+        else if (job.State == JobState.Paused) ImGui.TextColored(Amber, XivMcp.Jobs.JobWords.Paused(job.Reason));
         else if (job.State == JobState.Pending)
         {
-            ImGui.TextColored(Amber, "Stopped, waiting for your assistant");
+            ImGui.TextColored(Amber, XivMcp.Jobs.JobWords.Pending);
             if (job.Current is { State: StepState.Failed, Error: { } error }) ImGui.TextColored(Red, error);
-            ImGui.TextColored(Muted, job.AssistantTold ? "Your assistant has been told." : "Your assistant hasn't been told yet.");
+            ImGui.TextColored(Muted, job.AssistantTold ? XivMcp.Jobs.JobWords.Told : XivMcp.Jobs.JobWords.NotTold);
         }
         ImGui.PopTextWrapPos();
     }

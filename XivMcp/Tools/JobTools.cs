@@ -61,8 +61,8 @@ internal static class JobTools
         {
             Name = "list_jobs",
             Description = "Lists background jobs, newest first, with state, progress and current step.\n" +
-                          "States: queued, running, paused, pending (a failed or stopped step waits for the agent), completed, failed, " +
-                          "cancelled. Finished jobs are kept 7 days.",
+                          "States: queued, running, paused, pending (a failed or stopped step waits for the agent), completed, cancelled. " +
+                          "Finished jobs are kept 7 days; a paused or pending job nobody touched for 7 days is cancelled.",
             InputSchema = """{ "type": "object", "properties": { "include_finished": { "type": "boolean", "description": "Default true." } } }""",
             Handler = (args, _) =>
             {
@@ -79,7 +79,7 @@ internal static class JobTools
             Description = "Shows one background job in detail: every step's state, arguments, result or error, and the job log.\n" +
                           "As of the call (asOf), with each step's timing and attempts. brief=true lists the steps by id, tool and state only, " +
                           "with arguments and results just for the current step.",
-            InputSchema = """{ "type": "object", "properties": { "id": { "type": "string", "description": "Job id (or name)." }, "log_lines": { "type": "integer", "description": "Default 30." }, "brief": { "type": "boolean", "description": "Only the current step in full (default false)." } }, "required": ["id"] }""",
+            InputSchema = """{ "type": "object", "properties": { "id": { "type": "string", "description": "Job id (or name)." }, "log_lines": { "type": "integer", "description": "How many log entries, newest last (default 30). Lines that repeat are folded into one entry: \"15:37:44 to 16:02:22, 13 times: …\"." }, "brief": { "type": "boolean", "description": "Only the current step in full (default false)." } }, "required": ["id"] }""",
             Handler = (args, _) =>
             {
                 var job = manager().Get(args.String("id") ?? throw new ToolException("'id' is required."));
@@ -106,7 +106,7 @@ internal static class JobTools
                             finished = s.FinishedUtc,
                             attempts = s.Attempts,
                         }).ToList(),
-                    log = job.Log.TakeLast(lines).ToList(),
+                    log = XivMcp.Jobs.JobLog.Text(job.Log, lines),
                 });
             },
         };
@@ -261,7 +261,7 @@ internal static class JobTools
         waitedSeconds = Math.Round((DateTime.UtcNow - started).TotalSeconds),
         stillRunning = Running(job),
         job = JobManager.Describe(job),
-        log = job.Log.TakeLast(10).ToList(),
+        log = XivMcp.Jobs.JobLog.Text(job.Log, 10),
         next = job.State switch
         {
             JobManager.JobState.Pending => "A step failed or was stopped: read its error, then update_job (retry, skip or new steps) with resume=true.",

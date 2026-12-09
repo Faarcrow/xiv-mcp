@@ -82,7 +82,7 @@ public sealed class JobTasks
 
     /// <summary>
     /// The task's state from its job's: <paramref name="jobState"/> is the job's state name (queued, running, paused, pending,
-    /// completed, failed, cancelled) or null when the job no longer exists.
+    /// completed, cancelled) or null when the job no longer exists.
     /// </summary>
     public static JobTaskState StateOf(JobTaskRecord record, string? jobState, string? progress, bool playerAsked, DateTime now)
     {

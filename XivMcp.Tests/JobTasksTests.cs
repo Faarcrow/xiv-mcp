@@ -15,7 +15,7 @@ public class JobTasksTests
         Assert.Equal(40, r.TaskId.Length); // 16 random bytes
         Assert.Equal("working", JobTasks.StateOf(r, "running", "2/5", false, Now).Status);
         Assert.Equal("working", JobTasks.StateOf(r, "queued", null, false, Now).Status);
-        foreach (var stopped in new[] { "completed", "failed", "cancelled", "pending", "paused" })
+        foreach (var stopped in new[] { "completed", "cancelled", "pending", "paused" })
         {
             var s = JobTasks.StateOf(r, stopped, null, false, Now);
             Assert.Equal("completed", s.Status); // the answer says how it ended: failed and pending jobs are tool results, not task failures

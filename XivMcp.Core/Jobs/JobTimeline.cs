@@ -3,8 +3,11 @@ using System.Collections.Generic;
 
 namespace XivMcp.Jobs;
 
-/// <summary>When a step ran: <see cref="Started"/> is null for a step that hasn't run, <see cref="Finished"/> null while it runs.</summary>
-public readonly record struct StepTiming(DateTime? Started, DateTime? Finished);
+/// <summary>
+/// When a step ran: <see cref="Started"/> (its latest run) is null for a step that hasn't run, <see cref="Finished"/> null while it
+/// runs. <see cref="Worked"/>: all its runs that ended, added up (null for a step saved before it was kept: then its latest run).
+/// </summary>
+public readonly record struct StepTiming(DateTime? Started, DateTime? Finished, TimeSpan? Worked = null);
 
 /// <summary>Times, durations and log lines of a background job, as the Jobs tab shows them.</summary>
 public static class JobTimeline
@@ -12,16 +15,26 @@ public static class JobTimeline
     /// <summary>Steps kept visible before the current one; earlier ones fold into "N earlier steps".</summary>
     public const int KeepBefore = 2;
 
-    /// <summary>Time spent running steps: finished steps in full, the running one up to <paramref name="now"/>. Pauses don't count.</summary>
+    /// <summary>
+    /// Time spent running steps: every run of every step (a step paused and resumed, or retried, ran more than once), the running one
+    /// up to <paramref name="now"/>. Pauses and waiting for a turn don't count.
+    /// </summary>
     public static TimeSpan Working(IEnumerable<StepTiming> steps, DateTime now)
     {
         var total = TimeSpan.Zero;
         foreach (var s in steps)
-            if (s.Started is { } start)
+        {
+            if (s.Worked is { } worked)
+            {
+                total += worked;
+                if (s.Started is { } running && s.Finished is null && now > running) total += now - running;
+            }
+            else if (s.Started is { } start)
             {
                 var span = (s.Finished ?? now) - start;
                 if (span > TimeSpan.Zero) total += span;
             }
+        }
         return total;
     }
 

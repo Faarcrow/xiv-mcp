@@ -23,7 +23,7 @@ namespace XivMcp.Util;
 /// </summary>
 internal sealed class JobManager : IDisposable, ICache
 {
-    public enum JobState { Queued, Running, Paused, Pending, Completed, Failed, Cancelled }
+    public enum JobState { Queued, Running, Paused, Pending, Completed, Cancelled }
     public enum StepState { Queued, Running, Done, Failed, Interrupted, Skipped }
 
     public sealed class Step
@@ -45,6 +45,17 @@ internal sealed class JobManager : IDisposable, ICache
         /// <summary>Runs after the job's other steps, and also when the job is cancelled: it puts back what the job changed.</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public bool Finally { get; set; }
+
+        /// <summary>How long its runs that ended took, added up (a resumed or retried step ran more than once).</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public TimeSpan? Worked { get; set; }
+
+        /// <summary>Ends the step's current run at <paramref name="at"/>, adding it to <see cref="Worked"/>.</summary>
+        public void EndRun(DateTime at)
+        {
+            if (StartedUtc is { } start && FinishedUtc is null && at > start) Worked = (Worked ?? TimeSpan.Zero) + (at - start);
+            FinishedUtc = at;
+        }
 
         /// <summary>
         /// The step in a few words for the player, from its tool and arguments (<see cref="StepTitles"/>), set when it is added and again
@@ -101,7 +112,7 @@ internal sealed class JobManager : IDisposable, ICache
         public bool Cancelling { get; set; }
 
         public Step? Current => Steps.FirstOrDefault(s => s.State is StepState.Queued or StepState.Running or StepState.Interrupted or StepState.Failed);
-        public bool Finished => State is JobState.Completed or JobState.Failed or JobState.Cancelled;
+        public bool Finished => State is JobState.Completed or JobState.Cancelled;
     }
 
     /// <summary>Tools that may not be steps (job control itself).</summary>
@@ -159,9 +170,10 @@ internal sealed class JobManager : IDisposable, ICache
             foreach (var s in j.Steps.Where(s => s.State == StepState.Running))
             {
                 s.State = StepState.Interrupted;
-                s.FinishedUtc ??= j.UpdatedUtc;
+                if (s.FinishedUtc is null) s.EndRun(j.UpdatedUtc);
             }
         }
+        lock (sync) Expire(DateTime.UtcNow);
         Instance = this;
         _ = Task.Run(RunLoop);
     }
@@ -179,7 +191,7 @@ internal sealed class JobManager : IDisposable, ICache
                 foreach (var s in j.Steps.Where(s => s.State == StepState.Running))
                 {
                     s.State = StepState.Interrupted;
-                    s.FinishedUtc = DateTime.UtcNow;
+                    s.EndRun(DateTime.UtcNow);
                 }
             }
             Save();
@@ -658,7 +670,7 @@ internal sealed class JobManager : IDisposable, ICache
                     AddLog(job, $"Step {step.Id}: recovery: {string.Join(" ", recovery.Actions)}{(recovery.Problem is { } p ? $" Not free: {p}" : " The character is free.")}");
                 runningJobId = null;
                 runningPassive = false;
-                step.FinishedUtc = DateTime.UtcNow;
+                step.EndRun(DateTime.UtcNow);
                 step.LastStatus = status?.Snapshot is { IsEmpty: false } last ? last : null;
                 if (job.Cancelling && !step.Finally && (interrupted || error is not null))
                 {
@@ -848,13 +860,46 @@ internal sealed class JobManager : IDisposable, ICache
         job.UpdatedUtc = DateTime.UtcNow;
     }
 
+    /// <summary>Finished jobs are kept this long; a paused or waiting job nobody touched for this long is cancelled.</summary>
+    public static readonly TimeSpan KeptFor = TimeSpan.FromDays(7);
+
     private void Changed()
     {
+        var now = DateTime.UtcNow;
+        Expire(now);
         // Keep finished jobs for a while, then drop them.
-        jobs.RemoveAll(j => j.Finished && DateTime.UtcNow - j.UpdatedUtc > TimeSpan.FromDays(7));
+        jobs.RemoveAll(j => j.Finished && now - j.UpdatedUtc > KeptFor);
         Save();
         Interlocked.Increment(ref version);
         Updated?.Invoke(this);
+    }
+
+    /// <summary>
+    /// Cancels this client's paused or waiting jobs that nobody touched for <see cref="KeptFor"/>, so a forgotten job doesn't stay for
+    /// good. Nothing runs: not even its finally steps, which would act in the game a week later with nobody watching. Under the lock.
+    /// </summary>
+    private void Expire(DateTime now)
+    {
+        foreach (var job in jobs.Where(j => Mine(j) && j.State is JobState.Paused or JobState.Pending && now - j.UpdatedUtc > KeptFor))
+        {
+            var left = job.Steps.Where(s => s.Finally && s.State is StepState.Queued).Select(s => s.Shown).ToList();
+            job.State = JobState.Cancelled;
+            job.Reason = $"Cancelled: nobody touched it for {KeptFor.TotalDays:0} days." +
+                         (left.Count > 0 ? $" Its finally steps were not run: {string.Join("; ", left)}." : "");
+            AddLog(job, job.Reason);
+            Svc.Log.Information($"[MCP] Job '{job.Name}' cancelled: untouched for {KeptFor.TotalDays:0} days");
+        }
+    }
+
+    /// <summary>Deletes this client's finished jobs (the Jobs tab's "Clear finished"). Returns how many.</summary>
+    public int ClearFinished()
+    {
+        lock (sync)
+        {
+            var removed = jobs.RemoveAll(j => Mine(j) && j.Finished);
+            if (removed > 0) Changed();
+            return removed;
+        }
     }
 
     /// <summary>

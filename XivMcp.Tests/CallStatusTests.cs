@@ -329,3 +329,85 @@ public class JobViewTests
         Assert.Null(sink.Snapshot.CountFrom);
     }
 }
+
+public class JobLogTests
+{
+    [Fact]
+    public void A_line_repeated_back_to_back_is_one_entry()
+    {
+        string[] log =
+        [
+            "15:19:31 Step quests: do_quests started.",
+            "15:37:44 quests: Questionable has not moved for 2 minutes on Clammed Up.",
+            "15:39:47 quests: Questionable has not moved for 2 minutes on Clammed Up.",
+            "15:41:51 quests: Questionable has not moved for 2 minutes on Clammed Up.",
+            "16:02:25 Paused by stop_questing; resume_job to carry on.",
+        ];
+        var entries = JobLog.Collapse(log);
+        Assert.Equal(3, entries.Count);
+        Assert.Equal(new[] { "quests: Questionable has not moved for 2 minutes on Clammed Up." }, entries[1].Lines);
+        Assert.Equal(("15:37:44", "15:41:51", 3), (entries[1].First, entries[1].Last, entries[1].Times));
+        Assert.Equal("15:37:44 to 15:41:51, 3 times: quests: Questionable has not moved for 2 minutes on Clammed Up.", JobLog.Text(entries[1]));
+        Assert.Equal("16:02:25 Paused by stop_questing; resume_job to carry on.", JobLog.Text(entries[2]));
+    }
+
+    [Fact]
+    public void A_retry_cycle_that_repeats_is_one_entry()
+    {
+        var log = new List<string> { "13:50:00 Step quests interrupted (paused)." };
+        var times = new[] { "13:57:42", "13:58:35", "13:58:55", "14:06:02" };
+        foreach (var t in times)
+            log.AddRange([$"{t} Step quests failed: Questionable did not start Do dailies.", $"{t} Step quests (do_quests) will be retried.",
+                          $"{t} Resumed.", $"{t} Step quests: do_quests started."]);
+        log.Add("14:32:51 Completed.");
+        var entries = JobLog.Collapse(log);
+        Assert.Equal(3, entries.Count);
+        Assert.Equal(4, entries[1].Lines.Count);
+        Assert.Equal(4, entries[1].Times);
+        Assert.Equal("14:06:02", entries[1].Last);
+        Assert.Equal(["13:50:00 Step quests interrupted (paused).", JobLog.Text(entries[1]), "14:32:51 Completed."], JobLog.Text(log, 5));
+        Assert.Single(JobLog.Text(log, 1));
+    }
+
+    [Fact]
+    public void Lines_that_differ_stay_apart()
+    {
+        string[] log = ["12:00:00 a", "12:00:01 b", "12:00:02 a", "12:00:03 c"];
+        Assert.All(JobLog.Collapse(log), e => Assert.Equal(1, e.Times));
+        Assert.Empty(JobLog.Collapse([]));
+    }
+}
+
+public class WorkingTimeTests
+{
+    private static readonly DateTime T0 = new(2026, 12, 9, 15, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void Every_run_of_a_step_counts()
+    {
+        // Ran 10 minutes, was paused, now runs again for 2.
+        var resumed = new StepTiming(T0.AddMinutes(20), null, TimeSpan.FromMinutes(10));
+        Assert.Equal(TimeSpan.FromMinutes(12), JobTimeline.Working([resumed], T0.AddMinutes(22)));
+        // Paused again: both runs.
+        var paused = new StepTiming(T0.AddMinutes(20), T0.AddMinutes(25), TimeSpan.FromMinutes(15));
+        Assert.Equal(TimeSpan.FromMinutes(15), JobTimeline.Working([paused], T0.AddHours(1)));
+        // Saved before runs were added up: its latest run.
+        Assert.Equal(TimeSpan.FromMinutes(5), JobTimeline.Working([new StepTiming(T0, T0.AddMinutes(5))], T0.AddHours(1)));
+    }
+}
+
+public class JobWordsTests
+{
+    [Theory]
+    [InlineData("Paused from the overlay.", "Paused by you")]
+    [InlineData("Paused in game.", "Paused by you")]
+    [InlineData("Paused by the agent.", "Paused by your assistant")]
+    [InlineData("Paused by a plugin.", "Paused by a plugin")]
+    [InlineData("Paused by stop_questing; resume_job to carry on.", "Paused when Questionable was stopped")]
+    [InlineData("You stopped Questionable, so the job is paused; resume_job carries on.", "Paused: you stopped Questionable")]
+    [InlineData("Paused because the plugin was reloaded; resume_job to continue.", "Paused when XIV MCP was reloaded")]
+    [InlineData("Paused because the plugin was unloaded; resume_job to continue.", "Paused when XIV MCP stopped")]
+    [InlineData("Interrupted.", "Paused")]
+    [InlineData(null, "Paused")]
+    public void A_pause_says_who_paused_it(string? reason, string words) => Assert.Equal(words, JobWords.Paused(reason));
+}

@@ -37,7 +37,6 @@ internal sealed partial class ConfigWindow
         JobState.Queued => Cyan with { W = 0.85f },
         JobState.Paused or JobState.Pending => Amber,
         JobState.Completed => Green,
-        JobState.Failed => Red,
         _ => Muted,
     };
 
@@ -48,13 +47,15 @@ internal sealed partial class ConfigWindow
         JobState.Paused => FontAwesomeIcon.Pause,
         JobState.Pending => FontAwesomeIcon.ExclamationTriangle,
         JobState.Completed => FontAwesomeIcon.CheckCircle,
-        JobState.Failed => FontAwesomeIcon.TimesCircle,
         _ => FontAwesomeIcon.Ban,
     };
 
+    /// <summary>The state's badge, in the player's words (<see cref="XivMcp.Jobs.JobWords"/>).</summary>
     private static string JobStateText(JobState s) => s switch
     {
-        JobState.Queued => "WAITING",
+        JobState.Queued => "WAITING FOR ITS TURN",
+        JobState.Pending => "WAITING FOR YOUR ASSISTANT",
+        JobState.Completed => "DONE",
         _ => s.ToString().ToUpperInvariant(),
     };
 
@@ -62,10 +63,10 @@ internal sealed partial class ConfigWindow
     {
         JobState.Running => "A step is running in the game right now.",
         JobState.Queued => "Waiting for its turn: one job runs a step at a time.",
-        JobState.Paused => "Paused. Resume to continue with the current step; it runs again from its start.",
-        JobState.Pending => "A step failed or was stopped. The job waits until the assistant (or you) retries or skips it, or you cancel it.",
+        JobState.Paused => "Paused. Resume to continue with the current step; it runs again from its start, keeping what it had done.",
+        JobState.Pending => "A step failed, and the job waits for your assistant to decide: retry or skip the step, change the steps, or cancel. " +
+                            "You can decide yourself with the buttons on the right.",
         JobState.Completed => "Every step is done.",
-        JobState.Failed => "The job ended with an error.",
         _ => "Cancelled. Its remaining steps were not run.",
     };
 
@@ -95,7 +96,7 @@ internal sealed partial class ConfigWindow
         StepState.Done => "done",
         StepState.Running => "running",
         StepState.Failed => "failed",
-        StepState.Interrupted => "stopped",
+        StepState.Interrupted => "paused",
         StepState.Skipped => "skipped",
         _ => "up next",
     };
@@ -108,7 +109,12 @@ internal sealed partial class ConfigWindow
     {
         ImGui.PushTextWrapPos(wrapAt);
         if (status.Line is { } line)
-            ImGui.TextColored(live ? Accent : Muted, XivMcp.Jobs.StatusText.Line(line, Locale.GameLocale.Current.Culture));
+        {
+            var text = XivMcp.Jobs.StatusText.Line(line, Locale.GameLocale.Current.Culture);
+            // A wait's end is the step's time already; an estimate is added here.
+            if (live && line.Ends is null && XivMcp.Jobs.JobView.TimeLeft(status, DateTime.UtcNow) is { } left) text += $" · {left}";
+            ImGui.TextColored(live ? Accent : Muted, text);
+        }
         if (status.Warning is { } warning)
         {
             IconText(FontAwesomeIcon.ExclamationTriangle, Amber);
@@ -148,9 +154,87 @@ internal sealed partial class ConfigWindow
         {
             ImGui.Spacing();
             Section(FontAwesomeIcon.History, $"Finished ({finished.Count})");
+            DrawClearFinished(manager);
             ImGui.Spacing();
-            foreach (var job in finished) DrawJobCard(manager, job);
+            // One line each, by the day they ended; a click opens the job's card (its steps, results and log).
+            string? day = null;
+            foreach (var job in finished.OrderByDescending(j => j.UpdatedUtc))
+            {
+                var ended = DayOf(job.UpdatedUtc);
+                if (ended != day)
+                {
+                    day = ended;
+                    ImGui.TextColored(Muted, day);
+                }
+                if (focusJob == job.Id) toggledJobs.Add(job.Id);
+                if (toggledJobs.Contains(job.Id)) DrawJobCard(manager, job);
+                else DrawFinishedRow(job);
+            }
         }
+    }
+
+    /// <summary>"Today", "Yesterday", or the day as the game writes it ("8/12").</summary>
+    private static string DayOf(DateTime utc)
+    {
+        var day = utc.ToLocalTime().Date;
+        var today = DateTime.Now.Date;
+        return day == today ? "Today" : day == today.AddDays(-1) ? "Yesterday" : Locale.GameLocale.Current.DayMonth(day);
+    }
+
+    /// <summary>A finished job on one line: its state, its name, its steps, how long it took and when it ended. A click opens its card.</summary>
+    private void DrawFinishedRow(JobManager.Job job)
+    {
+        using var id = ImRaii.PushId(job.Id);
+        var scale = Ui.Scale;
+        var width = ImGui.GetContentRegionAvail().X - 2 * scale;
+        var height = ImGui.GetTextLineHeight() + 6 * scale;
+        var start = ImGui.GetCursorScreenPos();
+        var pressed = ImGui.InvisibleButton("##row", new Vector2(width, height)) | Controls.Consume($"job:{job.Id}:fold");
+        var hovered = ImGui.IsItemHovered();
+        if (hovered)
+        {
+            ImGui.GetWindowDrawList().AddRectFilled(start, start + new Vector2(width, height), ImGui.GetColorU32(new Vector4(1, 1, 1, 0.05f)), 4 * scale);
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        }
+        var color = JobColor(job.State);
+        var y = start.Y + 3 * scale;
+        ImGui.SetCursorScreenPos(new Vector2(start.X + 6 * scale, y));
+        IconText(JobIcon(job.State), color with { W = 0.85f });
+        ImGui.SameLine(0, 8 * scale);
+        var done = job.Steps.Count(s => s.State is StepState.Done or StepState.Skipped);
+        var took = JobTimeline.Clock(JobTimeline.Elapsed(job.CreatedUtc, job.UpdatedUtc, job.UpdatedUtc));
+        var facts = $"{done}/{job.Steps.Count} steps · {took} · {Locale.GameLocale.Current.Time(job.UpdatedUtc.ToLocalTime())}";
+        var factsWidth = ImGui.CalcTextSize(facts).X;
+        var name = Ui.Shorten(job.Name, start.X + width - 10 * scale - factsWidth - 16 * scale - ImGui.GetCursorScreenPos().X);
+        ImGui.TextColored(hovered ? new Vector4(1, 1, 1, 1) : new Vector4(0.85f, 0.86f, 0.89f, 1), name);
+        ImGui.SetCursorScreenPos(new Vector2(start.X + width - 10 * scale - factsWidth, y));
+        ImGui.TextColored(Muted, facts);
+        ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + height + 2 * scale));
+        ImGui.Dummy(Vector2.Zero);
+        if (hovered)
+            ImGui.SetTooltip((name != job.Name ? job.Name + "\n" : "") +
+                             (job.State == JobState.Completed ? "Done" : job.Reason is { } why && why != "Cancelled." ? why : "Cancelled") +
+                             ". Click for its steps, results and log.");
+        if (pressed) toggledJobs.Add(job.Id);
+    }
+
+    /// <summary>"Clear finished": deletes the finished jobs, after a second click.</summary>
+    private void DrawClearFinished(JobManager manager)
+    {
+        const string key = "*finished";
+        var armed = cancelArmed.TryGetValue(key, out var at) && DateTime.UtcNow - at < CancelConfirmWindow;
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(Math.Max(ImGui.GetCursorPosX(), ImGui.GetContentRegionMax().X - ButtonWidth(FontAwesomeIcon.Trash, armed ? "Really clear?" : "Clear finished")));
+        bool clicked;
+        using (ImRaii.PushColor(ImGuiCol.Button, Red with { W = armed ? 0.55f : 0.12f }).Push(ImGuiCol.ButtonHovered, Red with { W = 0.4f }))
+            clicked = ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Trash, armed ? "Really clear?" : "Clear finished") | Controls.Consume("jobs:clear-finished");
+        Tooltip(armed ? "Click again to delete the finished jobs."
+                      : "Deletes the finished jobs, here and for your assistant (list_jobs, get_job). Running, paused and waiting jobs stay. " +
+                        "Finished jobs go by themselves after 7 days. Asks once more.");
+        if (!clicked) return;
+        if (!armed) { cancelArmed[key] = DateTime.UtcNow; return; }
+        cancelArmed.Remove(key);
+        manager.ClearFinished();
     }
 
     /// <summary>"1 running · 2 waiting · 5 finished", each in its state's colour.</summary>
@@ -159,9 +243,9 @@ internal sealed partial class ConfigWindow
         var parts = new List<(string Text, Vector4 Color)>();
         void Add(int n, string text, Vector4 color) { if (n > 0) parts.Add(($"{n} {text}", color)); }
         Add(active.Count(j => j.State == JobState.Running), "running", Accent);
-        Add(active.Count(j => j.State == JobState.Queued), "waiting", Cyan);
+        Add(active.Count(j => j.State == JobState.Queued), "waiting for their turn", Cyan);
         Add(active.Count(j => j.State == JobState.Paused), "paused", Amber);
-        Add(active.Count(j => j.State == JobState.Pending), "need attention", Amber);
+        Add(active.Count(j => j.State == JobState.Pending), "waiting for your assistant", Amber);
         Add(finished, "finished", Muted);
         if (parts.Count == 0) return;
         for (var i = 0; i < parts.Count; i++)
@@ -317,12 +401,19 @@ internal sealed partial class ConfigWindow
         DrawStepBar(job, inner, plugin.Jobs?.StatusOf(job));
         DrawJobFigures(job, doneSteps, now);
 
-        if (job.Reason is { } reason && job.State is not (JobState.Completed or JobState.Running) && reason != "Cancelled.")
+        // Why it doesn't run, in the player's words (the job's reason is written for the assistant).
+        ImGui.PushTextWrapPos(left + inner);
+        if (job.Cancelling && !job.Finished)
+            ImGui.TextColored(Muted, "Cancelling: its finally steps run first, then it ends. Cancel again to stop at once.");
+        else if (job.State == JobState.Pending)
         {
-            ImGui.PushTextWrapPos(left + inner);
-            ImGui.TextColored(job.State is JobState.Pending or JobState.Failed ? Amber : Muted, reason);
-            ImGui.PopTextWrapPos();
+            ImGui.TextColored(Amber, $"{XivMcp.Jobs.JobWords.Pending}: it decides whether to retry or skip the step, or to change the steps. " +
+                                     "You can decide yourself with the buttons on the right.");
+            ImGui.TextColored(Muted, job.AssistantTold ? XivMcp.Jobs.JobWords.Told : XivMcp.Jobs.JobWords.NotTold);
         }
+        else if (job.State == JobState.Paused) ImGui.TextColored(Amber, XivMcp.Jobs.JobWords.Paused(job.Reason));
+        else if (job.State == JobState.Cancelled && job.Reason is { } reason && reason != "Cancelled.") ImGui.TextColored(Muted, reason);
+        ImGui.PopTextWrapPos();
 
         if (open)
         {
@@ -460,7 +551,7 @@ internal sealed partial class ConfigWindow
     }
 
     internal static StepTiming Timing(JobManager.Step s) =>
-        new(s.StartedUtc, s.State == StepState.Running ? null : s.FinishedUtc);
+        new(s.StartedUtc, s.State == StepState.Running ? null : s.FinishedUtc, s.Worked);
 
     // ---------------------------------------------------------------- controls
 
@@ -705,28 +796,37 @@ internal sealed partial class ConfigWindow
 
     // ---------------------------------------------------------------- log
 
+    /// <summary>The job's log, newest last, with repeats folded ("×13 · 15:37 to 16:02"): times as the game writes them, in your time.</summary>
     private void DrawJobLog(JobManager.Job job, float left, float inner)
     {
         if (job.Log.Count == 0) return;
+        var entries = XivMcp.Jobs.JobLog.Collapse(job.Log);
         ImGui.Dummy(new Vector2(0, 2 * Ui.Scale));
-        using var node = ImRaii.TreeNode($"Log ({job.Log.Count})##log");
+        using var node = ImRaii.TreeNode($"Log ({entries.Count})##log");
         if (!node) return;
-        var lines = job.Log.TakeLast(40).ToList();
-        var height = Math.Min(lines.Count, 10) * ImGui.GetTextLineHeightWithSpacing() + ImGui.GetStyle().WindowPadding.Y * 2;
+        var shown = entries.TakeLast(40).ToList();
+        var rows = shown.Sum(e => e.Lines.Count + (e.Repeated ? 1 : 0));
+        var height = Math.Min(rows, 10) * ImGui.GetTextLineHeightWithSpacing() + ImGui.GetStyle().WindowPadding.Y * 2;
         using var bg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0, 0, 0, 0.18f));
         using var child = ImRaii.Child("##logscroll", new Vector2(left + inner - ImGui.GetCursorPosX(), height), false);
         if (!child) return;
         ImGui.PushTextWrapPos();
-        foreach (var line in lines)
+        foreach (var entry in shown)
         {
-            var (time, text) = JobTimeline.SplitLog(line);
-            // The log keeps UTC (it is the assistant's too); the player reads it in their time, as the game writes it.
-            if (JobTimeline.LogMoment(time, DateTime.UtcNow) is { } at) time = Locale.GameLocale.Current.Time(at.ToLocalTime(), seconds: true);
-            using (Ui.MonoFont()) ImGui.TextColored(Muted with { W = 0.7f }, time);
+            using (Ui.MonoFont()) ImGui.TextColored(Muted with { W = 0.7f }, LogTime(entry.First));
             ImGui.SameLine();
-            ImGui.TextUnformatted(text);
+            using (ImRaii.Group())
+            {
+                foreach (var line in entry.Lines) ImGui.TextUnformatted(line);
+                if (entry.Repeated)
+                    ImGui.TextColored(Muted, $"×{entry.Times} · {LogTime(entry.First)} to {LogTime(entry.Last)}");
+            }
         }
         ImGui.PopTextWrapPos();
         if (ImGui.IsWindowAppearing() || ImGui.GetScrollY() >= ImGui.GetScrollMaxY() - 1) ImGui.SetScrollHereY(1);
     }
+
+    /// <summary>A log time (UTC, as the log keeps it for the assistant) in the player's time, as the game writes it.</summary>
+    private static string LogTime(string time) =>
+        JobTimeline.LogMoment(time, DateTime.UtcNow) is { } at ? Locale.GameLocale.Current.Time(at.ToLocalTime(), seconds: true) : time;
 }
