@@ -148,7 +148,10 @@ public class CallStatusTests
         Assert.Equal("Crafting Cordial (HQ) · 1,412 of 1,999", StatusText.Line(new StatusLine("Crafting Cordial (HQ)", 1412, 1999), System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal("Clammed Up · 4 of 9 quests", StatusText.Line(new StatusLine("Clammed Up", 4, 9, "quests")));
         Assert.Equal("12 kills", StatusText.Count(12, null, "kills"));
-        Assert.Equal("Stuck · 25m 00s", StatusText.Warning(new StatusWarning("Stuck", T0), T0.AddMinutes(25)));
+        Assert.Equal("Questionable hasn't moved on Clammed Up · 25 min",
+            StatusText.Warning(new StatusWarning("Questionable hasn't moved on Clammed Up.", T0), T0.AddMinutes(25.6)));
+        Assert.Equal("Stuck · 40 s", StatusText.Warning(new StatusWarning("Stuck", T0), T0.AddSeconds(40)));
+        Assert.Equal("Stuck · 2 h 05 min", StatusText.Warning(new StatusWarning("Stuck", T0), T0.AddMinutes(125)));
     }
 }
 

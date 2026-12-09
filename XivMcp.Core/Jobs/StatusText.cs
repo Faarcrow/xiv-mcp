@@ -16,7 +16,11 @@ public static class StatusText
         return total is { } t ? $"{n} of {t.ToString("N0", culture)}{u}" : n + u;
     }
 
-    /// <summary>"Questionable hasn't moved · 25m 03s": a warning with how long it has lasted.</summary>
+    /// <summary>"Questionable hasn't moved on Clammed Up · 25 min": a warning with how long it has lasted.</summary>
     public static string Warning(StatusWarning warning, DateTime now) =>
-        $"{warning.Text} · {JobTimeline.Compact(now - warning.Since > TimeSpan.Zero ? now - warning.Since : TimeSpan.Zero)}";
+        $"{warning.Text.TrimEnd('.', ' ')} · {Lasted(now - warning.Since > TimeSpan.Zero ? now - warning.Since : TimeSpan.Zero)}";
+
+    /// <summary>How long something has lasted, to the minute once it is over one: "40 s", "25 min", "2 h 05 min".</summary>
+    public static string Lasted(TimeSpan t) =>
+        t.TotalMinutes < 1 ? $"{(int)t.TotalSeconds} s" : t.TotalHours < 1 ? $"{(int)t.TotalMinutes} min" : $"{(int)t.TotalHours} h {t.Minutes:00} min";
 }
