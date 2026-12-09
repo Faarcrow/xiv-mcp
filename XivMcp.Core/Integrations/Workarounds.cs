@@ -94,7 +94,8 @@ public static class SatisfierWorkarounds
 
 /// <summary>
 /// What XIV MCP's own tools do where MappingTheRealm, the travel plugin every trip goes through, falls short (navigate_to, buy_item,
-/// turn_in_collectables). Asked on its Discord: PathToNearestEnpc, then PlanRoute (2026-12-03); remove these when it answers them.
+/// turn_in_collectables, and for walk_after_bad_landing every tool that travels to an NPC or object and reports it). Asked on its
+/// Discord: PathToNearestEnpc, then PlanRoute (2026-12-03); remove these when it answers them.
 /// </summary>
 public static class MappingTheRealmWorkarounds
 {

@@ -239,6 +239,7 @@ internal static class GrandCompanyTools
     {
         var kinds = KindsOf(args);
         var steps = new List<string>();
+        var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
         var gc = await Game.RunLoggedIn(() =>
         {
             InventoryActionTools.EnsureNotBusy();
@@ -252,7 +253,7 @@ internal static class GrandCompanyTools
             var (territory, quests) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Npcs.Snapshot())).ConfigureAwait(false);
             var spot = await Task.Run(() => Npcs.FindNpc(Officers[gc], territory, quests: quests), ct).ConfigureAwait(false)
                        ?? throw new ToolException($"No place for the {Officers[gc]} in the game data.");
-            await NavigationTools.GoToNpc(spot, steps, ct).ConfigureAwait(false);
+            await NavigationTools.GoToNpc(spot, steps, ct, workarounds: workarounds).ConfigureAwait(false);
         }
 
         var handed = new List<GcHandIn>();
@@ -280,7 +281,7 @@ internal static class GrandCompanyTools
             var plan = await Game.Run(() => GrandCompanyDelivery.Plan(missions, BagStacks(ids), expert, Gearsets.ItemIds(), Seals(gc), MaxSeals(gc))).ConfigureAwait(false);
             left.AddRange(plan.Left);
             if (plan.Fits.Count == 0 && plan.PastCap.Count == 0)
-                return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, "Nothing to hand in.", steps).ConfigureAwait(false);
+                return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, "Nothing to hand in.", steps, workarounds).ConfigureAwait(false);
 
             var anyway = await Approve(plan, gc, left, args, steps, ct).ConfigureAwait(false);
             var queue = anyway ? plan.Fits.Concat(plan.PastCap).ToList() : plan.Fits.ToList();
@@ -309,7 +310,7 @@ internal static class GrandCompanyTools
             await CloseList(ct).ConfigureAwait(false);
         }
         if (handed.Count == 0 && stopped is not null) throw new ToolException($"Nothing was handed in: {stopped}");
-        return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, stopped, steps).ConfigureAwait(false);
+        return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, stopped, steps, workarounds).ConfigureAwait(false);
     }
 
     private static HashSet<GcTab> KindsOf(ToolArgs args)
@@ -409,7 +410,7 @@ internal static class GrandCompanyTools
     private static string Job(uint jobId) => Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(jobId)?.Abbreviation.ExtractText() is { Length: > 0 } abbr ? abbr : $"job {jobId}";
 
     private static Task<object?> Result(byte gc, uint sealsBefore, List<GcHandIn> handed, List<GcLeftOut> left, List<string> closedTabs, string? nextMissions,
-                                        string? note, List<string> steps) =>
+                                        string? note, List<string> steps, Integrations.WorkaroundLog workarounds) =>
         Game.Run<object?>(() => new
         {
             handedIn = handed.Select(h => new
@@ -433,6 +434,7 @@ internal static class GrandCompanyTools
             nextMissions,
             note,
             steps,
+            workarounds = MappingTheRealmBridge.Used(workarounds),
         });
 
     /// <summary>Talks to the Personnel Officer and picks the missions line (by its key, in any client language).</summary>

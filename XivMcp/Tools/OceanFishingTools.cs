@@ -80,8 +80,9 @@ internal static class OceanFishingTools
             Handler = async (args, ct) =>
             {
                 var steps = new List<string>();
-                await Board(Route(args), steps, ct).ConfigureAwait(false);
-                return new { boarded = true, steps };
+                var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
+                await Board(Route(args), steps, ct, workarounds).ConfigureAwait(false);
+                return new { boarded = true, steps, workarounds = MappingTheRealmBridge.Used(workarounds) };
             },
         };
 
@@ -284,7 +285,7 @@ internal static class OceanFishingTools
         catch { return ""; }
     }
 
-    private static async Task Board(bool ruby, List<string> steps, CancellationToken ct)
+    private static async Task Board(bool ruby, List<string> steps, CancellationToken ct, Integrations.WorkaroundLog? workarounds = null)
     {
         if (await Game.Run(() => OnBoat).ConfigureAwait(false)) { steps.Add("Already on the boat."); return; }
         var check = await Game.RunLoggedIn(() =>
@@ -305,7 +306,7 @@ internal static class OceanFishingTools
 
         var npc = await Game.Run(() => Npcs.Locate(Dryskthota, "Dryskthota")).ConfigureAwait(false)
                   ?? throw new ToolException("Dryskthota was not found in the game data.");
-        await NavigationTools.GoToNpc(npc, steps, ct).ConfigureAwait(false);
+        await NavigationTools.GoToNpc(npc, steps, ct, workarounds: workarounds).ConfigureAwait(false);
 
         var (boardText, routeNames) = await Game.Run(() =>
         {

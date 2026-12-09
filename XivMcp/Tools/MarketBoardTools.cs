@@ -165,6 +165,7 @@ internal static partial class MarketBoardTools
         }
 
         var steps = new List<string>();
+        var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
         var results = new List<object>();
         var here = start.Id;
         try
@@ -193,7 +194,7 @@ internal static partial class MarketBoardTools
                         steps.Add($"Travelled to {world.Name} (late: {e.Message}).");
                     }
                 }
-                try { await MarketBoardSession.Open(steps, ct).ConfigureAwait(false); }
+                try { await MarketBoardSession.Open(steps, ct, workarounds).ConfigureAwait(false); }
                 catch (ToolException e)
                 {
                     results.Add(new { world = world.Name, dataCenter = world.DataCenter, error = $"No market board: {e.Message}" });
@@ -229,6 +230,7 @@ internal static partial class MarketBoardTools
             universalis = "Dalamud uploads each item read with its sale history to Universalis when \"Anonymously upload market board data\" is on in " +
                           "its settings (on by default); get_market_prices shows it there after a minute or so.",
             steps,
+            workarounds = MappingTheRealmBridge.Used(workarounds),
         };
     }
 

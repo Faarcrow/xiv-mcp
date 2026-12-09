@@ -63,13 +63,16 @@ internal static class MarketBoardSession
     /// <summary>Whether the board's search window is open.</summary>
     public static bool IsOpen() => RetainerUi.Ready("ItemSearch");
 
-    /// <summary>Walks to a market board (in this zone, else the nearest town with one) and opens it; nothing when it is open already.</summary>
-    public static async Task Open(List<string> steps, CancellationToken ct)
+    /// <summary>
+    /// Walks to a market board (in this zone, else the nearest town with one) and opens it; nothing when it is open already.
+    /// <paramref name="workarounds"/> counts MappingTheRealm's.
+    /// </summary>
+    public static async Task Open(List<string> steps, CancellationToken ct, Integrations.WorkaroundLog? workarounds = null)
     {
         if (await Game.Run(IsOpen).ConfigureAwait(false)) return;
         var ids = await Task.Run(() => MarketBoardIds.Value, ct).ConfigureAwait(false);
-        if (await NavigationTools.WalkTo("Market Board", o => ids.Contains(o.BaseId), steps, ct).ConfigureAwait(false) is null)
-            await WalkToFarBoard(ids, steps, ct).ConfigureAwait(false);
+        if (await NavigationTools.WalkTo("Market Board", o => ids.Contains(o.BaseId), steps, ct, workarounds: workarounds).ConfigureAwait(false) is null)
+            await WalkToFarBoard(ids, steps, ct, workarounds).ConfigureAwait(false);
         var board = await Game.Run(() =>
         {
             var obj = Game.NearestTargetable(o => ids.Contains(o.BaseId)) ?? throw new ToolException("No market board can be targeted nearby.");
@@ -108,7 +111,7 @@ internal static class MarketBoardSession
     /// No market board is loaded nearby (it is too far away in a large city, or this zone has none): MappingTheRealm goes to the
     /// nearest one by route cost, in this zone or a town. Without it, the player is shown this zone's nearest board on the map.
     /// </summary>
-    private static async Task WalkToFarBoard(HashSet<uint> ids, List<string> steps, CancellationToken ct)
+    private static async Task WalkToFarBoard(HashSet<uint> ids, List<string> steps, CancellationToken ct, Integrations.WorkaroundLog? workarounds)
     {
         if (!await NavigationTools.TravelToNearest(ids.ToArray(), "the nearest market board", steps, ct).ConfigureAwait(false))
         {
@@ -117,7 +120,7 @@ internal static class MarketBoardSession
             await NavigationTools.GuideWalk(territory, at, "the market board", 10f, () => Svc.Objects.Any(o => ids.Contains(o.BaseId) && o.IsTargetable &&
                 Game.DistanceToPlayer(o.Position) <= 6), steps, ct).ConfigureAwait(false);
         }
-        if (await NavigationTools.WalkTo("Market Board", o => ids.Contains(o.BaseId), steps, ct).ConfigureAwait(false) is null)
+        if (await NavigationTools.WalkTo("Market Board", o => ids.Contains(o.BaseId), steps, ct, workarounds: workarounds).ConfigureAwait(false) is null)
             throw new ToolException("Arrived where a market board should be, but there is none in reach.");
     }
 

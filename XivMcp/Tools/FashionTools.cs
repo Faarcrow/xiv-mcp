@@ -785,7 +785,8 @@ internal static partial class FashionTools
         var state = await Game.Run(ReportState).ConfigureAwait(false);
         if (state is { Remaining: 0 }) throw new ToolException("No attempts left this week.");
         var rose = Npcs.Locate(MaskedRose, "Masked Rose") ?? throw new ToolException("The Masked Rose was not found in the game data.");
-        await NavigationTools.GoToNpc(rose, steps, ct).ConfigureAwait(false);
+        var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
+        await NavigationTools.GoToNpc(rose, steps, ct, workarounds: workarounds).ConfigureAwait(false);
         string? vip = null;
         if (vipCard) vip = await UseVipCard(ct).ConfigureAwait(false);
         await Game.Run(() => Interact(o => o.BaseId == MaskedRose)).ConfigureAwait(false);
@@ -854,7 +855,7 @@ internal static partial class FashionTools
             }
             catch (ToolException ex)
             {
-                return new { score, highScore = after?.HighScore, attemptsLeft = after?.Remaining, vipCard = vip, discarded = (object)$"Kept: {ex.Message}", steps };
+                return new { score, highScore = after?.HighScore, attemptsLeft = after?.Remaining, vipCard = vip, discarded = (object)$"Kept: {ex.Message}", steps, workarounds = MappingTheRealmBridge.Used(workarounds) };
             }
             await PutGearsetBackOn(steps, ct).ConfigureAwait(false);
             discarded = [];
@@ -864,7 +865,7 @@ internal static partial class FashionTools
                 BoughtForReport.TryRemove(id, out _);
             }
         }
-        return new { score, highScore = after?.HighScore, attemptsLeft = after?.Remaining, vipCard = vip, discarded, steps };
+        return new { score, highScore = after?.HighScore, attemptsLeft = after?.Remaining, vipCard = vip, discarded, steps, workarounds = MappingTheRealmBridge.Used(workarounds) };
     }
 
     // ---------------------------------------------------------------- after presenting

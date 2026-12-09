@@ -230,7 +230,8 @@ internal static class SaucyTools
                 var minutes = args.Int("timeout_minutes", 3, 1, 15);
                 await RequireSaucyIdle().ConfigureAwait(false);
                 var steps = new List<string>();
-                await NavigationTools.GoToNpc(npc.Spot, steps, ct).ConfigureAwait(false);
+                var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
+                await NavigationTools.GoToNpc(npc.Spot, steps, ct, workarounds: workarounds).ConfigureAwait(false);
 
                 using var settings = await Game.Run(() => SaucyBridge.Override(
                     ("UseSimmedDeck", true), ("AlwaysBuildOptimizedDeck", true), ("SkipOptimizedDeckForBeatenOrCompletedNpcs", false),
@@ -255,6 +256,7 @@ internal static class SaucyTools
                     cards = deck.Cards.Select(c => db.Cards.TryGetValue(c, out var card) ? new { card.Name, card.Stars } : new { Name = "?", Stars = 0 }).ToList(),
                     reused = !started ? "Saucy used a deck it had built before for this opponent." : null,
                     steps,
+                    workarounds = MappingTheRealmBridge.Used(workarounds),
                 };
             },
         };
@@ -386,7 +388,8 @@ internal static class SaucyTools
                 await RequireSaucyIdle().ConfigureAwait(false);
                 var broker = Npcs.Locate(MiniCactpotBroker, "Mini Cactpot Broker") ?? throw new ToolException("The Mini Cactpot Broker was not found in the game data.");
                 var steps = new List<string>();
-                await NavigationTools.GoToNpc(broker, steps, ct).ConfigureAwait(false);
+                var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
+                await NavigationTools.GoToNpc(broker, steps, ct, workarounds: workarounds).ConfigureAwait(false);
                 var mgpBefore = await Game.Run(Mgp).ConfigureAwait(false);
                 using var module = await Game.Run(() => SaucyBridge.EnableModule("MiniCactpot")).ConfigureAwait(false);
                 var played = 0;
@@ -410,6 +413,7 @@ internal static class SaucyTools
                     tickets = played, mgpWon = mgp,
                     note = played < max ? "No more tickets today: the Mini Cactpot resets daily at 15:00 UTC." : null,
                     steps,
+                    workarounds = MappingTheRealmBridge.Used(workarounds),
                 };
             },
         };
@@ -441,7 +445,8 @@ internal static class SaucyTools
                 await RequireSaucyIdle().ConfigureAwait(false);
                 var cashier = Npcs.Locate(JumboCactpotCashier, "Jumbo Cactpot Cashier") ?? throw new ToolException("The Jumbo Cactpot Cashier was not found in the game data.");
                 var steps = new List<string>();
-                await NavigationTools.GoToNpc(cashier, steps, ct).ConfigureAwait(false);
+                var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
+                await NavigationTools.GoToNpc(cashier, steps, ct, workarounds: workarounds).ConfigureAwait(false);
                 // The cashier pays out last week's prizes: the card's bonus has to be active by then.
                 string? vip = null;
                 if (args.Node("use_vip_card") is { } v ? v.GetValue<bool>() : options.JumboCactpotVipCard)
@@ -492,6 +497,7 @@ internal static class SaucyTools
                           "Prizes, if any, were collected at the cashier."
                         : null,
                     steps,
+                    workarounds = MappingTheRealmBridge.Used(workarounds),
                 };
             },
         };
@@ -526,7 +532,8 @@ internal static class SaucyTools
 
         await RequireSaucyIdle().ConfigureAwait(false);
         var steps = new List<string>();
-        await NavigationTools.GoToNpc(npc.Spot, steps, ct).ConfigureAwait(false);
+        var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
+        await NavigationTools.GoToNpc(npc.Spot, steps, ct, workarounds: workarounds).ConfigureAwait(false);
         using var deck = await Game.Run(() => DeckSettings(args.Node("deck")?.ToString())).ConfigureAwait(false);
         // Saucy's "Farm all NPC cards once" mode, limited to the cards the player is missing, is the all-cards goal itself.
         using var missingOnly = await Game.Run(() => until == "all_cards" ? SaucyBridge.Override(("OnlyUnobtainedCards", true)) : SaucyBridge.Override()).ConfigureAwait(false);
@@ -591,6 +598,7 @@ internal static class SaucyTools
             toRegister = bagsNow.Select(c => db.Cards[c].Name).ToList(),
             note = bagsNow.Count > 0 ? "Cards in your bags join the collection once you use (register) them." : null,
             steps,
+            workarounds = MappingTheRealmBridge.Used(workarounds),
         };
     }
 

@@ -48,6 +48,7 @@ internal static partial class MarketBoardTools
             throw new ToolException("dev_vanish_first_listing only works in development builds with Developer tools ticked in /xivmcp.");
         var owner = args.Caller?.ApprovalOwner ?? "assistant";
         var steps = new List<string>();
+        var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
         var replans = new List<string>();
         var worldCost = (long)config.MarketTravelSavingGil;
         // Travelling to other worlds is navigation: with its changes denied, only the world the character is on.
@@ -134,7 +135,7 @@ internal static partial class MarketBoardTools
         string? tripWouldSave = null;
         try
         {
-            await MarketBoardSession.Open(steps, ct).ConfigureAwait(false);
+            await MarketBoardSession.Open(steps, ct, workarounds).ConfigureAwait(false);
             await ReadHere(lines, here, known, setup.Own, vanished, ct).ConfigureAwait(false);
             steps.Add($"Read {lines.Count} item(s) on {WorldName(here)}.");
 
@@ -234,7 +235,7 @@ internal static partial class MarketBoardTools
                     {
                         // Back on the base world with everything bought: no board to visit.
                         if (lines.All(l => l.Need == 0)) break;
-                        await MarketBoardSession.Open(steps, ct).ConfigureAwait(false);
+                        await MarketBoardSession.Open(steps, ct, workarounds).ConfigureAwait(false);
                         await ReadHere(lines, here, known, setup.Own, vanished, ct).ConfigureAwait(false);
                         steps.Add($"Read {lines.Count(l => l.Need > 0)} item(s) on {WorldName(here)}.");
                     }
@@ -305,6 +306,7 @@ internal static partial class MarketBoardTools
             tripWouldSave,
             replans = replans.Count > 0 ? replans : null,
             steps,
+            workarounds = MappingTheRealmBridge.Used(workarounds),
         };
         // Fewer than wanted: fail, so a job doesn't go on as if all were bought (with 'own', a retry only buys the rest).
         if (lines.Any(l => l.Missing > 0))
