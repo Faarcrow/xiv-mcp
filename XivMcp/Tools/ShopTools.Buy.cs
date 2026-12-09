@@ -477,7 +477,7 @@ internal static partial class ShopTools
     {
         if (await Game.Run(ShopWindows.Open).ConfigureAwait(false) is null)
         {
-            PlayerGuide.Ask(Maps.PlayerGuidance.OpenShop(line.Name));
+            PlayerGuide.Ask(Maps.PlayerGuidance.OpenShop(line.Name), $"Waiting for you to open a shop that sells {line.Name}");
             steps.Add($"Asked you to open the shop of a vendor that sells {line.Name}.");
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
             wait.CancelAfter(TimeSpan.FromMinutes(10));

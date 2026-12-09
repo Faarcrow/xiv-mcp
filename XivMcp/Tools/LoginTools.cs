@@ -206,7 +206,9 @@ internal static class LoginTools
                         SameDc: current is { } cw && XivMcp.Util.Worlds.DataCenterId(cw) == XivMcp.Util.Worlds.DataCenterId(world),
                         SameRegion: current is { } cr && XivMcp.Util.Worlds.RegionId(cr) == XivMcp.Util.Worlds.RegionId(world));
             }).ConfigureAwait(false);
-            if (!automatic) XivMcp.Util.PlayerGuide.Ask(XivMcp.Maps.PlayerGuidance.VisitWorld(target.Name, target.Dc, target.SameDc, target.SameRegion));
+            if (!automatic) XivMcp.Util.PlayerGuide.Ask(XivMcp.Maps.PlayerGuidance.VisitWorld(target.Name, target.Dc, target.SameDc, target.SameRegion),
+                                                        $"Waiting for you to visit {target.Name}");
+            using var visiting = automatic ? XivMcp.Jobs.CallStatus.Push($"Travelling to {target.Name}", XivMcp.Jobs.Activities.Teleport) : null;
 
             var deadline = DateTime.UtcNow + timeout;
             var sentAt = DateTime.UtcNow;

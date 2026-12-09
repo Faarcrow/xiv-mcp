@@ -64,11 +64,13 @@ internal static partial class QuestionableTools
             {
                 var (forPlayer, task) = await Game.Run(() => (QuestionableWait.ForPlayer(false, CurrentStep()?.InteractionType, stalled: true), OnTask())).ConfigureAwait(false);
                 if (forPlayer) throw new ToolException(await Game.Run(() => WaitsForYou(on)).ConfigureAwait(false));
-                var note = $"Questionable has not moved for {StallLimit.TotalMinutes:0} minutes on {on}.{task}";
+                var note = $"Questionable hasn't moved on {on}.{task}";
                 Svc.Log.Information($"[MCP] {note}");
-                JobManager.Instance?.StepProgress(ToolName, note);
+                // Shown until the character moves or gets busy; the overlay counts how long, from when it stopped.
+                XivMcp.Jobs.CallStatus.Warn(note, DateTime.UtcNow - StallLimit);
                 return QuestionableStopAction.Wait;
             }
+            if (!stall.StillStalled) XivMcp.Jobs.CallStatus.ClearWarning();
             return stopped.Next(look.Running, look.Busy, look.StopKind);
         }
     }

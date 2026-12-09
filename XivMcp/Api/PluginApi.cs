@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Ipc.Exceptions;
+using XivMcp.Jobs;
 using XivMcp.Mcp;
 using XivMcp.Permissions;
 using XivMcp.Util;
@@ -56,7 +57,8 @@ internal sealed class PluginApi : IDisposable
     private readonly ICallGateProvider<object> ready;
     private readonly ICallGateProvider<object> disposing;
 
-    private sealed record PendingCall(McpTool Tool, TaskCompletionSource<JsonNode?> Completion, CancellationToken Cancellation)
+    /// <summary>A call waiting for the plugin; <see cref="Status"/> is the call's, for the plugin's ReportStatus.</summary>
+    private sealed record PendingCall(McpTool Tool, TaskCompletionSource<JsonNode?> Completion, CancellationToken Cancellation, StatusSink? Status)
     {
         public string Owner => Tool.Provider.Id;
     }
@@ -95,13 +97,14 @@ internal sealed class PluginApi : IDisposable
         Func<string, string, string>(P + "CompleteCall", Guard2(CompleteCall));
         Func<string, string, string>(P + "FailCall", Guard2(FailCall));
         Func<string, string, string>(P + "ReportProgress", Guard2(ReportProgress));
+        Func<string, string, string>(P + "ReportStatus", Guard2(ReportStatus));
         Func<string, string, string>(P + "StartJob", Guard2(StartJob));
         // A plugin sees and controls only its own jobs (the calling plugin, from the call stack).
-        Func<string, string>(P + "GetJob", Guard1(id => Ok(new JsonObject { ["job"] = Job(m => JobManager.Describe(OwnJob(m, id))) })));
+        Func<string, string>(P + "GetJob", Guard1(id => Ok(new JsonObject { ["job"] = Job(m => { var j = OwnJob(m, id); return JobManager.Describe(j, m.StatusOf(j)); }) })));
         Func<string, string>(P + "ListJobs", Guard1(_ =>
         {
             var mine = ClientName(CallingPlugin());
-            return Ok(new JsonObject { ["jobs"] = Job(m => m.All().Where(j => j.Client == mine).Select(JobManager.Describe).ToList()) });
+            return Ok(new JsonObject { ["jobs"] = Job(m => m.All().Where(j => j.Client == mine).Select(j => JobManager.Describe(j, m.StatusOf(j))).ToList()) });
         }));
         Func<string, string>(P + "PauseJob", Guard1(id => { OwnJob(Manager(), id); Manager().Pause(id, "Paused by a plugin."); return Ok(new JsonObject()); }));
         Func<string, string>(P + "ResumeJob", Guard1(id => { OwnJob(Manager(), id); Manager().Resume(id); return Ok(new JsonObject()); }));
@@ -241,6 +244,7 @@ internal sealed class PluginApi : IDisposable
             InputSchema = def.InputSchema.ToJsonString(),
             ReadOnly = def.ReadOnly,
             Destructive = def.Destructive,
+            Activity = def.Activity,
             // Listed only once the player enabled the plugin; a suspended plugin stays listed so the assistant can explain why calls fail.
             Available = () => policy.Enabled && !policy.AwaitingConsent && PluginCompat.IsLoaded(owner),
             Handler = (args, ct) => Invoke(def.Name, args, ct),
@@ -378,7 +382,7 @@ internal sealed class PluginApi : IDisposable
         if (!registry.TryGet(toolName, out var tool)) throw new ToolException($"'{toolName}' is no longer registered.");
         var owner = tool.Provider.Id;
         var callId = Guid.NewGuid().ToString("N");
-        var call = new PendingCall(tool, new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously), ct);
+        var call = new PendingCall(tool, new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously), ct, CallStatus.Current);
         pending[callId] = call; // registered first: a plugin may complete the call (or ask for approval) from inside Invoke
         try
         {
@@ -436,10 +440,38 @@ internal sealed class PluginApi : IDisposable
         return Ok(new JsonObject { ["accepted"] = call.Completion.TrySetException(new ToolException(string.IsNullOrWhiteSpace(message) ? "The call failed." : message)) });
     }
 
+    /// <summary>The call's status line, as plain text (ReportStatus also takes a count, an activity, a warning or a milestone).</summary>
     private string ReportProgress(string callId, string text)
     {
         if (!pending.TryGetValue(callId, out var call)) throw new ToolException($"No pending call '{callId}'.");
-        if (!string.IsNullOrWhiteSpace(text)) jobs()?.StepProgress(call.Tool.Name, text.Length > 300 ? text[..300] : text);
+        if (!string.IsNullOrWhiteSpace(text)) call.Status?.Set(new StatusLine(text, From: call.Tool.Provider.DisplayName));
+        return Ok(new JsonObject());
+    }
+
+    /// <summary>
+    /// What the call is doing now, as JSON: {"text", "done", "total", "unit", "activity"} sets the line (the overlay shows it, the
+    /// assistant reads it as the plugin's words); "warning" shows a warning ("" removes it); "milestone" adds a line to the job's log.
+    /// </summary>
+    private string ReportStatus(string callId, string statusJson)
+    {
+        if (!pending.TryGetValue(callId, out var call)) throw new ToolException($"No pending call '{callId}'.");
+        JsonObject o;
+        try { o = JsonNode.Parse(statusJson) as JsonObject ?? throw new ToolException("statusJson must be a JSON object."); }
+        catch (JsonException ex) { throw new ToolException($"statusJson is not valid JSON: {ex.Message}"); }
+        var from = call.Tool.Provider.DisplayName;
+        int? Int(string key) => o[key] is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
+        string? Text(string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var t) ? t : null;
+        if (Text("activity") is { } activity && !Activities.Known(activity))
+            throw new ToolException($"Unknown activity '{activity}'; use one of: {string.Join(", ", Activities.All.Order())}.");
+        if (Text("text") is { Length: > 0 } text)
+            call.Status?.Set(new StatusLine(text, Int("done"), Int("total"), Text("unit"), Text("activity"), From: from));
+        else if (Int("done") is { } done) call.Status?.Count(done, Int("total"));
+        if (o.ContainsKey("warning"))
+        {
+            if (Text("warning") is { Length: > 0 } warning) call.Status?.Warn(warning, from: from);
+            else call.Status?.ClearWarning();
+        }
+        if (Text("milestone") is { Length: > 0 } milestone) call.Status?.Milestone($"{from}: {milestone}");
         return Ok(new JsonObject());
     }
 

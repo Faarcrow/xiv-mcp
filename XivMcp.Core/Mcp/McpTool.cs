@@ -37,6 +37,12 @@ public sealed class McpTool
     /// </summary>
     public bool AsksInCall { get; init; }
 
+    /// <summary>
+    /// What the mascot acts out while the tool runs (<see cref="XivMcp.Jobs.Activities"/>), when its status line doesn't say. None: its
+    /// module's default.
+    /// </summary>
+    public string? Activity { get; init; }
+
     /// <summary>When set, the tool is only listed (and callable) while this returns true, e.g. while the plugin it drives is loaded.</summary>
     public Func<bool>? Available { get; init; }
 
@@ -56,7 +62,7 @@ public sealed class McpTool
         return new McpTool
         {
             Name = Name, Description = Description, InputSchema = InputSchema, Handler = Handler, ReadOnly = ReadOnly, Destructive = Destructive,
-            AsksInCall = AsksInCall, Provider = provider, Capabilities = capabilities,
+            AsksInCall = AsksInCall, Activity = Activity, Provider = provider, Capabilities = capabilities,
             Available = available is null ? own : own is null ? available : () => available() && own(),
         };
     }
@@ -65,7 +71,7 @@ public sealed class McpTool
     public McpTool WithHandler(Func<Func<ToolArgs, CancellationToken, Task<object?>>, Func<ToolArgs, CancellationToken, Task<object?>>> wrap) => new()
     {
         Name = Name, Description = Description, InputSchema = InputSchema, Handler = wrap(Handler), ReadOnly = ReadOnly, Destructive = Destructive,
-        AsksInCall = AsksInCall, Provider = Provider, Capabilities = Capabilities, Available = Available,
+        AsksInCall = AsksInCall, Activity = Activity, Provider = Provider, Capabilities = Capabilities, Available = Available,
     };
 
     /// <summary>The input schema; a broken one is logged and replaced by an empty schema, so one tool can't break tools/list for all.</summary>

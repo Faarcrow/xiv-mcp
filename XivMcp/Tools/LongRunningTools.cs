@@ -111,7 +111,8 @@ internal static class LongRunningTools
                         var progress = string.Join(" · ", targets.Select(t => $"{Items.Name(t.Key)} {state.Have[t.Key]}/{t.Value}"));
                         if (progress != lastProgress)
                         {
-                            JobManager.Instance?.StepProgress("gather_until", progress);
+                            XivMcp.Jobs.CallStatus.Set(progress, targets.Sum(t => Math.Min(state.Have[t.Key], t.Value)), targets.Values.Sum(),
+                                                       activity: XivMcp.Jobs.Activities.Gather);
                             lastProgress = progress;
                         }
                         var minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1);
@@ -392,7 +393,7 @@ internal static class LongRunningTools
                 if (await Game.Run(() => Svc.Condition[ConditionFlag.OccupiedSummoningBell]).ConfigureAwait(false))
                 {
                     var freed = await Recovery.Run(ct).ConfigureAwait(false);
-                    if (freed.Actions.Count > 0) JobManager.Instance?.StepProgress(tool, $"recovery: {string.Join(" ", freed.Actions)}");
+                    if (freed.Actions.Count > 0) XivMcp.Jobs.CallStatus.Milestone($"recovery: {string.Join(" ", freed.Actions)}");
                     progress.Touch(DateTime.UtcNow);
                 }
                 var (running, paused, solving) = await Game.Run(() => (

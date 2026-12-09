@@ -42,6 +42,21 @@ public sealed record McpToolDefinition(string Name, string Description)
     /// capability whether the tool runs, asks first or is blocked, and XIV MCP checks each call against what you declared.
     /// </summary>
     public string[] Capabilities { get; init; } = [];
+
+    /// <summary>
+    /// What XIV MCP's mascot acts out while the tool runs: one of <see cref="McpActivities"/>. Null: XIV MCP picks one. A call can
+    /// change it as it goes (<see cref="McpCall.Status"/>).
+    /// </summary>
+    public string? Activity { get; init; }
+}
+
+/// <summary>The activities XIV MCP's mascot knows (a status or a tool names one; anything else is refused).</summary>
+public static class McpActivities
+{
+    public const string Idle = "idle", Work = "work", Think = "think", Talk = "talk", Wait = "wait";
+    public const string Travel = "travel", Walk = "travel.walk", Ride = "travel.ride", Teleport = "travel.teleport", Zone = "travel.zone";
+    public const string Craft = "craft", Gather = "gather", Mine = "gather.mine", Log = "gather.log", Fish = "fish";
+    public const string Fight = "fight", Shop = "shop", Deliver = "deliver";
 }
 
 /// <summary>Capability ids for <see cref="McpToolDefinition.Capabilities"/>. XivMcp.ListCapabilities returns the full catalog with descriptions.</summary>
@@ -159,8 +174,29 @@ public sealed class McpCall
     /// <summary>Signalled when the call is cancelled (pause_job / cancel_job / the client gave up). Stop cleanly, then return or throw.</summary>
     public CancellationToken Cancellation { get; }
 
-    /// <summary>Adds a line to the job log when the call runs as a job step ("Room 2 of 5"). Cheap; call it on milestones, not every frame.</summary>
-    public void Progress(string text) => client.Call(XivMcpClient.Prefix + "ReportProgress", Id, text);
+    /// <summary>
+    /// What the call is doing right now, as one line ("Farming Wild Boars"), with a count when it has one (31 of 40 kills) and the
+    /// activity XIV MCP's mascot acts out. The player sees it on XIV MCP's overlay, the assistant reads it in the job. It replaces
+    /// the previous line and writes nothing to disk: update it as often as it changes. Any thread; cut at 300 characters.
+    /// </summary>
+    public void Status(string text, int? done = null, int? total = null, string? unit = null, string? activity = null) =>
+        Report(new JsonObject { ["text"] = text, ["done"] = done, ["total"] = total, ["unit"] = unit, ["activity"] = activity });
+
+    /// <summary>Changes the count of the current line ("32 of 40"), keeping its text.</summary>
+    public void Count(int done, int? total = null) => Report(new JsonObject { ["done"] = done, ["total"] = total });
+
+    /// <summary>A problem the call lives with ("No Wild Boars in sight"), shown in amber with how long it has lasted, until <see cref="ClearWarning"/>.</summary>
+    public void Warn(string text) => Report(new JsonObject { ["warning"] = text });
+
+    public void ClearWarning() => Report(new JsonObject { ["warning"] = "" });
+
+    /// <summary>Something worth keeping in the job's log ("Bags full: moved to the retainer"). Use it for milestones, not every change.</summary>
+    public void Milestone(string text) => Report(new JsonObject { ["milestone"] = text });
+
+    /// <summary>Same as <see cref="Status"/> with just the text (API 3 kept the old name).</summary>
+    public void Progress(string text) => Status(text);
+
+    private void Report(JsonObject status) => client.Call(XivMcpClient.Prefix + "ReportStatus", Id, status.ToJsonString());
 
     /// <summary>
     /// Asks whether this call may do something it declared right now, with a question the player decides on ("Buy 3 Hi-Potions for
@@ -433,7 +469,7 @@ public sealed class XivMcpClient : IDisposable
         if (!IsAvailable) return; // registered when XIV MCP sends Ready
         var def = new JsonObject
         {
-            ["name"] = d.Name, ["description"] = d.Description, ["readOnly"] = d.ReadOnly, ["destructive"] = d.Destructive,
+            ["name"] = d.Name, ["description"] = d.Description, ["readOnly"] = d.ReadOnly, ["destructive"] = d.Destructive, ["activity"] = d.Activity,
             ["capabilities"] = new JsonArray(Array.ConvertAll(d.Capabilities, c => (JsonNode)JsonValue.Create(c))),
             ["inputSchema"] = d.InputSchema is null ? null : JsonNode.Parse(d.InputSchema),
         };

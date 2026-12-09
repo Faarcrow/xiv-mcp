@@ -788,5 +788,5 @@ internal static class SaucyTools
         return false;
     }
 
-    private static void Progress(string tool, string text) => JobManager.Instance?.StepProgress(tool, text);
+    private static void Progress(string tool, string text) => XivMcp.Jobs.CallStatus.Set(text, activity: XivMcp.Jobs.Activities.Think);
 }

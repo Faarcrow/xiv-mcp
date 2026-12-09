@@ -70,6 +70,7 @@ internal static class MarketBoardSession
     public static async Task Open(List<string> steps, CancellationToken ct, Integrations.WorkaroundLog? workarounds = null)
     {
         if (await Game.Run(IsOpen).ConfigureAwait(false)) return;
+        using var opening = XivMcp.Jobs.CallStatus.Push("Going to the market board", XivMcp.Jobs.Activities.Shop);
         var ids = await Task.Run(() => MarketBoardIds.Value, ct).ConfigureAwait(false);
         if (await NavigationTools.WalkTo("Market Board", o => ids.Contains(o.BaseId), steps, ct, workarounds: workarounds).ConfigureAwait(false) is null)
             await WalkToFarBoard(ids, steps, ct, workarounds).ConfigureAwait(false);
@@ -132,6 +133,7 @@ internal static class MarketBoardSession
     /// </summary>
     public static async Task<BoardRead> Read(uint itemId, CancellationToken ct)
     {
+        using var reading = XivMcp.Jobs.CallStatus.Push($"Reading the market board for {Items.Name(itemId)}", XivMcp.Jobs.Activities.Shop);
         await SearchGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {

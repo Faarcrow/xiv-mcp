@@ -4,8 +4,12 @@ using System.Linq;
 
 namespace XivMcp.Ui;
 
-/// <summary>A tool call the server is running (or ran a moment ago), for the overlay. <see cref="Ends"/>: when a waiting call is due to end.</summary>
-public sealed record CallActivity(long Id, string Tool, string? Client, DateTime Started, DateTime? Finished, bool Failed, DateTime? Ends = null)
+/// <summary>
+/// A tool call the server is running (or ran a moment ago), for the overlay. <see cref="Ends"/>: when a waiting call is due to end.
+/// <see cref="Status"/>: what it says it is doing.
+/// </summary>
+public sealed record CallActivity(long Id, string Tool, string? Client, DateTime Started, DateTime? Finished, bool Failed, DateTime? Ends = null,
+                                  XivMcp.Jobs.StatusSink? Status = null)
 {
     public bool Running => Finished is null;
 }
@@ -26,12 +30,12 @@ public sealed class ActivityTracker
         get { lock (sync) return calls.Any(c => c.Running); }
     }
 
-    public long Begin(string tool, string? client, DateTime now, DateTime? ends = null)
+    public long Begin(string tool, string? client, DateTime now, DateTime? ends = null, XivMcp.Jobs.StatusSink? status = null)
     {
         lock (sync)
         {
             var id = ++nextId;
-            calls.Add(new CallActivity(id, tool, client, now, null, false, ends));
+            calls.Add(new CallActivity(id, tool, client, now, null, false, ends, status));
             return id;
         }
     }

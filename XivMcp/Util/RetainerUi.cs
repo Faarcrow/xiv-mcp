@@ -129,6 +129,12 @@ internal static class RetainerUi
     /// </summary>
     public static async Task<bool> GoTo(RetainerTarget target, PluginCompat? compat, Permissions.Caller? caller, CancellationToken ct)
     {
+        using var going = XivMcp.Jobs.CallStatus.Push(target switch
+        {
+            { Place: XivMcp.Ui.RetainerPlace.Away } => "Leaving the summoning bell",
+            { Retainer: { } retainer } => $"Calling {retainer}",
+            _ => "Opening the retainer list",
+        }, XivMcp.Jobs.Activities.Talk);
         // Only calling a retainer holds AutoRetainer back here; leaving or going back to the list needs no hold (and must work while
         // AutoRetainer runs), and using the bell holds it in UseBell.
         if (target.NeedsRetainer)

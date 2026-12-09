@@ -129,8 +129,7 @@ internal static class FeeshTools
             {
                 await Task.Delay(2000, ct).ConfigureAwait(false);
                 var line = await Game.Run(WahToolsBridge.CatchStatus).ConfigureAwait(false);
-                // Into the job's log only when WahTools says something new.
-                if (line != logged) JobManager.Instance?.StepProgress("fish_until", logged = line);
+                if (line != logged && !string.IsNullOrWhiteSpace(line)) XivMcp.Jobs.CallStatus.Set(logged = line, activity: XivMcp.Jobs.Activities.Fish);
                 var (end, why) = watch.Next(line, doneEvent, DateTime.UtcNow);
                 if (end == WatchEnd.Wait) continue;
                 // At the timeout WahTools is still at it: the finally stops it.

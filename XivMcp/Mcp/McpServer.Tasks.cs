@@ -85,6 +85,15 @@ public sealed partial class McpServer
 
     private static string JobProgress(JobManager.Job job)
     {
+        // What it is doing right now, when the step says.
+        if (JobManager.Instance?.StatusOf(job) is { Line: { } line } status && job.State == JobManager.JobState.Running)
+        {
+            var text = XivMcp.Jobs.StatusText.Line(line, System.Globalization.CultureInfo.InvariantCulture);
+            var warning = status.Warning is { } w ? $" Warning: {w.Text}." : "";
+            return line.From is { } from
+                ? $"Job '{job.Name}': [from the third-party plugin {from}] {text}.{warning}"
+                : $"Job '{job.Name}': {text}.{warning}";
+        }
         var done = job.Steps.Count(s => s.State is JobManager.StepState.Done or JobManager.StepState.Skipped);
         var current = job.Current is { } c ? $", now {c.Tool}" : "";
         return $"Job '{job.Name}': {done} of {job.Steps.Count} steps done{current}.";

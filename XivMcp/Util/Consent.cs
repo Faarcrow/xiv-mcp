@@ -62,6 +62,7 @@ internal static class Consent
         Svc.Log.Information($"[MCP] {(prompt.Preview ? "Showing the player a preview" : "Asking the player")} ({prompt.Asker}): {prompt.Title}");
         Asked?.Invoke();
         Taskbar.Flash(); // the player may be in another window while the game waits for them
+        using var waiting = prompt.Preview ? null : XivMcp.Jobs.CallStatus.Push("Waiting for your approval", XivMcp.Jobs.Activities.Wait);
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);

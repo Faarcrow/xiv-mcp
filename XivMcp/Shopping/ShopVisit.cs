@@ -102,6 +102,7 @@ internal static class ShopVisit
     public static async Task<IShopWindow> Open(ShopAccess access, string npcName, IReadOnlyList<string> menuPath, List<string> matched,
                                                List<string> steps, CancellationToken ct)
     {
+        using var opening = XivMcp.Jobs.CallStatus.Push($"Opening {npcName}'s shop", XivMcp.Jobs.Activities.Talk);
         if (await Game.Run(ShopWindows.Open).ConfigureAwait(false) is { } already)
         {
             matched.AddRange(menuPath); // no menu to go through
@@ -351,6 +352,7 @@ internal static class ShopVisit
         var target = before + quantity;
         var failures = 0;
         long? unitCost = null;
+        using var buying = XivMcp.Jobs.CallStatus.Push($"Buying {Items.Name(itemId)}", XivMcp.Jobs.Activities.Shop, 0, quantity);
         var warned = false;
         var budget = approval?.Remaining ?? 0;
         // Gear doesn't stack: a gil shop takes it one piece per purchase.
@@ -360,6 +362,7 @@ internal static class ShopVisit
             ct.ThrowIfCancellationRequested();
             var have = await Game.Run(() => Items.CountReceived(itemId)).ConfigureAwait(false);
             if (have >= target) return have - before;
+            buying.Set($"Buying {Items.Name(itemId)}", have - before, quantity, activity: XivMcp.Jobs.Activities.Shop);
             var remainingUnits = (int)Math.Ceiling((target - have) / (double)unitsPerTrade);
             var batch = ShopMenu.BatchSize(remainingUnits, stackSize, MaxBatch);
             if (approval is not null)
@@ -478,6 +481,7 @@ internal static class ShopVisit
     /// </summary>
     public static async Task Close(Permissions.Caller? caller, CancellationToken ct)
     {
+        using var closing = XivMcp.Jobs.CallStatus.Push("Closing the shop", XivMcp.Jobs.Activities.Talk);
         await Buyback.ConfirmShopClose(caller, ct).ConfigureAwait(false);
         for (var i = 0; i < 10; i++)
         {

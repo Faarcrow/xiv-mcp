@@ -38,7 +38,7 @@ A long-running tool is one tool. A [job](/docs/developer/plugin-api/jobs) is a w
 - **As a job step,** the usual way, the tool can run for hours. The assistant (or your plugin, with `StartJob`) puts it into a job, and the job waits until it is done before starting the next step.
 - **Called directly,** it works too, but only within the AI app's own [time limit](/docs/developer/plugin-api/time-limits) for a request, often a minute, which XIV MCP does not control. XIV MCP sends nothing while it waits, and when the app gives up, the call is cancelled.
 - **Cancelling comes from the job.** Pausing or cancelling the job fires `call.Cancellation`, and so does an app that aborts a direct call.
-- **Progress goes to the job log,** shown in `/xivmcp` → **Jobs** and in `get_job`.
+- **Its status shows what it is doing:** one line with a count, on XIV MCP's overlay and in `/xivmcp` → **Jobs**, and in `get_job` for the assistant. Milestones go to the job log.
 - **Failing makes the job wait.** The step becomes *pending* until the assistant retries, skips or changes it.
 
 So write a long-running tool as if it were a job step: safe to stop at any moment, safe to run again, with a result the next step can use (`{{farm.kills}}`).
@@ -81,8 +81,8 @@ mcp.AddLongRunningTool(
             {
                 // Throws when the job is paused or cancelled.
                 await Task.Delay(5000, call.Cancellation);
-                // Shown in the job log.
-                call.Progress($"{Kills} kills");
+                // Shown on the overlay and in get_job.
+                call.Status("Farming", Kills, 40, "kills", McpActivities.Fight);
             }
             return new { kills = Kills };
         }
@@ -98,7 +98,7 @@ mcp.AddLongRunningTool(
 
 - **Threads:** the handler starts on the framework thread and continues on the thread pool after its first `await`. Use `Framework.RunOnFrameworkThread` for game access after that.
 - **Cancel safely:** when `call.Cancellation` fires, finish the fight or close the window, then return or throw. XIV MCP waits up to two minutes for you, then moves on without your result.
-- **Progress:** `call.Progress("Room 2 of 5")` adds a line to the job log. It can be called from any thread, is cut at 300 characters, and is dropped when the tool was called directly rather than as a job step. Report milestones, not every frame.
+- **Status:** `call.Status("Farming", 31, 40, "kills")` replaces the call's line (with `call.Count(32)` for the count alone). It writes nothing to disk, so update it whenever it changes, from any thread; it is cut at 300 characters, and works for direct calls too. `call.Warn("No boars in sight")` shows a problem in amber until `call.ClearWarning()`, and `call.Milestone("Bags full")` adds a line to the job log. The assistant reads all of it as your plugin's words.
 - **Ending a cancelled call:** let the `OperationCanceledException` from `Task.Delay(…, call.Cancellation)` propagate, or throw it yourself. The client reports "Cancelled."
 - **Pause and resume:** when a paused [job](/docs/developer/plugin-api/jobs) resumes, it runs the step again from the start, with the same arguments. Make tools safe to run again: prefer targets ("until 20 ore") over counts ("20 more").
 - **Failing** (throwing) makes the job step *pending*: the job waits for the assistant to retry or change it. Say what is left: "Bags full after 120 kills; 3 Iron Ore still missing."

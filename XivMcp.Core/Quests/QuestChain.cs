@@ -148,15 +148,21 @@ public static class QuestMatch
 
 /// <summary>
 /// Notices when automation stopped making progress: the character stood in the same spot, not busy (talking, fighting, a
-/// cutscene, a zone change), for longer than the limit. After reporting a stall it starts counting again.
+/// cutscene, a zone change), for longer than the limit. After reporting a stall it starts counting again; <see cref="StillStalled"/>
+/// stays true until the character moves away from where it stalled or gets busy.
 /// </summary>
 public sealed class StallWatch(TimeSpan limit, float distance = 2f)
 {
     private System.Numerics.Vector3? anchor;
+    private System.Numerics.Vector3? stalledAt;
     private DateTime since;
+
+    /// <summary>A stall was reported and the character hasn't moved or been busy since.</summary>
+    public bool StillStalled => stalledAt is not null;
 
     public bool Stalled(DateTime now, System.Numerics.Vector3 position, bool busy)
     {
+        if (busy || stalledAt is { } s && System.Numerics.Vector3.Distance(s, position) > distance) stalledAt = null;
         if (busy || anchor is not { } a || System.Numerics.Vector3.Distance(a, position) > distance)
         {
             anchor = position;
@@ -165,6 +171,7 @@ public sealed class StallWatch(TimeSpan limit, float distance = 2f)
         }
         if (now - since <= limit) return false;
         anchor = null;
+        stalledAt = position;
         return true;
     }
 }

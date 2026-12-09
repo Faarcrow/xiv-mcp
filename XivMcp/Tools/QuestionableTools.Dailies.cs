@@ -167,7 +167,7 @@ internal static partial class QuestionableTools
             await StopAfterFight(CancellationToken.None).ConfigureAwait(false);
             if (!counted) await Count().ConfigureAwait(false);
             var left = await Game.Run(() => AcceptedSocietyQuests(tribes)).ConfigureAwait(false);
-            JobManager.Instance?.StepProgress(ToolName, "The daily reset (15:00 UTC) came: " +
+            XivMcp.Jobs.CallStatus.Milestone("The daily reset (15:00 UTC) came: " +
                 (left.Count > 0 ? $"finishing {Join(left.Select(q => q.Name))}, taking no new quests." : "no quest is left in the journal, so the job ends."));
             if (left.Count > 0)
             {

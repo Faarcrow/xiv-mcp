@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using XivMcp.Jobs;
 using XivMcp.Mcp;
 
 namespace XivMcp.Util;
@@ -44,6 +45,10 @@ internal sealed class JobManager : IDisposable, ICache
         /// <summary>Runs after the job's other steps, and also when the job is cancelled: it puts back what the job changed.</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public bool Finally { get; set; }
+
+        /// <summary>What its latest run said it was doing when it ended (live while it runs: <see cref="JobManager.StatusOf"/>).</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public StatusSnapshot? LastStatus { get; set; }
     }
 
     public sealed class Job
@@ -176,13 +181,26 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>Whether a job step of <paramref name="tool"/> would be accepted: the tool exists, the plugin it needs is loaded and its module is on.</summary>
     public bool CanRun(string tool) => tools.TryGet(tool, out var t) && t.IsAvailable && gate.IsListed(t);
 
-    /// <summary>Adds a progress line to the running job's log if its current step is <paramref name="tool"/> (used by plugin tools).</summary>
-    public void StepProgress(string tool, string text)
+    /// <summary>The status of the step run going on now, and the job it belongs to (null between runs).</summary>
+    private volatile StatusSink? liveStatus;
+    private volatile string? liveStatusJob;
+
+    /// <summary>
+    /// What <paramref name="job"/>'s current step is doing: live while it runs (windows read this every frame, without the lock), else
+    /// what its latest run said when it ended.
+    /// </summary>
+    public StatusSnapshot? StatusOf(Job job)
+    {
+        if (liveStatus is { } live && liveStatusJob == job.Id) return live.Snapshot;
+        return job.Current?.LastStatus;
+    }
+
+    /// <summary>A step run's milestones and warnings, in its job's log.</summary>
+    private void StatusLog(Job job, Step step, string text)
     {
         lock (sync)
         {
-            if (runningJobId is not { } id || jobs.FirstOrDefault(j => j.Id == id) is not { } job || job.Current?.Tool != tool) return;
-            AddLog(job, $"{job.Current.Id}: {text}");
+            AddLog(job, $"{step.Id}: {text}");
             Changed();
         }
     }
@@ -492,6 +510,7 @@ internal sealed class JobManager : IDisposable, ICache
             Job? job;
             Step? step;
             JsonObject args;
+            StatusSink? status = null;
             lock (sync)
             {
                 job = jobs.Where(j => Mine(j) && j.State is JobState.Queued or JobState.Running).OrderBy(j => j.CreatedUtc).FirstOrDefault();
@@ -507,7 +526,14 @@ internal sealed class JobManager : IDisposable, ICache
                     step.State = StepState.Running;
                     step.StartedUtc = DateTime.UtcNow;
                     step.FinishedUtc = null; // a resumed or retried step: its earlier run's end is not this run's
+                    step.LastStatus = null;
                     step.Attempts++;
+                    // This run's status: the tool, the helpers it uses and the runner after it (recovery, retry, the bell) report here.
+                    var (runJob, runStep) = (job, step);
+                    status = new StatusSink { Log = text => StatusLog(runJob, runStep, text) };
+                    liveStatus = status;
+                    liveStatusJob = job.Id;
+                    CallStatus.Current = status;
                     runningJobId = job.Id;
                     runningPassive = PassiveTools.Contains(step.Tool);
                     playerInConversation = false;
@@ -538,7 +564,7 @@ internal sealed class JobManager : IDisposable, ICache
                 if (!stepTool.IsAvailable) throw new ToolException($"'{step.Tool}' is not available right now (the plugin it needs is not loaded or not allowed).");
                 // A step that acts in game right after travel would find the zone still loading: let it finish first.
                 if (!runningPassive) await WaitWhileLoading(stepCts.Token).ConfigureAwait(false);
-                result = await gate.InvokeAsync(stepTool, new ToolArgs(args), stepCts.Token, inJob: true, caller: CallerOf(job)).ConfigureAwait(false);
+                result = await gate.InvokeAsync(stepTool, new ToolArgs(args), stepCts.Token, inJob: true, caller: CallerOf(job), status: status).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { interrupted = true; }
             catch (ToolException ex) { error = ex.Message; keptRetainer = RetainerUi.DismissalDeclined(ex); }
@@ -559,6 +585,8 @@ internal sealed class JobManager : IDisposable, ICache
             var autoRetry = error is not null && !interrupted && XivMcp.Jobs.StepRetry.ShouldRetry(error, step.Attempts);
             if (autoRetry)
             {
+                using var retrying = CallStatus.Push($"Trying again in {XivMcp.Jobs.StepRetry.Delay.TotalSeconds:0} s", Activities.Wait,
+                                                     ends: DateTime.UtcNow + XivMcp.Jobs.StepRetry.Delay);
                 try { await Task.Delay(XivMcp.Jobs.StepRetry.Delay, shutdown.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return; }
             }
@@ -574,6 +602,7 @@ internal sealed class JobManager : IDisposable, ICache
                 runningJobId = null;
                 runningPassive = false;
                 step.FinishedUtc = DateTime.UtcNow;
+                step.LastStatus = status?.Snapshot is { IsEmpty: false } last ? last : null;
                 if (job.Cancelling && !step.Finally && (interrupted || error is not null))
                 {
                     // Stopped by the cancel: skipped, and the finally steps run next.
@@ -628,7 +657,10 @@ internal sealed class JobManager : IDisposable, ICache
                     Changed();
                 }
             }
-            else if (job.Finished) await LeaveBell(job).ConfigureAwait(false);
+            liveStatus = null;
+            liveStatusJob = null;
+            CallStatus.Current = null;
+            if (!finishing && job.Finished) await LeaveBell(job).ConfigureAwait(false);
             wake.Release();
         }
     }
@@ -650,6 +682,7 @@ internal sealed class JobManager : IDisposable, ICache
         {
             // Untouched since the job's step: anything that used the bell after it (a direct call, the player) keeps it.
             if (RetainerUi.LeftOpenStamp != stamp || !await Game.Run(() => RetainerUi.AtBellAtAll).ConfigureAwait(false)) return;
+            using var leaving = CallStatus.Push("Leaving the summoning bell", Activities.Work);
             if (await RetainerUi.GoTo(XivMcp.Ui.RetainerTarget.Away, compat, CallerOf(job), ct).ConfigureAwait(false))
                 lock (sync) { AddLog(job, "Left the summoning bell its steps had left open."); Changed(); }
         }
@@ -665,11 +698,19 @@ internal sealed class JobManager : IDisposable, ICache
     private static async Task WaitWhileLoading(CancellationToken ct)
     {
         var until = DateTime.UtcNow.AddSeconds(90);
-        while (DateTime.UtcNow < until && await Game.Run(() =>
-                   Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas] ||
-                   Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas51] ||
-                   !Svc.ClientState.IsLoggedIn).ConfigureAwait(false))
-            await Task.Delay(500, ct).ConfigureAwait(false);
+        StatusHandle? loading = null;
+        try
+        {
+            while (DateTime.UtcNow < until && await Game.Run(() =>
+                       Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas] ||
+                       Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas51] ||
+                       !Svc.ClientState.IsLoggedIn).ConfigureAwait(false))
+            {
+                loading ??= CallStatus.Push("Waiting for the zone to load", Activities.Zone);
+                await Task.Delay(500, ct).ConfigureAwait(false);
+            }
+        }
+        finally { loading?.Dispose(); }
     }
 
     /// <summary>Recovery after a step of <paramref name="job"/>, asking (where it must) in the name of whoever runs the job.</summary>
@@ -802,6 +843,28 @@ internal sealed class JobManager : IDisposable, ICache
 
     private static string NewId() => Convert.ToHexString(Guid.NewGuid().ToByteArray())[..8].ToLowerInvariant();
 
+    /// <summary>
+    /// A step's status as the assistant reads it: what it is doing now, its count, how long the line has been up, its warning. A
+    /// third-party plugin's words are marked as such. Null when it said nothing.
+    /// </summary>
+    public static object? StatusJson(StatusSnapshot? s)
+    {
+        if (s is null || s.IsEmpty) return null;
+        static string Mark(string text, string? from) => from is null ? text : $"[From the third-party plugin {from}] {text}";
+        var line = s.Line;
+        return new
+        {
+            now = line is null ? null : Mark(line.Text, line.From),
+            done = line?.Done,
+            total = line?.Total,
+            unit = line?.Unit,
+            ends = line?.Ends,
+            since = s.LineSince,
+            warning = s.Warning is { } w ? Mark(w.Text, w.From) : null,
+            warningSince = s.Warning?.Since,
+        };
+    }
+
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -826,7 +889,7 @@ internal sealed class JobManager : IDisposable, ICache
 
     public object Read()
     {
-        lock (sync) return jobs.Where(Mine).Select(Describe).ToList();
+        lock (sync) return jobs.Where(Mine).Select(j => Describe(j)).ToList();
     }
 
     /// <summary>
@@ -844,7 +907,8 @@ internal sealed class JobManager : IDisposable, ICache
         return XivMcp.Permissions.Caller.Assistant(job.Client);
     }
 
-    public static object Describe(Job j) => new
+    /// <summary>A job for the assistant; <paramref name="status"/>: its current step's (default: live, or what its last run said).</summary>
+    public static object Describe(Job j, StatusSnapshot? status = null) => new
     {
         id = j.Id,
         name = j.Name,
@@ -852,7 +916,9 @@ internal sealed class JobManager : IDisposable, ICache
         cancelling = j.Cancelling ? true : (bool?)null,
         reason = j.Reason,
         progress = $"{j.Steps.Count(s => s.State is StepState.Done or StepState.Skipped)}/{j.Steps.Count}",
-        currentStep = j.Current is { } c ? new { c.Id, c.Tool, state = c.State.ToString().ToLowerInvariant(), since = c.StartedUtc, c.Error } : null,
+        currentStep = j.Current is { } c
+            ? new { c.Id, c.Tool, state = c.State.ToString().ToLowerInvariant(), since = c.StartedUtc, c.Error, status = StatusJson(status ?? Instance?.StatusOf(j)) }
+            : null,
         created = j.CreatedUtc,
         updated = j.UpdatedUtc,
     };

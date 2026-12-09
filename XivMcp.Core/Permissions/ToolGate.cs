@@ -103,7 +103,12 @@ public sealed class ToolGate(IPolicyStore store, IApprovalGate gate, IGameProbe 
     }
 
     /// <param name="caller">Who asks: the assistant (default) or a plugin, whose own permissions then apply as well.</param>
-    public async Task<object?> InvokeAsync(McpTool tool, ToolArgs args, CancellationToken ct, bool inJob = false, Caller? caller = null)
+    /// <param name="status">
+    /// Where the call reports what it is doing (a direct call's, a job step's run); none: a level of the calling tool's status for a
+    /// call made inside another, else a status of its own that nobody shows.
+    /// </param>
+    public async Task<object?> InvokeAsync(McpTool tool, ToolArgs args, CancellationToken ct, bool inJob = false, Caller? caller = null,
+                                           XivMcp.Jobs.StatusSink? status = null)
     {
         caller ??= Caller.Assistant();
         args.Caller = caller;
@@ -111,6 +116,9 @@ public sealed class ToolGate(IPolicyStore store, IApprovalGate gate, IGameProbe 
         args.CalledUtc = now();
         // Flows into everything this call awaits, and ends with this (async) method.
         CallScope.Current = caller;
+        var outer = XivMcp.Jobs.CallStatus.Current;
+        using var nested = status is null && outer is not null ? outer.Nest() : null;
+        XivMcp.Jobs.CallStatus.Current = status ?? outer ?? new XivMcp.Jobs.StatusSink();
         if (tool.Provider.Trust != ProviderTrust.ThirdParty) return await InvokeBuiltInAsync(tool, args, ct, inJob, caller).ConfigureAwait(false);
 
         var provider = tool.Provider;
@@ -428,7 +436,12 @@ public sealed class ToolGate(IPolicyStore store, IApprovalGate gate, IGameProbe 
         // What the call writes for the assistant reads the same on every machine; the caller's culture is back when this returns.
         XivMcp.Locale.ResultText.Use();
         if (!ActionLane.Needs(tool, args)) return await tool.Handler(args, ct).ConfigureAwait(false);
-        using var turn = await Lane.EnterAsync(tool.Name, wait: inJob, ct).ConfigureAwait(false);
+        IDisposable turn;
+        if (Lane.Running is { } holder && inJob)
+            using (XivMcp.Jobs.CallStatus.Push($"Waiting for {holder} to finish", XivMcp.Jobs.Activities.Wait))
+                turn = await Lane.EnterAsync(tool.Name, wait: inJob, ct).ConfigureAwait(false);
+        else turn = await Lane.EnterAsync(tool.Name, wait: inJob, ct).ConfigureAwait(false);
+        using var held = turn;
         return await tool.Handler(args, ct).ConfigureAwait(false);
     }
 

@@ -30,7 +30,6 @@ internal static partial class NavigationTools
 
     /// <summary>The one running navigation (so stop_navigation and status can see it).</summary>
     private static CancellationTokenSource? running;
-    private static string phase = "idle";
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     private static readonly string[] Destinations = ["summoning_bell", "company_chest", "workshop", "inn", "home", "fc_house", "apartment", "object", "npc", "place", "flag", "zone", "plot"];
@@ -95,6 +94,7 @@ internal static partial class NavigationTools
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(TimeSpan.FromSeconds(args.Int("timeout_seconds", 600, 10, 1800)));
                 running = cts;
+                navigating = XivMcp.Jobs.CallStatus.Current;
                 var steps = new List<string>();
                 try
                 {
@@ -122,7 +122,7 @@ internal static partial class NavigationTools
                 finally
                 {
                     running = null;
-                    phase = "idle";
+                    navigating = null;
                     Gate.Release();
                 }
             },
@@ -147,7 +147,7 @@ internal static partial class NavigationTools
                     travel = MappingTheRealmBridge.Available ? "automatic (MappingTheRealm)" : "the player goes to the map flag",
                     enteringHomes = LifestreamLoaded ? "automatic (Lifestream)" : "the player enters the inn room or house",
                     plugins,
-                    navigation = running is null ? "idle" : phase,
+                    navigation = running is null ? "idle" : navigating?.Snapshot.Line?.Text ?? "travelling",
                     preferredBellLocation = config.PreferredBellLocation,
                 };
             }),
@@ -320,9 +320,8 @@ internal static partial class NavigationTools
                 else
                 {
                     // The player's own flag stays as it is (a guided walk would set and clear one).
-                    PlayerGuide.Ask(PlayerGuidance.GoToFlag);
+                    PlayerGuide.Ask(PlayerGuidance.GoToFlag, "Waiting for you to go to the map flag");
                     steps.Add("Asked you to go to the flag on your map.");
-                    phase = "waiting for you to go to the map flag";
                     try
                     {
                         await WaitFor(() => Svc.ClientState.TerritoryType == flag.Territory && Svc.Objects.LocalPlayer is { } p &&
@@ -348,9 +347,8 @@ internal static partial class NavigationTools
                     await RouteWith(zoneName, c => MappingTheRealmBridge.ToTerritory(territory.RowId, c), steps, ct).ConfigureAwait(false);
                 else
                 {
-                    PlayerGuide.Ask(PlayerGuidance.GoToZone(zoneName));
+                    PlayerGuide.Ask(PlayerGuidance.GoToZone(zoneName), $"Waiting for you to go to {zoneName}");
                     steps.Add($"Asked you to go to {zoneName}.");
-                    phase = $"waiting for you to go to {zoneName}";
                     try
                     {
                         await WaitFor(() => Svc.ClientState.TerritoryType == territory.RowId, ct).ConfigureAwait(false);
@@ -500,6 +498,8 @@ internal static partial class NavigationTools
             await GuidePlace(where, steps, ct).ConfigureAwait(false);
             return;
         }
+        IDisposable? travelling = null;
+        using var stopTravelStatus = new XivMcp.Windows.Ui.Popper(() => travelling?.Dispose());
         // Lifestream can ignore the request (right after a quest turn-in, say) and the wait below then "settles" at once: check the
         // zone really changed, ask again twice, and fail clearly instead of reporting an arrival that never happened.
         var (startZone, startUse) = await Game.Run(() => (Svc.ClientState.TerritoryType, CurrentIntendedUse())).ConfigureAwait(false);
@@ -522,7 +522,7 @@ internal static partial class NavigationTools
                 return true;
             }).ConfigureAwait(false);
             steps.Add($"Lifestream: travelling to {(where == "lifestream" ? "your preferred property (Lifestream's priority list)" : where)}.");
-            phase = $"travelling to {where} (Lifestream)";
+            travelling ??= TravelStatus(where switch { "lifestream" or "inn" => "an inn room", "fc" => "your free company house", _ => $"your {where}" });
 
             await Task.Delay(2000, ct).ConfigureAwait(false);
             await WaitUntilSettled(ct).ConfigureAwait(false);

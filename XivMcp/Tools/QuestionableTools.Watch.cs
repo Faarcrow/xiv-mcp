@@ -321,6 +321,7 @@ internal static partial class QuestionableTools
         // the job leaves the conversation alone.
         JobManager.Instance?.PlayerInConversation(ToolName, true);
         var textAdvance = await Game.Run(() => PluginCompat.PauseTextAdvance("a story choice")).ConfigureAwait(false);
+        using var choosing = XivMcp.Jobs.CallStatus.Push($"Waiting for your choice: {names}", XivMcp.Jobs.Activities.Think);
         QuestInfo? chosen = null;
         try
         {
@@ -332,7 +333,7 @@ internal static partial class QuestionableTools
                                ? ", or leave the talk without it to be taken to the next giver."
                                : ".");
                 PlayerGuide.Ask(tell);
-                JobManager.Instance?.StepProgress(ToolName, tell);
+                XivMcp.Jobs.CallStatus.Milestone(tell);
                 await GoToGiver(offer.Current, giver, ct).ConfigureAwait(false);
                 while (true)
                 {
@@ -342,7 +343,7 @@ internal static partial class QuestionableTools
                     var step = offer.Next(taken is not null, talking, inConversation);
                     if (step == OfferStep.Taken)
                     {
-                        JobManager.Instance?.StepProgress(ToolName, $"You took {taken!.Name}.");
+                        XivMcp.Jobs.CallStatus.Milestone($"You took {taken!.Name}.");
                         return chosen = taken!;
                     }
                     if (step == OfferStep.Next) break;

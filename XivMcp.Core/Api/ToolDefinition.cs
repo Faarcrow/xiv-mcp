@@ -9,8 +9,9 @@ using XivMcp.Permissions;
 
 namespace XivMcp.Api;
 
-/// <summary>A third-party tool as registered through XivMcp.RegisterTool, validated.</summary>
-public sealed record ToolDefinition(string Name, string Description, JsonObject InputSchema, bool ReadOnly, bool Destructive, IReadOnlyList<string> Capabilities);
+/// <summary>A third-party tool as registered through XivMcp.RegisterTool, validated. <see cref="Activity"/>: what the mascot acts out while it runs.</summary>
+public sealed record ToolDefinition(string Name, string Description, JsonObject InputSchema, bool ReadOnly, bool Destructive, IReadOnlyList<string> Capabilities,
+                                    string? Activity = null);
 
 public static partial class ToolDefinitionParser
 {
@@ -57,8 +58,12 @@ public static partial class ToolDefinitionParser
             throw new ToolException("A tool that isn't readOnly must declare its 'capabilities' (what it does, e.g. [\"move_character\", \"spend_gil\"]), " +
                                     "so the player can decide what to allow.");
 
+        var activity = Text(def, "activity");
+        if (activity is not null && !XivMcp.Jobs.Activities.Known(activity))
+            throw new ToolException($"Unknown activity '{activity}'. Valid: {string.Join(", ", XivMcp.Jobs.Activities.All.Order())}.");
+
         return new ToolDefinition(name, description.Trim(), (JsonObject)so.DeepClone(), readOnly, destructive,
-            [XivMcp.Permissions.Capabilities.ReadGame, .. acting]);
+            [XivMcp.Permissions.Capabilities.ReadGame, .. acting], activity);
     }
 
     private static string? Text(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;

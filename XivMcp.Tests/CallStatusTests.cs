@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Threading.Tasks;
+using XivMcp.Api;
+using XivMcp.Jobs;
+using XivMcp.Mcp;
+using Xunit;
+
+namespace XivMcp.Tests;
+
+public class CallStatusTests
+{
+    private static readonly DateTime T0 = new(2026, 12, 9, 15, 0, 0, DateTimeKind.Utc);
+
+    private static (StatusSink Sink, List<string> Log, Func<DateTime> Now, Action<int> Advance) Make()
+    {
+        var now = T0;
+        var log = new List<string>();
+        var sink = new StatusSink(() => now) { Log = log.Add };
+        return (sink, log, () => now, s => now = now.AddSeconds(s));
+    }
+
+    [Fact]
+    public void A_helpers_line_shows_over_the_tools_own_and_goes_back_when_done()
+    {
+        var (sink, _, _, _) = Make();
+        sink.Set(new StatusLine("Crafting Cordial (HQ)", 4, 12));
+        using (var travel = sink.Push(new StatusLine("Travelling to Mowen's Merchant")))
+        {
+            Assert.Equal("Travelling to Mowen's Merchant", sink.Snapshot.Line?.Text);
+            // The tool's own count keeps moving underneath.
+            sink.Count(5, null);
+            travel.Set("Flying to Mowen's Merchant · 120 y", activity: Activities.Ride);
+            Assert.Equal(Activities.Ride, sink.Snapshot.Line?.Activity);
+        }
+        Assert.Equal(new StatusLine("Crafting Cordial (HQ)", 5, 12), sink.Snapshot.Line);
+    }
+
+    [Fact]
+    public void A_nested_call_has_its_own_line_and_the_callers_comes_back()
+    {
+        var (sink, _, _, _) = Make();
+        sink.Set(new StatusLine("Buying 3 items"));
+        using (sink.Nest())
+        {
+            sink.Set(new StatusLine("Opening the retainer list"));
+            Assert.Equal("Opening the retainer list", sink.Snapshot.Line?.Text);
+        }
+        Assert.Equal("Buying 3 items", sink.Snapshot.Line?.Text);
+    }
+
+    [Fact]
+    public void A_handle_disposed_out_of_order_removes_only_its_line()
+    {
+        var (sink, _, _, _) = Make();
+        var outer = sink.Push(new StatusLine("Outer"));
+        var inner = sink.Push(new StatusLine("Inner"));
+        outer.Dispose();
+        Assert.Equal("Inner", sink.Snapshot.Line?.Text);
+        inner.Dispose();
+        inner.Dispose();
+        Assert.Null(sink.Snapshot.Line);
+    }
+
+    [Fact]
+    public void A_line_keeps_when_it_began_while_only_its_count_changes()
+    {
+        var (sink, _, _, advance) = Make();
+        sink.Set(new StatusLine("Crafting", 1, 9));
+        advance(30);
+        sink.Set(new StatusLine("Crafting", 2, 9));
+        Assert.Equal(T0, sink.Snapshot.LineSince);
+        sink.Set(new StatusLine("Repairing"));
+        Assert.Equal(T0.AddSeconds(30), sink.Snapshot.LineSince);
+    }
+
+    [Fact]
+    public void A_warning_repeated_is_logged_once_and_keeps_its_start()
+    {
+        var (sink, log, _, advance) = Make();
+        sink.Warn("Questionable hasn't moved on Clammed Up.", T0.AddMinutes(-2));
+        advance(120);
+        sink.Warn("Questionable hasn't moved on Clammed Up.");
+        Assert.Equal(T0.AddMinutes(-2), sink.Snapshot.Warning?.Since);
+        sink.ClearWarning();
+        sink.ClearWarning();
+        Assert.Null(sink.Snapshot.Warning);
+        Assert.Equal(["Warning: Questionable hasn't moved on Clammed Up.", "Warning over: Questionable hasn't moved on Clammed Up."], log);
+    }
+
+    [Fact]
+    public void Milestones_go_to_the_log_and_not_the_line()
+    {
+        var (sink, log, _, _) = Make();
+        sink.Milestone("Crafted 999 Cordials");
+        Assert.Null(sink.Snapshot.Line);
+        Assert.Equal(["Crafted 999 Cordials"], log);
+    }
+
+    [Fact]
+    public void Text_is_one_short_line_and_unknown_activities_are_dropped()
+    {
+        var (sink, _, _, _) = Make();
+        sink.Set(new StatusLine("Line one\nline\ttwo" + new string('x', 400), -3, 0, " ", "dance"));
+        var line = sink.Snapshot.Line!;
+        Assert.StartsWith("Line one line twoxxx", line.Text);
+        Assert.Equal(CallStatus.MaxText, line.Text.Length);
+        Assert.EndsWith("…", line.Text);
+        Assert.Equal(0, line.Done);
+        Assert.Null(line.Total);
+        Assert.Null(line.Unit);
+        Assert.Null(line.Activity);
+    }
+
+    [Fact]
+    public void Outside_a_call_status_does_nothing()
+    {
+        CallStatus.Current = null;
+        CallStatus.Set("Crafting");
+        using var pushed = CallStatus.Push("Travelling");
+        pushed.Set("Flying");
+        CallStatus.Warn("Stuck");
+        CallStatus.Milestone("Done");
+        Assert.Same(StatusHandle.None, pushed);
+    }
+
+    [Fact]
+    public async Task The_status_follows_the_call_into_what_it_awaits()
+    {
+        var sink = new StatusSink();
+        async Task Tool()
+        {
+            CallStatus.Current = sink;
+            await Task.Run(() => CallStatus.Set("Inside a task")).ConfigureAwait(false);
+            await Task.Yield();
+            CallStatus.Count(3, 9);
+        }
+        await Tool();
+        Assert.Equal(new StatusLine("Inside a task", 3, 9), sink.Snapshot.Line);
+        // Set inside an awaited method, it doesn't leak back to the caller.
+        Assert.Null(CallStatus.Current);
+    }
+
+    [Fact]
+    public void The_player_reads_the_line_with_its_count()
+    {
+        Assert.Equal("Crafting Cordial (HQ) · 1,412 of 1,999", StatusText.Line(new StatusLine("Crafting Cordial (HQ)", 1412, 1999), System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal("Clammed Up · 4 of 9 quests", StatusText.Line(new StatusLine("Clammed Up", 4, 9, "quests")));
+        Assert.Equal("12 kills", StatusText.Count(12, null, "kills"));
+        Assert.Equal("Stuck · 25m 00s", StatusText.Warning(new StatusWarning("Stuck", T0), T0.AddMinutes(25)));
+    }
+}
+
+public class ActivitiesTests
+{
+    [Theory]
+    [InlineData("gather.mine", "gather")]
+    [InlineData("gather", "work")]
+    [InlineData("travel.teleport", "travel")]
+    [InlineData("work", "idle")]
+    [InlineData("idle", null)]
+    public void An_activity_falls_back_to_its_parent(string id, string? parent) => Assert.Equal(parent, Activities.Parent(id));
+
+    [Fact]
+    public void Every_parent_of_a_known_activity_is_known()
+    {
+        foreach (var id in Activities.All)
+            for (var p = Activities.Parent(id); p is not null; p = Activities.Parent(p))
+                Assert.True(Activities.Known(p), $"{id} falls back to unknown {p}");
+    }
+
+    [Fact]
+    public void A_plugin_may_name_a_known_activity_only()
+    {
+        var def = ToolDefinitionParser.Parse("""{ "name": "brewer_brew", "description": "Brews.", "readOnly": true, "activity": "craft" }""");
+        Assert.Equal(Activities.Craft, def.Activity);
+        Assert.Throws<ToolException>(() => ToolDefinitionParser.Parse("""{ "name": "brewer_brew", "description": "Brews.", "readOnly": true, "activity": "brew" }"""));
+    }
+}
+
+public class TravelPhaseTests
+{
+    [Fact]
+    public void A_trip_says_what_the_character_is_doing_on_the_way()
+    {
+        Assert.Equal(("Loading the zone, on the way to Mowen's Merchant", Activities.Zone),
+            TravelPhase.Describe(new TravelLook(true, false, false, false, false, 50), "Mowen's Merchant"));
+        Assert.Equal(("Teleporting, on the way to Mowen's Merchant", Activities.Teleport),
+            TravelPhase.Describe(new TravelLook(false, true, false, false, false, null), "Mowen's Merchant"));
+        Assert.Equal(("Flying to Mowen's Merchant · 120 y", Activities.Ride),
+            TravelPhase.Describe(new TravelLook(false, false, true, true, true, 119.6f), "Mowen's Merchant"));
+        Assert.Equal(("Riding to Mowen's Merchant", Activities.Ride),
+            TravelPhase.Describe(new TravelLook(false, false, false, true, true, null), "Mowen's Merchant"));
+        Assert.Equal(("Walking to Mowen's Merchant · 8 y", Activities.Walk),
+            TravelPhase.Describe(new TravelLook(false, false, false, false, true, 8.2f), "Mowen's Merchant"));
+        Assert.Equal(("Travelling to Mowen's Merchant", Activities.Walk),
+            TravelPhase.Describe(new TravelLook(false, false, false, false, false, 0.5f), "Mowen's Merchant"));
+    }
+}
+
+public class StallWatchWarningTests
+{
+    private static readonly DateTime T0 = new(2026, 12, 9, 15, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void A_stall_stays_until_the_character_moves_or_gets_busy()
+    {
+        var watch = new XivMcp.Quests.StallWatch(TimeSpan.FromMinutes(2));
+        var here = new Vector3(10, 0, 10);
+        Assert.False(watch.Stalled(T0, here, false));
+        Assert.True(watch.Stalled(T0.AddMinutes(3), here, false));
+        Assert.True(watch.StillStalled);
+        // Counting again, still in the same spot: still stalled.
+        Assert.False(watch.Stalled(T0.AddMinutes(3.5), here, false));
+        Assert.True(watch.StillStalled);
+        Assert.False(watch.Stalled(T0.AddMinutes(4), here + new Vector3(5, 0, 0), false));
+        Assert.False(watch.StillStalled);
+
+        Assert.True(watch.Stalled(T0.AddMinutes(7), here + new Vector3(5, 0, 0), false));
+        Assert.False(watch.Stalled(T0.AddMinutes(7.5), here + new Vector3(5, 0, 0), true));
+        Assert.False(watch.StillStalled);
+    }
+}

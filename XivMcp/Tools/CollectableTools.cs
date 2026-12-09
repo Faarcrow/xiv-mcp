@@ -216,7 +216,7 @@ internal static class CollectableTools
     /// </summary>
     private static async Task AskForAppraiser(HashSet<uint> npcs, List<string> steps, CancellationToken ct)
     {
-        XivMcp.Util.PlayerGuide.Ask(XivMcp.Maps.PlayerGuidance.FindAppraiser);
+        XivMcp.Util.PlayerGuide.Ask(XivMcp.Maps.PlayerGuidance.FindAppraiser, "Waiting for you to go to a Collectable Appraiser");
         steps.Add("Asked you to go to a Collectable Appraiser.");
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
         wait.CancelAfter(TimeSpan.FromMinutes(10));

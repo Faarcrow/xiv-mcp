@@ -31,9 +31,8 @@ internal static partial class NavigationTools
             var (x, y) = WorldToMap(map, position);
             return PlayerGuidance.WalkTo(label, TerritoryName(territory), x, y);
         }).ConfigureAwait(false);
-        PlayerGuide.Ask(message);
+        PlayerGuide.Ask(message, $"Waiting for you to walk to {label}");
         steps.Add($"Asked you to walk to {label} (flag on the map).");
-        phase = $"waiting for you to walk to {label}";
         try
         {
             await WaitFor(() => (arrived?.Invoke() ?? false) ||
@@ -51,9 +50,9 @@ internal static partial class NavigationTools
     /// <summary>Asks the player to go to an inn room or into a house, apartment or workshop, and waits until they are in one.</summary>
     internal static async Task GuidePlace(string destination, List<string> steps, CancellationToken ct)
     {
-        PlayerGuide.Ask(PlayerGuidance.GoTo(destination));
-        steps.Add($"Asked you to go to {(destination is "inn" or "lifestream" ? "an inn room" : destination == "fc" ? "your free company house" : $"your {destination}")}.");
-        phase = $"waiting for you to go to {destination}";
+        var place = destination is "inn" or "lifestream" ? "an inn room" : destination == "fc" ? "your free company house" : $"your {destination}";
+        PlayerGuide.Ask(PlayerGuidance.GoTo(destination), $"Waiting for you to go to {place}");
+        steps.Add($"Asked you to go to {place}.");
         try
         {
             await WaitFor(() => PlayerGuidance.Reached(destination, CurrentIntendedUse()), ct).ConfigureAwait(false);

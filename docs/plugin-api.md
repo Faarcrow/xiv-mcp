@@ -394,7 +394,8 @@ For plugins that don't use `XivMcpClient.cs`. XIV MCP's gates are named `XivMcp.
 | `GetApproval` | `Func<string approvalId, string>` | `{"state":"pending"\|"approved"\|"denied"}` |
 | `CompleteCall` | `Func<string callId, string resultJson, string>` | Finishes a pending call |
 | `FailCall` | `Func<string callId, string message, string>` | Fails a pending call |
-| `ReportProgress` | `Func<string callId, string text, string>` | Adds a job log line |
+| `ReportStatus` | `Func<string callId, string statusJson, string>` | What the call is doing now: `{"text","done","total","unit","activity"}` sets its line (the overlay shows it, the assistant reads it as your plugin's words); `"warning"` shows a warning (`""` removes it); `"milestone"` adds a job log line. Writes nothing to disk: call it as often as it changes. |
+| `ReportProgress` | `Func<string callId, string text, string>` | `ReportStatus` with just the text |
 | `StartJob` | `Func<string owner, string jobJson, string>` | Job `{"name","steps":[{"id","tool","args","note","finally"}]}`; returns `{"job":{…}}` |
 | `GetJob` / `ListJobs` | `Func<string id \| owner, string>` | `{"job"}` / `{"jobs"}` |
 | `PauseJob` / `ResumeJob` / `CancelJob` | `Func<string id, string>` | Job control |
@@ -433,11 +434,15 @@ For plugins that don't use `XivMcpClient.cs`. XIV MCP's gates are named `XivMcp.
   "inputSchema": { "type": "object", "properties": {} },
   "readOnly": false,
   "destructive": false,
-  "capabilities": ["move_character", "game_ui", "spend_gil"]
+  "capabilities": ["move_character", "game_ui", "spend_gil"],
+  "activity": "shop"
 }
 ```
 
 `capabilities` is required unless `readOnly`. `readOnly` and `destructive` can't both be true, and unknown capability ids are rejected.
+`activity` (optional) is what XIV MCP's mascot acts out while the tool runs, one of: idle, work, think, talk, wait, travel,
+travel.walk, travel.ride, travel.teleport, travel.zone, craft, gather, gather.mine, gather.log, fish, fight, shop, deliver.
+A status can name another one as the call goes; unknown ids are refused.
 
 ### Gates your plugin provides
 
@@ -453,7 +458,7 @@ A call that takes a minute:
 ```
 XivMcp → you   Invoke("c1", "myplugin_farm", "{\"minutes\":1}")
 you → XivMcp   reply {"pending": true}                         (start the work, return at once)
-you → XivMcp   ReportProgress("c1", "12 kills")                 (any number of times)
+you → XivMcp   ReportStatus("c1", "{\"text\":\"Farming\",\"done\":12,\"total\":40,\"unit\":\"kills\"}")   (as often as it changes)
 you → XivMcp   RequestApproval("c1", "{\"capability\":\"spend_gil\",\"title\":\"Repair for 3,200 gil?\"}")
                 → {"approvalId":"a7","state":"pending"}; poll GetApproval("a7") every ~250 ms until approved or denied
 XivMcp → you   Cancel("c1")                                     (only if the job is paused or cancelled: stop safely)

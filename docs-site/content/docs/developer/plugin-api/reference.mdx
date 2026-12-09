@@ -45,6 +45,7 @@ public sealed record McpToolDefinition(string Name, string Description)
     public bool ReadOnly { get; init; }
     public bool Destructive { get; init; }
     public string[] Capabilities { get; init; } = [];
+    public string? Activity { get; init; }
 }
 ```
 
@@ -56,6 +57,7 @@ public sealed record McpToolDefinition(string Name, string Description)
 | `ReadOnly` | True if it changes nothing. It needs no capabilities, and may not declare acting ones. While a job step acts, only read-only tools run; others are refused. |
 | `Destructive` | True if the changes are hard to undo. Cannot be combined with `ReadOnly`. |
 | `Capabilities` | `McpCapabilities` ids. Required unless `ReadOnly`. |
+| `Activity` | What XIV MCP's mascot acts out while it runs: an `McpActivities` id (`craft`, `gather.mine`, `fight`, `travel.walk`…). Optional. |
 
 ## `McpCall`
 
@@ -65,7 +67,11 @@ What a long-running tool's handler gets.
 |---|---|
 | `JsonObject Args{:csharp}` | The arguments of this call. |
 | `CancellationToken Cancellation{:csharp}` | Fires when the job is paused or cancelled, or the app gives up. |
-| `void Progress(string text){:csharp}` | Adds a line to the job log. Any thread; cut at 300 characters; ignored outside jobs. |
+| `void Status(string text, int? done, int? total, string? unit, string? activity){:csharp}` | What the call is doing now (overlay, Jobs tab, `get_job`). Any thread; cut at 300 characters. |
+| `void Count(int done, int? total){:csharp}` | Changes the count of the current line. |
+| `void Warn(string text){:csharp}`, `void ClearWarning(){:csharp}` | A problem the call lives with, shown in amber with how long it lasts. |
+| `void Milestone(string text){:csharp}` | Adds a line to the job log. |
+| `void Progress(string text){:csharp}` | `Status` with just the text. |
 | `Task<bool> RequestApprovalAsync(string capability, string title){:csharp}` | Asks the player now; `true` if approved. |
 | `Task<bool> RequestApprovalAsync(string capability, McpApproval approval){:csharp}` | The same, with context, facts, a list, a table and what each answer does ([approvals](/docs/developer/plugin-api/approvals)). |
 | `string Id{:csharp}`, `string Tool{:csharp}` | The call's id and tool name. |

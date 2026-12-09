@@ -460,7 +460,7 @@ internal static class OceanFishingTools
                     foreach (var (fish, c) in done.Caught) caughtTotal[fish] = caughtTotal.GetValueOrDefault(fish) + c.Count;
                     progress = new OceanProgress(progress.Voyages + 1, points, caughtTotal);
                     log.Add(new { voyage = progress.Voyages, points = done.Points, caught = done.Caught.Select(c => $"{c.Value.Count} {Items.Name(c.Key)}") });
-                    JobManager.Instance?.StepProgress("fish_ocean_voyages", $"{progress.Voyages} voyage{(progress.Voyages == 1 ? "" : "s")}, {points:N0} points");
+                    XivMcp.Jobs.CallStatus.Milestone($"{progress.Voyages} voyage{(progress.Voyages == 1 ? "" : "s")}, {points:N0} points");
                     voyage = null;
                     if (target.Reached(progress))
                     {

@@ -8,6 +8,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
+using XivMcp.Jobs;
 using XivMcp.Maps;
 using XivMcp.Mcp;
 using XivMcp.Util;
@@ -56,7 +57,7 @@ internal static partial class NavigationTools
                     : ids.Count > 1
                         ? MappingTheRealmBridge.ToAnyInteractable(spot.Territory, spot.Position, [.. ids], c, flight)
                         : MappingTheRealmBridge.ToInteractable(spot.Territory, spot.Position, spot.NpcId, MappingTheRealmBridge.InteractionRange, c, flight: flight),
-                    Is, steps, ct, workarounds)).ConfigureAwait(false);
+                    Is, steps, ct, workarounds, spot.Territory == 0 ? null : (spot.Territory, spot.Position))).ConfigureAwait(false);
             else if (spot.Territory == 0)
                 throw new ToolException($"The game data does not say where {spot.Name} stands, so going there needs MappingTheRealm. Go there, then call again.");
             else
@@ -114,9 +115,10 @@ internal static partial class NavigationTools
             {
                 if (t.Interactable)
                     await RouteToReach(t.Name, (flight, c) => MappingTheRealmBridge.ToInteractable(territory, t.Position, t.BaseId,
-                        MappingTheRealmBridge.InteractionRange, c, flight: flight), match, steps, ct, workarounds).ConfigureAwait(false);
+                        MappingTheRealmBridge.InteractionRange, c, flight: flight), match, steps, ct, workarounds, (territory, t.Position)).ConfigureAwait(false);
                 else
-                    await RouteWith(t.Name, c => MappingTheRealmBridge.ToArea(territory, t.Position, ArriveRange, true, c), steps, ct).ConfigureAwait(false);
+                    await RouteWith(t.Name, c => MappingTheRealmBridge.ToArea(territory, t.Position, ArriveRange, true, c), steps, ct,
+                        (territory, t.Position)).ConfigureAwait(false);
             }
             else
                 await GuideWalk(territory, t.Position, t.Name, ArriveRange + 1,
@@ -134,7 +136,7 @@ internal static partial class NavigationTools
     {
         await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
         if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
-            await RouteWith(label, c => MappingTheRealmBridge.ToArea(territory, centre, radius, false, c), steps, ct).ConfigureAwait(false);
+            await RouteWith(label, c => MappingTheRealmBridge.ToArea(territory, centre, radius, false, c), steps, ct, (territory, centre)).ConfigureAwait(false);
         else
             await GuideWalk(territory, centre, label, radius, arrived, steps, ct).ConfigureAwait(false);
     }
@@ -162,6 +164,7 @@ internal static partial class NavigationTools
             ? ((uint)Svc.ClientState.TerritoryType, o.Position, o.BaseId, IsInteractable(o), o.Name.TextValue)
             : default((uint, Vector3, uint, bool, string)?)).ConfigureAwait(false);
         if (found is not var (territory, position, baseId, interactable, name)) return false;
+        using var stepping = CallStatus.Push($"Stepping up to {name}", Activities.Walk);
         try
         {
             await (interactable
@@ -180,12 +183,14 @@ internal static partial class NavigationTools
     /// Runs one MappingTheRealm route for XIV MCP: refused while it moves the character for another plugin; a window that holds the
     /// character (a shop, the retainer list) is closed first, since no route starts with it open. A failed route is the step's error.
     /// </summary>
-    private static async Task RouteWith(string label, Func<CancellationToken, Task> route, List<string> steps, CancellationToken ct)
+    /// <param name="goal">Where the route ends, when known: the status then shows the distance left once in that zone.</param>
+    private static async Task RouteWith(string label, Func<CancellationToken, Task> route, List<string> steps, CancellationToken ct,
+                                        (uint Territory, Vector3 At)? goal = null)
     {
         if (await Game.Run(() => MappingTheRealmBridge.IsPathing).ConfigureAwait(false)) throw MappingTheRealmBridge.Busy();
         if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false) && await Recovery.Run(ct).ConfigureAwait(false) is { } freed)
             steps.AddRange(freed.Actions);
-        phase = $"MappingTheRealm: travelling to {label}";
+        using var travelling = TravelStatus(label, goal?.Territory, goal?.At);
         try
         {
             await route(ct).ConfigureAwait(false);
@@ -212,7 +217,8 @@ internal static partial class NavigationTools
     /// (<see cref="Integrations.MappingTheRealmWorkarounds.WalkAfterBadLanding"/>). Not when the route was stopped or failed elsewhere.
     /// </summary>
     private static async Task RouteToReach(string label, Func<bool, CancellationToken, Task> route, Func<IGameObject, bool> match,
-                                           List<string> steps, CancellationToken ct, Integrations.WorkaroundLog? workarounds)
+                                           List<string> steps, CancellationToken ct, Integrations.WorkaroundLog? workarounds,
+                                           (uint Territory, Vector3 At)? goal = null)
     {
         var entries = new ZoneEntries();
         void Watch(IFramework _)
@@ -230,7 +236,7 @@ internal static partial class NavigationTools
         await Game.Run(() => { Svc.Framework.Update += Watch; return true; }).ConfigureAwait(false);
         try
         {
-            await RouteWith(label, Flying, steps, ct).ConfigureAwait(false);
+            await RouteWith(label, Flying, steps, ct, goal).ConfigureAwait(false);
             return;
         }
         catch (ToolException e) when (!stopped && !ct.IsCancellationRequested)
@@ -251,8 +257,8 @@ internal static partial class NavigationTools
         {
             if (GroundRetry.GoBackFirst(at, entry))
                 await RouteWith($"where you came into {zone}", c => MappingTheRealmBridge.ToArea(territory, entry, GroundRetry.AtEntry, true, c),
-                    steps, ct).ConfigureAwait(false);
-            await RouteWith($"{label} on the ground", c => route(false, c), steps, ct).ConfigureAwait(false);
+                    steps, ct, (territory, entry)).ConfigureAwait(false);
+            await RouteWith($"{label} on the ground", c => route(false, c), steps, ct, goal).ConfigureAwait(false);
         }
         catch (ToolException e) when (!ct.IsCancellationRequested)
         {

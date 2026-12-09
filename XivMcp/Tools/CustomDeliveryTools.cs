@@ -435,7 +435,7 @@ internal static class CustomDeliveryTools
                 if (status.Length > 0 && statuses.LastOrDefault() != status)
                 {
                     statuses.Add(status);
-                    JobManager.Instance?.StepProgress(DeliverTool, status);
+                    XivMcp.Jobs.CallStatus.Set(status, activity: XivMcp.Jobs.Activities.Deliver);
                 }
                 // Done once the planned deliveries are in. A rank-up brings new requests, which Satisfier would wait for in the
                 // turn-in window without the items: stop it there too. With a rank-up left to the player Satisfier runs to its end,
@@ -555,7 +555,7 @@ internal static class CustomDeliveryTools
         if (askedPlayer)
         {
             ct.ThrowIfCancellationRequested();
-            JobManager.Instance?.StepProgress(DeliverTool, $"Handing in {item} to {c.Name}; the story after it is left to you.");
+            XivMcp.Jobs.CallStatus.Set($"Handing in {item} to {c.Name}", activity: XivMcp.Jobs.Activities.Deliver);
             var problem = await HandInRankUp(c, kind, ct).ConfigureAwait(false);
             handedIn = problem is null;
             if (handedIn)
@@ -564,14 +564,14 @@ internal static class CustomDeliveryTools
                 // From Hand Over on, the client's story is the player's, also when the step is stopped meanwhile.
                 JobManager.Instance?.PlayerInConversation(DeliverTool, true);
                 statuses.Add($"Handed in {item} to {c.Name} ({before} delivered before it); nothing after Hand Over is clicked.");
-                JobManager.Instance?.StepProgress(DeliverTool, $"Handed in {item}: {c.Name}'s story is yours.");
+                XivMcp.Jobs.CallStatus.Milestone($"Handed in {item}: {c.Name}'s story is yours.");
+                XivMcp.Jobs.CallStatus.Set($"Waiting for you to finish {c.Name}'s story", activity: XivMcp.Jobs.Activities.Wait);
             }
             else
             {
-                PlayerGuide.Ask(PlayerRankUp.Ask(item, c.Name));
+                PlayerGuide.Ask(PlayerRankUp.Ask(item, c.Name), $"Waiting for you to hand in {item} to {c.Name}");
                 statuses.Add($"Could not hand in {item} ({problem}), so the rank-up delivery is left to you ({before} delivered before it): " +
                              $"asked you in game to hand it in.");
-                JobManager.Instance?.StepProgress(DeliverTool, $"Waiting for you to hand in {item} to {c.Name}.");
             }
             var wait = new HandInWait(DateTime.UtcNow, now.DeliveriesLeft, handedOver: handedIn);
             try

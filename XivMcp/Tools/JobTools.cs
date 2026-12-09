@@ -66,7 +66,7 @@ internal static class JobTools
             Handler = (args, _) =>
             {
                 var all = args.Bool("include_finished", true);
-                return Task.FromResult<object?>(manager().All().Where(j => all || !j.Finished).Select(JobManager.Describe).ToList());
+                return Task.FromResult<object?>(manager().All().Where(j => all || !j.Finished).Select(j => JobManager.Describe(j)).ToList());
             },
         };
 
@@ -94,6 +94,7 @@ internal static class JobTools
                             s.Id, s.Tool, s.Note,
                             @finally = s.Finally ? true : (bool?)null,
                             state = s.State.ToString().ToLowerInvariant(),
+                            status = JobManager.StatusJson(s == current ? manager().StatusOf(job) : s.LastStatus),
                             args = s.Args,
                             result = s.Result,
                             error = s.Error,
@@ -206,6 +207,8 @@ internal static class JobTools
                     delay = when - DateTime.UtcNow;
                 }
                 else delay = TimeSpan.FromSeconds(args.Int("seconds", 0, 0, 7 * 24 * 3600));
+                var ends = DateTime.UtcNow + delay;
+                XivMcp.Jobs.CallStatus.Set($"Waiting until {XivMcp.Locale.GameLocale.Current.When(ends)}", activity: XivMcp.Jobs.Activities.Wait, ends: ends);
                 if (delay > TimeSpan.Zero) await Task.Delay(delay, ct).ConfigureAwait(false);
                 return new { waited = Math.Round(Math.Max(0, delay.TotalSeconds)), now = DateTime.UtcNow };
             },

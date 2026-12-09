@@ -63,6 +63,7 @@ internal static class Recovery
     /// </summary>
     public static async Task<Result> Run(CancellationToken ct, TimeSpan? timeout = null, Permissions.Caller? caller = null)
     {
+        using var freeing = XivMcp.Jobs.CallStatus.Push("Closing the windows that hold your character", XivMcp.Jobs.Activities.Work);
         var actions = new List<string>();
         var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(20));
         var escapes = 0;

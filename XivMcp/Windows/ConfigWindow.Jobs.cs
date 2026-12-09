@@ -100,6 +100,24 @@ internal sealed partial class ConfigWindow
         _ => "up next",
     };
 
+    /// <summary>
+    /// A step's status under it: its line ("Crafting Cordial (HQ) · 412 of 999", bright while it runs, muted for what its last run said)
+    /// and its warning in amber with how long it has lasted. Wraps at <paramref name="wrapAt"/>.
+    /// </summary>
+    internal static void DrawStatus(XivMcp.Jobs.StatusSnapshot status, bool live, float wrapAt)
+    {
+        ImGui.PushTextWrapPos(wrapAt);
+        if (status.Line is { } line)
+            ImGui.TextColored(live ? Accent : Muted, XivMcp.Jobs.StatusText.Line(line, Locale.GameLocale.Current.Culture));
+        if (status.Warning is { } warning)
+        {
+            IconText(FontAwesomeIcon.ExclamationTriangle, Amber);
+            ImGui.SameLine(0, 5 * Ui.Scale);
+            ImGui.TextColored(Amber, live ? XivMcp.Jobs.StatusText.Warning(warning, DateTime.UtcNow) : warning.Text);
+        }
+        ImGui.PopTextWrapPos();
+    }
+
     /// <summary>A pulse between 0 and 1, for whatever is running right now.</summary>
     internal static float Pulse(float speed = 2.4f) => 0.5f + 0.5f * MathF.Sin((float)ImGui.GetTime() * speed);
 
@@ -589,12 +607,11 @@ internal sealed partial class ConfigWindow
                 ImGui.PushTextWrapPos(left + inner);
                 var about = step.Note ?? ToolSummaries.For(step.Tool);
                 if (about is not null) ImGui.TextColored(Muted, about);
-                if (step.State == StepState.Running && JobTimeline.LatestProgress(job.Log, step.Id) is { } progress)
-                {
-                    IconText(FontAwesomeIcon.AngleRight, Accent);
-                    ImGui.SameLine(0, 5 * scale);
-                    ImGui.TextColored(Accent, progress);
-                }
+                ImGui.PopTextWrapPos();
+                // The current step's: live while it runs, else where its last run got to (a paused or failed step).
+                var status = i == current && !job.Finished ? plugin.Jobs?.StatusOf(job) : null;
+                if (status is { IsEmpty: false }) DrawStatus(status, step.State == StepState.Running, left + inner);
+                ImGui.PushTextWrapPos(left + inner);
                 if (step.Error is { } error && step.State is StepState.Failed or StepState.Interrupted)
                     ImGui.TextColored(step.State == StepState.Failed ? Red : Amber, error);
                 ImGui.PopTextWrapPos();

@@ -67,6 +67,7 @@ internal sealed class PluginWakeUp : IDisposable
             {
                 try
                 {
+                    using var loading = XivMcp.Jobs.CallStatus.Push($"Turning on {plugin}", XivMcp.Jobs.Activities.Work);
                     await DalamudInternals.Load(DalamudInternals.Find(plugin)).ConfigureAwait(false);
                     leases.Add(plugin, DateTime.UtcNow);
                     turnedOn++;

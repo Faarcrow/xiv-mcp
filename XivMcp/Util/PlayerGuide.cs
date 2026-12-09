@@ -1,5 +1,6 @@
 using System;
 using Dalamud.Interface.ImGuiNotification;
+using XivMcp.Jobs;
 
 namespace XivMcp.Util;
 
@@ -11,7 +12,21 @@ internal static class PlayerGuide
 {
     private static IActiveNotification? current;
 
-    public static void Ask(string text) => Svc.Framework.RunOnFrameworkThread(() =>
+    /// <summary>The call's status while it waits for the player (one asking tool at a time: tools that act take turns).</summary>
+    private static StatusHandle? waiting;
+
+    /// <summary>
+    /// Asks the player. <paramref name="status"/>: the asking call's status until <see cref="Done"/> ("Waiting for you to walk to …");
+    /// none for a question the call doesn't wait on.
+    /// </summary>
+    public static void Ask(string text, string? status = null)
+    {
+        waiting?.Dispose();
+        waiting = status is null ? null : CallStatus.Push(status, Activities.Wait);
+        Notify(text);
+    }
+
+    private static void Notify(string text) => Svc.Framework.RunOnFrameworkThread(() =>
     {
         Svc.Chat.Print($"[XIV MCP] {text}");
         current?.DismissNow();
@@ -28,9 +43,14 @@ internal static class PlayerGuide
     });
 
     /// <summary>Removes the notification once the player has done it (or the tool stopped waiting).</summary>
-    public static void Done() => Svc.Framework.RunOnFrameworkThread(() =>
+    public static void Done()
     {
-        current?.DismissNow();
-        current = null;
-    });
+        waiting?.Dispose();
+        waiting = null;
+        Svc.Framework.RunOnFrameworkThread(() =>
+        {
+            current?.DismissNow();
+            current = null;
+        });
+    }
 }

@@ -292,12 +292,10 @@ internal sealed class OverlayWindow : Window
             ImGui.TextColored(isCurrent ? Bright : step.State is StepState.Done or StepState.Skipped ? Muted : Bright with { W = 0.75f }, Ui.Shorten(label, space));
             if (ImGui.IsItemHovered() && label != step.Tool) Tooltip(step.Tool);
             if (time.Length > 0) RightAligned(time, start + width, Muted);
-            if (isCurrent && step.State == StepState.Running && JobTimeline.LatestProgress(job.Log, step.Id) is { } progress)
+            if (isCurrent && step.State != StepState.Failed && JobManager.Instance?.StatusOf(job) is { IsEmpty: false } status)
             {
                 ImGui.Indent(18 * Ui.Scale);
-                ImGui.PushTextWrapPos(start + width);
-                ImGui.TextColored(Accent, progress);
-                ImGui.PopTextWrapPos();
+                DrawStatus(status, step.State == StepState.Running, start + width);
                 ImGui.Unindent(18 * Ui.Scale);
             }
             else if (isCurrent && step.State == StepState.Failed && step.Error is { } error)
@@ -413,6 +411,12 @@ internal sealed class OverlayWindow : Window
         ImGui.SameLine();
         using (Ui.MonoFont()) ImGui.TextUnformatted(call.Tool);
         RightAligned(CallTime(call), start + width, call.Running ? Accent : Muted);
+        // What it says it is doing; until it says something, what the tool is for.
+        if (call is { Running: true, Status.Snapshot: { IsEmpty: false } status })
+        {
+            DrawStatus(status, true, start + width);
+            return;
+        }
         ImGui.PushTextWrapPos(start + width);
         var about = ToolSummaries.For(call.Tool) ?? "A tool from another plugin.";
         ImGui.TextColored(Muted, call.Client is { Length: > 0 } client ? $"{about} · {client}" : about);
@@ -460,14 +464,22 @@ internal sealed class OverlayWindow : Window
             Id = tool, Tool = tool, State = state, StartedUtc = from < 0 ? null : started.AddSeconds(from),
             FinishedUtc = to is { } t ? started.AddSeconds(t) : null,
         };
+        var crafting = Step("run_crafting_list", StepState.Running, 60, null);
+        // Not a running job: its status is what the preview's step "last said".
+        crafting.LastStatus = new XivMcp.Jobs.StatusSnapshot(new XivMcp.Jobs.StatusLine("Crafting Cordial (HQ)", 12, 20, Activity: XivMcp.Jobs.Activities.Craft),
+                                                             null, started.AddSeconds(60));
         return new JobManager.Job
         {
             Id = "preview", Name = "Craft and sell (preview)", State = JobState.Running, CreatedUtc = started,
-            Steps = [Step("prepare_craft_plan", StepState.Done, 0, 4), Step("gather_until", StepState.Done, 4, 60),
-                     Step("run_crafting_list", StepState.Running, 60, null), Step("sell_item", StepState.Queued, -1, null)],
-            Log = ["00:00:00 run_crafting_list: 12 of 20 crafted"],
+            Steps = [Step("prepare_craft_plan", StepState.Done, 0, 4), Step("gather_until", StepState.Done, 4, 60), crafting,
+                     Step("sell_item", StepState.Queued, -1, null)],
         };
     }
 
-    private static CallActivity SampleCall() => new(0, "navigate_to", "your assistant", DateTime.UtcNow.AddSeconds(-12), null, false);
+    private static CallActivity SampleCall()
+    {
+        var status = new XivMcp.Jobs.StatusSink();
+        status.Set(new XivMcp.Jobs.StatusLine("Flying to Mowen's Merchant · 120 y", Activity: XivMcp.Jobs.Activities.Ride));
+        return new(0, "navigate_to", "your assistant", DateTime.UtcNow.AddSeconds(-12), null, false, Status: status);
+    }
 }

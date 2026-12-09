@@ -95,7 +95,7 @@ public sealed class Plugin : IDalamudPlugin
                 var seconds = Math.Clamp(call.Args["seconds"]?.GetValue<int>() ?? 30, 1, 3600);
                 for (var left = seconds; left > 0; left--)
                 {
-                    if (left % 10 == 0) call.Progress($"{left} s left");
+                    call.Status("Counting down", seconds - left, seconds, "s", McpActivities.Wait);
                     await Task.Delay(1000, call.Cancellation); // throws when cancelled: the client reports "Cancelled."
                 }
                 await Framework.RunOnFrameworkThread(() => Chat.Print($"Countdown of {seconds} s finished.", "Hello MCP"));

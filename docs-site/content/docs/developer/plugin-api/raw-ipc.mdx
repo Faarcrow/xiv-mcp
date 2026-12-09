@@ -27,7 +27,8 @@ For plugins that do not use `XivMcpClient.cs`.
 | `GetApproval` | `Func<string approvalId, string>{:csharp}` | `{"state":"pending"\|"approved"\|"denied"}{:json}` |
 | `CompleteCall` | `Func<string callId, string resultJson, string>{:csharp}` | Finishes a pending call |
 | `FailCall` | `Func<string callId, string message, string>{:csharp}` | Fails a pending call |
-| `ReportProgress` | `Func<string callId, string text, string>{:csharp}` | Adds a job log line |
+| `ReportStatus` | `Func<string callId, string statusJson, string>{:csharp}` | What the call is doing now: `{"text","done","total","unit","activity"}{:json}` sets its line, `"warning"` shows a warning (`""` removes it), `"milestone"` adds a job log line |
+| `ReportProgress` | `Func<string callId, string text, string>{:csharp}` | `ReportStatus` with just the text |
 | `StartJob` | `Func<string owner, string jobJson, string>{:csharp}` | Job `{"name","steps":[{"id","tool","args","note","finally"}]}`; returns `{"job":{…}}` |
 | `GetJob` | `Func<string id, string>{:csharp}` | `{"job"}` |
 | `ListJobs` | `Func<string owner, string>{:csharp}` | `{"jobs"}`: the jobs your plugin started |
@@ -45,11 +46,12 @@ For plugins that do not use `XivMcpClient.cs`.
   "inputSchema": { "type": "object", "properties": {} },
   "readOnly": false,
   "destructive": false,
-  "capabilities": ["move_character", "game_ui", "spend_gil"]
+  "capabilities": ["move_character", "game_ui", "spend_gil"],
+  "activity": "shop"
 }
 ```
 
-`capabilities` is required unless `readOnly`. `readOnly` and `destructive` cannot both be true, and unknown capability ids are rejected.
+`capabilities` is required unless `readOnly`. `readOnly` and `destructive` cannot both be true, and unknown capability ids are rejected. `activity` (optional) is what XIV MCP's mascot acts out while the tool runs: `idle`, `work`, `think`, `talk`, `wait`, `travel`, `travel.walk`, `travel.ride`, `travel.teleport`, `travel.zone`, `craft`, `gather`, `gather.mine`, `gather.log`, `fish`, `fight`, `shop` or `deliver`; unknown ids are refused.
 
 ### Approval request
 
@@ -135,8 +137,8 @@ Each entry of `dependencies` in the reply and in `GetStatus`:
   X->>Y: Invoke("c1", "myplugin_farm", args)
   Y-->>X: {"pending": true}
   Note over Y: start the work, return at once
-  loop any number of times
-    Y->>X: ReportProgress("c1", "12 kills")
+  loop as often as it changes
+    Y->>X: ReportStatus("c1", "Farming", 12 of 40 kills)
   end
   opt at the risky moment
     Y->>X: RequestApproval("c1", capability and question)

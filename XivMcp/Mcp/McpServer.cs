@@ -438,11 +438,13 @@ public sealed partial class McpServer : IDisposable
         var isError = false;
         IReadOnlyList<ToolImage> images = [];
         var started = DateTime.UtcNow;
-        var activity = Activity.Begin(name, client, started, XivMcp.Jobs.JobTimeline.WaitEnds(name, p?["arguments"] as JsonObject, started));
+        var status = new XivMcp.Jobs.StatusSink();
+        var activity = Activity.Begin(name, client, started, XivMcp.Jobs.JobTimeline.WaitEnds(name, p?["arguments"] as JsonObject, started), status);
         try
         {
             var caller = XivMcp.Permissions.Caller.Assistant(client);
-            var result = await gate.InvokeAsync(tool, new ToolArgs(p?["arguments"] as JsonObject) { AsTask = asTask }, ct, caller: caller).ConfigureAwait(false);
+            var result = await gate.InvokeAsync(tool, new ToolArgs(p?["arguments"] as JsonObject) { AsTask = asTask }, ct, caller: caller, status: status)
+                                   .ConfigureAwait(false);
             if (result is ToolTask task)
             {
                 Activity.End(activity, false, DateTime.UtcNow);
