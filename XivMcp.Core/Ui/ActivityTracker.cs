@@ -6,12 +6,15 @@ namespace XivMcp.Ui;
 
 /// <summary>
 /// A tool call the server is running (or ran a moment ago), for the overlay. <see cref="Ends"/>: when a waiting call is due to end.
-/// <see cref="Status"/>: what it says it is doing.
+/// <see cref="Status"/>: what it says it is doing. <see cref="Title"/>: the call in a few words (<see cref="XivMcp.Jobs.StepTitles"/>).
 /// </summary>
 public sealed record CallActivity(long Id, string Tool, string? Client, DateTime Started, DateTime? Finished, bool Failed, DateTime? Ends = null,
-                                  XivMcp.Jobs.StatusSink? Status = null)
+                                  XivMcp.Jobs.StatusSink? Status = null, string? Title = null)
 {
     public bool Running => Finished is null;
+
+    /// <summary>What the player reads for the call: its title, or the tool's name made readable.</summary>
+    public string Shown => Title ?? XivMcp.Jobs.StepTitles.Readable(Tool);
 }
 
 /// <summary>
@@ -30,12 +33,12 @@ public sealed class ActivityTracker
         get { lock (sync) return calls.Any(c => c.Running); }
     }
 
-    public long Begin(string tool, string? client, DateTime now, DateTime? ends = null, XivMcp.Jobs.StatusSink? status = null)
+    public long Begin(string tool, string? client, DateTime now, DateTime? ends = null, XivMcp.Jobs.StatusSink? status = null, string? title = null)
     {
         lock (sync)
         {
             var id = ++nextId;
-            calls.Add(new CallActivity(id, tool, client, now, null, false, ends, status));
+            calls.Add(new CallActivity(id, tool, client, now, null, false, ends, status, title));
             return id;
         }
     }

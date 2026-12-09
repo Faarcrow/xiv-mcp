@@ -286,7 +286,7 @@ internal sealed class OverlayWindow : Window
             var color = StepColor(step.State);
             IconText(StepIcon(step.State), step.State == StepState.Running ? color with { W = 0.55f + 0.45f * Pulse() } : color);
             ImGui.SameLine();
-            var label = string.IsNullOrWhiteSpace(step.Note) ? step.Tool : step.Note!;
+            var label = step.Shown;
             var time = StepDuration(step, now) ?? "";
             var space = width - (ImGui.GetCursorPosX() - start) - ImGui.CalcTextSize(time).X - 12 * Ui.Scale;
             ImGui.TextColored(isCurrent ? Bright : step.State is StepState.Done or StepState.Skipped ? Muted : Bright with { W = 0.75f }, Ui.Shorten(label, space));
@@ -329,7 +329,8 @@ internal sealed class OverlayWindow : Window
             if (job.Current is { } cur)
             {
                 ImGui.SameLine();
-                using (Ui.MonoFont()) ImGui.TextColored(StepColor(cur.State), cur.Tool);
+                ImGui.TextColored(StepColor(cur.State), cur.Shown);
+                if (ImGui.IsItemHovered()) Tooltip(cur.Tool);
                 if (cur is { State: StepState.Running, StartedUtc: { } began } && JobTimeline.WaitEnds(cur.Tool, cur.Args, began) is { } ends)
                 {
                     ImGui.SameLine();
@@ -409,8 +410,10 @@ internal sealed class OverlayWindow : Window
         IconText(call.Running ? FontAwesomeIcon.CircleNotch : call.Failed ? FontAwesomeIcon.TimesCircle : FontAwesomeIcon.CheckCircle,
                  call.Running ? color with { W = 0.5f + 0.5f * Pulse(3.2f) } : color);
         ImGui.SameLine();
-        using (Ui.MonoFont()) ImGui.TextUnformatted(call.Tool);
-        RightAligned(CallTime(call), start + width, call.Running ? Accent : Muted);
+        var time = CallTime(call);
+        ImGui.TextUnformatted(Ui.Shorten(call.Shown, start + width - ImGui.GetCursorPosX() - ImGui.CalcTextSize(time).X - 12 * Ui.Scale));
+        if (ImGui.IsItemHovered()) Tooltip(call.Tool);
+        RightAligned(time, start + width, call.Running ? Accent : Muted);
         // What it says it is doing; until it says something, what the tool is for.
         if (call is { Running: true, Status.Snapshot: { IsEmpty: false } status })
         {
@@ -427,7 +430,8 @@ internal sealed class OverlayWindow : Window
     {
         Dot(call.Running ? Accent with { W = 0.5f + 0.5f * Pulse(3.2f) } : call.Failed ? Red : Green);
         ImGui.SameLine();
-        using (Ui.MonoFont()) ImGui.TextUnformatted(call.Tool);
+        ImGui.TextUnformatted(call.Shown);
+        if (ImGui.IsItemHovered()) Tooltip(call.Tool);
         ImGui.SameLine();
         ImGui.TextColored(Muted, CallTime(call));
     }

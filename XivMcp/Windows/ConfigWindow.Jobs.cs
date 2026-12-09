@@ -428,7 +428,7 @@ internal sealed partial class ConfigWindow
             var index = job.Steps.IndexOf(cur) + 1;
             Figure(cur.State == StepState.Running ? FontAwesomeIcon.Play : FontAwesomeIcon.MapMarkerAlt, $"Step {index}:", "Where the job is now.");
             ImGui.SameLine(0, 4 * scale);
-            using (Ui.MonoFont()) ImGui.TextColored(StepColor(cur.State), cur.Tool);
+            ImGui.TextColored(StepColor(cur.State), cur.Shown);
             if (cur is { State: StepState.Running, StartedUtc: { } began } && JobTimeline.WaitEnds(cur.Tool, cur.Args, began) is { } ends)
             {
                 ImGui.SameLine(0, 6 * scale);
@@ -575,12 +575,11 @@ internal sealed partial class ConfigWindow
             ImGui.SetCursorPosX(left + gutter);
             using (ImRaii.Group())
             {
-                // Line 1: number, tool, state, and the duration on the right.
+                // Line 1: number, title, state, and the duration on the right.
                 var isCurrent = i == current && !job.Finished;
                 ImGui.TextColored(Muted, $"{i + 1}.");
                 ImGui.SameLine();
-                using (Ui.MonoFont())
-                    ImGui.TextColored(step.State == StepState.Queued ? new Vector4(0.8f, 0.81f, 0.85f, 1) : isCurrent ? StepColor(step.State) : new Vector4(0.92f, 0.93f, 0.95f, 1), step.Tool);
+                ImGui.TextColored(step.State == StepState.Queued ? new Vector4(0.8f, 0.81f, 0.85f, 1) : isCurrent ? StepColor(step.State) : new Vector4(0.92f, 0.93f, 0.95f, 1), step.Shown);
                 ImGui.SameLine();
                 ImGui.TextColored(StepColor(step.State) with { W = step.State == StepState.Queued ? 0.7f : 1 }, StepStateText(step.State));
                 if (step.Finally)
@@ -605,7 +604,8 @@ internal sealed partial class ConfigWindow
 
                 // Line 2: what the step is for.
                 ImGui.PushTextWrapPos(left + inner);
-                var about = step.Note ?? ToolSummaries.For(step.Tool);
+                // What the tool does, when the step has neither a note nor a title to say it.
+                var about = step.Note is null && step.Title is null ? ToolSummaries.For(step.Tool) : null;
                 if (about is not null) ImGui.TextColored(Muted, about);
                 ImGui.PopTextWrapPos();
                 // The current step's: live while it runs, else where its last run got to (a paused or failed step).
@@ -680,7 +680,7 @@ internal sealed partial class ConfigWindow
         if (!ImGui.IsItemHovered()) return;
         using var tt = ImRaii.Tooltip();
         ImGui.PushTextWrapPos(ImGui.GetFontSize() * 34);
-        ImGui.TextColored(Muted, $"Step id: {step.Id}");
+        ImGui.TextColored(Muted, $"Step id: {step.Id} · tool: {step.Tool}");
         ImGui.TextColored(Muted, "Arguments");
         using (Ui.MonoFont()) ImGui.TextUnformatted(ToolText.Truncate(step.Args.Count == 0 ? "none" : step.Args.ToJsonString(), 400));
         if (step.Result is { } result)

@@ -18,7 +18,8 @@ internal static class JobTools
           "items": {
             "type": "object",
             "properties": {
-              "id": { "type": "string" }, "tool": { "type": "string" }, "args": { "type": "object" }, "note": { "type": "string" },
+              "id": { "type": "string" }, "tool": { "type": "string" }, "args": { "type": "object" },
+              "note": { "type": "string", "description": "The step's title for the player, a few words (e.g. \"Buy the crystals\"). Optional: without it the step is titled from its tool and arguments." },
               "finally": { "type": "boolean", "description": "Run it after the other steps, and also when the job is cancelled, like a finally block: to put back what the job changed (default false)." }
             },
             "required": ["tool"]
@@ -91,7 +92,7 @@ internal static class JobTools
                         ? (object)new { s.Id, s.Tool, @finally = s.Finally ? true : (bool?)null, state = s.State.ToString().ToLowerInvariant() }
                         : new
                         {
-                            s.Id, s.Tool, s.Note,
+                            s.Id, s.Tool, s.Note, s.Title,
                             @finally = s.Finally ? true : (bool?)null,
                             state = s.State.ToString().ToLowerInvariant(),
                             status = JobManager.StatusJson(s == current ? manager().StatusOf(job) : s.LastStatus),

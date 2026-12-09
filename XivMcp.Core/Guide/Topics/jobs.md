@@ -15,6 +15,7 @@ conversation: the player can close the app and the job keeps going.
   trip). Mixing works well: look around directly, then start a job for the long stretch.
 - Steps run with the player's settings, each step checked on its own. A string argument `"{{stepId.path}}"` takes a value from
   an earlier step's result.
+- The player sees a step by a title made from its arguments; give it a `note` only when that says more.
 - While a step runs, tools that act in the game are refused; reading tools still work. Pause the job first if you must act.
 
 ## Watching a job
@@ -24,8 +25,7 @@ conversation: the player can close the app and the job keeps going.
 - If your app keeps the conversation free while a tool runs, wait right away and keep talking with the player. If it doesn't,
   wait only while the player waits for the result too; otherwise end your turn and tell the player you will look when they ask.
 - `get_job` shows every step with its result or error and the log; `brief` keeps it short. `list_jobs` shows all jobs.
-- The current step's `status` says what it is doing right now ("Crafting Cordial (HQ)", 412 of 999), with a `warning` when it
-  is stuck; the player sees the same on the overlay. A step that ended keeps what its last run said.
+- The current step's `status` says what it does now, with a count and any `warning`, as the player's overlay shows it.
 
 ## When a job stops
 

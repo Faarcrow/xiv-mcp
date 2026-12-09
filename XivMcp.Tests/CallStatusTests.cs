@@ -222,3 +222,43 @@ public class StallWatchWarningTests
         Assert.False(watch.StillStalled);
     }
 }
+
+public class StepTitlesTests
+{
+    private static string? Title(string tool, string args) =>
+        StepTitles.For(tool, (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(args)!, s => s == "21800" ? "Glamour Prism" : s);
+
+    [Fact]
+    public void A_step_reads_as_what_it_does()
+    {
+        Assert.Equal("Buy 5 Grade 6 Dark Matter", Title("buy_item", """{ "items": [{ "item": "Grade 6 Dark Matter", "quantity": 5 }] }"""));
+        Assert.Equal("Buy Glamour Prism", Title("buy_item", """{ "items": ["21800"] }"""));
+        Assert.Equal("Buy Cordial up to 20", Title("buy_item", """{ "items": [{ "item": "Cordial", "own": 20 }] }"""));
+        Assert.Equal("Buy 3 items on the market board", Title("buy_from_market_board", """{ "items": [{ "item": "A" }, { "item": "B" }, { "item": 5 }] }"""));
+        Assert.Equal("Do 9 quests", Title("do_quests", """{ "quests": ["69350", "69351", "68586", "68531", "68532", "68533", "69446", "69447", "69448"] }"""));
+        Assert.Equal("Do Clammed Up", Title("do_quests", """{ "quests": ["Clammed Up"] }"""));
+        Assert.Equal("Do dailies: Kojin, Dwarves", Title("do_quests", """{ "tribes": ["Kojin", "Dwarves"] }"""));
+        Assert.Equal("Craft 999 Cordial", Title("craft_item", """{ "item": "Cordial", "amount": 999 }"""));
+        Assert.Equal("Go to Mowen's Merchant", Title("navigate_to", """{ "destination": "npc", "name": "Mowen's Merchant" }"""));
+        Assert.Equal("Go to a summoning bell", Title("navigate_to", """{ "destination": "summoning_bell" }"""));
+        Assert.Equal("Wait 2m 00s", Title("wait", """{ "seconds": 120 }"""));
+        Assert.Equal("Gather 2 items", Title("gather_until", """{ "items": [{ "item": "Cobalt Ore", "quantity": 20 }, { "item": "Iron Ore", "quantity": 5 }] }"""));
+        Assert.Equal("Gather 20 Cobalt Ore", Title("gather_until", """{ "items": [{ "item": "Cobalt Ore", "quantity": 20 }] }"""));
+        Assert.Equal("Meld 2 materia into the ring", Title("meld_materia", """{ "slot": "ring", "materia": ["Savage Might Materia X", 41762] }"""));
+    }
+
+    [Fact]
+    public void Unexpected_arguments_give_no_title_and_unknown_tools_read_as_their_name()
+    {
+        Assert.Null(Title("craft_item", """{ "amount": "lots" }"""));
+        Assert.Null(Title("buy_item", """{ "items": 5 }"""));
+        Assert.Null(Title("myplugin_farm", "{}"));
+        Assert.Equal("Craft item", StepTitles.Readable("craft_item"));
+    }
+
+    [Fact]
+    public void Every_titled_tool_is_one_of_xiv_mcps()
+    {
+        foreach (var tool in StepTitles.Tools) Assert.True(ToolSummaries.For(tool) is not null, $"{tool} is not a tool");
+    }
+}

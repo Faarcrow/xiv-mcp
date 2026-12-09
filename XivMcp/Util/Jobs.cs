@@ -46,6 +46,17 @@ internal sealed class JobManager : IDisposable, ICache
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public bool Finally { get; set; }
 
+        /// <summary>
+        /// The step in a few words for the player, from its tool and arguments (<see cref="StepTitles"/>), set when it is added and again
+        /// when it runs; <see cref="Note"/> wins over it.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? Title { get; set; }
+
+        /// <summary>What the player reads for the step: its note, its title, or its tool's name made readable.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string Shown => !string.IsNullOrWhiteSpace(Note) ? Note! : Title ?? StepTitles.Readable(Tool);
+
         /// <summary>What its latest run said it was doing when it ended (live while it runs: <see cref="JobManager.StatusOf"/>).</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public StatusSnapshot? LastStatus { get; set; }
@@ -181,6 +192,15 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>Whether a job step of <paramref name="tool"/> would be accepted: the tool exists, the plugin it needs is loaded and its module is on.</summary>
     public bool CanRun(string tool) => tools.TryGet(tool, out var t) && t.IsAvailable && gate.IsListed(t);
 
+    /// <summary>A tool call in a few words for the player (<see cref="StepTitles"/>), item ids named.</summary>
+    public static string? TitleOf(string tool, JsonObject? args) =>
+        StepTitles.For(tool, args, s => uint.TryParse(s, out var id) && id > 0 && Items.Name(id) is { Length: > 0 } name ? name : s);
+
+    private static void Titled(IEnumerable<Step> steps)
+    {
+        foreach (var s in steps) s.Title ??= TitleOf(s.Tool, s.Args);
+    }
+
     /// <summary>The status of the step run going on now, and the job it belongs to (null between runs).</summary>
     private volatile StatusSink? liveStatus;
     private volatile string? liveStatusJob;
@@ -260,6 +280,7 @@ internal sealed class JobManager : IDisposable, ICache
             }
             static bool Unfinished(Step s) => s.State is StepState.Queued or StepState.Failed or StepState.Interrupted;
             if (steps.Count > 0) Validate(steps, new Job { Steps = XivMcp.Jobs.StepInsert.Insert(job.Steps, step, [], s => s.Id, Unfinished) });
+            Titled(steps);
             job.Steps = XivMcp.Jobs.FinallySteps.Arrange(XivMcp.Jobs.StepInsert.Insert(job.Steps, step, steps, s => s.Id, Unfinished), s => s.Finally);
             AddLog(job, $"Step {step.Id} added {steps.Count} step(s) after it.");
             Changed();
@@ -313,6 +334,7 @@ internal sealed class JobManager : IDisposable, ICache
     public Job Start(string name, List<Step> steps, string? client)
     {
         Validate(steps);
+        Titled(steps);
         var job = new Job { Id = NewId(), Name = name, Client = client, Owner = account(), Steps = XivMcp.Jobs.FinallySteps.Arrange(steps, s => s.Finally) };
         lock (sync)
         {
@@ -462,11 +484,13 @@ internal sealed class JobManager : IDisposable, ICache
                     break;
                 case "append":
                     Validate(steps ?? throw new ToolException("append needs 'steps'."), job);
+                    Titled(steps);
                     job.Steps = XivMcp.Jobs.FinallySteps.Arrange(job.Steps.Concat(steps), s => s.Finally);
                     AddLog(job, $"Appended {steps.Count} step(s).");
                     break;
                 case "replace_remaining":
                     Validate(steps ?? throw new ToolException("replace_remaining needs 'steps'."), job);
+                    Titled(steps);
                     // The finally steps left stay, unless new finally steps take their place.
                     var newFinally = steps.Any(s => s.Finally);
                     job.Steps.RemoveAll(s => s.State is StepState.Queued or StepState.Failed or StepState.Interrupted && (!s.Finally || newFinally));
@@ -521,6 +545,7 @@ internal sealed class JobManager : IDisposable, ICache
                 {
                     try { args = Resolve(job, step.Args); }
                     catch (ToolException ex) { Fail(job, step, ex.Message); Changed(); continue; }
+                    step.Title = TitleOf(step.Tool, args) ?? step.Title;
                     job.State = JobState.Running;
                     job.Reason = null;
                     step.State = StepState.Running;
@@ -917,7 +942,7 @@ internal sealed class JobManager : IDisposable, ICache
         reason = j.Reason,
         progress = $"{j.Steps.Count(s => s.State is StepState.Done or StepState.Skipped)}/{j.Steps.Count}",
         currentStep = j.Current is { } c
-            ? new { c.Id, c.Tool, state = c.State.ToString().ToLowerInvariant(), since = c.StartedUtc, c.Error, status = StatusJson(status ?? Instance?.StatusOf(j)) }
+            ? new { c.Id, c.Tool, title = c.Shown, state = c.State.ToString().ToLowerInvariant(), since = c.StartedUtc, c.Error, status = StatusJson(status ?? Instance?.StatusOf(j)) }
             : null,
         created = j.CreatedUtc,
         updated = j.UpdatedUtc,

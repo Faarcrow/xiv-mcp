@@ -439,7 +439,9 @@ public sealed partial class McpServer : IDisposable
         IReadOnlyList<ToolImage> images = [];
         var started = DateTime.UtcNow;
         var status = new XivMcp.Jobs.StatusSink();
-        var activity = Activity.Begin(name, client, started, XivMcp.Jobs.JobTimeline.WaitEnds(name, p?["arguments"] as JsonObject, started), status);
+        var callArgs = p?["arguments"] as JsonObject;
+        var activity = Activity.Begin(name, client, started, XivMcp.Jobs.JobTimeline.WaitEnds(name, callArgs, started), status,
+                                      XivMcp.Util.JobManager.TitleOf(name, callArgs));
         try
         {
             var caller = XivMcp.Permissions.Caller.Assistant(client);
