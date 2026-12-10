@@ -15,11 +15,23 @@ public readonly record struct SheetFrame(int X, int Y, int Width, int Height, in
 /// <summary>How an animation plays: over and over, once then holding its last frame, or forth and back.</summary>
 public enum PlayMode { Loop, Once, PingPong }
 
+/// <summary>A rectangle within a frame, edges included: where something is drawn.</summary>
+public readonly record struct SheetBounds(int Left, int Top, int Right, int Bottom)
+{
+    public int Width => Right - Left + 1;
+    public int Height => Bottom - Top + 1;
+}
+
 /// <summary>
-/// An animation of the sheet: its frames in the order they play (forth and back already spelled out), how it plays, and the highest row
-/// any of its frames draws on (where a bubble goes).
+/// An animation of the sheet: its frames in the order they play (forth and back already spelled out), how it plays, where its frames draw
+/// (all of them together), and <see cref="Drop"/>: how far it is drawn lower to stand on the frame's last row (a nap drawn a few pixels
+/// above the ground sits on it).
 /// </summary>
-public sealed record SheetAnimation(string Name, IReadOnlyList<int> Order, PlayMode Mode, int Top);
+public sealed record SheetAnimation(string Name, IReadOnlyList<int> Order, PlayMode Mode, SheetBounds Bounds, int Drop)
+{
+    /// <summary>The highest row it draws on once dropped: where a bubble goes.</summary>
+    public int Top => Bounds.Top + Drop;
+}
 
 /// <summary>
 /// A mascot's sprite sheet: one image and the JSON Aseprite exports with it (array form: frames with their place and duration, frame tags
@@ -39,10 +51,18 @@ public sealed class MascotSheet
         Image = image;
         Frames = frames;
         this.animations = animations;
+        var bodies = animations.Values.Where(a => !a.Name.StartsWith("bubble.", StringComparison.Ordinal)).ToList();
+        Stage = new SheetBounds(bodies.Min(a => a.Bounds.Left), bodies.Min(a => a.Top), bodies.Max(a => a.Bounds.Right), bodies.Max(a => a.Bounds.Bottom + a.Drop));
     }
 
     /// <summary>Lumi's sheet, read once from the plugin.</summary>
     public static MascotSheet Lumi => lumi.Value;
+
+    /// <summary>
+    /// The part of a body frame that any of her animations draws on, once dropped onto the ground: framing her by it leaves no space she
+    /// never uses, and she doesn't move when the animation changes. Bubbles are drawn outside it.
+    /// </summary>
+    public SheetBounds Stage { get; private init; }
 
     public Pixels Image { get; }
     public IReadOnlyList<SheetFrame> Frames { get; }
@@ -116,19 +136,28 @@ public sealed class MascotSheet
                 mode = once ? PlayMode.Once : PlayMode.PingPong;
             }
             else if (direction != "forward") throw new NotSupportedException($"Tag {name} plays {direction}; only forward and pingpong are drawn.");
-            animations[name] = new SheetAnimation(name, order, mode, order.Min(i => TopRow(image, frames[i])));
+            var bounds = order.Select(i => DrawnIn(image, frames[i])).Aggregate((a, b) =>
+                new SheetBounds(Math.Min(a.Left, b.Left), Math.Min(a.Top, b.Top), Math.Max(a.Right, b.Right), Math.Max(a.Bottom, b.Bottom)));
+            // Bubbles float: only bodies are put on the ground.
+            var drop = name.StartsWith("bubble.", StringComparison.Ordinal) ? 0 : order.Min(i => frames[i].Height) - 1 - bounds.Bottom;
+            animations[name] = new SheetAnimation(name, order, mode, bounds, Math.Max(0, drop));
         }
         if (!animations.ContainsKey(Poses.Idle)) throw new InvalidDataException("The sheet has no idle animation.");
         return new MascotSheet(image, frames, animations);
     }
 
-    /// <summary>The first row of the frame with a pixel that isn't transparent; the frame's height when it is empty.</summary>
-    private static int TopRow(Pixels image, SheetFrame f)
+    /// <summary>Where the frame has pixels that aren't transparent; an empty frame counts as its bottom row.</summary>
+    private static SheetBounds DrawnIn(Pixels image, SheetFrame f)
     {
+        int left = f.Width, top = f.Height, right = -1, bottom = -1;
         for (var y = 0; y < f.Height; y++)
             for (var x = 0; x < f.Width; x++)
-                if (image.Rgba[((f.Y + y) * image.Width + f.X + x) * 4 + 3] != 0) return y;
-        return f.Height;
+                if (image.Rgba[((f.Y + y) * image.Width + f.X + x) * 4 + 3] != 0)
+                {
+                    left = Math.Min(left, x); right = Math.Max(right, x);
+                    top = Math.Min(top, y); bottom = Math.Max(bottom, y);
+                }
+        return right < 0 ? new SheetBounds(0, f.Height - 1, f.Width - 1, f.Height - 1) : new SheetBounds(left, top, right, bottom);
     }
 
     private static byte[] Resource(string name)

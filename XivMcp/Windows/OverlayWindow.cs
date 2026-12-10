@@ -60,6 +60,11 @@ internal sealed class OverlayWindow : Window
     /// <summary>Shows the overlay with sample content, to place it and try settings (from the Overlay tab).</summary>
     public bool Preview { get; set; }
 
+    /// <summary>What the preview shows: the worst case, or the common ones (one job, one call).</summary>
+    public enum PreviewSample { Many, OneJob, OneCall }
+
+    public PreviewSample Sample { get; set; }
+
     /// <summary>Whether the overlay is on screen this frame (the window stays open; <see cref="DrawConditions"/> hides it).</summary>
     public bool Shown { get; private set; }
 
@@ -180,8 +185,18 @@ internal sealed class OverlayWindow : Window
                                   .Push(ImGuiStyleVar.FramePadding, new Vector2(4, 2) * k);
 
         var nothing = jobs.Count == 0 && calls.Count == 0;
-        var shownJobs = Preview && nothing ? SampleJobs() : jobs;
-        var shownCalls = Preview && nothing ? SampleCalls() : calls;
+        var shownJobs = Preview && nothing ? Sample switch
+        {
+            PreviewSample.OneJob => SampleJobs().Take(1).ToList(),
+            PreviewSample.OneCall => [],
+            _ => SampleJobs(),
+        } : jobs;
+        var shownCalls = Preview && nothing ? Sample switch
+        {
+            PreviewSample.OneJob => [],
+            PreviewSample.OneCall => [SampleTransfer()],
+            _ => SampleCalls(),
+        } : calls;
         var sample = !ReferenceEquals(shownJobs, jobs);
         var full = s.Layout == OverlayLayout.Full;
         var width = 300 * k;
@@ -197,25 +212,20 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
-        // Full with Lumi: her column on the left, the list beside her.
-        var gap = 10 * k;
-        var column = full && withLumi ? LumiView.Size(px).X + gap : 0;
+        // Full with Lumi: her column on the left of everything, the header included; the card is as tall as its text, and she stands on
+        // its floor (drawn at the end, once the floor is known).
+        var origin = ImGui.GetCursorScreenPos();
+        var column = full && withLumi ? LumiView.StageSize(px).X + 10 * k : 0;
+        if (column > 0) ImGui.Indent(column);
         if (full)
         {
-            ImGui.Dummy(new Vector2(column + width, 0)); // the full layout has a fixed width; auto-resize fits the height
+            ImGui.Dummy(new Vector2(width, 0)); // the full layout has a fixed width; auto-resize fits the height
             ImGui.SetCursorPosY(ImGui.GetCursorPosY() - ImGui.GetStyle().ItemSpacing.Y);
             IconText(FontAwesomeIcon.SatelliteDish, Accent);
             ImGui.SameLine();
             ImGui.TextColored(Accent, "XIV MCP");
             ImGui.SameLine();
             ImGui.TextColored(Muted, Summary(shownJobs.Count, shownCalls.Count));
-        }
-        if (column > 0)
-        {
-            Separator(column + width);
-            DrawLumi(ImGui.GetCursorScreenPos(), px, pose!, () => Tooltip(Settings.ClickThrough ? "Lumi" : "Click to show only Lumi"));
-            ImGui.SameLine(0, gap);
-            ImGui.BeginGroup();
         }
 
         var max = s.MaxItems;
@@ -224,14 +234,13 @@ internal sealed class OverlayWindow : Window
         {
             if (drawn++ >= max) break;
             using var id = ImRaii.PushId(job.Id);
-            // Beside Lumi, the line above the first item is the one across under the header.
-            if (full) { if (column == 0 || drawn > 1) Separator(width); DrawJobFull(job, width, sample); }
+            if (full) { Separator(width); DrawJobFull(job, width, sample); }
             else DrawJobMinimal(job, sample);
         }
         foreach (var call in shownCalls)
         {
             if (drawn++ >= max) break;
-            if (full) { if (column == 0 || drawn > 1) Separator(width); DrawCallFull(call, width); }
+            if (full) { Separator(width); DrawCallFull(call, width); }
             else DrawCallMinimal(call);
         }
         var hidden = shownJobs.Count + shownCalls.Count - max;
@@ -249,8 +258,39 @@ internal sealed class OverlayWindow : Window
             if (full) Separator(width);
             ImGui.TextColored(Muted, PreviewNote);
         }
-        if (column > 0) ImGui.EndGroup();
+        if (column > 0)
+        {
+            ImGui.Unindent(column);
+            StandOnCard(origin, px, pose!);
+        }
         ImGui.SetWindowFontScale(1f);
+    }
+
+    /// <summary>
+    /// The card is at least this share of Lumi's height: with less text, at most the rest of her rises above its top edge.
+    /// </summary>
+    private const float LeastCardShare = 0.55f;
+
+    /// <summary>
+    /// Lumi in her column at <paramref name="origin"/>, her feet on the card's floor (the bottom of its text). A card shorter than her grows
+    /// to <see cref="LeastCardShare"/> of her height; the rest of her rises above its top edge, drawn outside the window so that part takes
+    /// no clicks.
+    /// </summary>
+    private void StandOnCard(Vector2 origin, int px, MascotPose pose)
+    {
+        var stage = LumiView.StageSize(px);
+        var spacing = ImGui.GetStyle().ItemSpacing.Y;
+        var floor = ImGui.GetCursorScreenPos().Y - spacing;
+        var least = MathF.Ceiling(stage.Y * LeastCardShare);
+        if (floor - origin.Y < least)
+        {
+            ImGui.Dummy(new Vector2(0, MathF.Max(0, origin.Y + least - floor - spacing)));
+            floor = origin.Y + least;
+        }
+        var cell = LumiView.CellOnFloor(origin.X, floor, px);
+        var top = MathF.Max(origin.Y, floor - stage.Y);
+        DrawLumi(cell, new Vector2(origin.X, top), new Vector2(stage.X, floor - top), px, pose,
+                 () => Tooltip(Settings.ClickThrough ? "Lumi" : "Click to show only Lumi"));
     }
 
     private string PreviewNote => Settings.CanMove ? "Preview: drag to move" : Settings.ClickThrough ? "Preview: click-through is on" : "Preview: locked";
@@ -629,20 +669,22 @@ internal sealed class OverlayWindow : Window
                           Consent.Open.Count > 0);
 
     /// <summary>
-    /// Lumi in her area at <paramref name="at"/>: a click switches between Full and Minimal (keeping her where she is on screen), a drag
-    /// moves the overlay, hovering shows <paramref name="tooltip"/>. With click-through on she only shows.
+    /// Lumi with her cell's top-left at <paramref name="cell"/>. The part of her inside the window (<paramref name="hitAt"/>,
+    /// <paramref name="hitSize"/>) answers the mouse: a click switches between Full and Minimal (keeping her where she is on screen), a drag
+    /// moves the overlay, hovering shows <paramref name="tooltip"/>. With click-through on she only shows. She may draw outside the window
+    /// (her head above a short card, her bubble).
     /// </summary>
-    private void DrawLumi(Vector2 at, int px, MascotPose pose, Action tooltip)
+    private void DrawLumi(Vector2 cell, Vector2 hitAt, Vector2 hitSize, int px, MascotPose pose, Action tooltip)
     {
-        ImGui.SetCursorScreenPos(at);
-        ImGui.InvisibleButton("##lumi", LumiView.Size(px));
+        ImGui.SetCursorScreenPos(hitAt);
+        ImGui.InvisibleButton("##lumi", Vector2.Max(hitSize, Vector2.One));
         var hovered = ImGui.IsItemHovered();
         if (keepLumiAt is { } keep)
         {
-            moveTo = ImGui.GetWindowPos() + keep - at;
+            moveTo = ImGui.GetWindowPos() + keep - cell;
             keepLumiAt = null;
         }
-        lumi.Draw(ImGui.GetWindowDrawList(), at, px, pose, Settings.LumiStill);
+        lumi.DrawCell(ImGui.GetWindowDrawList(), cell, px, pose, Settings.LumiStill, free: true);
         var pressed = settingsWindow.Controls.Consume("overlay:lumi");
         if (!Settings.ClickThrough)
         {
@@ -667,18 +709,18 @@ internal sealed class OverlayWindow : Window
         if (!pressed) return;
         Settings.Layout = Settings.Layout == OverlayLayout.Full ? OverlayLayout.Minimal : OverlayLayout.Full;
         plugin.Config.Save();
-        keepLumiAt = at;
+        keepLumiAt = cell;
     }
 
     /// <summary>
-    /// Minimal with Lumi: only her, a bar under her feet for the first item's progress, a badge counting what is active when there is more
-    /// than one, and every item on hover.
+    /// Minimal with Lumi: only her (the window is her stage; her bubble floats above it), a bar under her feet for the first item's progress,
+    /// a badge counting what is active when there is more than one, and every item on hover.
     /// </summary>
     private void DrawAlone(List<JobManager.Job> shownJobs, IReadOnlyList<CallActivity> shownCalls, MascotPose pose, int px)
     {
         var at = ImGui.GetCursorScreenPos();
-        DrawLumi(at, px, pose, () => AloneTooltip(shownJobs, shownCalls));
-        var cell = LumiView.CellAt(at, px);
+        var cell = LumiView.CellForStage(at, px);
+        DrawLumi(cell, at, LumiView.StageSize(px), px, pose, () => AloneTooltip(shownJobs, shownCalls));
         var dl = ImGui.GetWindowDrawList();
 
         // The bar: 48 of her pixels wide, centred under her feet (32, 71).
@@ -828,6 +870,14 @@ internal sealed class OverlayWindow : Window
             new() { Id = "preview-4", Name = "Leeks (preview)", State = JobState.Queued, CreatedUtc = now.AddMinutes(-2), UpdatedUtc = now, Steps = [fish] },
             new() { Id = "preview-5", Name = "Ventures (preview)", State = JobState.Paused, CreatedUtc = now.AddMinutes(-50), UpdatedUtc = now.AddMinutes(-40), Steps = [paused] },
         ];
+    }
+
+    /// <summary>One call moving items from a retainer, partway through: the preview's "One call".</summary>
+    private static CallActivity SampleTransfer()
+    {
+        var moving = new XivMcp.Jobs.StatusSink();
+        moving.Set(new XivMcp.Jobs.StatusLine("Moving Butterworm to your bags", 9, 23, "items", XivMcp.Jobs.Activities.Work));
+        return new(2, "transfer_retainer_items", "your assistant", DateTime.UtcNow.AddSeconds(-12), null, false, Status: moving, Title: "Move 23 items");
     }
 
     private static List<CallActivity> SampleCalls()

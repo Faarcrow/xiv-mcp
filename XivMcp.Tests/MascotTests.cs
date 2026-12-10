@@ -213,6 +213,22 @@ public class MascotSheetTests
     }
 
     [Fact]
+    public void Every_body_animation_stands_on_the_ground_within_her_stage()
+    {
+        var stage = Lumi.Stage;
+        // Framing her by her stage leaves out columns no animation uses.
+        Assert.True(stage.Width < MascotSheet.Cell);
+        foreach (var a in Lumi.Animations.Where(a => !a.Name.StartsWith("bubble.", StringComparison.Ordinal)))
+        {
+            Assert.Equal(MascotSheet.Cell - 1, a.Bounds.Bottom + a.Drop);
+            Assert.True(a.Bounds.Left >= stage.Left && a.Bounds.Right <= stage.Right && a.Top >= stage.Top, a.Name);
+        }
+        // The nap's frames sit a few pixels above the ground: it is dropped onto it. Bubbles float.
+        Assert.True(Lumi[Poses.Nap].Drop > 0);
+        Assert.Equal(0, Lumi[Poses.BubbleNap].Drop);
+    }
+
+    [Fact]
     public void Body_frames_are_cells_she_stands_in()
     {
         foreach (var a in Lumi.Animations.Where(a => !a.Name.StartsWith("bubble.", StringComparison.Ordinal)))

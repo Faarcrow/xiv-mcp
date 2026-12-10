@@ -50,6 +50,21 @@ internal sealed partial class ConfigWindow
         ImGui.SameLine();
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Undo, "Reset position") | Controls.Consume("overlay:reset-position")) overlay.ResetPosition();
         Tooltip("Moves the overlay back to where it starts, on the left of the screen.");
+        if (overlay.Preview)
+        {
+            // The preview's content: the worst case, or the common ones.
+            ImGui.TextColored(Muted, "Sample:");
+            foreach (var (sample, label, id) in new[] { (OverlayWindow.PreviewSample.Many, "Many items", "many"), (OverlayWindow.PreviewSample.OneJob, "One job", "job"),
+                                                       (OverlayWindow.PreviewSample.OneCall, "One tool call", "call") })
+            {
+                ImGui.SameLine();
+                var active = overlay.Sample == sample;
+                using var colors = ImRaii.PushColor(ImGuiCol.Button, active ? Accent with { W = 0.6f } : new Vector4(1, 1, 1, 0.06f))
+                                         .Push(ImGuiCol.Text, active ? new Vector4(1, 1, 1, 1) : Muted);
+                if (ImGui.SmallButton(label) | Controls.Consume($"overlay:sample:{id}")) overlay.Sample = sample;
+            }
+            Tooltip("What the preview shows. Many items: five jobs and two calls, the worst case. One job and One tool call: what you see most of the time.");
+        }
 
         // Layout and size.
         ImGui.Spacing();

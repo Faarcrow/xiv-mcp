@@ -17,6 +17,9 @@ internal static class RetainerTools
 {
     private const string Player = "player";
 
+    /// <summary>Where items move, as the player reads it: "your bags" for the player, else the retainer's name.</summary>
+    private static string Place(string where) => where.Equals(Player, StringComparison.OrdinalIgnoreCase) ? "your bags" : where;
+
     private static readonly GameInventoryType[] Bags =
         [GameInventoryType.Inventory1, GameInventoryType.Inventory2, GameInventoryType.Inventory3, GameInventoryType.Inventory4];
 
@@ -193,7 +196,7 @@ internal static class RetainerTools
                     var results = new List<object>();
                     foreach (var t in transfers)
                     {
-                        XivMcp.Jobs.CallStatus.Set($"Moving {XivMcp.Util.Items.Name(t.ItemId)} from {t.From} to {t.To}", results.Count, transfers.Count > 1 ? transfers.Count : null,
+                        XivMcp.Jobs.CallStatus.Set($"Moving {XivMcp.Util.Items.Name(t.ItemId)} from {Place(t.From)} to {Place(t.To)}", results.Count, transfers.Count > 1 ? transfers.Count : null,
                                 transfers.Count > 1 ? "items" : null, XivMcp.Jobs.Activities.Work);
                         var result = await RunTransfer(t, config, compat, args.Caller, ct).ConfigureAwait(false);
                         results.Add(result);

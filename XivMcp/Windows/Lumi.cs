@@ -57,12 +57,13 @@ internal static class LumiArt
 }
 
 /// <summary>
-/// Lumi in one place (the overlay, the Jobs tab): she plays a pose (<see cref="MascotPose"/>) from when it began, with its bubble above her
-/// head. She takes <see cref="Size"/>: her 72 × 72 cell with room above for a bubble.
+/// Lumi in one place (the overlay, the Jobs tab): she plays a pose (<see cref="MascotPose"/>) from when it began, standing on the ground,
+/// with its bubble beside her head. On the overlay she is framed by her stage (<see cref="StageSize"/>) and may draw outside the window
+/// (her head above a short card, her bubble); in the Jobs tab she takes <see cref="Size"/>, with room above her cell for the bubble.
 /// </summary>
 internal sealed class LumiView
 {
-    /// <summary>Room above her cell for a bubble, in her pixels.</summary>
+    /// <summary>Room above her cell for a bubble, in her pixels (the Jobs tab, where nothing may draw outside its box).</summary>
     public const int Headroom = 12;
 
     /// <summary>Where a bubble's left edge sits in her cell: above her head on the right.</summary>
@@ -70,26 +71,49 @@ internal sealed class LumiView
 
     private readonly MascotClock clock = new();
 
+    private static SheetBounds Stage => MascotSheet.Lumi.Stage;
+
     public static Vector2 Size(int k) => new(MascotSheet.Cell * k, (MascotSheet.Cell + Headroom) * k);
 
-    /// <summary>Where her cell's top-left is drawn, for an area whose top-left is <paramref name="at"/>.</summary>
+    /// <summary>The part of her cell any animation draws on, in screen pixels.</summary>
+    public static Vector2 StageSize(int k) => new(Stage.Width * k, Stage.Height * k);
+
+    /// <summary>Her cell's top-left for a <see cref="Size"/> area at <paramref name="at"/>.</summary>
     public static Vector2 CellAt(Vector2 at, int k) => Snap(at) + new Vector2(0, Headroom * k);
 
-    /// <summary>Draws the pose in the area at <paramref name="at"/> (screen pixels, <see cref="Size"/>); false when she can't be drawn.</summary>
-    public bool Draw(ImDrawListPtr drawList, Vector2 at, int k, MascotPose pose, bool still)
+    /// <summary>Her cell's top-left for her stage's top-left at <paramref name="at"/>.</summary>
+    public static Vector2 CellForStage(Vector2 at, int k) => Snap(at) - new Vector2(Stage.Left, Stage.Top) * k;
+
+    /// <summary>Her cell's top-left with her stage's left edge at <paramref name="left"/> and her feet on the line <paramref name="floor"/>.</summary>
+    public static Vector2 CellOnFloor(float left, float floor, int k) => Snap(new Vector2(left, floor)) - new Vector2(Stage.Left, Stage.Bottom + 1) * k;
+
+    /// <summary>Draws the pose in a <see cref="Size"/> area at <paramref name="at"/> (screen pixels); false when she can't be drawn.</summary>
+    public bool Draw(ImDrawListPtr drawList, Vector2 at, int k, MascotPose pose, bool still) => DrawCell(drawList, CellAt(at, k), k, pose, still, false);
+
+    /// <summary>
+    /// Draws the pose with her cell's top-left at <paramref name="cell"/>. <paramref name="free"/>: she may draw outside the window (that
+    /// part shows, but takes no clicks).
+    /// </summary>
+    public bool DrawCell(ImDrawListPtr drawList, Vector2 cell, int k, MascotPose pose, bool still, bool free)
     {
         if (LumiArt.Texture(k) is not { } texture) return false;
         var sheet = MascotSheet.Lumi;
         var elapsed = clock.Elapsed(pose, DateTime.UtcNow);
-        var body = sheet.Resolve(pose.Body);
-        var cell = CellAt(at, k);
-        Blit(drawList, texture, sheet, sheet.FrameAt(body, elapsed, still), cell, k);
+        var body = sheet[sheet.Resolve(pose.Body)];
+        cell = Snap(cell);
+        if (free)
+        {
+            var screen = ImGui.GetMainViewport();
+            drawList.PushClipRect(screen.Pos, screen.Pos + screen.Size, false);
+        }
+        Blit(drawList, texture, sheet, sheet.FrameAt(body.Name, elapsed, still), cell + new Vector2(0, body.Drop * k), k);
         if (pose.Bubble is { } bubble && sheet.Has(bubble))
         {
             // Its bottom a few pixels below the top of what she draws (her antennae, or her head when she sits), on the right.
             var frame = sheet.FrameAt(bubble, elapsed, still);
-            Blit(drawList, texture, sheet, frame, cell + new Vector2(BubbleX, sheet[body].Top + 6 - frame.Height) * k, k);
+            Blit(drawList, texture, sheet, frame, cell + new Vector2(BubbleX, body.Top + 6 - frame.Height) * k, k);
         }
+        if (free) drawList.PopClipRect();
         return true;
     }
 
