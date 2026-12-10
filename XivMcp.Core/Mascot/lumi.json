@@ -1,0 +1,1226 @@
+{
+ "frames": [
+  {
+   "filename": "idle 0",
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 700
+  },
+  {
+   "filename": "idle 1",
+   "frame": {
+    "x": 72,
+    "y": 0,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 500
+  },
+  {
+   "filename": "idle 2",
+   "frame": {
+    "x": 144,
+    "y": 0,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 140
+  },
+  {
+   "filename": "idle 3",
+   "frame": {
+    "x": 216,
+    "y": 0,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 500
+  },
+  {
+   "filename": "nap 4",
+   "frame": {
+    "x": 288,
+    "y": 0,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 700
+  },
+  {
+   "filename": "nap 5",
+   "frame": {
+    "x": 360,
+    "y": 0,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 500
+  },
+  {
+   "filename": "nap 6",
+   "frame": {
+    "x": 432,
+    "y": 0,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 500
+  },
+  {
+   "filename": "nap 7",
+   "frame": {
+    "x": 504,
+    "y": 0,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 700
+  },
+  {
+   "filename": "wait-turn 8",
+   "frame": {
+    "x": 0,
+    "y": 72,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 400
+  },
+  {
+   "filename": "wait-turn 9",
+   "frame": {
+    "x": 72,
+    "y": 72,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 250
+  },
+  {
+   "filename": "wait-turn 10",
+   "frame": {
+    "x": 144,
+    "y": 72,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 400
+  },
+  {
+   "filename": "wait-turn 11",
+   "frame": {
+    "x": 216,
+    "y": 72,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 250
+  },
+  {
+   "filename": "puzzled 12",
+   "frame": {
+    "x": 288,
+    "y": 72,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 350
+  },
+  {
+   "filename": "puzzled 13",
+   "frame": {
+    "x": 360,
+    "y": 72,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 250
+  },
+  {
+   "filename": "puzzled 14",
+   "frame": {
+    "x": 432,
+    "y": 72,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 350
+  },
+  {
+   "filename": "puzzled 15",
+   "frame": {
+    "x": 504,
+    "y": 72,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "approval 16",
+   "frame": {
+    "x": 0,
+    "y": 144,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 400
+  },
+  {
+   "filename": "approval 17",
+   "frame": {
+    "x": 72,
+    "y": 144,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "approval 18",
+   "frame": {
+    "x": 144,
+    "y": 144,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 400
+  },
+  {
+   "filename": "approval 19",
+   "frame": {
+    "x": 216,
+    "y": 144,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "cheer 20",
+   "frame": {
+    "x": 288,
+    "y": 144,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 200
+  },
+  {
+   "filename": "cheer 21",
+   "frame": {
+    "x": 360,
+    "y": 144,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 150
+  },
+  {
+   "filename": "cheer 22",
+   "frame": {
+    "x": 432,
+    "y": 144,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 250
+  },
+  {
+   "filename": "cheer 23",
+   "frame": {
+    "x": 504,
+    "y": 144,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 900
+  },
+  {
+   "filename": "shrug 24",
+   "frame": {
+    "x": 0,
+    "y": 216,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 250
+  },
+  {
+   "filename": "shrug 25",
+   "frame": {
+    "x": 72,
+    "y": 216,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 200
+  },
+  {
+   "filename": "shrug 26",
+   "frame": {
+    "x": 144,
+    "y": 216,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "shrug 27",
+   "frame": {
+    "x": 216,
+    "y": 216,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 900
+  },
+  {
+   "filename": "work 28",
+   "frame": {
+    "x": 288,
+    "y": 216,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "work 29",
+   "frame": {
+    "x": 360,
+    "y": 216,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 250
+  },
+  {
+   "filename": "work 30",
+   "frame": {
+    "x": 432,
+    "y": 216,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "work 31",
+   "frame": {
+    "x": 504,
+    "y": 216,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 700
+  },
+  {
+   "filename": "think 32",
+   "frame": {
+    "x": 0,
+    "y": 288,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 350
+  },
+  {
+   "filename": "think 33",
+   "frame": {
+    "x": 72,
+    "y": 288,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 350
+  },
+  {
+   "filename": "think 34",
+   "frame": {
+    "x": 144,
+    "y": 288,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 350
+  },
+  {
+   "filename": "think 35",
+   "frame": {
+    "x": 216,
+    "y": 288,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 350
+  },
+  {
+   "filename": "travel.walk 36",
+   "frame": {
+    "x": 288,
+    "y": 288,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "travel.walk 37",
+   "frame": {
+    "x": 360,
+    "y": 288,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "travel.walk 38",
+   "frame": {
+    "x": 432,
+    "y": 288,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "travel.walk 39",
+   "frame": {
+    "x": 504,
+    "y": 288,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "travel.ride 40",
+   "frame": {
+    "x": 0,
+    "y": 360,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 100
+  },
+  {
+   "filename": "travel.ride 41",
+   "frame": {
+    "x": 72,
+    "y": 360,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 100
+  },
+  {
+   "filename": "travel.ride 42",
+   "frame": {
+    "x": 144,
+    "y": 360,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 100
+  },
+  {
+   "filename": "travel.ride 43",
+   "frame": {
+    "x": 216,
+    "y": 360,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 100
+  },
+  {
+   "filename": "travel.ride 44",
+   "frame": {
+    "x": 288,
+    "y": 360,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 100
+  },
+  {
+   "filename": "travel.ride 45",
+   "frame": {
+    "x": 360,
+    "y": 360,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 100
+  },
+  {
+   "filename": "travel.ride 46",
+   "frame": {
+    "x": 432,
+    "y": 360,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 100
+  },
+  {
+   "filename": "travel.ride 47",
+   "frame": {
+    "x": 504,
+    "y": 360,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 100
+  },
+  {
+   "filename": "travel.teleport 48",
+   "frame": {
+    "x": 0,
+    "y": 432,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "travel.teleport 49",
+   "frame": {
+    "x": 72,
+    "y": 432,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 250
+  },
+  {
+   "filename": "travel.teleport 50",
+   "frame": {
+    "x": 144,
+    "y": 432,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 250
+  },
+  {
+   "filename": "travel.teleport 51",
+   "frame": {
+    "x": 216,
+    "y": 432,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "travel.zone 52",
+   "frame": {
+    "x": 288,
+    "y": 432,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "travel.zone 53",
+   "frame": {
+    "x": 360,
+    "y": 432,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "travel.zone 54",
+   "frame": {
+    "x": 432,
+    "y": 432,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "travel.zone 55",
+   "frame": {
+    "x": 504,
+    "y": 432,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "talk 56",
+   "frame": {
+    "x": 0,
+    "y": 504,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 260
+  },
+  {
+   "filename": "talk 57",
+   "frame": {
+    "x": 72,
+    "y": 504,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 220
+  },
+  {
+   "filename": "talk 58",
+   "frame": {
+    "x": 144,
+    "y": 504,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "craft 59",
+   "frame": {
+    "x": 216,
+    "y": 504,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "craft 60",
+   "frame": {
+    "x": 288,
+    "y": 504,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 120
+  },
+  {
+   "filename": "craft 61",
+   "frame": {
+    "x": 360,
+    "y": 504,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 200
+  },
+  {
+   "filename": "craft 62",
+   "frame": {
+    "x": 432,
+    "y": 504,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "gather.mine 63",
+   "frame": {
+    "x": 504,
+    "y": 504,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "gather.mine 64",
+   "frame": {
+    "x": 0,
+    "y": 576,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 120
+  },
+  {
+   "filename": "gather.mine 65",
+   "frame": {
+    "x": 72,
+    "y": 576,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 200
+  },
+  {
+   "filename": "gather.mine 66",
+   "frame": {
+    "x": 144,
+    "y": 576,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "gather.log 67",
+   "frame": {
+    "x": 216,
+    "y": 576,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "gather.log 68",
+   "frame": {
+    "x": 288,
+    "y": 576,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 120
+  },
+  {
+   "filename": "gather.log 69",
+   "frame": {
+    "x": 360,
+    "y": 576,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 200
+  },
+  {
+   "filename": "gather.log 70",
+   "frame": {
+    "x": 432,
+    "y": 576,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "fish 71",
+   "frame": {
+    "x": 504,
+    "y": 576,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 400
+  },
+  {
+   "filename": "fish 72",
+   "frame": {
+    "x": 0,
+    "y": 648,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 400
+  },
+  {
+   "filename": "fish 73",
+   "frame": {
+    "x": 72,
+    "y": 648,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 400
+  },
+  {
+   "filename": "fish 74",
+   "frame": {
+    "x": 144,
+    "y": 648,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 400
+  },
+  {
+   "filename": "fight 75",
+   "frame": {
+    "x": 216,
+    "y": 648,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 250
+  },
+  {
+   "filename": "fight 76",
+   "frame": {
+    "x": 288,
+    "y": 648,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "fight 77",
+   "frame": {
+    "x": 360,
+    "y": 648,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 120
+  },
+  {
+   "filename": "fight 78",
+   "frame": {
+    "x": 432,
+    "y": 648,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 250
+  },
+  {
+   "filename": "shop 79",
+   "frame": {
+    "x": 504,
+    "y": 648,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 400
+  },
+  {
+   "filename": "shop 80",
+   "frame": {
+    "x": 0,
+    "y": 720,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 300
+  },
+  {
+   "filename": "shop 81",
+   "frame": {
+    "x": 72,
+    "y": 720,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 500
+  },
+  {
+   "filename": "deliver 82",
+   "frame": {
+    "x": 144,
+    "y": 720,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "deliver 83",
+   "frame": {
+    "x": 216,
+    "y": 720,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "deliver 84",
+   "frame": {
+    "x": 288,
+    "y": 720,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "deliver 85",
+   "frame": {
+    "x": 360,
+    "y": 720,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 180
+  },
+  {
+   "filename": "wait 86",
+   "frame": {
+    "x": 432,
+    "y": 720,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 500
+  },
+  {
+   "filename": "wait 87",
+   "frame": {
+    "x": 504,
+    "y": 720,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 500
+  },
+  {
+   "filename": "wait 88",
+   "frame": {
+    "x": 0,
+    "y": 792,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 500
+  },
+  {
+   "filename": "wait 89",
+   "frame": {
+    "x": 72,
+    "y": 792,
+    "w": 72,
+    "h": 72
+   },
+   "duration": 500
+  },
+  {
+   "filename": "bubble.approval 0",
+   "frame": {
+    "x": 0,
+    "y": 864,
+    "w": 16,
+    "h": 18
+   },
+   "duration": 400
+  },
+  {
+   "filename": "bubble.approval 1",
+   "frame": {
+    "x": 16,
+    "y": 864,
+    "w": 16,
+    "h": 18
+   },
+   "duration": 400
+  },
+  {
+   "filename": "bubble.puzzled 2",
+   "frame": {
+    "x": 32,
+    "y": 864,
+    "w": 16,
+    "h": 18
+   },
+   "duration": 400
+  },
+  {
+   "filename": "bubble.puzzled 3",
+   "frame": {
+    "x": 48,
+    "y": 864,
+    "w": 16,
+    "h": 18
+   },
+   "duration": 400
+  },
+  {
+   "filename": "bubble.wait-turn 4",
+   "frame": {
+    "x": 64,
+    "y": 864,
+    "w": 16,
+    "h": 18
+   },
+   "duration": 400
+  },
+  {
+   "filename": "bubble.wait-turn 5",
+   "frame": {
+    "x": 80,
+    "y": 864,
+    "w": 16,
+    "h": 18
+   },
+   "duration": 400
+  },
+  {
+   "filename": "bubble.nap 6",
+   "frame": {
+    "x": 96,
+    "y": 864,
+    "w": 16,
+    "h": 18
+   },
+   "duration": 400
+  },
+  {
+   "filename": "bubble.nap 7",
+   "frame": {
+    "x": 112,
+    "y": 864,
+    "w": 16,
+    "h": 18
+   },
+   "duration": 400
+  },
+  {
+   "filename": "bubble.warning 8",
+   "frame": {
+    "x": 128,
+    "y": 864,
+    "w": 16,
+    "h": 18
+   },
+   "duration": 400
+  },
+  {
+   "filename": "bubble.warning 9",
+   "frame": {
+    "x": 144,
+    "y": 864,
+    "w": 16,
+    "h": 18
+   },
+   "duration": 400
+  },
+  {
+   "filename": "bubble.done 10",
+   "frame": {
+    "x": 160,
+    "y": 864,
+    "w": 16,
+    "h": 18
+   },
+   "duration": 400
+  },
+  {
+   "filename": "bubble.done 11",
+   "frame": {
+    "x": 176,
+    "y": 864,
+    "w": 16,
+    "h": 18
+   },
+   "duration": 400
+  }
+ ],
+ "meta": {
+  "app": "XIV MCP pack.py",
+  "image": "lumi.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 576,
+   "h": 882
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "idle",
+    "from": 0,
+    "to": 3,
+    "direction": "forward"
+   },
+   {
+    "name": "nap",
+    "from": 4,
+    "to": 7,
+    "direction": "forward"
+   },
+   {
+    "name": "wait-turn",
+    "from": 8,
+    "to": 11,
+    "direction": "forward"
+   },
+   {
+    "name": "puzzled",
+    "from": 12,
+    "to": 15,
+    "direction": "forward"
+   },
+   {
+    "name": "approval",
+    "from": 16,
+    "to": 19,
+    "direction": "forward"
+   },
+   {
+    "name": "cheer",
+    "from": 20,
+    "to": 23,
+    "direction": "forward",
+    "repeat": "1"
+   },
+   {
+    "name": "shrug",
+    "from": 24,
+    "to": 27,
+    "direction": "forward",
+    "repeat": "1"
+   },
+   {
+    "name": "work",
+    "from": 28,
+    "to": 31,
+    "direction": "pingpong"
+   },
+   {
+    "name": "think",
+    "from": 32,
+    "to": 35,
+    "direction": "forward"
+   },
+   {
+    "name": "travel.walk",
+    "from": 36,
+    "to": 39,
+    "direction": "forward"
+   },
+   {
+    "name": "travel.ride",
+    "from": 40,
+    "to": 47,
+    "direction": "forward"
+   },
+   {
+    "name": "travel.teleport",
+    "from": 48,
+    "to": 51,
+    "direction": "forward",
+    "repeat": "1"
+   },
+   {
+    "name": "travel.zone",
+    "from": 52,
+    "to": 55,
+    "direction": "forward"
+   },
+   {
+    "name": "talk",
+    "from": 56,
+    "to": 58,
+    "direction": "pingpong"
+   },
+   {
+    "name": "craft",
+    "from": 59,
+    "to": 62,
+    "direction": "forward"
+   },
+   {
+    "name": "gather.mine",
+    "from": 63,
+    "to": 66,
+    "direction": "forward"
+   },
+   {
+    "name": "gather.log",
+    "from": 67,
+    "to": 70,
+    "direction": "forward"
+   },
+   {
+    "name": "fish",
+    "from": 71,
+    "to": 74,
+    "direction": "forward"
+   },
+   {
+    "name": "fight",
+    "from": 75,
+    "to": 78,
+    "direction": "forward"
+   },
+   {
+    "name": "shop",
+    "from": 79,
+    "to": 81,
+    "direction": "pingpong"
+   },
+   {
+    "name": "deliver",
+    "from": 82,
+    "to": 85,
+    "direction": "forward"
+   },
+   {
+    "name": "wait",
+    "from": 86,
+    "to": 89,
+    "direction": "forward"
+   },
+   {
+    "name": "travel",
+    "from": 36,
+    "to": 39,
+    "direction": "forward"
+   },
+   {
+    "name": "gather",
+    "from": 63,
+    "to": 66,
+    "direction": "forward"
+   },
+   {
+    "name": "bubble.approval",
+    "from": 90,
+    "to": 91,
+    "direction": "forward"
+   },
+   {
+    "name": "bubble.puzzled",
+    "from": 92,
+    "to": 93,
+    "direction": "forward"
+   },
+   {
+    "name": "bubble.wait-turn",
+    "from": 94,
+    "to": 95,
+    "direction": "forward"
+   },
+   {
+    "name": "bubble.nap",
+    "from": 96,
+    "to": 97,
+    "direction": "forward"
+   },
+   {
+    "name": "bubble.warning",
+    "from": 98,
+    "to": 99,
+    "direction": "forward"
+   },
+   {
+    "name": "bubble.done",
+    "from": 100,
+    "to": 101,
+    "direction": "forward"
+   }
+  ],
+  "anchor": {
+   "feet": {
+    "x": 32,
+    "y": 71
+   },
+   "cell": 72
+  }
+ }
+}
