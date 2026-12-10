@@ -67,4 +67,22 @@ public sealed class Pixels(int width, int height, byte[] rgba)
         }
         return new Pixels(w, h, data);
     }
+
+    /// <summary>Each pixel as a <paramref name="k"/>×<paramref name="k"/> block: pixel art made bigger and kept sharp.</summary>
+    public Pixels Enlarge(int k)
+    {
+        if (k < 1) throw new ArgumentOutOfRangeException(nameof(k));
+        if (k == 1) return this;
+        var w = Width * k;
+        var data = new byte[w * Height * k * 4];
+        for (var y = 0; y < Height; y++)
+        {
+            var row = (y * k) * w * 4;
+            for (var x = 0; x < Width; x++)
+                for (var i = 0; i < k; i++)
+                    Buffer.BlockCopy(Rgba, (y * Width + x) * 4, data, row + (x * k + i) * 4, 4);
+            for (var i = 1; i < k; i++) Buffer.BlockCopy(data, row, data, row + i * w * 4, w * 4);
+        }
+        return new Pixels(w, Height * k, data);
+    }
 }

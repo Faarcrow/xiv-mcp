@@ -37,6 +37,10 @@ public static class ToolActivities
     public static string For(string tool, string? own = null) =>
         Activities.Known(own) ? own! : Defaults.GetValueOrDefault(tool, Activities.Work);
 
+    /// <summary>What the call is doing now: its status line's activity when the line names one, else <see cref="For"/>.</summary>
+    public static string Now(string tool, string? own, StatusLine? line) =>
+        Activities.Known(line?.Activity) ? line!.Activity! : For(tool, own);
+
     /// <summary>The tools the table names.</summary>
     public static IEnumerable<string> Tools => Defaults.Keys;
 
