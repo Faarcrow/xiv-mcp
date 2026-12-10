@@ -72,6 +72,9 @@ public sealed partial class McpServer : IDisposable
 
     public IReadOnlyCollection<McpTool> Tools => tools.All;
 
+    /// <summary>The activity a tool declared when it was registered (a third-party tool's), for the mascot.</summary>
+    internal string? ToolActivity(string name) => tools.TryGet(name, out var tool) ? tool.Activity : null;
+
     /// <summary>The port the server listens on: the account's (several clients on one PC each have one), else the first free one.</summary>
     public int Port { get; private set; }
 

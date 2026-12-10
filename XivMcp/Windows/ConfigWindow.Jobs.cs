@@ -7,6 +7,7 @@ using Dalamud.Interface;
 using Dalamud.Interface.Components;
 using Dalamud.Interface.Utility.Raii;
 using XivMcp.Jobs;
+using XivMcp.Mascot;
 using XivMcp.Mcp;
 using XivMcp.Util;
 using JobState = XivMcp.Util.JobManager.JobState;
@@ -30,6 +31,11 @@ internal sealed partial class ConfigWindow
     private readonly Dictionary<string, DateTime> cancelArmed = [];
 
     private static readonly TimeSpan CancelConfirmWindow = TimeSpan.FromSeconds(4);
+
+    /// <summary>Lumi beside the running job, and napping when no job runs (with Lumi on in the Overlay tab).</summary>
+    private readonly LumiView jobLumi = new(), idleLumi = new();
+
+    private bool LumiInJobs => plugin.Config.Overlay.ShowLumi && LumiArt.Available;
 
     internal static Vector4 JobColor(JobState s) => s switch
     {
@@ -146,7 +152,8 @@ internal sealed partial class ConfigWindow
         ImGui.Spacing();
 
         if (active.Count == 0) DrawNoActiveJobs();
-        foreach (var job in active) DrawJobCard(manager, job);
+        var lumiJob = LumiInJobs ? active.FirstOrDefault(j => j.State == JobState.Running) : null;
+        foreach (var job in active) DrawJobCard(manager, job, job == lumiJob);
 
         DrawStandingApprovals();
 
@@ -260,7 +267,7 @@ internal sealed partial class ConfigWindow
         }
     }
 
-    private static void DrawNoActiveJobs()
+    private void DrawNoActiveJobs()
     {
         var scale = Ui.Scale;
         var start = ImGui.GetCursorScreenPos();
@@ -268,13 +275,27 @@ internal sealed partial class ConfigWindow
         var pad = 14 * scale;
         ImGui.Dummy(new Vector2(0, pad - ImGui.GetStyle().ItemSpacing.Y));
         ImGui.Indent(pad);
-        using (Ui.IconFont())
+        var px = LumiArt.Scale(1);
+        var at = ImGui.GetCursorScreenPos();
+        var lumiBottom = 0f;
+        if (LumiInJobs && idleLumi.Draw(ImGui.GetWindowDrawList(), at, px, new MascotPose(Poses.Nap, Poses.BubbleNap), plugin.Config.Overlay.LumiStill))
         {
-            ImGui.SetWindowFontScale(1.6f);
-            ImGui.TextColored(Muted with { W = 0.6f }, FontAwesomeIcon.Tasks.ToIconString());
-            ImGui.SetWindowFontScale(1f);
+            ImGui.Dummy(LumiView.Size(px));
+            lumiBottom = at.Y + LumiView.Size(px).Y;
+            ImGui.SameLine(0, 12 * scale);
+            // The text level with her head.
+            ImGui.SetCursorScreenPos(new Vector2(ImGui.GetCursorScreenPos().X, at.Y + (LumiView.Headroom + 14) * px));
         }
-        ImGui.SameLine(0, 12 * scale);
+        else
+        {
+            using (Ui.IconFont())
+            {
+                ImGui.SetWindowFontScale(1.6f);
+                ImGui.TextColored(Muted with { W = 0.6f }, FontAwesomeIcon.Tasks.ToIconString());
+                ImGui.SetWindowFontScale(1f);
+            }
+            ImGui.SameLine(0, 12 * scale);
+        }
         using (ImRaii.Group())
         {
             ImGui.TextUnformatted("No jobs running");
@@ -283,7 +304,7 @@ internal sealed partial class ConfigWindow
             ImGui.PopTextWrapPos();
         }
         ImGui.Unindent(pad);
-        var end = new Vector2(start.X + width, ImGui.GetItemRectMax().Y + pad);
+        var end = new Vector2(start.X + width, MathF.Max(ImGui.GetItemRectMax().Y, lumiBottom) + pad);
         var dl = ImGui.GetWindowDrawList();
         dl.AddRect(start, end, ImGui.GetColorU32(Muted with { W = 0.3f }), 6 * scale, ImDrawFlags.None, 1.5f * scale);
         ImGui.SetCursorScreenPos(new Vector2(start.X, end.Y + 10 * scale));
@@ -316,7 +337,8 @@ internal sealed partial class ConfigWindow
 
     // ---------------------------------------------------------------- one job
 
-    private void DrawJobCard(JobManager manager, JobManager.Job job)
+    /// <summary>A job's card; <paramref name="withLumi"/>: Lumi acts out its step on the card's left.</summary>
+    private void DrawJobCard(JobManager manager, JobManager.Job job, bool withLumi = false)
     {
         using var id = ImRaii.PushId(job.Id);
         var scale = Ui.Scale;
@@ -344,6 +366,20 @@ internal sealed partial class ConfigWindow
 
         ImGui.Indent(pad + bar);
         ImGui.Dummy(new Vector2(0, pad - ImGui.GetStyle().ItemSpacing.Y));
+        float lumiColumn = 0, lumiBottom = 0;
+        if (withLumi)
+        {
+            var px = LumiArt.Scale(1);
+            var at = ImGui.GetCursorScreenPos();
+            var pose = MascotPose.Choose([LumiItems.Of(job, plugin.Jobs?.StatusOf(job), plugin.Server.ToolActivity)], Consent.Open.Count > 0);
+            if (jobLumi.Draw(dl, at, px, pose, plugin.Config.Overlay.LumiStill))
+            {
+                lumiColumn = LumiView.Size(px).X + 12 * scale;
+                lumiBottom = at.Y + LumiView.Size(px).Y;
+                inner -= lumiColumn;
+                ImGui.Indent(lumiColumn);
+            }
+        }
         var left = ImGui.GetCursorPosX();
         var headerY = ImGui.GetCursorPosY();
         var controlsWidth = job.Finished ? 0 : JobControlsWidth(job);
@@ -422,7 +458,8 @@ internal sealed partial class ConfigWindow
             DrawJobLog(job, left, inner);
         }
 
-        var contentBottom = ImGui.GetItemRectMax().Y;
+        var contentBottom = MathF.Max(ImGui.GetItemRectMax().Y, lumiBottom);
+        if (lumiColumn > 0) ImGui.Unindent(lumiColumn);
         ImGui.Unindent(pad + bar);
 
         var end = new Vector2(start.X + width, contentBottom + pad);

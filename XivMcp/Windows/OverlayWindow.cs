@@ -8,6 +8,7 @@ using Dalamud.Interface.Components;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using XivMcp.Jobs;
+using XivMcp.Mascot;
 using XivMcp.Mcp;
 using XivMcp.Ui;
 using XivMcp.Util;
@@ -20,6 +21,8 @@ namespace XivMcp.Windows;
 /// <summary>
 /// The activity overlay: a small window that shows the tool calls and background jobs running right now, and only while something
 /// runs. Layout, size, opacity, locking, click-through and its buttons are set in /xivmcp → Overlay (<see cref="OverlaySettings"/>).
+/// Lumi, the mascot, acts out what runs: beside the list in Full; in Minimal she is the overlay, with a bar under her feet, a count, and
+/// the list on hover. A click on her switches between the two, a drag moves the overlay.
 /// </summary>
 internal sealed class OverlayWindow : Window
 {
@@ -43,6 +46,16 @@ internal sealed class OverlayWindow : Window
     private IReadOnlyList<CallActivity> calls = [];
     private bool resetPosition;
     private int pushedStyles;
+
+    private readonly LumiView lumi = new();
+
+    /// <summary>Where Lumi was on screen when a click on her switched layouts: the overlay moves so she stays there.</summary>
+    private Vector2? keepLumiAt;
+
+    /// <summary>Where the overlay goes on the next frame (after a layout switch).</summary>
+    private Vector2? moveTo;
+
+    private bool lumiDragged;
 
     /// <summary>Shows the overlay with sample content, to place it and try settings (from the Overlay tab).</summary>
     public bool Preview { get; set; }
@@ -72,6 +85,11 @@ internal sealed class OverlayWindow : Window
     private static Vector2 DefaultPosition => new Vector2(40, 260) * Ui.Scale;
 
     private OverlaySettings Settings => plugin.Config.Overlay;
+
+    private bool LumiOn => Settings.ShowLumi && LumiArt.Available;
+
+    /// <summary>Minimal with Lumi: she is the overlay, without its panel.</summary>
+    private bool Alone => Settings.Layout == OverlayLayout.Minimal && LumiOn;
 
     /// <summary>Puts the overlay back near the top left on the next frame.</summary>
     public void ResetPosition() => resetPosition = true;
@@ -115,13 +133,21 @@ internal sealed class OverlayWindow : Window
     public override void PreDraw()
     {
         var s = Settings;
-        Flags = BaseFlags | (s.CanMove ? 0 : ImGuiWindowFlags.NoMove) | (s.ClickThrough ? ImGuiWindowFlags.NoInputs : 0);
-        BgAlpha = s.Opacity;
+        var alone = Alone;
+        Flags = BaseFlags | (s.CanMove ? 0 : ImGuiWindowFlags.NoMove) | (s.ClickThrough ? ImGuiWindowFlags.NoInputs : 0) |
+                (alone ? ImGuiWindowFlags.NoBackground : 0);
+        BgAlpha = alone ? 0 : s.Opacity;
         if (resetPosition)
         {
             Position = DefaultPosition;
             PositionCondition = ImGuiCond.Always;
             resetPosition = false;
+        }
+        else if (moveTo is { } to)
+        {
+            Position = to;
+            PositionCondition = ImGuiCond.Always;
+            moveTo = null;
         }
         else if (PositionCondition == ImGuiCond.Always)
         {
@@ -130,9 +156,9 @@ internal sealed class OverlayWindow : Window
             PositionCondition = ImGuiCond.FirstUseEver;
         }
         var k = s.Scale * Ui.Scale;
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(10, 8) * k);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, alone ? new Vector2(2, 2) * Ui.Scale : new Vector2(10, 8) * k);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 8 * k);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, alone ? 0 : 1);
         ImGui.PushStyleColor(ImGuiCol.Border, Accent with { W = 0.35f });
         pushedStyles = 3;
     }
@@ -160,16 +186,36 @@ internal sealed class OverlayWindow : Window
         var full = s.Layout == OverlayLayout.Full;
         var width = 300 * k;
         approvalShown = false;
+        var withLumi = LumiOn;
+        var px = LumiArt.Scale(s.LumiSize);
+        var pose = withLumi ? Pose(shownJobs, shownCalls) : null;
 
+        if (!full && withLumi)
+        {
+            DrawAlone(shownJobs, shownCalls, pose!, px);
+            ImGui.SetWindowFontScale(1f);
+            return;
+        }
+
+        // Full with Lumi: her column on the left, the list beside her.
+        var gap = 10 * k;
+        var column = full && withLumi ? LumiView.Size(px).X + gap : 0;
         if (full)
         {
-            ImGui.Dummy(new Vector2(width, 0)); // the full layout has a fixed width; auto-resize fits the height
+            ImGui.Dummy(new Vector2(column + width, 0)); // the full layout has a fixed width; auto-resize fits the height
             ImGui.SetCursorPosY(ImGui.GetCursorPosY() - ImGui.GetStyle().ItemSpacing.Y);
             IconText(FontAwesomeIcon.SatelliteDish, Accent);
             ImGui.SameLine();
             ImGui.TextColored(Accent, "XIV MCP");
             ImGui.SameLine();
             ImGui.TextColored(Muted, Summary(shownJobs.Count, shownCalls.Count));
+        }
+        if (column > 0)
+        {
+            Separator(column + width);
+            DrawLumi(ImGui.GetCursorScreenPos(), px, pose!, () => Tooltip(Settings.ClickThrough ? "Lumi" : "Click to show only Lumi"));
+            ImGui.SameLine(0, gap);
+            ImGui.BeginGroup();
         }
 
         var max = s.MaxItems;
@@ -178,13 +224,14 @@ internal sealed class OverlayWindow : Window
         {
             if (drawn++ >= max) break;
             using var id = ImRaii.PushId(job.Id);
-            if (full) { Separator(width); DrawJobFull(job, width, sample); }
+            // Beside Lumi, the line above the first item is the one across under the header.
+            if (full) { if (column == 0 || drawn > 1) Separator(width); DrawJobFull(job, width, sample); }
             else DrawJobMinimal(job, sample);
         }
         foreach (var call in shownCalls)
         {
             if (drawn++ >= max) break;
-            if (full) { Separator(width); DrawCallFull(call, width); }
+            if (full) { if (column == 0 || drawn > 1) Separator(width); DrawCallFull(call, width); }
             else DrawCallMinimal(call);
         }
         var hidden = shownJobs.Count + shownCalls.Count - max;
@@ -200,10 +247,13 @@ internal sealed class OverlayWindow : Window
         if (Preview)
         {
             if (full) Separator(width);
-            ImGui.TextColored(Muted, s.CanMove ? "Preview: drag to move" : s.ClickThrough ? "Preview: click-through is on" : "Preview: locked");
+            ImGui.TextColored(Muted, PreviewNote);
         }
+        if (column > 0) ImGui.EndGroup();
         ImGui.SetWindowFontScale(1f);
     }
+
+    private string PreviewNote => Settings.CanMove ? "Preview: drag to move" : Settings.ClickThrough ? "Preview: click-through is on" : "Preview: locked";
 
     private static string Summary(int jobs, int calls)
     {
@@ -569,6 +619,147 @@ internal sealed class OverlayWindow : Window
         call is { Running: true } && (call.Status?.Snapshot.Line?.Ends ?? call.Ends) is { } ends && ends > DateTime.UtcNow
             ? JobTimeline.Left(ends, DateTime.UtcNow)
             : JobTimeline.Clock((call.Finished ?? DateTime.UtcNow) - call.Started);
+
+    // ---------------------------------------------------------------- Lumi
+
+    /// <summary>One pose for what is shown: the first running job's step or running call, else a stopped job's, else how the last one ended.</summary>
+    private MascotPose Pose(List<JobManager.Job> shownJobs, IReadOnlyList<CallActivity> shownCalls) =>
+        MascotPose.Choose(shownJobs.Select(j => LumiItems.Of(j, StatusOf(j), plugin.Server.ToolActivity))
+                                   .Concat(shownCalls.Select(c => LumiItems.Of(c, plugin.Server.ToolActivity))),
+                          Consent.Open.Count > 0);
+
+    /// <summary>
+    /// Lumi in her area at <paramref name="at"/>: a click switches between Full and Minimal (keeping her where she is on screen), a drag
+    /// moves the overlay, hovering shows <paramref name="tooltip"/>. With click-through on she only shows.
+    /// </summary>
+    private void DrawLumi(Vector2 at, int px, MascotPose pose, Action tooltip)
+    {
+        ImGui.SetCursorScreenPos(at);
+        ImGui.InvisibleButton("##lumi", LumiView.Size(px));
+        var hovered = ImGui.IsItemHovered();
+        if (keepLumiAt is { } keep)
+        {
+            moveTo = ImGui.GetWindowPos() + keep - at;
+            keepLumiAt = null;
+        }
+        lumi.Draw(ImGui.GetWindowDrawList(), at, px, pose, Settings.LumiStill);
+        var pressed = settingsWindow.Controls.Consume("overlay:lumi");
+        if (!Settings.ClickThrough)
+        {
+            if (ImGui.IsItemActive() && Settings.CanMove && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 4 * Ui.Scale))
+            {
+                lumiDragged = true;
+                ImGui.SetWindowPos(ImGui.GetWindowPos() + ImGui.GetIO().MouseDelta);
+            }
+            if (ImGui.IsItemDeactivated())
+            {
+                pressed |= hovered && !lumiDragged;
+                lumiDragged = false;
+            }
+            if (hovered && !lumiDragged)
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                tooltip();
+            }
+        }
+        if (!pressed) return;
+        Settings.Layout = Settings.Layout == OverlayLayout.Full ? OverlayLayout.Minimal : OverlayLayout.Full;
+        plugin.Config.Save();
+        keepLumiAt = at;
+    }
+
+    /// <summary>
+    /// Minimal with Lumi: only her, a bar under her feet for the first item's progress, a badge counting what is active when there is more
+    /// than one, and every item on hover.
+    /// </summary>
+    private void DrawAlone(List<JobManager.Job> shownJobs, IReadOnlyList<CallActivity> shownCalls, MascotPose pose, int px)
+    {
+        var at = ImGui.GetCursorScreenPos();
+        DrawLumi(at, px, pose, () => AloneTooltip(shownJobs, shownCalls));
+        var cell = LumiView.CellAt(at, px);
+        var dl = ImGui.GetWindowDrawList();
+
+        // The bar: 48 of her pixels wide, centred under her feet (32, 71).
+        ImGui.Dummy(new Vector2(0, 4 * px));
+        var (fraction, color) = Lead(shownJobs, shownCalls);
+        var bar0 = new Vector2(cell.X + 8 * px, cell.Y + 74 * px);
+        var bar1 = bar0 + new Vector2(48 * px, 2 * px);
+        dl.AddRectFilled(bar0, bar1, ImGui.GetColorU32(new Vector4(1, 1, 1, 0.14f)), px);
+        if (fraction > 0) dl.AddRectFilled(bar0, new Vector2(bar0.X + (bar1.X - bar0.X) * fraction, bar1.Y), ImGui.GetColorU32(color), px);
+
+        var active = shownJobs.Count(j => !j.Finished) + shownCalls.Count(c => c.Running);
+        if (active > 1)
+        {
+            var center = cell + new Vector2(62, 63) * px;
+            var radius = MathF.Max(5 * px, ImGui.GetTextLineHeight() * 0.62f);
+            dl.AddCircleFilled(center, radius, ImGui.GetColorU32(new Vector4(0.07f, 0.08f, 0.10f, 0.92f)));
+            dl.AddCircle(center, radius, ImGui.GetColorU32(Accent), 0, 1.5f * Ui.Scale);
+            var text = active.ToString(Locale.GameLocale.Current.Culture);
+            dl.AddText(center - ImGui.CalcTextSize(text) / 2, ImGui.GetColorU32(Bright), text);
+        }
+        if (Preview) ImGui.TextColored(Muted, PreviewNote);
+    }
+
+    /// <summary>How far the first item is (a running job, else a running call, else the first shown), and its colour.</summary>
+    private (float Fraction, Vector4 Color) Lead(List<JobManager.Job> shownJobs, IReadOnlyList<CallActivity> shownCalls)
+    {
+        var call = shownCalls.FirstOrDefault(c => c.Running) ?? shownCalls.FirstOrDefault();
+        if (shownJobs.FirstOrDefault() is { } job && (job.State == JobState.Running || call is not { Running: true }))
+        {
+            if (job.Finished) return (1, JobColor(job.State));
+            var line = StatusOf(job)?.Line;
+            var done = job.Steps.Count(st => st.State is StepState.Done or StepState.Skipped);
+            var fraction = job.Steps.Count == 1 ? XivMcp.Jobs.JobView.Fill(false, line)
+                           : (done + XivMcp.Jobs.JobView.Fill(false, line)) / Math.Max(1, job.Steps.Count);
+            return (fraction, JobColor(job.State));
+        }
+        if (call is null) return (0, Muted);
+        if (!call.Running) return (1, call.Failed ? Red : Green);
+        // A call without a count fills the bar and pulses.
+        return call.Status?.Snapshot.Line is { Done: not null } counted
+            ? (XivMcp.Jobs.JobView.Fill(false, counted), Accent)
+            : (1, Accent with { W = 0.35f + 0.45f * Pulse(3.2f) });
+    }
+
+    /// <summary>Every item shown, two lines each: its name, then what it is doing or where it stopped.</summary>
+    private void AloneTooltip(List<JobManager.Job> shownJobs, IReadOnlyList<CallActivity> shownCalls)
+    {
+        using var tooltip = ImRaii.Tooltip();
+        var culture = Locale.GameLocale.Current.Culture;
+        var shown = 0;
+        foreach (var job in shownJobs)
+        {
+            if (shown++ >= Settings.MaxItems) break;
+            ImGui.TextUnformatted(job.Name);
+            var status = StatusOf(job);
+            var (text, color) = job.State switch
+            {
+                JobState.Running when status?.Line is { } line => (XivMcp.Jobs.StatusText.Line(line, culture) +
+                    (Settings.ShowTimeLeft && line.Ends is null && XivMcp.Jobs.JobView.TimeLeft(status, DateTime.UtcNow) is { } left ? $" · {left}" : ""), Accent),
+                JobState.Running => (job.Current?.Shown ?? "", Accent),
+                JobState.Queued => (XivMcp.Jobs.JobWords.Queued, Cyan),
+                JobState.Pending => (XivMcp.Jobs.JobWords.Pending, Amber),
+                JobState.Paused => (XivMcp.Jobs.JobWords.Paused(job.Reason), Amber),
+                JobState.Completed => ("Done", Green),
+                _ => ("Cancelled", Muted),
+            };
+            if (text.Length > 0) ImGui.TextColored(color, text);
+            if (job.State == JobState.Running && status?.Warning is { } warning) ImGui.TextColored(Amber, XivMcp.Jobs.StatusText.Warning(warning, DateTime.UtcNow));
+        }
+        foreach (var call in shownCalls)
+        {
+            if (shown++ >= Settings.MaxItems) break;
+            ImGui.TextUnformatted(call.Shown);
+            if (!call.Running) ImGui.TextColored(call.Failed ? Red : Green, call.Failed ? "Failed" : "Done");
+            else if (call.Status?.Snapshot.Line is { } line) ImGui.TextColored(Accent, XivMcp.Jobs.StatusText.Line(line, culture));
+            else ImGui.TextColored(Muted, ToolSummaries.For(call.Tool) ?? "A tool from another plugin.");
+        }
+        var hidden = shownJobs.Count + shownCalls.Count - Settings.MaxItems;
+        if (hidden > 0) ImGui.TextColored(Muted, $"+{hidden} more");
+        if (Consent.Open.Count > 0) ImGui.TextColored(Amber, Consent.WaitingText);
+        ImGui.Separator();
+        ImGui.TextColored(Muted, "Click for details");
+    }
 
     // ---------------------------------------------------------------- helpers
 

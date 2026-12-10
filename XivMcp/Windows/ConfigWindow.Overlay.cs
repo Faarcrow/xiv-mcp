@@ -55,9 +55,13 @@ internal sealed partial class ConfigWindow
         ImGui.Spacing();
         Section(FontAwesomeIcon.Columns, "Layout");
         changed |= LayoutButtons(s);
+        ImGui.PushTextWrapPos();
         ImGui.TextColored(Muted, s.Layout == OverlayLayout.Full
             ? "Full: a card per job with its progress bar, current step and progress, and each tool call with what it does."
-            : "Minimal: one line per job or tool call, with its progress and time.");
+            : s.ShowLumi
+                ? "Minimal: only Lumi, acting out what runs, with its progress under her feet. Hover over her for the list, click her for Full."
+                : "Minimal: one line per job or tool call, with its progress and time.");
+        ImGui.PopTextWrapPos();
 
         var percent = (int)MathF.Round(s.Scale * 100);
         ImGui.SetNextItemWidth(260 * scale);
@@ -69,6 +73,21 @@ internal sealed partial class ConfigWindow
         if (ImGui.SliderInt("Background##overlay-opacity", ref opacity, (int)(OverlaySettings.MinOpacity * 100), 100, "%d%%"))
         { s.Opacity = opacity / 100f; changed = true; }
         Tooltip("How opaque the overlay's background is. The text stays fully visible.");
+
+        // Lumi.
+        ImGui.Spacing();
+        Section(FontAwesomeIcon.Star, "Lumi");
+        changed |= Check("Show Lumi", s.ShowLumi, v => s.ShowLumi = v,
+            "XIV MCP's mascot acts out what is running: crafting, travelling, fishing, napping beside a paused job. Beside the list in Full, " +
+            "on her own in Minimal, and in the Jobs tab. A click on her switches between Full and Minimal.");
+        using (ImRaii.Disabled(!s.ShowLumi))
+        {
+            var size = s.LumiSize;
+            ImGui.SetNextItemWidth(260 * scale);
+            if (ImGui.SliderInt("Lumi's size##overlay-lumi-size", ref size, 1, OverlaySettings.MaxLumiSize, "%d×")) { s.LumiSize = size; changed = true; }
+            Tooltip("Each of her pixels drawn this many times bigger, so she stays sharp.");
+            changed |= Check("Still image", s.LumiStill, v => s.LumiStill = v, "Lumi holds each pose instead of moving.");
+        }
 
         // Behaviour.
         ImGui.Spacing();

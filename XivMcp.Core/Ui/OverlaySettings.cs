@@ -47,6 +47,19 @@ public sealed class OverlaySettings
     /// <summary>Show how long is left where a step can know: a wait's end, or an estimate from a steady count.</summary>
     public bool ShowTimeLeft { get; set; } = true;
 
+    public const int MaxLumiSize = 3;
+
+    /// <summary>
+    /// Lumi, the mascot, acts out what runs: beside the list in Full, alone in Minimal (one-line rows without her), and in /xivmcp → Jobs.
+    /// </summary>
+    public bool ShowLumi { get; set; } = true;
+
+    /// <summary>Lumi's size on the overlay: each of her pixels drawn as this many by this many (times the UI scale), 1 to 3.</summary>
+    public int LumiSize { get; set; } = 2;
+
+    /// <summary>Lumi stands still in each pose instead of moving.</summary>
+    public bool LumiStill { get; set; }
+
     public bool CanMove => !Locked && !ClickThrough;
     public bool CanClick => Interactive && !ClickThrough;
 
@@ -65,6 +78,7 @@ public sealed class OverlaySettings
         ShowAfterMs = Math.Clamp(ShowAfterMs, 0, 5000);
         LingerSeconds = Math.Clamp(LingerSeconds, 0, 30);
         MaxItems = Math.Clamp(MaxItems, 1, 10);
+        LumiSize = Math.Clamp(LumiSize, 1, MaxLumiSize);
         if (!Enum.IsDefined(Layout)) Layout = OverlayLayout.Full;
     }
 }
