@@ -32,7 +32,7 @@ internal sealed partial class ConfigWindow
 
     private static readonly TimeSpan CancelConfirmWindow = TimeSpan.FromSeconds(4);
 
-    /// <summary>Lumi beside the running job, and napping when no job runs (with Lumi on in the Overlay tab).</summary>
+    /// <summary>Lumi beside the running job (or the first waiting one), and napping when there is none (with Lumi on in the Overlay tab).</summary>
     private readonly LumiView jobLumi = new(), idleLumi = new();
 
     private bool LumiInJobs => plugin.Config.Overlay.ShowLumi && LumiArt.Available;
@@ -152,7 +152,8 @@ internal sealed partial class ConfigWindow
         ImGui.Spacing();
 
         if (active.Count == 0) DrawNoActiveJobs();
-        var lumiJob = LumiInJobs ? active.FirstOrDefault(j => j.State == JobState.Running) : null;
+        // Beside the running job; with none running, beside the first job waiting (napping by a paused one, puzzled by a pending one).
+        var lumiJob = LumiInJobs ? active.FirstOrDefault(j => j.State == JobState.Running) ?? active.FirstOrDefault() : null;
         foreach (var job in active) DrawJobCard(manager, job, job == lumiJob);
 
         DrawStandingApprovals();

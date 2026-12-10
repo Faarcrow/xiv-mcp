@@ -648,8 +648,10 @@ internal sealed class OverlayWindow : Window
         {
             if (ImGui.IsItemActive() && Settings.CanMove && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 4 * Ui.Scale))
             {
+                // The whole way since the press, so she stays under the mouse from the first frame of the drag.
                 lumiDragged = true;
-                ImGui.SetWindowPos(ImGui.GetWindowPos() + ImGui.GetIO().MouseDelta);
+                ImGui.SetWindowPos(ImGui.GetWindowPos() + ImGui.GetMouseDragDelta(ImGuiMouseButton.Left));
+                ImGui.ResetMouseDragDelta(ImGuiMouseButton.Left);
             }
             if (ImGui.IsItemDeactivated())
             {
