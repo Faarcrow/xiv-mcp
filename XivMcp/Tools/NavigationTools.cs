@@ -262,6 +262,29 @@ internal static partial class NavigationTools
                ?? throw new ToolException($"MappingTheRealm took you to {a.Name}, but it is not there.");
     }
 
+    /// <summary>
+    /// Goes to the nearest summoning bell, as navigate_to summoning_bell does: for a job step that works at a bell (the character state
+    /// broker, <see cref="XivMcp.Util.CharacterState"/>). Returns what it did; fails like navigate_to when it doesn't arrive.
+    /// </summary>
+    internal static async Task<List<string>> GoToSummoningBell(Configuration config, CancellationToken ct)
+    {
+        if (!await Gate.WaitAsync(0, ct).ConfigureAwait(false)) throw new ToolException("A navigation is already running; use stop_navigation first.");
+        var steps = new List<string>();
+        try
+        {
+            await WaitUntilFreeToTravel(ct).ConfigureAwait(false);
+            var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
+            await Navigate("summoning_bell", null, null, false, workarounds, config, new ToolArgs(null), steps, ct).ConfigureAwait(false);
+            return steps;
+        }
+        catch (ToolException ex)
+        {
+            StopAll();
+            throw new ToolException($"Didn't get to a summoning bell: {ex.Message}{StepsSoFar(steps)}") { Cause = ex.Cause };
+        }
+        finally { Gate.Release(); }
+    }
+
     private static async Task<object> Navigate(string destination, string? name, string? zone, bool preferredBell, Integrations.WorkaroundLog workarounds,
                                                Configuration config, ToolArgs args, List<string> steps,
                                                CancellationToken ct)

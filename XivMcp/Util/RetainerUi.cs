@@ -115,6 +115,8 @@ internal static class RetainerUi
     {
         await Svc.Framework.RunOnFrameworkThread(() => { compat.AcquireBell(); return true; }).ConfigureAwait(false);
         if (await Svc.Framework.RunOnFrameworkThread(() => RetainerListReady() || ActiveRetainerName is not null).ConfigureAwait(false)) return;
+        // No bell within reach: go to the nearest one when the player lets XIV MCP move the character, else say so.
+        if (CharacterState.Instance is { } broker) await broker.Reach(XivMcp.Ui.CharacterNeed.AtBell, caller, ct).ConfigureAwait(false);
         await GoTo(RetainerTarget.List, compat, caller, ct).ConfigureAwait(false);
     }
 
@@ -325,7 +327,7 @@ internal static class RetainerUi
     }
 
     /// <summary>The nearest summoning bell is close enough to use (as <see cref="UseBell"/> requires). Framework thread.</summary>
-    private static bool BellWithinReach() =>
+    internal static bool BellWithinReach() =>
         Svc.Objects.LocalPlayer is { } self && Game.NearestTargetable(Tools.InteractionTools.IsSummoningBell) is { } bell &&
         System.Numerics.Vector3.Distance(bell.Position, self.Position) <= 8;
 

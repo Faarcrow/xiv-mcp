@@ -179,6 +179,9 @@ internal sealed class JobManager : IDisposable, ICache
 
     private readonly ConnectionWatch connection;
 
+    /// <summary>Gets the character into the state each step's tool needs before it runs.</summary>
+    private readonly CharacterState character;
+
     /// <summary>
     /// Jobs a lost connection paused, by id: the character it was on and the reason it was given. They go on when the player logs back
     /// in as that character (<see cref="XivMcp.Jobs.ConnectionLoss"/>). Not saved: after a game restart they wait for a resume.
@@ -188,8 +191,10 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>The game logged out during the running step's run: whatever the step reports, the logout stopped it.</summary>
     private bool loggedOutDuringRun;
 
-    public JobManager(ToolRegistry tools, XivMcp.Permissions.ToolGate gate, Func<string?> account, PluginCompat compat, ConnectionWatch connection)
+    public JobManager(ToolRegistry tools, XivMcp.Permissions.ToolGate gate, Func<string?> account, PluginCompat compat, ConnectionWatch connection,
+                      CharacterState character)
     {
+        this.character = character;
         this.tools = tools;
         this.gate = gate;
         this.account = account;
@@ -934,8 +939,14 @@ internal sealed class JobManager : IDisposable, ICache
             {
                 if (!tools.TryGet(step.Tool, out var stepTool)) throw new ToolException($"The tool '{step.Tool}' no longer exists (its plugin was unloaded or unregistered it).");
                 if (!stepTool.IsAvailable) throw new ToolException($"'{step.Tool}' is not available right now (the plugin it needs is not loaded or not allowed).");
-                // A step that acts in game right after travel would find the zone still loading: let it finish first.
-                if (!runningPassive) await WaitWhileLoading(stepCts.Token).ConfigureAwait(false);
+                // The state the step's tool needs (ToolNeeds): a zone loaded, the bell left or reached, the character out of a menu. A
+                // step that acts in game right after travel would find the zone still loading; crafting started at the bell fails.
+                if (!runningPassive)
+                {
+                    var need = stepTool.Provider.Trust == ProviderTrust.ThirdParty ? XivMcp.Ui.CharacterNeed.Any : XivMcp.Ui.ToolNeeds.Of(step.Tool);
+                    var ready = await character.Reach(need, CallerOf(job), stepCts.Token).ConfigureAwait(false);
+                    if (ready.Count > 0) lock (sync) { AddLog(job, $"Step {step.Id}: before it: {string.Join(" ", ready)}"); Changed(); }
+                }
                 result = await gate.InvokeAsync(stepTool, new ToolArgs(args), stepCts.Token, inJob: true, caller: CallerOf(job), status: status).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { interrupted = true; }
@@ -1084,25 +1095,6 @@ internal sealed class JobManager : IDisposable, ICache
             lock (sync) { AddLog(job, $"The summoning bell its steps left open is still open: {ex.Message}"); Changed(); }
         }
         finally { Tools.InventoryActionTools.Gate.Release(); }
-    }
-
-    /// <summary>Waits (up to 90 s) while the character is between zones or worlds.</summary>
-    private static async Task WaitWhileLoading(CancellationToken ct)
-    {
-        var until = DateTime.UtcNow.AddSeconds(90);
-        StatusHandle? loading = null;
-        try
-        {
-            while (DateTime.UtcNow < until && await Game.Run(() =>
-                       Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas] ||
-                       Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas51] ||
-                       !Svc.ClientState.IsLoggedIn).ConfigureAwait(false))
-            {
-                loading ??= CallStatus.Push("Waiting for the zone to load", Activities.Zone);
-                await Task.Delay(500, ct).ConfigureAwait(false);
-            }
-        }
-        finally { loading?.Dispose(); }
     }
 
     /// <summary>Recovery after a step of <paramref name="job"/>, asking (where it must) in the name of whoever runs the job.</summary>
