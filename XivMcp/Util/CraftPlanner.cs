@@ -118,7 +118,8 @@ internal static class CraftPlanner
             var needed = r.RecipeLevelTable.ValueNullable?.ClassJobLevel ?? 0;
             var have = Svc.PlayerState.GetClassJobLevel(job);
             var abbreviation = job.Abbreviation.ExtractText();
-            var problem = XivMcp.Crafting.CraftLevel.Problem(abbreviation, have, needed);
+            var (opening, page) = RecipePages.Of(r);
+            var problem = XivMcp.Crafting.CraftLevel.Problem(abbreviation, have, needed, opening, page);
             if (problem is null && r.SecretRecipeBook.RowId != 0 && !BookUnlocked(r.SecretRecipeBook.RowId))
                 problem = $"Needs the master recipe book {Excel.Name(r.SecretRecipeBook.Value.Item)}.";
             else if (problem is null && r.IsSpecializationRequired && !IsSpecialist(job.RowId))
@@ -130,7 +131,8 @@ internal static class CraftPlanner
         }).ToList();
         foreach (var s in steps.Where(s => s.Problem is not null)) warnings.Add($"{s.Item}: {s.Problem}");
         foreach (var s in steps.Where(s => s.Problem is null))
-            if (XivMcp.Crafting.CraftLevel.Note(s.Job, s.PlayerJobLevel, s.JobLevelNeeded) is { } note) warnings.Add($"{s.Item}: {note}");
+            if (XivMcp.Crafting.CraftLevel.Note(s.Job, s.PlayerJobLevel, s.JobLevelNeeded, RecipePages.Of(chosen[s.ItemId]).Opening) is { } note)
+                warnings.Add($"{s.Item}: {note}");
         foreach (var s in steps.Where(s => s.ManualNote is not null)) warnings.Add($"{s.Item}: {s.ManualNote}");
 
         var materials = demand.Where(d => !crafts.ContainsKey(d.Key) && !targetIds.Contains(d.Key)).Select(d =>
@@ -225,7 +227,7 @@ internal static class CraftPlanner
         var jobs = Svc.Data.GetExcelSheet<ClassJob>();
         return candidates
             .Select(r => (Recipe: r, Have: Svc.PlayerState.GetClassJobLevel(jobs.GetRow(r.CraftType.RowId + 8)), Need: r.RecipeLevelTable.ValueNullable?.ClassJobLevel ?? 0))
-            .OrderBy(x => XivMcp.Crafting.CraftLevel.CanAttempt(x.Have, x.Need) ? 0 : 1)
+            .OrderBy(x => XivMcp.Crafting.CraftLevel.CanAttempt(x.Have, RecipePages.Of(x.Recipe).Opening) ? 0 : 1)
             .ThenBy(x => x.Have >= x.Need ? 0 : 1)
             .ThenBy(x => x.Recipe.SecretRecipeBook.RowId == 0 || BookUnlocked(x.Recipe.SecretRecipeBook.RowId) ? 0 : 1)
             .ThenBy(x => x.Recipe.IsSpecializationRequired ? 1 : 0)

@@ -305,7 +305,9 @@ internal static class LongRunningTools
             foreach (var (item, amount) in CraftPlanner.Ingredients(recipe))
                 if (Items.CountInBags(item) is var have && have < amount) shortages.Add(new Shortage(Items.Name(item), amount - have));
             var job = Svc.Data.GetExcelSheet<ClassJob>().GetRow(recipe.CraftType.RowId + 8);
-            level = CraftLevel.Problem(job.Abbreviation.ExtractText(), Svc.PlayerState.GetClassJobLevel(job), recipe.RecipeLevelTable.ValueNullable?.ClassJobLevel ?? 0);
+            var (opening, page) = RecipePages.Of(recipe);
+            level = CraftLevel.Problem(job.Abbreviation.ExtractText(), Svc.PlayerState.GetClassJobLevel(job), recipe.RecipeLevelTable.ValueNullable?.ClassJobLevel ?? 0,
+                                       opening, page);
         }
         return CraftStopCause.Describe(Items.FreeBagSlots() == 0, shortages, level, said.Lines, said.GameSaid);
     });
