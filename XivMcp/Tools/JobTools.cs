@@ -116,7 +116,8 @@ internal static class JobTools
             Name = "wait_for_job",
             Description = "Waits until a background job stops running, then returns it.\n" +
                           "It returns as soon as the job completes, fails, is cancelled, becomes pending (a step failed and waits for you: " +
-                          "update_job, then resume_job) or is paused, with the job, its current step and the last log lines. A job still " +
+                          "update_job, then resume_job) or is paused, and when a step starts waiting for the player (job.waitingOn: an approval " +
+                          "window, or something only they can do; tell them), with the job, its current step and the last log lines. A job still " +
                           "running when max_seconds is up comes back with stillRunning=true. The default and the maximum wait fit your app's " +
                           "time limit for one call. Use it instead of calling get_job again and again.",
             InputSchema = """
@@ -144,7 +145,7 @@ internal static class JobTools
                 var max = TimeSpan.FromSeconds(args.Int("max_seconds", limit, 1, limit));
                 var started = DateTime.UtcNow;
                 var job = m.Get(id);
-                while (Running(job) && DateTime.UtcNow - started < max)
+                while (KeepWaiting(job, started) && DateTime.UtcNow - started < max)
                 {
                     // Woken by every change to the jobs; the job is read again outside the manager's lock.
                     var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -153,7 +154,7 @@ internal static class JobTools
                     try
                     {
                         job = m.Get(id);
-                        if (!Running(job)) break;
+                        if (!KeepWaiting(job, started)) break;
                         await Task.WhenAny(changed.Task, Task.Delay(max - (DateTime.UtcNow - started), ct)).ConfigureAwait(false);
                     }
                     finally { m.Updated -= OnUpdated; }
@@ -282,7 +283,10 @@ internal static class JobTools
         stillRunning = Running(job),
         job = JobManager.Describe(job),
         log = XivMcp.Jobs.JobLog.Text(job.Log, 10),
-        next = job.State switch
+        next = job.WaitingOn is not null && Running(job)
+            ? $"The job waits for the player ({(job.WaitingOn == "approval" ? "an approval window in game" : "something only they can do")}): " +
+              "tell them, then wait_for_job again."
+            : job.State switch
         {
             JobManager.JobState.Pending => "A step failed or was stopped: read its error, then update_job (retry, skip or new steps) with resume=true.",
             JobManager.JobState.Paused => "Paused: resume_job continues it.",
@@ -291,8 +295,16 @@ internal static class JobTools
         },
     };
 
-    /// <summary>Still to come or under way: wait_for_job waits while this holds.</summary>
+    /// <summary>Still to come or under way.</summary>
     private static bool Running(JobManager.Job job) => job.State is JobManager.JobState.Queued or JobManager.JobState.Running;
+
+    /// <summary>
+    /// wait_for_job waits while the job runs, unless it began to wait for the player since the wait started (an approval window, or
+    /// something only they can do): then the assistant hears of it. A wait on the player already going on when it started doesn't
+    /// end it again.
+    /// </summary>
+    private static bool KeepWaiting(JobManager.Job job, DateTime started) =>
+        Running(job) && !(job.WaitingSince is { } since && since >= started);
 
     private static List<JobManager.Step> ParseSteps(JsonNode? node)
     {

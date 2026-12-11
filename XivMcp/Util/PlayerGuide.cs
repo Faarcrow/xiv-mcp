@@ -15,6 +15,9 @@ internal static class PlayerGuide
     /// <summary>The call's status while it waits for the player (one asking tool at a time: tools that act take turns).</summary>
     private static StatusHandle? waiting;
 
+    /// <summary>The running job step's wait on the player, while it asks (<see cref="JobManager.WaitOnPlayer"/>).</summary>
+    private static JobManager.PlayerWait? onPlayer;
+
     /// <summary>
     /// Asks the player. <paramref name="status"/>: the asking call's status until <see cref="Done"/> ("Waiting for you to walk to …");
     /// none for a question the call doesn't wait on.
@@ -23,6 +26,8 @@ internal static class PlayerGuide
     {
         waiting?.Dispose();
         waiting = status is null ? null : CallStatus.Push(status, Activities.Wait);
+        onPlayer?.End();
+        onPlayer = status is null ? null : JobManager.Instance?.WaitOnPlayer("player", text);
         Notify(text);
     }
 
@@ -47,6 +52,8 @@ internal static class PlayerGuide
     {
         waiting?.Dispose();
         waiting = null;
+        onPlayer?.End();
+        onPlayer = null;
         Svc.Framework.RunOnFrameworkThread(() =>
         {
             current?.DismissNow();

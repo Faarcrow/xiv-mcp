@@ -107,6 +107,19 @@ internal sealed class JobManager : IDisposable, ICache
         [System.Text.Json.Serialization.JsonIgnore]
         public bool AssistantTold => ToldUtc is { } told && PendingSince is { } since && told >= since;
 
+        /// <summary>
+        /// What its running step waits for from the player now: "approval" (an approval window) or "player" (something only they can
+        /// do, such as walking somewhere), with <see cref="WaitingFor"/> saying what and <see cref="WaitingSince"/> since when.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? WaitingOn { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? WaitingFor { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public DateTime? WaitingSince { get; set; }
+
         /// <summary>Cancelled while finally steps were left: the other steps are skipped, these run, and then the job is cancelled.</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public bool Cancelling { get; set; }
@@ -175,6 +188,7 @@ internal sealed class JobManager : IDisposable, ICache
         // Whatever was running when the plugin stopped resumes only when someone says so.
         foreach (var j in jobs.Where(Mine))
         {
+            (j.WaitingOn, j.WaitingFor, j.WaitingSince) = (null, null, null);
             if (j.State is JobState.Running or JobState.Queued)
             {
                 j.State = JobState.Paused;
@@ -343,6 +357,48 @@ internal sealed class JobManager : IDisposable, ICache
             AddLog(job, $"Step {step.Id} added {steps.Count} step(s) after it.");
             Changed();
             return true;
+        }
+    }
+
+    /// <summary>A wait of the running step on the player (<see cref="WaitOnPlayer"/>); ending it says how it ended in the job's log.</summary>
+    public sealed class PlayerWait(JobManager manager, Job job)
+    {
+        private int ended;
+
+        /// <summary>Ends the wait; <paramref name="outcome"/> (e.g. "approved") goes into the log.</summary>
+        public void End(string? outcome = null)
+        {
+            if (Interlocked.Exchange(ref ended, 1) == 0) manager.EndWait(job, outcome);
+        }
+    }
+
+    /// <summary>
+    /// The running step now waits for the player (an approval window: "approval"; something only they can do: "player"): its job says
+    /// so (get_job, list_jobs, waitingOn) and wait_for_job returns, so the assistant can tell them. Only when the asking call is the
+    /// running step itself, not a direct call made meanwhile. Null when it isn't.
+    /// </summary>
+    public PlayerWait? WaitOnPlayer(string kind, string what)
+    {
+        lock (sync)
+        {
+            if (runningJobId is not { } id || liveStatus is not { } live || !ReferenceEquals(CallStatus.Current, live) ||
+                jobs.FirstOrDefault(j => j.Id == id) is not { } job)
+                return null;
+            (job.WaitingOn, job.WaitingFor, job.WaitingSince) = (kind, what, DateTime.UtcNow);
+            AddLog(job, $"{job.Current?.Id}: waiting for {(kind == "approval" ? "your approval" : "you")}: {what}");
+            Changed();
+            return new PlayerWait(this, job);
+        }
+    }
+
+    private void EndWait(Job job, string? outcome)
+    {
+        lock (sync)
+        {
+            if (job.WaitingOn is null) return;
+            if (outcome is not null) AddLog(job, $"{job.Current?.Id}: {outcome}.");
+            (job.WaitingOn, job.WaitingFor, job.WaitingSince) = (null, null, null);
+            Changed();
         }
     }
 
@@ -866,6 +922,7 @@ internal sealed class JobManager : IDisposable, ICache
                     AddLog(job, $"Step {step.Id}: recovery: {string.Join(" ", recovery.Actions)}{(recovery.Problem is { } p ? $" Not free: {p}" : " The character is free.")}");
                 runningJobId = null;
                 runningPassive = false;
+                (job.WaitingOn, job.WaitingFor, job.WaitingSince) = (null, null, null);
                 step.EndRun(DateTime.UtcNow);
                 step.LastStatus = status?.Snapshot is { IsEmpty: false } last ? last : null;
                 // The game logged out during the run (also during recovery or the wait before a retry): the logout stopped the step,
@@ -1221,6 +1278,9 @@ internal sealed class JobManager : IDisposable, ICache
         state = j.State.ToString().ToLowerInvariant(),
         cancelling = j.Cancelling ? true : (bool?)null,
         reason = j.Reason,
+        waitingOn = j.WaitingOn,
+        waitingFor = j.WaitingFor,
+        waitingSince = j.WaitingSince,
         progress = $"{j.Steps.Count(s => s.State is StepState.Done or StepState.Skipped)}/{j.Steps.Count}",
         currentStep = j.Current is { } c
             ? new { c.Id, c.Tool, title = c.Shown, state = c.State.ToString().ToLowerInvariant(), since = c.StartedUtc, c.Error, status = StatusJson(status ?? Instance?.StatusOf(j)) }

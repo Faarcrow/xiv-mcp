@@ -63,6 +63,8 @@ internal static class Consent
         Asked?.Invoke();
         Taskbar.Flash(); // the player may be in another window while the game waits for them
         using var waiting = prompt.Preview ? null : XivMcp.Jobs.CallStatus.Push(WaitingText, XivMcp.Jobs.Activities.Wait);
+        // A job step asking: the job says it waits for the player, and wait_for_job returns, so the assistant can tell them.
+        var onPlayer = prompt.Preview ? null : JobManager.Instance?.WaitOnPlayer("approval", prompt.Title.Plain);
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -80,10 +82,12 @@ internal static class Consent
             if (decision != ApprovalDecision.Denied)
                 for (var i = 0; i < prompt.Choices.Count; i++)
                     Svc.Log.Information($"[MCP] Player picked for {prompt.Choices[i].Label}: {prompt.Choices[i].Options[picks[i]]}");
+            onPlayer?.End(decision != ApprovalDecision.Denied ? "approved" : timedOut ? "not answered in time (declined)" : "declined");
             return new PromptAnswer(decision, picks, timedOut, prompt);
         }
         finally
         {
+            onPlayer?.End();
             lock (Sync) Pending.Remove(request);
         }
     }
