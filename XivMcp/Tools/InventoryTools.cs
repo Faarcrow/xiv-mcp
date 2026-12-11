@@ -99,116 +99,122 @@ internal static class InventoryTools
                   }
                 }
                 """,
-            Handler = (args, _) => Game.RunLoggedIn<object?>(() =>
+            Handler = async (args, _) =>
             {
-                var query = args.String("query");
-                var itemId = args.UInt("item_id");
-                // A list of exact items, in the order asked.
+                // A list of exact items, in the order asked; looked up before the game's thread (each is a search of the item sheet).
                 var exact = args.Node("items") is JsonArray list
-                    ? list.Select(n => n?.ToString() is { Length: > 0 } q ? Items.ResolveAnyLanguage(q).RowId : throw new ToolException("An entry of 'items' is empty."))
+                    ? list.Select(n => n?.ToString() is { Length: > 0 } q ? Items.ResolveExact(q).RowId : throw new ToolException("An entry of 'items' is empty."))
                           .Distinct().ToList()
                     : null;
-                if (query is null && itemId is null && exact is null) throw new ToolException("Provide 'query', 'item_id' or 'items'.");
-                var exactSet = exact?.ToHashSet();
-                bool Wanted(uint baseId, out string? name)
-                {
-                    name = null;
-                    if (exactSet is not null && !exactSet.Contains(baseId)) return false;
-                    if (itemId is { } id && baseId != id) return false;
-                    name = ItemName(baseId);
-                    return query is null || exactSet is not null || Game.Matches(name, query);
-                }
+                return await Game.RunLoggedIn<object?>(() => Search(args, exact)).ConfigureAwait(false);
+            },
+        };
 
-                var hits = new List<(uint ItemId, string? Name, int Quantity, object Location)>();
-                foreach (var c in ResolveContainers(args.StringList("containers"), DefaultSearchGroups))
+        // search_inventory itself, on the game's thread.
+        object? Search(ToolArgs args, List<uint>? exact)
+        {
+            var query = args.String("query");
+            var itemId = args.UInt("item_id");
+            if (query is null && itemId is null && exact is null) throw new ToolException("Provide 'query', 'item_id' or 'items'.");
+            var exactSet = exact?.ToHashSet();
+            bool Wanted(uint baseId, out string? name)
+            {
+                name = null;
+                if (exactSet is not null && !exactSet.Contains(baseId)) return false;
+                if (itemId is { } id && baseId != id) return false;
+                name = ItemName(baseId);
+                return query is null || exactSet is not null || Game.Matches(name, query);
+            }
+
+            var hits = new List<(uint ItemId, string? Name, int Quantity, object Location)>();
+            foreach (var c in ResolveContainers(args.StringList("containers"), DefaultSearchGroups))
+            {
+                foreach (var item in Svc.Inventory.GetInventoryItems(c))
                 {
-                    foreach (var item in Svc.Inventory.GetInventoryItems(c))
+                    if (item.IsEmpty || !Wanted(item.BaseItemId, out var name)) continue;
+                    hits.Add((item.BaseItemId, name, item.Quantity,
+                        new { container = item.ContainerType.ToString(), slot = item.InventorySlot, quantity = item.Quantity, hq = item.IsHq }));
+                }
+            }
+
+            // Some currencies (ventures among them) are held without a slot the inventory lists: count them instead.
+            if (args.StringList("containers").Count == 0)
+            {
+                unsafe
+                {
+                    var im = InventoryManager.Instance();
+                    foreach (var id in CurrencyItems.Value)
                     {
-                        if (item.IsEmpty || !Wanted(item.BaseItemId, out var name)) continue;
-                        hits.Add((item.BaseItemId, name, item.Quantity,
-                            new { container = item.ContainerType.ToString(), slot = item.InventorySlot, quantity = item.Quantity, hq = item.IsHq }));
+                        if (hits.Any(h => h.ItemId == id) || !Wanted(id, out var name)) continue;
+                        var held = im == null ? 0 : im->GetInventoryItemCount(id);
+                        if (held > 0)
+                            hits.Add((id, name, held, new { container = "Currency", slot = (int?)null, quantity = held, hq = false }));
                     }
                 }
+            }
 
-                // Some currencies (ventures among them) are held without a slot the inventory lists: count them instead.
-                if (args.StringList("containers").Count == 0)
+            // Saddlebag and FC chest: live when the game has them loaded, otherwise the last snapshot.
+            var storageNotes = new List<object>();
+            foreach (var (key, group) in args.StringList("containers").Count == 0 ? StorageTracker.Groups : [])
+            {
+                if (StorageTracker.IsLoaded(key))
                 {
-                    unsafe
-                    {
-                        var im = InventoryManager.Instance();
-                        foreach (var id in CurrencyItems.Value)
+                    if (key == "saddlebag") continue; // already part of the live search above
+                    foreach (var c in group.Containers)
+                        foreach (var item in Svc.Inventory.GetInventoryItems(c))
                         {
-                            if (hits.Any(h => h.ItemId == id) || !Wanted(id, out var name)) continue;
-                            var held = im == null ? 0 : im->GetInventoryItemCount(id);
-                            if (held > 0)
-                                hits.Add((id, name, held, new { container = "Currency", slot = (int?)null, quantity = held, hq = false }));
+                            if (item.IsEmpty || !Wanted(item.BaseItemId, out var name)) continue;
+                            hits.Add((item.BaseItemId, name, item.Quantity, new { container = c.ToString(), slot = item.InventorySlot, quantity = item.Quantity, hq = item.IsHq }));
                         }
-                    }
+                    continue;
                 }
-
-                // Saddlebag and FC chest: live when the game has them loaded, otherwise the last snapshot.
-                var storageNotes = new List<object>();
-                foreach (var (key, group) in args.StringList("containers").Count == 0 ? StorageTracker.Groups : [])
+                if (StorageTracker.Instance?.Get(key) is not { } stored) continue;
+                var found = false;
+                foreach (var i in stored.Items)
                 {
-                    if (StorageTracker.IsLoaded(key))
+                    if (!Wanted(i.ItemId, out var name)) continue;
+                    found = true;
+                    hits.Add((i.ItemId, name, i.Quantity, new { container = i.Container, slot = i.Slot, quantity = i.Quantity, hq = i.Hq, cachedAt = stored.CapturedUtc }));
+                }
+                if (found) storageNotes.Add(new { storage = group.Title, cache = CacheFreshness.Describe(stored.CapturedUtc, false, group.Hint) });
+            }
+
+            var retainerNotes = new List<object>();
+            if (args.Bool("include_retainers", true) && retainers.Get(Svc.PlayerState.ContentId) is { } cached)
+            {
+                foreach (var r in cached.Retainers)
+                {
+                    if (r.InventoryCapturedUtc is not { } captured)
                     {
-                        if (key == "saddlebag") continue; // already part of the live search above
-                        foreach (var c in group.Containers)
-                            foreach (var item in Svc.Inventory.GetInventoryItems(c))
-                            {
-                                if (item.IsEmpty || !Wanted(item.BaseItemId, out var name)) continue;
-                                hits.Add((item.BaseItemId, name, item.Quantity, new { container = c.ToString(), slot = item.InventorySlot, quantity = item.Quantity, hq = item.IsHq }));
-                            }
+                        retainerNotes.Add(new { retainer = r.Name, notCaptured = true, suggestion = RetainerTracker.InventoryRefreshHint(r.Name) });
                         continue;
                     }
-                    if (StorageTracker.Instance?.Get(key) is not { } stored) continue;
-                    var found = false;
-                    foreach (var i in stored.Items)
+                    var any = false;
+                    foreach (var i in r.Items.Concat(r.Market).Concat(r.Crystals))
                     {
                         if (!Wanted(i.ItemId, out var name)) continue;
-                        found = true;
-                        hits.Add((i.ItemId, name, i.Quantity, new { container = i.Container, slot = i.Slot, quantity = i.Quantity, hq = i.Hq, cachedAt = stored.CapturedUtc }));
+                        any = true;
+                        hits.Add((i.ItemId, name, i.Quantity, new { retainer = r.Name, container = i.Container, slot = i.Slot, quantity = i.Quantity, hq = i.Hq, cachedAt = captured }));
                     }
-                    if (found) storageNotes.Add(new { storage = group.Title, cache = CacheFreshness.Describe(stored.CapturedUtc, false, group.Hint) });
+                    if (any) retainerNotes.Add(new { retainer = r.Name, cache = CacheFreshness.Describe(captured, RetainerUi.InventoryOpenFor(r.Name), RetainerTracker.InventoryRefreshHint(r.Name)) });
                 }
+            }
 
-                var retainerNotes = new List<object>();
-                if (args.Bool("include_retainers", true) && retainers.Get(Svc.PlayerState.ContentId) is { } cached)
-                {
-                    foreach (var r in cached.Retainers)
-                    {
-                        if (r.InventoryCapturedUtc is not { } captured)
-                        {
-                            retainerNotes.Add(new { retainer = r.Name, notCaptured = true, suggestion = RetainerTracker.InventoryRefreshHint(r.Name) });
-                            continue;
-                        }
-                        var any = false;
-                        foreach (var i in r.Items.Concat(r.Market).Concat(r.Crystals))
-                        {
-                            if (!Wanted(i.ItemId, out var name)) continue;
-                            any = true;
-                            hits.Add((i.ItemId, name, i.Quantity, new { retainer = r.Name, container = i.Container, slot = i.Slot, quantity = i.Quantity, hq = i.Hq, cachedAt = captured }));
-                        }
-                        if (any) retainerNotes.Add(new { retainer = r.Name, cache = CacheFreshness.Describe(captured, RetainerUi.InventoryOpenFor(r.Name), RetainerTracker.InventoryRefreshHint(r.Name)) });
-                    }
-                }
-
-                var byItem = hits.GroupBy(h => h.ItemId).Select(g => new
-                {
-                    itemId = g.Key,
-                    name = g.First().Name,
-                    totalQuantity = g.Sum(h => h.Quantity),
-                    locations = g.Select(h => h.Location).ToList(),
-                }).ToList();
-                return new
-                {
-                    items = exact is null ? byItem
-                        : exact.Select(id => byItem.FirstOrDefault(f => f.itemId == id) ?? new { itemId = id, name = (string?)ItemName(id), totalQuantity = 0, locations = new List<object>() }).ToList(),
-                    retainerCaches = retainerNotes.Count > 0 ? retainerNotes : null,
-                    storageCaches = storageNotes.Count > 0 ? storageNotes : null,
-                };
-            }),
-        };
+            var byItem = hits.GroupBy(h => h.ItemId).Select(g => new
+            {
+                itemId = g.Key,
+                name = g.First().Name,
+                totalQuantity = g.Sum(h => h.Quantity),
+                locations = g.Select(h => h.Location).ToList(),
+            }).ToList();
+            return new
+            {
+                items = exact is null ? byItem
+                    : exact.Select(id => byItem.FirstOrDefault(f => f.itemId == id) ?? new { itemId = id, name = (string?)ItemName(id), totalQuantity = 0, locations = new List<object>() }).ToList(),
+                retainerCaches = retainerNotes.Count > 0 ? retainerNotes : null,
+                storageCaches = storageNotes.Count > 0 ? storageNotes : null,
+            };
+        }
 
         yield return new McpTool
         {

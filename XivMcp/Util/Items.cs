@@ -28,6 +28,27 @@ internal static class Items
     }
 
     /// <summary>
+    /// An item by id or by its exact name (the game's language, else English), never a partial match: "Star Ruby" is not Raw Star
+    /// Ruby. Any thread.
+    /// </summary>
+    public static Item ResolveExact(string query)
+    {
+        var sheet = Svc.Data.GetExcelSheet<Item>();
+        if (uint.TryParse(query, out var id))
+            return sheet.GetRowOrDefault(id) is { } byId && !byId.Name.IsEmpty ? byId : throw new ToolException($"No item {id}.");
+        var exact = sheet.FirstOrDefault(i => i.Name.ExtractText().Equals(query, StringComparison.OrdinalIgnoreCase));
+        if (exact.RowId != 0) return exact;
+        if (Svc.ClientState.ClientLanguage != Dalamud.Game.ClientLanguage.English)
+        {
+            var english = Svc.Data.GetExcelSheet<Item>(Dalamud.Game.ClientLanguage.English)
+                .FirstOrDefault(i => i.Name.ExtractText().Equals(query, StringComparison.OrdinalIgnoreCase));
+            if (english.RowId != 0) return sheet.GetRow(english.RowId);
+        }
+        var near = sheet.Where(i => !i.Name.IsEmpty && Game.Matches(i.Name.ExtractText(), query)).Take(5).Select(i => i.Name.ExtractText()).ToList();
+        throw new ToolException($"No item is named exactly '{query}'" + (near.Count > 0 ? $"; did you mean {string.Join(", ", near)}?" : "."));
+    }
+
+    /// <summary>
     /// <see cref="Resolve"/>, and when the game runs in another language and nothing matches, the item's English name (an assistant may
     /// name a currency in English for a German game).
     /// </summary>

@@ -324,7 +324,7 @@ internal static class RetainerTools
             if (o is null) throw new ToolException($"Transfer #{index}: must be an object.");
             var a = new ToolArgs(o);
             var item = a.UInt("item_id")
-                       ?? (o["item"]?.ToString() is { Length: > 0 } name ? XivMcp.Util.Items.ResolveAnyLanguage(name).RowId : (uint?)null)
+                       ?? (o["item"]?.ToString() is { Length: > 0 } name ? XivMcp.Util.Items.ResolveExact(name).RowId : (uint?)null)
                        ?? throw new ToolException($"Transfer #{index}: 'item' (name or id) is required.");
             var from = a.String("from") ?? throw new ToolException($"Transfer #{index}: 'from' is required.");
             var to = a.String("to") ?? throw new ToolException($"Transfer #{index}: 'to' is required.");
