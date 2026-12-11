@@ -34,7 +34,8 @@ internal static class LongRunningTools
             Description = "Gathers items as Miner or Botanist with Gather & Chill until the bags hold the wanted quantities.\n" +
                           "'items': [{ item, quantity }], quantity being how many to have in the bags. Gather & Chill travels to the nodes " +
                           "and gathers in a job of its own that leaves your saved gather list alone; 'job' limits it to Miner or Botanist " +
-                          "routes. Fails when Gather & Chill has no route for an item, when its job ends short (with its reason), when the " +
+                          "routes. An item none of whose zones has an attuned aetheryte is left out (Gather & Chill teleports), the rest gathered, then the " +
+                          "call fails naming it. Fails when Gather & Chill has no route for an item, when its job ends short (with its reason), when the " +
                           "bags are full, when the character stands idle for 'stall_minutes' with no count changing (default 6; waiting " +
                           "for a timed node never counts), and at the timeout. Meant as a job step: it can run for hours. Requires " +
                           "Gather & Chill and its module in /xivmcp.",
@@ -65,7 +66,7 @@ internal static class LongRunningTools
                 for (var i = 0; i < 20 && await Game.Run(() => GatherChillBridge.Busy).ConfigureAwait(false); i++)
                     await Task.Delay(500, ct).ConfigureAwait(false);
 
-                var (targets, need) = await Game.RunLoggedIn(() =>
+                var (targets, need, leftOut) = await Game.RunLoggedIn(() =>
                 {
                     GatherChillBridge.Require();
                     InventoryActionTools.EnsureNotBusy();
@@ -76,7 +77,16 @@ internal static class LongRunningTools
                     var need = targets.Where(t => Items.CountInBags(t.Key) < t.Value).Select(t => (ItemId: t.Key, Amount: t.Value - Items.CountInBags(t.Key))).ToArray();
                     var noRoute = need.Where(n => !GatherChillBridge.CanGather(n.ItemId)).Select(n => Items.Name(n.ItemId)).ToList();
                     if (noRoute.Count > 0) throw new ToolException($"Gather & Chill has no route for {string.Join(", ", noRoute)}. Get those another way.");
-                    return (targets, need);
+                    // Gather & Chill teleports to the nodes: an item whose every zone has no attuned aetheryte is left out, so it doesn't
+                    // keep trying (and the rest still gets gathered).
+                    var leftOut = new Dictionary<uint, string>();
+                    foreach (var (item, _) in need)
+                        if (Reachability.GatheringZones(item) is { Count: > 0 } zones && zones.Select(Reachability.Why).ToList() is var why && why.All(w => w is not null))
+                            leftOut[item] = string.Join("; ", why.Distinct());
+                    if (leftOut.Count > 0 && leftOut.Count == need.Length)
+                        throw new ToolException($"Gather & Chill can't get to {LeftOut(leftOut)}. Get those another way.");
+                    foreach (var item in leftOut.Keys) targets.Remove(item);
+                    return (targets, need.Where(n => !leftOut.ContainsKey(n.ItemId)).ToArray(), leftOut);
                 }).ConfigureAwait(false);
                 var started = DateTime.UtcNow;
                 if (need.Length == 0)
@@ -119,6 +129,9 @@ internal static class LongRunningTools
                         var progress = string.Join(" · ", targets.Select(t => $"{Items.Name(t.Key)} {state.Have[t.Key]}/{t.Value}"));
                         if (progress != lastProgress) lastProgress = progress;
                         var minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1);
+                        if (missing.Count == 0 && leftOut.Count > 0)
+                            throw new ToolException($"Gathered: {string.Join(", ", targets.Select(t => $"{state.Have[t.Key]} {Items.Name(t.Key)}"))} in the bags ({minutes} min); but Gather & Chill can't get to " +
+                                                    $"{LeftOut(leftOut)}. Get those another way.");
                         if (missing.Count == 0) return new { done = true, gathered = Describe(targets, state.Have), minutes };
                         if (state.Job is GatherChillBridge.JobState.Succeeded or GatherChillBridge.JobState.Failed or GatherChillBridge.JobState.Cancelled
                             or GatherChillBridge.JobState.Unknown)
@@ -269,6 +282,10 @@ internal static class LongRunningTools
             },
         };
     }
+
+    /// <summary>Items gather_until leaves out, with why ("Bismuth Ore (no attuned aetheryte in Garlemald)").</summary>
+    private static string LeftOut(Dictionary<uint, string> leftOut) =>
+        string.Join(", ", leftOut.Select(kv => $"{Items.Name(kv.Key)} ({kv.Value})"));
 
     /// <summary>
     /// Why Artisan stopped at a recipe (<see cref="CraftStopCause"/>): full bags, what the bags lack for its next craft, a recipe beyond

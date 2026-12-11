@@ -202,7 +202,9 @@ internal static class ItemSourceTools
             {
                 type = JsonNumber.Int(n["type"]) is int t && t >= 0 && t < NodeTypes.Length ? NodeTypes[t] : n["type"]?.ToString(),
                 level = JsonNumber.Int(n["level"]),
-                zone = Excel.NameOf<PlaceName>(UInt(n["zoneId"])),
+                // Teamcraft's zoneId names the area within the zone ("The Crushing Brand"); the node's map names the zone (Garlemald).
+                zone = MapZone(n["map"]) ?? Excel.NameOf<PlaceName>(UInt(n["zoneId"])),
+                area = MapZone(n["map"]) is { } zone && Excel.NameOf<PlaceName>(UInt(n["zoneId"])) is { Length: > 0 } area && area != zone ? area : null,
                 map = new { x = n["x"]?.GetValue<double>(), y = n["y"]?.GetValue<double>() },
                 timed = n["limited"]?.GetValue<bool>() == true || (n["spawns"] as JsonArray)?.Count > 0,
                 legendary = n["legendary"]?.GetValue<bool>() == true ? true : (bool?)null,
@@ -211,6 +213,10 @@ internal static class ItemSourceTools
             }).ToList(),
         };
     }
+
+    /// <summary>The zone a Teamcraft node's map id is in (its Map row's place name), or null.</summary>
+    private static string? MapZone(JsonNode? map) =>
+        UInt(map) is var id && id != 0 && Svc.Data.GetExcelSheet<Map>().GetRowOrDefault(id) is { } row && Excel.Name(row.PlaceName) is { Length: > 0 } name ? name : null;
 
     private static object TimedNode(JsonObject n) => new
     {
