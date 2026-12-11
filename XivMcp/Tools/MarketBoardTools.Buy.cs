@@ -23,8 +23,9 @@ internal static partial class MarketBoardTools
     /// <summary>How often an item's planned listings may turn out gone or changed on one world before the plan stops buying it there.</summary>
     private const int ChangesPerItem = 3;
 
-    private sealed class Line(uint itemId, string name, int wanted, int max, bool? hq)
+    private sealed class Line(uint itemId, string name, int wanted, int max, bool? hq, bool extras)
     {
+        public bool Extras { get; } = extras;
         public uint ItemId { get; } = itemId;
         public string Name { get; } = name;
         public int Wanted { get; } = wanted;
@@ -76,7 +77,7 @@ internal static partial class MarketBoardTools
                 var need = ShoppingPlan.Need(Math.Min(quantity, 9999), own is { } n ? Math.Clamp(n, 0, 9999) : null, held);
                 if (need == 0) { have.Add($"{name}: you have {held} already."); continue; }
                 bool? hq = o["hq"] is { } h ? h.GetValue<bool>() : null;
-                lines.Add(new Line(item.RowId, name, need, max, hq));
+                lines.Add(new Line(item.RowId, name, need, max, hq, o["extras"] is { } x && x.GetValue<bool>()));
             }
             var region = MarketWorlds.Region();
             var current = MarketWorlds.Current();
@@ -119,11 +120,19 @@ internal static partial class MarketBoardTools
         var uploaded = new Dictionary<uint, Dictionary<uint, DateTime>>();
         if (config.AllowOnlineData)
         {
-            var offers = await Universalis.AllListings(lines.Select(l => l.ItemId).ToList(), setup.Scope, ct).ConfigureAwait(false);
-            uploaded = offers.Uploaded;
-            foreach (var l in offers.Listings.Where(l => worldName.ContainsKey(l.WorldId) && !setup.Own.Contains(l.RetainerId)))
-                Known(known, l.WorldId).Add(new TripListing(l.ItemId, l.WorldId, l.ListingId, l.UnitPrice, l.Quantity, l.Tax, l.Hq));
-            steps.Add($"Read the region's listings from Universalis ({offers.Listings.Count} listings).");
+            try
+            {
+                var offers = await Universalis.AllListings(lines.Select(l => l.ItemId).ToList(), setup.Scope, ct).ConfigureAwait(false);
+                uploaded = offers.Uploaded;
+                foreach (var l in offers.Listings.Where(l => worldName.ContainsKey(l.WorldId) && !setup.Own.Contains(l.RetainerId)))
+                    Known(known, l.WorldId).Add(new TripListing(l.ItemId, l.WorldId, l.ListingId, l.UnitPrice, l.Quantity, l.Tax, l.Hq));
+                steps.Add($"Read the region's listings from Universalis ({offers.Listings.Count} listings).");
+            }
+            // Buying here only, this world's board is read live anyway: Universalis only says what a trip would save.
+            catch (ToolException ex) when (thisWorldOnly)
+            {
+                steps.Add($"{ex.Message.TrimEnd('.')}: only this world's market board is used, and what a trip would save is unknown.");
+            }
         }
         else steps.Add("'Online lookups' is off in /xivmcp, so only this world's market board is used.");
         if (noNavigation) steps.Add("Game & navigation is denied in /xivmcp, so only this world's market board is used.");
@@ -302,7 +311,7 @@ internal static partial class MarketBoardTools
             items = lines.Select(l => new
             {
                 item = l.Name, wanted = l.Wanted, bought = l.Bought, gil = l.Gil,
-                missing = l.Missing > 0 ? l.Missing : (int?)null, why = l.Missing > 0 ? l.Stopped ?? "not listed within your limits" : null,
+                missing = l.Missing > 0 ? l.Missing : (int?)null, why = l.Missing > 0 ? l.Stopped ?? Cheapest(l, known, WorldName) : null,
                 purchases = l.Purchases,
             }).ToList(),
             gilSpent = spent,
@@ -494,7 +503,7 @@ internal static partial class MarketBoardTools
 
     private static List<TripListing> All(Dictionary<uint, List<TripListing>> known) => known.Values.SelectMany(l => l).ToList();
 
-    private static List<TripNeed> Needs(List<Line> lines) => lines.Where(l => l.Need > 0).Select(l => new TripNeed(l.ItemId, l.Need, l.Max, l.Hq)).ToList();
+    private static List<TripNeed> Needs(List<Line> lines) => lines.Where(l => l.Need > 0).Select(l => new TripNeed(l.ItemId, l.Need, l.Max, l.Hq, l.Extras)).ToList();
 
     private static unsafe long Gil() => FFXIVClientStructs.FFXIV.Client.Game.InventoryManager.Instance()->GetGil();
 
@@ -523,8 +532,8 @@ internal static partial class MarketBoardTools
 
     private static string Cheapest(Line l, Dictionary<uint, List<TripListing>> known, Func<uint, string> worldName)
     {
-        var any = All(known).Where(x => x.ItemId == l.ItemId && (l.Hq is null || x.Hq == l.Hq)).OrderBy(x => x.UnitPrice).FirstOrDefault();
-        return any is null ? "nobody sells it in your region right now" : $"the cheapest is {any.UnitPrice:N0} gil each on {worldName(any.World)}, your limit is {l.Max:N0}";
+        var listed = All(known).Where(x => x.ItemId == l.ItemId && (l.Hq is null || x.Hq == l.Hq)).ToList();
+        return MarketPurchase.OverLimit(l.Missing > 0 ? l.Missing : l.Wanted, l.Max, listed, worldName);
     }
 
     private static string Summary(List<Line> lines)

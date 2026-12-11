@@ -33,30 +33,8 @@ internal static class Universalis
         foreach (var chunk in itemIds.Distinct().Chunk(100))
         {
             var url = $"{Api}/{Uri.EscapeDataString(scope)}/{string.Join(',', chunk)}?listings={listings}&entries={entries}";
-            JsonNode? json;
-            await Gate.WaitAsync(ct).ConfigureAwait(false);
-            // The shared client waits minutes (for Teamcraft's big download); Universalis answers in seconds or is down.
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(RequestTimeout);
-            try
-            {
-                using var response = await Teamcraft.Http.GetAsync(url, timeout.Token).ConfigureAwait(false);
-                if ((int)response.StatusCode == 404) continue; // untradeable / unknown items
-                response.EnsureSuccessStatusCode();
-                json = JsonNode.Parse(await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
-            }
-            catch (HttpRequestException ex)
-            {
-                throw new ToolException($"Universalis did not answer: {ex.Message}");
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                throw new ToolException($"Universalis did not answer within {RequestTimeout.TotalSeconds:0} seconds.");
-            }
-            finally
-            {
-                Gate.Release();
-            }
+            var json = await Fetch(url, ct).ConfigureAwait(false);
+            if (json is null) continue; // untradeable / unknown items
             // One item → the item object itself; several → { items: { id: {...} } }.
             var items = chunk.Length == 1 ? [json] : (json?["items"] as JsonObject)?.Select(kv => kv.Value).ToList() ?? [];
             foreach (var item in items.OfType<JsonObject>())
@@ -120,30 +98,44 @@ internal static class Universalis
         return new Offers(listings, uploaded);
     }
 
-    /// <summary>One request, politely one at a time; null for unknown or untradeable items (404).</summary>
+    /// <summary>
+    /// One request, politely one at a time; null for unknown or untradeable items (404). No answer, a timeout or a server error is
+    /// sent again after a pause (<see cref="XivMcp.Shops.UniversalisRetry"/>): Universalis answers 502 now and then for a moment.
+    /// </summary>
     private static async Task<JsonNode?> Fetch(string url, CancellationToken ct)
     {
-        await Gate.WaitAsync(ct).ConfigureAwait(false);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(RequestTimeout);
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            using var response = await Teamcraft.Http.GetAsync(url, timeout.Token).ConfigureAwait(false);
-            if ((int)response.StatusCode == 404) return null;
-            response.EnsureSuccessStatusCode();
-            return JsonNode.Parse(await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new ToolException($"Universalis did not answer: {ex.Message}");
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw new ToolException($"Universalis did not answer within {RequestTimeout.TotalSeconds:0} seconds.");
-        }
-        finally
-        {
-            Gate.Release();
+            int? status = null;
+            string error;
+            await Gate.WaitAsync(ct).ConfigureAwait(false);
+            // The shared client waits minutes (for Teamcraft's big download); Universalis answers in seconds or is down.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(RequestTimeout);
+            try
+            {
+                using var response = await Teamcraft.Http.GetAsync(url, timeout.Token).ConfigureAwait(false);
+                if ((int)response.StatusCode == 404) return null;
+                if (response.IsSuccessStatusCode) return JsonNode.Parse(await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
+                status = (int)response.StatusCode;
+                error = $"Universalis did not answer: HTTP {status} ({response.ReasonPhrase})";
+            }
+            catch (HttpRequestException ex)
+            {
+                status = ex.StatusCode is { } code ? (int)code : null;
+                error = $"Universalis did not answer: {ex.Message}";
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                error = $"Universalis did not answer within {RequestTimeout.TotalSeconds:0} seconds";
+            }
+            finally
+            {
+                Gate.Release();
+            }
+            if (!XivMcp.Shops.UniversalisRetry.Again(status, attempt, out var pause))
+                throw new ToolException(error + (attempt > 0 ? $" (asked {attempt + 1} times)." : "."));
+            await Task.Delay(pause, ct).ConfigureAwait(false);
         }
     }
 

@@ -22,6 +22,8 @@ public static class StepRetry
         "loading a zone",
         "did not send the listings",
         "The market board did not open",
+        // Universalis answers 502 now and then for a moment; its own retries didn't get through.
+        "Universalis did not answer",
         "Can't log out in combat",
         "No character is currently logged in",
         "Can't change gear right now",

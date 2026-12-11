@@ -39,6 +39,29 @@ public static class MarketPurchase
     public static bool TooDear(long total, int wanted, int maxPrice) => total > WithTax((long)wanted * maxPrice);
 
     /// <summary>
+    /// Why an item isn't bought within its limit, for the message: the cheapest way to get the wanted items from these listings (bought
+    /// whole), which can cost more per wanted item than any unit price: a stack of 2 at 1,999 for 1 wanted is 4,197 with tax.
+    /// </summary>
+    public static string OverLimit(int wanted, int maxPrice, IReadOnlyList<TripListing> listings, Func<uint, string> worldName)
+    {
+        var offers = listings.Where(l => l.Quantity > 0).ToList();
+        if (offers.Count == 0) return "nobody sells it in your region right now";
+        var cover = Cheapest(offers.Select((l, i) => new MarketOffer((ulong)i, l.UnitPrice, l.Quantity, l.Tax)).ToList(), wanted)
+                    .Select(o => offers[(int)o.Id]).ToList();
+        var units = cover.Sum(l => (long)l.Quantity);
+        var gil = cover.Sum(l => l.Cost);
+        var counted = Math.Min(units, wanted);
+        var each = (gil + counted - 1) / counted;
+        var worlds = string.Join(", ", cover.Select(l => worldName(l.World)).Distinct());
+        var limit = $"your limit is {maxPrice:N0} each";
+        if (units < wanted) return $"only {units:N0} are listed in your region ({gil:N0} gil with tax on {worlds}); {limit}";
+        if (cover is [var one] && one.Quantity > wanted)
+            return $"only as a stack of {one.Quantity:N0} at {one.UnitPrice:N0} gil on {worlds}: {gil:N0} gil with tax for the {wanted:N0} you want " +
+                   $"({each:N0} each); {limit} ('extras' buys it anyway)";
+        return $"the cheapest {wanted:N0} cost {gil:N0} gil with tax on {worlds} ({each:N0} each); {limit}";
+    }
+
+    /// <summary>
     /// Null when at least <paramref name="wanted"/> were bought. Otherwise what was bought and why the rest wasn't:
     /// <paramref name="nextPrice"/> is the cheapest listing left (above the limit), null when nothing else is listed.
     /// </summary>

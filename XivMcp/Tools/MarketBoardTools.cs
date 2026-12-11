@@ -95,7 +95,8 @@ internal static partial class MarketBoardTools
                           "quantity": { "type": "integer", "minimum": 1, "maximum": 9999, "description": "How many more (default 1)." },
                           "own": { "type": "integer", "minimum": 1, "maximum": 9999, "description": "Instead of quantity: until you have this many (bags and armoury chest)." },
                           "max_unit_price": { "type": "integer", "minimum": 1, "description": "Most gil to pay per item wanted, tax not included." },
-                          "hq": { "type": "boolean", "description": "Only HQ (true) or only NQ (false); either when left out." }
+                          "hq": { "type": "boolean", "description": "Only HQ (true) or only NQ (false); either when left out." },
+                          "extras": { "type": "boolean", "description": "Spares are fine (default false): max_unit_price counts per item bought, so a bigger listing under it may be bought whole and the rest kept." }
                         },
                         "required": ["item", "max_unit_price"]
                       }

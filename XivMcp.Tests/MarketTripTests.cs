@@ -18,6 +18,44 @@ public class MarketTripTests(ITestOutputHelper output)
 
     private static TripNeed Need(int wanted, int max = 1_000_000, uint item = Fish, bool? hq = null) => new(item, wanted, max, hq);
 
+    // ------------------------------------------------------------------ extras
+
+    [Fact]
+    public void Only_a_stack_bigger_than_needed_is_refused_unless_extras_are_fine()
+    {
+        // 2026-12-05: 1 Growth Formula Kappa wanted under 2,500, only a stack of 2 at 1,999 listed: 4,197 with tax for the 1 wanted.
+        var listings = new[] { L(Other, 1999, 2) };
+        Assert.Equal(1, Trip([Need(1, max: 2500)], listings).Best().Missing);
+        var withExtras = Trip([new TripNeed(Fish, 1, 2500, null, Extras: true)], listings).Best();
+        Assert.Equal(0, withExtras.Missing);
+        Assert.Equal(2u, withExtras.Buys.Single().Quantity);
+        // Above the limit per unit stays refused, extras or not.
+        Assert.Equal(1, Trip([new TripNeed(Fish, 1, 1900, null, Extras: true)], listings).Best().Missing);
+    }
+
+    [Fact]
+    public void The_message_names_the_cheapest_cover_not_the_cheapest_unit_price()
+    {
+        var stack = MarketPurchase.OverLimit(1, 2500, [L(Other, 1999, 2)], w => w == Other ? "Zodiark" : "?");
+        Assert.Equal("only as a stack of 2 at 1,999 gil on Zodiark: 4,197 gil with tax for the 1 you want (4,197 each); your limit is 2,500 each " +
+                     "('extras' buys it anyway)", stack);
+        var dear = MarketPurchase.OverLimit(3, 100, [L(Home, 150, 2), L(Other, 160, 1)], w => w == Home ? "Odin" : "Zodiark");
+        Assert.StartsWith("the cheapest 3 cost", dear);
+        Assert.Equal("nobody sells it in your region right now", MarketPurchase.OverLimit(1, 100, [], _ => ""));
+        Assert.StartsWith("only 1 are listed", MarketPurchase.OverLimit(4, 100, [L(Home, 150, 1)], _ => "Odin"));
+    }
+
+    [Theory]
+    [InlineData(502, 0, true, 1)]
+    [InlineData(null, 1, true, 3)]
+    [InlineData(503, 2, false, 0)]
+    [InlineData(400, 0, false, 1)]
+    public void Universalis_is_asked_again_after_a_server_error_or_no_answer(int? status, int attempt, bool again, int seconds)
+    {
+        Assert.Equal(again, UniversalisRetry.Again(status, attempt, out var pause));
+        if (again) Assert.Equal(TimeSpan.FromSeconds(seconds), pause);
+    }
+
     // ------------------------------------------------------------------ StackCover
 
     [Fact]

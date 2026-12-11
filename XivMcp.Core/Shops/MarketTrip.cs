@@ -10,8 +10,11 @@ public sealed record TripListing(uint ItemId, uint World, ulong Id, uint UnitPri
     public long Cost => (long)UnitPrice * Quantity + Tax;
 }
 
-/// <summary>An item of the list: how many are still needed, the most gil to pay per wanted item, and NQ or HQ only (null: either).</summary>
-public sealed record TripNeed(uint ItemId, int Wanted, int MaxUnitPrice, bool? Hq);
+/// <summary>
+/// An item of the list: how many are still needed, the most gil to pay per wanted item, and NQ or HQ only (null: either). With
+/// <paramref name="Extras"/> the limit is per item bought instead, so a listing bigger than needed may be bought whole (the spares stay).
+/// </summary>
+public sealed record TripNeed(uint ItemId, int Wanted, int MaxUnitPrice, bool? Hq, bool Extras = false);
 
 /// <summary>What one item comes to in a plan: the units it gets (up to the wanted ones) and the gil, tax included.</summary>
 public sealed record TripItemOutcome(uint ItemId, int Wanted, int Units, long Gil)
@@ -351,7 +354,7 @@ public sealed class MarketTrip
         {
             Need = need;
             this.free = free;
-            var limit = MarketPurchase.WithTax((long)need.Wanted * need.MaxUnitPrice);
+            var limit = need.Extras ? long.MaxValue : MarketPurchase.WithTax((long)need.Wanted * need.MaxUnitPrice);
             // Above the price limit, alone dearer than the wanted units at the limit, or on a world the trip can't go to: never bought.
             var usable = listings.Where(l => l.Quantity > 0 && l.UnitPrice <= need.MaxUnitPrice && (need.Hq is null || l.Hq == need.Hq) && l.Cost <= limit &&
                                              (free.Contains(l.World) || (!excluded.Contains(l.World) && (allowed is null || allowed.Contains(l.World)))))
@@ -382,8 +385,11 @@ public sealed class MarketTrip
         /// <summary>The units of a listing that count: no more than wanted.</summary>
         private long Counted(TripListing l) => Math.Min(Need.Wanted, (long)l.Quantity);
 
-        /// <summary>A purchase may cost at most the units it gets at the price limit, tax included.</summary>
-        public bool Allowed(int units, long gil) => gil <= MarketPurchase.WithTax((long)Math.Min(units, Need.Wanted) * Need.MaxUnitPrice);
+        /// <summary>
+        /// A purchase may cost at most the units it gets at the price limit, tax included; with extras every listing is under the limit
+        /// per unit already, so any purchase of them is.
+        /// </summary>
+        public bool Allowed(int units, long gil) => Need.Extras || gil <= MarketPurchase.WithTax((long)Math.Min(units, Need.Wanted) * Need.MaxUnitPrice);
 
         private long[] counted = [];
 
