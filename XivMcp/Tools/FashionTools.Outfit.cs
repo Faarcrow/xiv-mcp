@@ -55,7 +55,8 @@ internal static partial class FashionTools
                       "piece in its slot that only lost its dye or glamour stays. With 'held_before' (how many of each item the armoury " +
                       "chest and the worn gear held), the armoury chest's copies beyond that go to the bags: pieces worn in between from the " +
                       "bags, a retainer, the glamour dresser, the armoire or a purchase. Fails, after doing what it can, when a piece is " +
-                      "nowhere to be found. Not in combat. Requires 'Items & retainers' in /xivmcp.",
+                      "nowhere to be found; pieces kept in the armoury chest for full bags make the outcome partial. Not in combat. " +
+                      "Requires 'Items & retainers' in /xivmcp.",
         InputSchema = """
             {
               "type": "object",
@@ -159,13 +160,15 @@ internal static partial class FashionTools
             throw new ToolException($"Could not put back: {string.Join("; ", notFound)}." +
                                     (putBack.Count > 0 ? $" Put back: {string.Join("; ", putBack)}." : "") +
                                     (toBags.Count > 0 ? $" Moved to the bags: {string.Join(", ", toBags)}." : ""));
-        return new
+        // Pieces meant for the bags that stayed in the armoury chest: the bags are full.
+        return ToolOutcome.Of(new
         {
             putBack = putBack.Count > 0 ? putBack : null,
             movedToBags = toBags.Count > 0 ? toBags : null,
             keptInArmoury = keptInArmoury.Count > 0 ? new { items = keptInArmoury, reason = "the bags are full" } : null,
             unchanged = putBack.Count == 0 && toBags.Count == 0 ? true : (bool?)null,
-        };
+        }, keptInArmoury.Select(i => new LeftOut(i, "kept in the armoury chest: the bags are full", LeftOutCodes.NoRoom)).ToList(),
+        () => $"Put the outfit back; not moved to the bags: {string.Join(", ", keptInArmoury)} (the bags are full).");
     }
 
     /// <summary>What putting back one slot did: put a piece back or emptied the slot, or found no copy of the piece.</summary>

@@ -54,7 +54,8 @@ internal static partial class FashionTools
                       "chosen in /xivmcp. Dyes come from the bags and are used up when the plate is saved; a channel left out or \"\" keeps " +
                       "the look's color. Applying puts each look on the piece worn in that slot (since patch 7.4 any piece of the slot, a " +
                       "weapon only one of its job), and it stays on that piece; if a worn piece would lose another look, the player is " +
-                      "asked first. Requires 'Items & retainers' in /xivmcp.",
+                      "asked first. A worn piece that doesn't show its look after applying makes the outcome partial. Requires 'Items & " +
+                      "retainers' in /xivmcp.",
         InputSchema = """
             {
               "type": "object",
@@ -230,7 +231,10 @@ internal static partial class FashionTools
                     shows = w.Worn is null ? (bool?)null : w.Shows,
                 }).ToList()).ConfigureAwait(false);
             }
-            return new
+            // Applied, and a worn piece doesn't show its look: the plate was written, the glamour didn't take there.
+            var notShown = applied is null ? [] : await Game.Run(() => WornLooks(looks).Where(w => w.Worn is not null && !w.Shows)
+                .Select(w => new LeftOut($"{GearSlots.Name(GlamourPlates.Slots[w.Look.Slot])}: {w.Look.Name}", $"{w.Worn} doesn't show it after applying", LeftOutCodes.Failed)).ToList()).ConfigureAwait(false);
+            return ToolOutcome.Of(new
             {
                 plate,
                 written = looks.Select(l => new
@@ -244,7 +248,7 @@ internal static partial class FashionTools
                 applied,
                 note = (unchanged ? "The plate held these looks already: nothing was saved, and no dye was used. " : "") +
                        (apply ? "Each look stays on the piece it was applied to." : unchanged ? "Not applied." : "Saved, not applied."),
-            };
+            }, notShown, () => $"Plate {plate} written; not showing after applying: {ToolOutcome.List(notShown)}.");
         }
         finally
         {

@@ -92,8 +92,8 @@ internal static partial class FashionTools
             Name = "store_in_armoire",
             Description = "Stores items from the bags in the armoire in an inn room, freeing bag and retainer space.\n" +
                           "Only items the armoire accepts (quest and event gear, crafter and gatherer tools from class quests, ...); others " +
-                          "are reported and stay in the bags. Needs the player in an inn room: XIV MCP walks to the armoire and opens it. " +
-                          "Requires 'Items & retainers' in /xivmcp.",
+                          "are reported and stay in the bags; those, items not in the bags and ones the game didn't store make the outcome " +
+                          "partial. Needs the player in an inn room: XIV MCP walks to the armoire and opens it. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -304,7 +304,7 @@ internal static partial class FashionTools
                               $"the best gets {plan.Outfit.Score}.";
                     // As a step, the job goes on, so its finally steps still change back to what was worn at the start.
                     if (asStep) return new { reachesTarget = false, plan = plan.Describe(), message = $"{why} Nothing is presented{goesBack}." };
-                    throw new ToolException($"{why} Plan: {System.Text.Json.JsonSerializer.Serialize(plan.Describe())}");
+                    throw new ToolException(why) { Cause = FailureCause.Missing, Details = new { plan = plan.Describe() } };
                 }
                 // The job changes back to the outfit worn at the start; a step leaves that to the job's finally steps, and the player
                 // answered whether to start when the job began.
@@ -720,20 +720,33 @@ internal static partial class FashionTools
         return new { item = name, from = "armoire" };
     }
 
-    private static async Task<object> ToArmoire(List<string> names, CancellationToken ct)
+    private static async Task<object?> ToArmoire(List<string> names, CancellationToken ct)
     {
         var stored = new List<string>();
         var skipped = new List<object>();
+        // Asked for and not stored; a piece already in the armoire is where it was to go.
+        var left = new List<LeftOut>();
+        object? Outcome() => ToolOutcome.Of(new { stored, skipped }, left, () => $"Stored {stored.Count}; not stored: {ToolOutcome.List(left)}.");
         var todo = new List<(string Name, uint ItemId, uint Row)>();
         foreach (var n in names)
         {
             var item = await Game.Run(() => ResolveItem(n)).ConfigureAwait(false);
             var name = item.Name.ExtractText();
-            if (CabinetRow(item.RowId) is not { } row) { skipped.Add(new { item = name, reason = "the armoire doesn't take it" }); continue; }
-            if (!await Game.Run(() => Find(item.RowId) is not null).ConfigureAwait(false)) { skipped.Add(new { item = name, reason = "not in the bags" }); continue; }
+            if (CabinetRow(item.RowId) is not { } row)
+            {
+                skipped.Add(new { item = name, reason = "the armoire doesn't take it" });
+                left.Add(new LeftOut(name, "the armoire doesn't take it", LeftOutCodes.Refused));
+                continue;
+            }
+            if (!await Game.Run(() => Find(item.RowId) is not null).ConfigureAwait(false))
+            {
+                skipped.Add(new { item = name, reason = "not in the bags" });
+                left.Add(new LeftOut(name, "not in the bags", LeftOutCodes.NotFound));
+                continue;
+            }
             todo.Add((name, item.RowId, row));
         }
-        if (todo.Count == 0) return new { stored, skipped };
+        if (todo.Count == 0) return Outcome();
 
         await OpenStorage("Armoire", Armoires, "Cabinet", ct).ConfigureAwait(false);
         if (!await WaitFor(() => { unsafe { return UIState.Instance()->Cabinet.IsCabinetLoaded(); } }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
@@ -746,11 +759,15 @@ internal static partial class FashionTools
             var ok = await Game.Run(() => { unsafe { return UIState.Instance()->Cabinet.StoreCabinetItem(row); } }).ConfigureAwait(false);
             // Stored once it has left the bags.
             if (ok && await WaitFor(() => Find(itemId) is null, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false)) stored.Add(name);
-            else skipped.Add(new { item = name, reason = "the game didn't store it" });
+            else
+            {
+                skipped.Add(new { item = name, reason = "the game didn't store it" });
+                left.Add(new LeftOut(name, "the game didn't store it", LeftOutCodes.Failed));
+            }
             await Task.Delay(500, ct).ConfigureAwait(false);
         }
         await Game.Run(() => Close("Cabinet")).ConfigureAwait(false);
-        return new { stored, skipped };
+        return Outcome();
     }
 
     /// <summary>Walks to the dresser or armoire in the inn room and opens it; a menu in between is answered with its first entry.</summary>
