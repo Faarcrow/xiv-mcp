@@ -23,6 +23,16 @@ public class CraftStopCauseTests
     }
 
     [Fact]
+    public void The_game_s_own_error_is_named_before_Artisan_s()
+    {
+        // 2026-12-11: a GSM 81 recipe at GSM 76; Artisan only said it paused after errors.
+        var cause = CraftStopCause.Describe(false, [], null, ["Current crafting mode has been paused due to too many errors in succession."],
+                                            ["Unable to display. You have not unlocked this recipe.", "Unable to display. You have not unlocked this recipe."]);
+        Assert.Equal("the game said: \"Unable to display. You have not unlocked this recipe.\"; Artisan said: " +
+                     "\"Current crafting mode has been paused due to too many errors in succession.\"", cause);
+    }
+
+    [Fact]
     public void Full_bags_and_the_level_come_first_and_the_guess_only_without_evidence()
     {
         Assert.StartsWith("the bags are full", CraftStopCause.Describe(true, [], null, []));

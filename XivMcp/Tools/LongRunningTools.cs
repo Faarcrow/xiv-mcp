@@ -272,12 +272,12 @@ internal static class LongRunningTools
 
                 if (!progress.MadeProgressThisRun && !progress.Finished)
                     throw new ToolException($"Artisan stopped without crafting anything from '{plan.Name}' (stopped at {progress.Current!.Item}: " +
-                                            $"{await StopCause(progress.Current, artisanSaid.Lines).ConfigureAwait(false)})." +
+                                            $"{await StopCause(progress.Current, artisanSaid).ConfigureAwait(false)})." +
                                             (GearIngredients.Note(progress.Current.GearIngredients) is { } manual ? " " + manual : ""));
                 // Stopping early is a failure: the steps after it (quests, turn-ins) would run short of the crafts still missing.
                 if (!progress.Finished)
                     throw new ToolException($"Artisan stopped early on '{plan.Name}', at {progress.Current!.Item}: not every craft was made " +
-                                            $"({await StopCause(progress.Current, artisanSaid.Lines).ConfigureAwait(false)})." + progress.RunAgainNote());
+                                            $"({await StopCause(progress.Current, artisanSaid).ConfigureAwait(false)})." + progress.RunAgainNote());
                 var restored = !written.SequenceEqual(resume.Original) ? await RestoreList(plan.Id, resume.Original).ConfigureAwait(false) : null;
                 return new { list = plan.Name, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1), crafted = Report(plan.Entries, progress),
                              resumed = resumeNote, restored };
@@ -296,7 +296,7 @@ internal static class LongRunningTools
     /// Why Artisan stopped at a recipe (<see cref="CraftStopCause"/>): full bags, what the bags lack for its next craft, a recipe beyond
     /// the job's reach, and what Artisan said in chat.
     /// </summary>
-    internal static Task<string> StopCause(ListRecipe at, IReadOnlyList<string> artisanSaid) => Game.Run(() =>
+    internal static Task<string> StopCause(ListRecipe at, ArtisanChat said) => Game.Run(() =>
     {
         var shortages = new List<Shortage>();
         string? level = null;
@@ -307,7 +307,7 @@ internal static class LongRunningTools
             var job = Svc.Data.GetExcelSheet<ClassJob>().GetRow(recipe.CraftType.RowId + 8);
             level = CraftLevel.Problem(job.Abbreviation.ExtractText(), Svc.PlayerState.GetClassJobLevel(job), recipe.RecipeLevelTable.ValueNullable?.ClassJobLevel ?? 0);
         }
-        return CraftStopCause.Describe(Items.FreeBagSlots() == 0, shortages, level, artisanSaid);
+        return CraftStopCause.Describe(Items.FreeBagSlots() == 0, shortages, level, said.Lines, said.GameSaid);
     });
 
     /// <summary>

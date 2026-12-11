@@ -30,12 +30,16 @@ public static class CraftStopCause
     }
 
     /// <summary>The cause, for an error that names the recipe before it.</summary>
-    public static string Describe(bool bagsFull, IReadOnlyList<Shortage> shortages, string? levelProblem, IReadOnlyList<string> artisanSaid)
+    /// <param name="gameSaid">The game's own error text meanwhile ("You have not unlocked this recipe."), oldest first.</param>
+    public static string Describe(bool bagsFull, IReadOnlyList<Shortage> shortages, string? levelProblem, IReadOnlyList<string> artisanSaid,
+                                  IReadOnlyList<string>? gameSaid = null)
     {
         var parts = new List<string>();
         if (bagsFull) parts.Add("the bags are full: free some slots first");
         if (shortages.Count > 0) parts.Add("its next craft lacks " + string.Join(", ", shortages.Select(s => $"{s.Short} {s.Item}")));
         if (levelProblem is not null) parts.Add(levelProblem.TrimEnd('.'));
+        var game = (gameSaid ?? []).Reverse().Distinct().Take(3).Reverse().ToList();
+        if (game.Count > 0) parts.Add("the game said: " + string.Join(" ", game.Select(l => $"\"{l}\"")));
         // The last few, as the reason for the stop comes last.
         var said = artisanSaid.Reverse().Distinct().Take(5).Reverse().ToList();
         if (said.Count > 0) parts.Add("Artisan said: " + string.Join(" ", said.Select(l => $"\"{l}\"")));

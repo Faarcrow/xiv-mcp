@@ -141,7 +141,7 @@ internal static class CraftGatherTools
                 if (end == CraftRunCheck.Answer) return Result(false, progress.ItemStillCrafting());
                 // Stopping early is a failure: the steps after it would run short of the crafts still missing.
                 if (progress.Current is { } stoppedAt &&
-                    progress.ItemShortfall(args.InJob, await LongRunningTools.StopCause(stoppedAt, artisanSaid.Lines).ConfigureAwait(false)) is { } shortfall)
+                    progress.ItemShortfall(args.InJob, await LongRunningTools.StopCause(stoppedAt, artisanSaid).ConfigureAwait(false)) is { } shortfall)
                     throw new ToolException(shortfall);
                 return Result(true, CraftItemStep.Note(plan.Resume, plan.Crafts));
             },
