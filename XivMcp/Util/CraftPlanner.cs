@@ -117,18 +117,20 @@ internal static class CraftPlanner
             var job = jobs.GetRow(r.CraftType.RowId + 8);
             var needed = r.RecipeLevelTable.ValueNullable?.ClassJobLevel ?? 0;
             var have = Svc.PlayerState.GetClassJobLevel(job);
-            string? problem = null;
-            if (have < needed) problem = $"{job.Abbreviation.ExtractText()} is level {have}, the recipe needs {needed}.";
-            else if (r.SecretRecipeBook.RowId != 0 && !BookUnlocked(r.SecretRecipeBook.RowId))
+            var abbreviation = job.Abbreviation.ExtractText();
+            var problem = XivMcp.Crafting.CraftLevel.Problem(abbreviation, have, needed);
+            if (problem is null && r.SecretRecipeBook.RowId != 0 && !BookUnlocked(r.SecretRecipeBook.RowId))
                 problem = $"Needs the master recipe book {Excel.Name(r.SecretRecipeBook.Value.Item)}.";
-            else if (r.IsSpecializationRequired && !IsSpecialist(job.RowId))
+            else if (problem is null && r.IsSpecializationRequired && !IsSpecialist(job.RowId))
                 problem = "Needs a crafter's soul (specialist) for this job.";
             var y = Math.Max(1, (int)r.AmountResult);
-            return new Step(r.RowId, c.Key, Items.Name(c.Key), job.Abbreviation.ExtractText(), needed, have, c.Value, y, c.Value * y, depth[c.Key],
+            return new Step(r.RowId, c.Key, Items.Name(c.Key), abbreviation, needed, have, c.Value, y, c.Value * y, depth[c.Key],
                             targetIds.Contains(c.Key), Ingredients(r).Select(i => (i.Item, i.Amount * c.Value)).ToList(), problem)
             { GearIngredients = GearIngredientNames(r) };
         }).ToList();
         foreach (var s in steps.Where(s => s.Problem is not null)) warnings.Add($"{s.Item}: {s.Problem}");
+        foreach (var s in steps.Where(s => s.Problem is null))
+            if (XivMcp.Crafting.CraftLevel.Note(s.Job, s.PlayerJobLevel, s.JobLevelNeeded) is { } note) warnings.Add($"{s.Item}: {note}");
         foreach (var s in steps.Where(s => s.ManualNote is not null)) warnings.Add($"{s.Item}: {s.ManualNote}");
 
         var materials = demand.Where(d => !crafts.ContainsKey(d.Key) && !targetIds.Contains(d.Key)).Select(d =>
@@ -216,14 +218,15 @@ internal static class CraftPlanner
         return result;
     }
 
-    /// <summary>The recipe to use for an item: one the character can craft (highest job level first), non-specialist and unlocked preferred.</summary>
+    /// <summary>The recipe to use for an item: one the character can try (highest job level first), non-specialist and unlocked preferred.</summary>
     public static Recipe? ChooseRecipe(uint itemId, Dictionary<uint, List<Recipe>> recipesByItem)
     {
         if (!recipesByItem.TryGetValue(itemId, out var candidates)) return null;
         var jobs = Svc.Data.GetExcelSheet<ClassJob>();
         return candidates
             .Select(r => (Recipe: r, Have: Svc.PlayerState.GetClassJobLevel(jobs.GetRow(r.CraftType.RowId + 8)), Need: r.RecipeLevelTable.ValueNullable?.ClassJobLevel ?? 0))
-            .OrderBy(x => x.Have >= x.Need ? 0 : 1)
+            .OrderBy(x => XivMcp.Crafting.CraftLevel.CanAttempt(x.Have, x.Need) ? 0 : 1)
+            .ThenBy(x => x.Have >= x.Need ? 0 : 1)
             .ThenBy(x => x.Recipe.SecretRecipeBook.RowId == 0 || BookUnlocked(x.Recipe.SecretRecipeBook.RowId) ? 0 : 1)
             .ThenBy(x => x.Recipe.IsSpecializationRequired ? 1 : 0)
             .ThenBy(x => x.Recipe.IsExpert ? 1 : 0)
