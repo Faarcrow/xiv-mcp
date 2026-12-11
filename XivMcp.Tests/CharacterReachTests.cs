@@ -59,4 +59,16 @@ public class CharacterReachTests
         Assert.Contains("Occupied39", action.Reason);
         Assert.Equal(ReachStep.Fail, Next(new CharacterSituation(CanTravel: true), CharacterNeed.AtBell, new() { [ReachStep.GoToBell] = 2 }));
     }
+
+    [Fact]
+    public void Crafting_gets_off_the_mount_and_other_steps_stay_on_it()
+    {
+        // 2026-12-11: mounted, Artisan got "Unable to execute command while mounted." every 4 s for minutes.
+        Assert.Equal(ReachStep.Dismount, Next(new CharacterSituation(Mounted: true), CharacterNeed.OnFoot));
+        Assert.Equal(ReachStep.LeaveBell, Next(new CharacterSituation(Mounted: true, AtBell: true), CharacterNeed.OnFoot));
+        Assert.Equal(ReachStep.Done, Next(new CharacterSituation(Mounted: true), CharacterNeed.Free));
+        Assert.Equal(CharacterNeed.OnFoot, ToolNeeds.Of("run_crafting_list"));
+        Assert.Equal(CharacterNeed.OnFoot, ToolNeeds.Of("craft_item"));
+        Assert.Equal(CharacterNeed.Free, ToolNeeds.Of("navigate_to"));
+    }
 }

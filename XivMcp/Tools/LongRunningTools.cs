@@ -283,7 +283,7 @@ internal static class LongRunningTools
                 var hqBefore = await Game.Run(() => plan.Entries.Select(e => e.ItemId).Distinct().ToDictionary(id => id, Items.CountHqInBags)).ConfigureAwait(false);
                 await Game.Run(() => { Svc.PluginInterface.GetIpcSubscriber<int, object>("Artisan.StartListById").InvokeAction(plan.Id); return true; }).ConfigureAwait(false);
                 await FollowArtisan(tool, plan.Name, progress, new CraftRunWatch(progress, started, stallAfter, timeout), Counts, () => Remember(), ct,
-                                    ResumeWhenItPausedItself(artisanSaid, ct)).ConfigureAwait(false);
+                                    artisanSaid).ConfigureAwait(false);
                 var hq = await Game.Run(() => hqBefore.ToDictionary(kv => kv.Key, kv => Math.Max(0, Items.CountHqInBags(kv.Key) - kv.Value))).ConfigureAwait(false);
 
                 // Short of the list, with everything the bags covered made: the left-out crafts were named before the start.
@@ -346,25 +346,57 @@ internal static class LongRunningTools
         System.Text.RegularExpressions.Regex.Replace(why, @"of item (\d+)", m => uint.TryParse(m.Groups[1].Value, out var id) ? Items.Name(id) : m.Value);
 
     /// <summary>
-    /// When Artisan pauses its list by itself (too many errors in a row: the game refused its commands), gets the character free (the
-    /// state broker leaves the bell, closes what holds it) and resumes the list, twice at most; a list the player paused is left paused.
+    /// Watches over Artisan while it crafts, from what it and the game say (<see cref="ArtisanChat"/>). When the game refuses its command
+    /// the same way again and again (mounted, at the bell: Artisan retries for ever), the state broker gets the character on foot and free
+    /// once, and the run fails with the game's words if that doesn't end it. When Artisan pauses its list by itself (too many errors in
+    /// a row), the character is freed the same way and the list resumed, twice at most; a list the player paused is left paused.
     /// </summary>
-    private static Func<Task<bool>> ResumeWhenItPausedItself(ArtisanChat said, CancellationToken ct)
+    private sealed class ArtisanSupervisor(ArtisanChat said, CancellationToken ct)
     {
-        var handled = 0;
-        var resumed = 0;
-        return async () =>
+        private int pausesHandled;
+        private int resumed;
+
+        /// <summary>A craft landed: refusals before it are past.</summary>
+        public void Landed()
         {
-            if (said.SelfPauses <= handled) return false;
-            handled = said.SelfPauses;
+            lock (said.Refusals) said.Refusals.Progress();
+        }
+
+        /// <summary>True when it acted on a repeated refusal (the character was fixed); throws when the refusals go on after that.</summary>
+        public async Task<bool> Refused(Func<Task> stop)
+        {
+            RefusalAction next;
+            string? what;
+            lock (said.Refusals) (next, what) = (said.Refusals.Next(), said.Refusals.Last);
+            if (next == RefusalAction.None) return false;
+            if (next == RefusalAction.Fail)
+            {
+                await stop().ConfigureAwait(false);
+                throw new ToolException($"The game kept refusing Artisan's command: \"{what}\" ({RepeatedRefusal.Times} times in a row, also after getting the " +
+                                        "character ready), so Artisan was stopped.") { Cause = FailureCause.GameRefused };
+            }
+            var ready = await Ready().ConfigureAwait(false);
+            XivMcp.Jobs.CallStatus.Milestone($"The game refused Artisan's command {RepeatedRefusal.Times} times (\"{what}\"); " +
+                                             (ready.Count > 0 ? string.Join(" ", ready) : "nothing found to change") + " Artisan goes on.");
+            return true;
+        }
+
+        /// <summary>True when Artisan had paused its list by itself and it was resumed; throws on the third time.</summary>
+        public async Task<bool> SelfPaused()
+        {
+            if (said.SelfPauses <= pausesHandled) return false;
+            pausesHandled = said.SelfPauses;
             var why = said.GameSaid.LastOrDefault() ?? said.Lines.LastOrDefault() ?? "too many errors";
             if (++resumed > 2)
                 throw new ToolException($"Artisan paused its list by itself a third time ({why}); it was left paused.") { Cause = FailureCause.GameRefused };
-            var freed = CharacterState.Instance is { } broker ? await broker.Reach(XivMcp.Ui.CharacterNeed.Free, null, ct).ConfigureAwait(false) : [];
+            var ready = await Ready().ConfigureAwait(false);
             await Game.Run(() => { Svc.PluginInterface.GetIpcSubscriber<bool, object>("Artisan.SetListPause").InvokeAction(false); return true; }).ConfigureAwait(false);
-            XivMcp.Jobs.CallStatus.Milestone($"Artisan paused its list by itself ({why}); {(freed.Count > 0 ? string.Join(" ", freed) + " " : "")}resumed it.");
+            XivMcp.Jobs.CallStatus.Milestone($"Artisan paused its list by itself ({why}); {(ready.Count > 0 ? string.Join(" ", ready) + " " : "")}resumed it.");
             return true;
-        };
+        }
+
+        private async Task<List<string>> Ready() =>
+            CharacterState.Instance is { } broker ? await broker.Reach(XivMcp.Ui.CharacterNeed.OnFoot, null, ct).ConfigureAwait(false) : [];
     }
 
     /// <summary>Items gather_until leaves out, with why ("Bismuth Ore (no attuned aetheryte in Mare Lamentorum)").</summary>
@@ -502,11 +534,13 @@ internal static class LongRunningTools
     /// </summary>
     /// <param name="list">The list's name, for the error messages; null when one item is crafted a number of times (craft_item).</param>
     /// <param name="remember">Saves the progress as the job step's memory; called after every count.</param>
-    /// <param name="selfPaused">When Artisan's list is paused: deals with a pause Artisan made by itself; true when it resumed the list.</param>
+    /// <param name="said">What Artisan and the game say during the run: repeated refusals and Artisan pausing itself are dealt with
+    /// (<see cref="ArtisanSupervisor"/>).</param>
     internal static async Task<CraftRunCheck> FollowArtisan(string tool, string? list, CraftListProgress progress, CraftRunWatch watch,
                                                            Func<Dictionary<uint, int>> counts, System.Action remember, CancellationToken ct,
-                                                           Func<Task<bool>>? selfPaused = null)
+                                                           ArtisanChat? said = null)
     {
+        var supervisor = said is null ? null : new ArtisanSupervisor(said, ct);
         async Task Stop()
         {
             await Game.Run(() => { CraftGatherTools.StopArtisan(); return true; }).ConfigureAwait(false);
@@ -526,9 +560,14 @@ internal static class LongRunningTools
             for (var tick = 1; ; tick++)
             {
                 await Task.Delay(1000, ct).ConfigureAwait(false);
-                progress.Observe(await Game.Run(counts).ConfigureAwait(false), DateTime.UtcNow);
+                if (progress.Observe(await Game.Run(counts).ConfigureAwait(false), DateTime.UtcNow)) supervisor?.Landed();
                 remember();
                 Report();
+                if (supervisor is not null && await supervisor.Refused(Stop).ConfigureAwait(false))
+                {
+                    progress.Touch(DateTime.UtcNow);
+                    continue;
+                }
                 if (tick % 5 != 0 && !watch.AnswerDue(DateTime.UtcNow)) continue;
                 // A retainer plugin can open the retainer list right after a bell step; Artisan then waits forever.
                 if (await Game.Run(() => Svc.Condition[ConditionFlag.OccupiedSummoningBell]).ConfigureAwait(false))
@@ -542,7 +581,7 @@ internal static class LongRunningTools
                     CraftGatherTools.Ipc("Artisan.IsListPaused") == true,
                     RaphaelBusy())).ConfigureAwait(false);
                 solvingNow = solving;
-                if (paused && selfPaused is not null && await selfPaused().ConfigureAwait(false))
+                if (paused && supervisor is not null && await supervisor.SelfPaused().ConfigureAwait(false))
                 {
                     progress.Touch(DateTime.UtcNow);
                     continue;

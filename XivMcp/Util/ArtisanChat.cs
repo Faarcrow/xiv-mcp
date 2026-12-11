@@ -36,6 +36,9 @@ internal sealed class ArtisanChat : IDisposable
 
     private int selfPauses;
 
+    /// <summary>The game refusing the same way again and again (<see cref="RepeatedRefusal"/>); lock it to use it.</summary>
+    public RepeatedRefusal Refusals { get; } = new();
+
     /// <summary>Artisan's lines, oldest first.</summary>
     public IReadOnlyList<string> Lines => [.. lines];
 
@@ -46,6 +49,7 @@ internal sealed class ArtisanChat : IDisposable
     {
         if (((int)m.LogKind & 0x7F) == GameFeedback.ErrorMessage && GameFeedback.Clean(m.Message.TextValue) is { } error)
         {
+            Refused(error);
             Keep(game, error, $"The game: {error}");
             return;
         }
@@ -59,7 +63,15 @@ internal sealed class ArtisanChat : IDisposable
     {
         if (m.GameData.ValueNullable is { } row && (int)row.LogKind.RowId == GameFeedback.ErrorMessage &&
             GameFeedback.Clean(row.Text.ExtractText()) is { } error)
+        {
+            Refused(error);
             Keep(game, error, $"The game: {error}");
+        }
+    }
+
+    private void Refused(string error)
+    {
+        lock (Refusals) Refusals.Saw(error);
     }
 
     private void Keep(ConcurrentQueue<string> queue, string line, string warning)

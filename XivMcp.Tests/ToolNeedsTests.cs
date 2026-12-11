@@ -26,8 +26,8 @@ public partial class ToolNeedsTests
     [Fact]
     public void Crafting_needs_a_free_character_and_retainer_work_a_bell()
     {
-        // 2026-12-11: run_crafting_list started at the bell and the game refused every job change.
-        Assert.Equal(CharacterNeed.Free, ToolNeeds.Of("run_crafting_list"));
+        // 2026-12-11: run_crafting_list started at the bell and the game refused every job change; mounted, every craft.
+        Assert.Equal(CharacterNeed.OnFoot, ToolNeeds.Of("run_crafting_list"));
         Assert.Equal(CharacterNeed.AtBell, ToolNeeds.Of("transfer_retainer_items"));
         Assert.Equal(CharacterNeed.Any, ToolNeeds.Of("move_items"));
         Assert.Equal(CharacterNeed.Any, ToolNeeds.Of("get_inventory"));

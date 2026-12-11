@@ -86,6 +86,14 @@ internal sealed class CharacterState(Configuration config, PluginCompat compat)
                         using (XivMcp.Jobs.CallStatus.Push("Going to the nearest summoning bell", XivMcp.Jobs.Activities.Ride))
                             done.AddRange(await Tools.NavigationTools.GoToSummoningBell(config, ct).ConfigureAwait(false));
                         break;
+                    case ReachStep.Dismount:
+                        using (XivMcp.Jobs.CallStatus.Push("Getting off the mount", XivMcp.Jobs.Activities.Ride))
+                        {
+                            await Game.Run(Dismount).ConfigureAwait(false);
+                            // Flying, the mount lands first.
+                            if (await GameWindows.WaitFor(() => !Mounted(), TimeSpan.FromSeconds(10), ct).ConfigureAwait(false)) done.Add("Got off the mount.");
+                        }
+                        break;
                 }
             }
         }
@@ -110,6 +118,15 @@ internal sealed class CharacterState(Configuration config, PluginCompat compat)
             HeldBy: Recovery.HeldBy,
             SystemMenu: RetainerUi.Ready("SystemMenu"),
             BellInReach: RetainerUi.BellWithinReach(),
-            CanTravel: config.AllowGameNavigation);
+            CanTravel: config.AllowGameNavigation,
+            Mounted: Mounted());
     }
+
+    private static bool Mounted() => Svc.Condition[ConditionFlag.Mounted] || Svc.Condition[ConditionFlag.RidingPillion];
+
+    /// <summary>The game's Dismount (general action 23), as its hotbar button. Framework thread.</summary>
+    private static unsafe bool Dismount() =>
+        FFXIVClientStructs.FFXIV.Client.Game.ActionManager.Instance()->UseAction(FFXIVClientStructs.FFXIV.Client.Game.ActionType.GeneralAction, DismountAction);
+
+    private const uint DismountAction = 23;
 }

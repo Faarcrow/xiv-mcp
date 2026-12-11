@@ -13,11 +13,11 @@ public static class ToolNeeds
     /// <summary>Tools that need the character free: they go somewhere, talk to someone, change gear or start another plugin's work.</summary>
     private static readonly string[] Free =
     [
-        "turn_in_collectables", "craft_item", "deliver_custom_delivery", "do_custom_deliveries", "desynthesize_items", "farm_duty_item",
+        "turn_in_collectables", "deliver_custom_delivery", "do_custom_deliveries", "desynthesize_items", "farm_duty_item",
         "run_duty", "dye_item", "restore_outfit", "edit_glamour_plate", "equip_items", "store_in_armoire", "retrieve_glamour_item",
         "present_fashion_report", "complete_fashion_report", "fish_until", "catch_fish", "switch_gearset", "equip_recommended_gear",
         "update_gearset", "deliver_to_grand_company", "farm_monster_drops", "use_item", "sort_inventory", "gather_until",
-        "run_crafting_list", "start_route", "refresh_market_prices", "buy_from_market_board", "meld_materia", "navigate_to",
+        "start_route", "refresh_market_prices", "buy_from_market_board", "meld_materia", "navigate_to",
         "board_ocean_fishing", "go_ocean_fishing", "fish_ocean_voyages", "complete_quest", "do_tribe_dailies", "do_quests",
         "start_main_scenario", "play_triple_triad", "farm_triad_cards", "play_mini_cactpot", "play_jumbo_cactpot", "trade_with_player",
         "visit_world", "switch_character", "buy_item", "abandon_quest",
@@ -46,8 +46,12 @@ public static class ToolNeeds
         "place_waymark_preset", "show_xivmcp_window", "press_xivmcp_control", "close_retainer",
     ];
 
+    /// <summary>Tools that need the character free and off the mount: crafting (the game refuses it mounted, seen in game).</summary>
+    private static readonly string[] OnFoot = ["run_crafting_list", "craft_item"];
+
     private static readonly Dictionary<string, CharacterNeed> Table =
-        Free.Select(n => (n, CharacterNeed.Free))
+        OnFoot.Select(n => (n, CharacterNeed.OnFoot))
+            .Concat(Free.Select(n => (n, CharacterNeed.Free)))
             .Concat(AtBell.Select(n => (n, CharacterNeed.AtBell)))
             .Concat(Any.Select(n => (n, CharacterNeed.Any)))
             .ToDictionary(x => x.n, x => x.Item2);

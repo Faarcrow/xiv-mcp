@@ -16,6 +16,12 @@ public enum CharacterNeed
 
     /// <summary>At a summoning bell: the retainer list open, or a bell within reach the tool uses itself.</summary>
     AtBell,
+
+    /// <summary>
+    /// Free, and off the mount: the game refuses crafting while mounted ("Unable to execute command while mounted."; Artisan retries that
+    /// every 4 s for ever, seen 2026-12-08 and 2026-12-11).
+    /// </summary>
+    OnFoot,
 }
 
 /// <summary>
@@ -23,11 +29,11 @@ public enum CharacterNeed
 /// <paramref name="Held"/>: another conversation, menu or shop holds the character (a condition flag); <paramref name="HeldBy"/> names
 /// it. <paramref name="SystemMenu"/>: the system menu is open (an Escape with nothing to close opens it). <paramref name="BellInReach"/>:
 /// a summoning bell within reach to use. <paramref name="CanTravel"/>: the player lets XIV MCP move the character ('Game &amp;
-/// navigation').
+/// navigation'). <paramref name="Mounted"/>: on a mount (flying too).
 /// </summary>
 public sealed record CharacterSituation(
     bool Loading = false, bool InCombat = false, bool Cutscene = false, bool AtBell = false, bool Held = false, string? HeldBy = null,
-    bool SystemMenu = false, bool BellInReach = false, bool CanTravel = false);
+    bool SystemMenu = false, bool BellInReach = false, bool CanTravel = false, bool Mounted = false);
 
 public enum ReachStep
 {
@@ -45,6 +51,9 @@ public enum ReachStep
 
     /// <summary>Go to the nearest summoning bell.</summary>
     GoToBell,
+
+    /// <summary>Get off the mount (the game's Dismount; while flying it lands first).</summary>
+    Dismount,
 
     /// <summary>It can't get there: the reason says why and what the player or assistant can do.</summary>
     Fail,
@@ -73,10 +82,11 @@ public static class CharacterReach
         if (s.InCombat) return new(ReachStep.Wait, "in combat");
         if (s.Cutscene) return new(ReachStep.Wait, "watching a cutscene");
 
-        if (need == CharacterNeed.Free)
+        if (need is CharacterNeed.Free or CharacterNeed.OnFoot)
         {
             if (s.AtBell) return Try(ReachStep.LeaveBell, "at the summoning bell");
             if (s.Held || s.SystemMenu) return Try(ReachStep.Free, s.Held ? $"held ({s.HeldBy ?? "a conversation or menu"})" : "in the system menu");
+            if (need == CharacterNeed.OnFoot && s.Mounted) return Try(ReachStep.Dismount, "mounted");
             return new(ReachStep.Done);
         }
 

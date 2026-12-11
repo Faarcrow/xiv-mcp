@@ -137,7 +137,7 @@ internal static class CraftGatherTools
                 // Artisan's "craft X" queues its work inside the call above, so it is busy from the start: idle at the first check
                 // means it gave up at once (no materials, no gearset for the job).
                 var watch = new CraftRunWatch(progress, started, stallAfter, answerBy: answerBy, startedRunning: true);
-                var end = await LongRunningTools.FollowArtisan(tool, null, progress, watch, Counts, () => Remember(), ct).ConfigureAwait(false);
+                var end = await LongRunningTools.FollowArtisan(tool, null, progress, watch, Counts, () => Remember(), ct, artisanSaid).ConfigureAwait(false);
                 if (end == CraftRunCheck.Answer) return Result(false, progress.ItemStillCrafting());
                 // Stopping early is a failure: the steps after it would run short of the crafts still missing.
                 if (progress.Current is { } stoppedAt &&
