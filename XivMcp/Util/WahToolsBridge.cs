@@ -1,4 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using XivMcp.Fishing;
 using XivMcp.Mcp;
 
 namespace XivMcp.Util;
@@ -29,6 +35,68 @@ internal static class WahToolsBridge
     public static void Require()
     {
         if (!Loaded) throw new ToolException("WahTools is not loaded.");
+    }
+
+    // ------------------------------------------------------------------ what WahTools is up to, beyond its IPC (read only)
+
+    /// <summary>The voyages booked in WahTools and whether it repeats voyages, from its saved settings (pluginConfigs/WahTools/Feesh.json).</summary>
+    public static (IReadOnlyList<WahToolsBooking> Bookings, bool Repeats) Saved()
+    {
+        try
+        {
+            var file = Path.Combine(Svc.PluginInterface.ConfigDirectory.Parent!.FullName, InternalName, "Feesh.json");
+            if (!File.Exists(file)) return ([], false);
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var text = new StreamReader(stream, Encoding.UTF8).ReadToEnd();
+            // A voyage boards for 15 minutes after it leaves; WahTools heads there well before.
+            return (WahToolsState.Bookings(text, DateTime.UtcNow.AddMinutes(-15)), WahToolsState.RepeatsVoyages(text));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ([], false);
+        }
+    }
+
+    /// <summary>
+    /// What WahTools is doing, in a few words for a message: its catch line when it isn't idle, the next voyage booked, and its repeat
+    /// setting. Framework thread (the catch line is an IPC call).
+    /// </summary>
+    public static string Doing()
+    {
+        var parts = new List<string>();
+        if (CatchStatus() is { } line && !line.StartsWith("Idle", StringComparison.OrdinalIgnoreCase) && !line.StartsWith("unreadable", StringComparison.Ordinal))
+            parts.Add($"its catch: \"{line}\"");
+        var (bookings, repeats) = Saved();
+        if (bookings.Count > 0) parts.Add($"{WahToolsState.Describe(bookings[0])} is booked" + (bookings.Count > 1 ? $" (and {bookings.Count - 1} more)" : ""));
+        if (repeats) parts.Add("it repeats voyages");
+        return parts.Count == 0 ? "something it doesn't say" : string.Join("; ", parts);
+    }
+
+    /// <summary>
+    /// WahTools' reason for refusing a call ("Catch", "CatchCollectable"), from its line in Dalamud's log (its IPC answers only yes or
+    /// no), or null when it can't be found within a couple of seconds.
+    /// </summary>
+    public static async Task<string?> Refusal(string call, DateTime since, CancellationToken ct)
+    {
+        var log = Path.Combine(Svc.PluginInterface.ConfigDirectory.Parent?.Parent?.FullName ?? "", "dalamud.log");
+        for (var i = 0; i < 5; i++)
+        {
+            try
+            {
+                if (File.Exists(log) && WahToolsState.Refusal(Tail(log, 64 * 1024), call, since.AddSeconds(-1)) is { } reason) return reason;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+            await Task.Delay(400, ct).ConfigureAwait(false);
+        }
+        return null;
+    }
+
+    private static IEnumerable<string> Tail(string file, int bytes)
+    {
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        stream.Seek(Math.Max(0, stream.Length - bytes), SeekOrigin.Begin);
+        var text = new StreamReader(stream, Encoding.UTF8).ReadToEnd();
+        return text.Split('\n');
     }
 
     // ------------------------------------------------------------------ Feesh: catching a fish

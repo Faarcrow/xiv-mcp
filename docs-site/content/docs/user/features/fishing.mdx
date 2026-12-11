@@ -10,7 +10,7 @@ Your assistant can tell you everything about catching a fish: where it bites, wi
 
 | Tool | What it does |
 |---|---|
-| `find_fish` | Where a fish bites, the bait and any fish to mooch with on the way, the tug and hookset of each cast, how many seconds after casting it bites, the time and weather it needs, its next windows, and advice on catching it |
+| `find_fish` | Where a fish bites, the bait and any fish to mooch with on the way, the tug and hookset of each cast, how many seconds after casting it bites, the time and weather it needs, its next windows, and advice on catching it. It says when WahTools can't get to the spot: it teleports, so the zone needs an aetheryte you are attuned to |
 | `get_weather_forecast` | The weather of a zone now and for the next hours, and when a weather comes next |
 
 `find_fish` looks the fish up online, so it needs **Online lookups** to be allowed (it is denied by default). The forecast is the game's own, the one the Skywatcher NPCs in the cities show, and it reaches weeks ahead, so fish windows can be planned well in advance. When the game cannot answer, XIV MCP works the forecast out from the game's data instead. Neither needs anything online.
@@ -55,7 +55,7 @@ These tools work through **WahTools** (its Feesh module), so they are only offer
 |---|---|
 | `fish_until` | Has WahTools catch a number of a fish and waits until it is done |
 | `catch_fish` | The same, as a background job |
-| `stop_fishing` | Stops WahTools' fishing |
+| `stop_fishing` | Stops WahTools' fishing, and says what it was doing. It also skips a voyage booked in WahTools that WahTools is getting ready for; later bookings stay |
 
 Things to ask:
 

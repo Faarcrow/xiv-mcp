@@ -141,6 +141,7 @@ public static class IntegrationCatalog
             // The schedule, a voyage's state and boarding need no plugin: they belong here because they are ocean fishing.
             Standalone = new HashSet<string> { "get_ocean_fishing_schedule", "get_ocean_fishing_status", "board_ocean_fishing" },
             Helpers = new Dictionary<string, ToolRequirement[]> { ["board_ocean_fishing"] = Travel },
+            Workarounds = WahToolsWorkarounds.All,
         },
         new("Questionable", "Questionable", "Quests with Questionable: a quest with the quests it needs first, the day's allied society quests, and the main scenario.", new Dictionary<string, string[]>
         {

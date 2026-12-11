@@ -93,6 +93,29 @@ public static class SatisfierWorkarounds
 }
 
 /// <summary>
+/// What XIV MCP does where WahTools' IPC falls short (fish_until, stop_fishing). Its author holds new IPC back until Gather &amp; Chill
+/// has scheduling of its own (2026-12-09), so XIV MCP reads what WahTools logs and saves, never writing either.
+/// </summary>
+public static class WahToolsWorkarounds
+{
+    // Feesh.Catch and CatchCollectable answer true or false only; FeeshIpc.ReportCall logs the reason ("[Feesh] WahTools.Feesh.Catch
+    // refused: Turali Beaded Lizard: no attuned aetheryte in Yak T'el"). WahToolsBridge.Refusal reads the end of Dalamud's log.
+    public static readonly Workaround RefusalFromLog = new("refusal_from_log",
+        "When WahTools turns a catch down, reads its reason from the Dalamud log and gives it in the error.",
+        "WahTools only answers yes or no; its reason is in its log.",
+        "20.0.0.92");
+
+    // IsBusy is any module's Busy; the voyages it booked are in Feesh.json's Schedule, and Feesh.Stop skips the one it is getting ready
+    // for (StopEverything marks it started). stop_fishing on 2026-12-05 cancelled a booked 18:00 Ruby voyage this way, unnoticed.
+    public static readonly Workaround BookingsFromSettings = new("bookings_from_settings",
+        "Names the voyage booked in WahTools when WahTools is busy or stop_fishing stops it, from WahTools' saved settings.",
+        "WahTools only says that it is busy, not with what.",
+        "20.0.0.92");
+
+    public static IReadOnlyList<Workaround> All { get; } = [RefusalFromLog, BookingsFromSettings];
+}
+
+/// <summary>
 /// What XIV MCP's own tools do where MappingTheRealm, the travel plugin every trip goes through, falls short (navigate_to, buy_item,
 /// turn_in_collectables, and for walk_after_bad_landing every tool that travels to an NPC or object and reports it). Asked on its
 /// Discord: PathToNearestEnpc, then PlanRoute (2026-12-03); remove these when it answers them.

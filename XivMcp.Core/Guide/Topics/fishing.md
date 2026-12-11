@@ -13,7 +13,9 @@ Catching with WahTools:
   window and fishes. A rare fish's window can be hours away; the timeout counts that wait.
 - `fish_until` is the same catch as a step of a job of your own; don't call it directly.
 - `collectability` counts only collectables at or above it (lower ones stay as plain fish); `turn_in_collectables` trades them.
-- To stop, pause or cancel the job; `stop_fishing` stops WahTools when no job runs it.
+- To stop, pause or cancel the job; `stop_fishing` stops WahTools when no job runs it, and skips a voyage booked in WahTools
+  that it is getting ready for: when WahTools is busy, ask the player first.
+- `find_fish` gives 'cannotReach' when WahTools can't get to the spot (no attuned aetheryte in its zone).
 
 Failures: "did not take the catch" means no spot it can reach, no bait it may buy, or fish data still loading: check
 `find_fish`, buy the bait, retry. "WahTools is busy": `stop_fishing` first. A catch that ends short fails with WahTools' reason

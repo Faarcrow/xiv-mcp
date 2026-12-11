@@ -74,13 +74,15 @@ internal static class FeeshTools
         {
             Name = "stop_fishing",
             Description = "Stops WahTools' fishing (a catch or ocean fishing trip) and lets it discard fish kept for XIV MCP again.\n" +
-                          "Refused while a job step runs: pause or cancel the job instead.",
+                          "It also skips a voyage booked in WahTools that it is getting ready for (later bookings stay); the result says what " +
+                          "it was doing. Refused while a job step runs: pause or cancel the job instead.",
             ReadOnly = false,
             Handler = (_, _) => Game.Run<object?>(() =>
             {
+                var was = WahToolsBridge.Loaded ? WahToolsBridge.Doing() : null;
                 WahToolsBridge.StopFishing();
                 WahToolsBridge.ReleaseHeldFish();
-                return new { stopped = true };
+                return new { stopped = true, was };
             }),
         };
     }
@@ -108,16 +110,22 @@ internal static class FeeshTools
 
         bool? doneEvent = null;
         using var done = WahToolsBridge.OnCatchDone((caught, full) => { if (caught == fish) doneEvent = full; });
-        var before = await Game.RunLoggedIn(() =>
+        var asked = DateTime.UtcNow;
+        var (before, taken) = await Game.RunLoggedIn(() =>
         {
             WahToolsBridge.Require();
-            if (WahToolsBridge.Busy) throw new ToolException("WahTools is busy with something else (stop_fishing stops its fishing).");
+            // What it is busy with matters: stop_fishing also skips a voyage WahTools is getting ready for.
+            if (WahToolsBridge.Busy)
+                throw new ToolException($"WahTools is busy: {WahToolsBridge.Doing()}. Ask the player before stop_fishing: it stops that, a booked voyage it is getting ready for included.");
             var have = Have();
-            if (!WahToolsBridge.Catch(fish, quantity, collectability))
-                throw new ToolException($"WahTools did not take the catch of {quantity} {name}: no spot it can reach, no bait it may buy, or " +
-                                        "it is still loading its fish data. Its log in /xllog says why.");
-            return have;
+            return (have, WahToolsBridge.Catch(fish, quantity, collectability));
         }).ConfigureAwait(false);
+        if (!taken)
+        {
+            var why = await WahToolsBridge.Refusal(collectability > 0 ? "CatchCollectable" : "Catch", asked, ct).ConfigureAwait(false);
+            throw new ToolException($"WahTools did not take the catch of {quantity} {name}: " +
+                                    (why is not null ? $"{why} (from its log)." : "no spot it can reach, no bait it may buy, or it is still loading its fish data. Its log in /xllog says why."));
+        }
 
         var started = DateTime.UtcNow;
         var watch = new WahToolsWatch(started, timeout, $"the catch of {quantity} {name}");

@@ -29,7 +29,8 @@ internal static class FishingTools
                           "cast's tug (! / !! / !!!) and hookset, how many seconds after casting it bites, the Eorzean time and weather it " +
                           "needs (and the weather before), its next windows in real time, Fisher's Intuition, folklore, lures and snagging, " +
                           "other fish at the spot with the same bait, and step-by-step advice with the abilities to use and a counting macro " +
-                          "when timing tells the bites apart. Requires 'Online lookups' in /xivmcp.",
+                          "when timing tells the bites apart; 'cannotReach' when WahTools can't get there (no attuned aetheryte in the zone). Requires " +
+                          "'Online lookups' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -53,7 +54,8 @@ internal static class FishingTools
                 var bags = await Game.Run(() => baits.ToDictionary(b => b, Items.CountInBags)).ConfigureAwait(false);
                 var territory = SpotTerritory(guide.Spot);
                 var weather = await Game.Run(() => WeatherSource(territory, TimeSpan.FromDays(30))).ConfigureAwait(false);
-                return await Task.Run(() => Describe(guide, data, args.Int("windows", 3, 1, 10), bags, weather), ct).ConfigureAwait(false);
+                var cannotReach = await Game.Run(() => Reachability.Why(territory)).ConfigureAwait(false);
+                return await Task.Run(() => Describe(guide, data, args.Int("windows", 3, 1, 10), bags, weather, cannotReach), ct).ConfigureAwait(false);
             },
         };
 
@@ -125,7 +127,9 @@ internal static class FishingTools
     internal static IReadOnlyList<uint> Baits(FishGuide g) =>
         g.Path.Concat(g.PredatorCasts).Where(s => !s.Mooch).Select(s => s.Bait).Distinct().ToList();
 
-    internal static object Describe(FishGuide g, FishingSources.Data data, int windows, IReadOnlyDictionary<uint, int> bags, ZoneWeather weather)
+    /// <param name="cannotReach">Why WahTools can't take the character to the spot's zone (it teleports), or null.</param>
+    internal static object Describe(FishGuide g, FishingSources.Data data, int windows, IReadOnlyDictionary<uint, int> bags, ZoneWeather weather,
+                                    string? cannotReach = null)
     {
         var territory = SpotTerritory(g.Spot);
         data.Spots.TryGetValue(g.Spot, out var info);
@@ -144,6 +148,7 @@ internal static class FishingTools
                 zone = territory == 0 ? null : new { id = territory, name = NavigationTools.TerritoryName(territory) },
                 map = info is null ? null : new { x = info.MapX, y = info.MapY },
                 level = info?.Level,
+                cannotReach,
             },
             otherSpots = FishGuides.Spots(g.Fish, data.Tracker, data.Sources).Where(s => s != g.Spot)
                 .Select(s => new { id = s, name = SpotName(s), zone = Zone(s) }),
