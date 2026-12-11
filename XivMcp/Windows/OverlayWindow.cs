@@ -173,11 +173,12 @@ internal sealed class OverlayWindow : Window
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, alone ? 0 : 1);
         ImGui.PushStyleColor(ImGuiCol.Border, Accent with { W = 0.35f });
         pushedStyles = 3;
-        // Everything drawn with the style's colours is invisible; Lumi's images aren't (LumiView draws them opaque).
+        // Everything drawn with the style's colours is invisible; Lumi's images aren't (LumiView draws them opaque). Not 0: ImGui skips a
+        // window whose style alpha is 0 at Begin altogether, layout included; this rounds every colour to transparent and still lays out.
         unseen = keepLumiAt is not null;
         if (unseen)
         {
-            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, 0f);
+            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, 0.0001f);
             pushedStyles++;
         }
     }
