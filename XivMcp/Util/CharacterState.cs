@@ -28,6 +28,8 @@ internal sealed class CharacterState(Configuration config, PluginCompat compat)
     /// </summary>
     public async Task<List<string>> Reach(CharacterNeed need, Permissions.Caller? caller, CancellationToken ct)
     {
+        // What it reports reads the same on every machine, as a tool call's does ("1.4 yalms", not Windows' "1,4").
+        XivMcp.Locale.ResultText.Use();
         var done = new List<string>();
         var tries = new Dictionary<ReachStep, int>();
         var since = DateTime.UtcNow;
