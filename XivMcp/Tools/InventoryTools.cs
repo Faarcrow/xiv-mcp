@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using Dalamud.Game.Inventory;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Excel.Sheets;
@@ -83,6 +84,7 @@ internal static class InventoryTools
         {
             Name = "search_inventory",
             Description = "Finds an item by name or id in the bags, gear, armoury, saddlebag, FC chest and retainers: where and how many.\n" +
+                          "'items' counts a list of exact items at once, each in the answer even when none is held. " +
                           "Also currency (gil, ventures, tomestones), crystals and key items. Saddlebag and FC chest are live when loaded, else " +
                           "their last snapshot; retainers come from their cache. Snapshot hits give their age. " + ContainerHelp,
             InputSchema = """
@@ -91,6 +93,7 @@ internal static class InventoryTools
                   "properties": {
                     "query": { "type": "string", "description": "Case-insensitive part of the item name." },
                     "item_id": { "type": "integer", "description": "Exact item id (alternative to query)." },
+                    "items": { "type": "array", "items": { "type": ["string", "integer"] }, "description": "Instead of query: exact item names or ids (\"Star Ruby\" is not Raw Star Ruby); each comes back, with 0 when none is held." },
                     "containers": { "type": "array", "items": { "type": "string" }, "description": "Restrict the live search to these container groups / names." },
                     "include_retainers": { "type": "boolean", "description": "Also search all retainers' cached inventories (default true)." }
                   }
@@ -100,13 +103,20 @@ internal static class InventoryTools
             {
                 var query = args.String("query");
                 var itemId = args.UInt("item_id");
-                if (query is null && itemId is null) throw new ToolException("Provide 'query' or 'item_id'.");
+                // A list of exact items, in the order asked.
+                var exact = args.Node("items") is JsonArray list
+                    ? list.Select(n => n?.ToString() is { Length: > 0 } q ? Items.ResolveAnyLanguage(q).RowId : throw new ToolException("An entry of 'items' is empty."))
+                          .Distinct().ToList()
+                    : null;
+                if (query is null && itemId is null && exact is null) throw new ToolException("Provide 'query', 'item_id' or 'items'.");
+                var exactSet = exact?.ToHashSet();
                 bool Wanted(uint baseId, out string? name)
                 {
                     name = null;
+                    if (exactSet is not null && !exactSet.Contains(baseId)) return false;
                     if (itemId is { } id && baseId != id) return false;
                     name = ItemName(baseId);
-                    return query is null || Game.Matches(name, query);
+                    return query is null || exactSet is not null || Game.Matches(name, query);
                 }
 
                 var hits = new List<(uint ItemId, string? Name, int Quantity, object Location)>();
@@ -183,15 +193,17 @@ internal static class InventoryTools
                     }
                 }
 
+                var byItem = hits.GroupBy(h => h.ItemId).Select(g => new
+                {
+                    itemId = g.Key,
+                    name = g.First().Name,
+                    totalQuantity = g.Sum(h => h.Quantity),
+                    locations = g.Select(h => h.Location).ToList(),
+                }).ToList();
                 return new
                 {
-                    items = hits.GroupBy(h => h.ItemId).Select(g => new
-                    {
-                        itemId = g.Key,
-                        name = g.First().Name,
-                        totalQuantity = g.Sum(h => h.Quantity),
-                        locations = g.Select(h => h.Location).ToList(),
-                    }).ToList(),
+                    items = exact is null ? byItem
+                        : exact.Select(id => byItem.FirstOrDefault(f => f.itemId == id) ?? new { itemId = id, name = (string?)ItemName(id), totalQuantity = 0, locations = new List<object>() }).ToList(),
                     retainerCaches = retainerNotes.Count > 0 ? retainerNotes : null,
                     storageCaches = storageNotes.Count > 0 ? storageNotes : null,
                 };

@@ -152,7 +152,7 @@ internal static class RetainerTools
         {
             Name = "transfer_retainer_items",
             Description = "Moves whole item stacks between retainers, or between a retainer and your bags, at a summoning bell.\n" +
-                          "Each transfer is { item_id, from, to, stacks?, hq? }; from/to is a retainer name or \"player\". Retainer to " +
+                          "Each transfer is { item (exact name or id), from, to, stacks?, hq? }; from/to is a retainer name or \"player\". Retainer to " +
                           "retainer goes through the bags (the game has no direct transfer), so it needs free bag slots for the stacks in " +
                           "flight. Uses the bell within reach if the retainer list isn't open; the last retainer stays open. Each move is " +
                           "confirmed by the server before the next. Requires 'Items & retainers' in /xivmcp.",
@@ -166,13 +166,14 @@ internal static class RetainerTools
                       "items": {
                         "type": "object",
                         "properties": {
-                          "item_id": { "type": "integer" },
+                          "item": { "type": ["string", "integer"], "description": "The item's exact name or id." },
+                          "item_id": { "type": "integer", "description": "Instead of item: its id." },
                           "from": { "type": "string", "description": "Retainer name or \"player\"." },
                           "to": { "type": "string", "description": "Retainer name or \"player\"." },
                           "stacks": { "type": "integer", "description": "Number of stacks to move (default: all stacks of that item)." },
                           "hq": { "type": "boolean", "description": "Only HQ (true) or only NQ (false) stacks." }
                         },
-                        "required": ["item_id", "from", "to"]
+                        "required": ["from", "to"]
                       }
                     }
                   },
@@ -322,7 +323,9 @@ internal static class RetainerTools
         {
             if (o is null) throw new ToolException($"Transfer #{index}: must be an object.");
             var a = new ToolArgs(o);
-            var item = a.UInt("item_id") ?? throw new ToolException($"Transfer #{index}: 'item_id' is required.");
+            var item = a.UInt("item_id")
+                       ?? (o["item"]?.ToString() is { Length: > 0 } name ? XivMcp.Util.Items.ResolveAnyLanguage(name).RowId : (uint?)null)
+                       ?? throw new ToolException($"Transfer #{index}: 'item' (name or id) is required.");
             var from = a.String("from") ?? throw new ToolException($"Transfer #{index}: 'from' is required.");
             var to = a.String("to") ?? throw new ToolException($"Transfer #{index}: 'to' is required.");
             if (from.Equals(to, StringComparison.OrdinalIgnoreCase)) throw new ToolException($"Transfer #{index}: from and to are the same.");
