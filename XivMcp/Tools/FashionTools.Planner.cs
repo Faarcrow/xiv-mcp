@@ -114,7 +114,7 @@ internal static partial class FashionTools
             wearers = wearers.Where(w => w.Current).ToList();
         }
         if (wearers.Count == 0)
-            throw new ToolException($"None of the gear sets given can be planned for: {System.Text.Json.JsonSerializer.Serialize(leftOut)}");
+            throw new ToolException("None of the gear sets given can be planned for.") { Cause = FailureCause.Precondition, Details = new { leftOut } };
 
         // Which pieces a vendor sells this player, from the shop catalog buy_item buys with; asked once per piece.
         var catalog = (await ItemUseData.Get(ct).ConfigureAwait(false)).Catalog;

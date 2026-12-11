@@ -148,7 +148,8 @@ internal static class MeldTools
                     ct.ThrowIfCancellationRequested();
                     var left = await Game.Run(() => BagCount(step.Materia.ItemId)).ConfigureAwait(false);
                     if (left == 0)
-                        throw new ToolException($"No {step.Materia.Name} left in the bags for slot {step.Slot + 1}. Materia used: {used}. Done so far: {Describe(results)}");
+                        throw new ToolException($"No {step.Materia.Name} left in the bags for slot {step.Slot + 1}. Materia used: {used}. {Done(results)}")
+                        { Cause = FailureCause.Missing, Details = new { melded = results, materiaUsed = used } };
                     var (success, rate) = await MeldOnce(target, step, ct).ConfigureAwait(false);
                     // The bags tell how many tries that was: a plugin confirming the meld dialog may have retried a failed overmeld itself.
                     var leftAfter = await Game.Run(() => BagCount(step.Materia.ItemId)).ConfigureAwait(false);
@@ -162,7 +163,8 @@ internal static class MeldTools
                     failures += tries;
                     if (!MeldPlanner.TryAgain(failures, maxFailures, leftAfter))
                         throw new ToolException($"Overmelding {step.Materia.Name} into slot {step.Slot + 1} failed {failures} time(s) " +
-                                                $"({(leftAfter == 0 ? "none left" : $"max_failures {maxFailures}")}). Materia used: {used}. Done so far: {Describe(results)}");
+                                                $"({(leftAfter == 0 ? "none left" : $"max_failures {maxFailures}")}). Materia used: {used}. {Done(results)}")
+                        { Cause = FailureCause.GameRefused, Details = new { melded = results, materiaUsed = used } };
                 }
             }
         }
@@ -173,7 +175,8 @@ internal static class MeldTools
         return new { item = target.Name, melded = results, materiaUsed = used };
     }
 
-    private static string Describe(List<object> results) => results.Count == 0 ? "nothing melded." : System.Text.Json.JsonSerializer.Serialize(results);
+    /// <summary>How far the melding got, in words; what each slot got is in the failure's details.</summary>
+    private static string Done(List<object> results) => results.Count == 0 ? "Nothing melded." : $"{results.Count} slot(s) melded before it.";
 
     /// <summary>The overmeld chance from the MateriaGrade sheet (row = 0-based grade; NQ or HQ gear). Framework thread.</summary>
     private static int OvermeldChance(int grade, int overmeldIndex, bool hq)
