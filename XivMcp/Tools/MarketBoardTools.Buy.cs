@@ -198,15 +198,18 @@ internal static partial class MarketBoardTools
                 var one = fitting.Count == 1;
                 var travels = setup.Base.Id != here || fitting.Any(o => o.ExtraWorlds.Count > 0);
                 var view = View(here, setup.Base.Id, uploaded, WorldName);
+                // One item and one plan: the title counts what it buys, more than wanted when a bigger listing is taken (extras).
+                var buys = lines.Count == 1 && one ? fitting[0].Buys.Where(b => b.ItemId == lines[0].ItemId).Sum(b => (int)b.Quantity) : 0;
                 var prompt = new ApprovalPrompt
                 {
                     Title = lines.Count == 1
-                        ? PromptParagraph.Of("Buy ", new PromptCell(lines[0].Name, lines[0].ItemId, lines[0].Hq == true, lines[0].Wanted), " on the market board?")
+                        ? PromptParagraph.Of("Buy ", new PromptCell(lines[0].Name, lines[0].ItemId, lines[0].Hq == true, Math.Max(buys, lines[0].Wanted)), " on the market board?")
                         : $"Buy {lines.Count} items on the market board?",
                     Context = !travels ? null
                             : setup.Base.Id != here ? $"The trip ends on {WorldName(setup.Base.Id)}."
                             : $"Other worlds are reached by World Visit, and the trip comes back to {WorldName(here)}.",
-                    Facts = one && travels ? [new("Route", MarketTripPrompts.Route(fitting[0], view))] : [],
+                    Facts = [.. one && travels ? new[] { new PromptFact("Route", MarketTripPrompts.Route(fitting[0], view)) } : [],
+                             .. buys > lines[0].Wanted ? new[] { new PromptFact("Wanted", $"{PromptText.Number(lines[0].Wanted)}; the rest stays in your bags") } : []],
                     Sections =
                     [
                         one ? MarketTripPrompts.PlanTable(fitting[0], Trip(lines), view, "The plan")
