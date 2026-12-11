@@ -6,7 +6,7 @@ tools: plan_craft, craft_item, prepare_craft_plan, gather_until
 ---
 Start with `plan_craft` (it changes nothing): it shows the crafts in order, the stock in the bags and cached retainer inventories,
 what is missing and where to get it, and batches when the bags are too small. Its warnings name crafts that can't be done yet
-(a recipe more than 5 levels above the job, master recipe book, specialist) and `craftByHand` steps: an equipment ingredient Artisan can't select, so the player
+(a recipe above the top of the job's five-level bracket, master recipe book, specialist) and `craftByHand` steps: an equipment ingredient Artisan can't select, so the player
 crafts those. Quantity "fill" plans as many as fit, for collectables also under the scrip cap.
 
 - A few crafts of one item: `craft_item`. A direct call answers within about 40 seconds (done=false while Artisan goes on),
