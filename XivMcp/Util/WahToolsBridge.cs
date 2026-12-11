@@ -51,20 +51,22 @@ internal static class WahToolsBridge
             // A voyage boards for 15 minutes after it leaves; WahTools heads there well before.
             return (WahToolsState.Bookings(text, DateTime.UtcNow.AddMinutes(-15)), WahToolsState.RepeatsVoyages(text));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
+            // Only a message is built from it: an odd file must never stop what reads it (stop_fishing).
+            Svc.Log.Debug($"[MCP] WahTools' Feesh.json unreadable: {ex.Message}");
             return ([], false);
         }
     }
 
     /// <summary>
-    /// What WahTools is doing, in a few words for a message: its catch line when it isn't idle, the next voyage booked, and its repeat
-    /// setting. Framework thread (the catch line is an IPC call).
+    /// What WahTools is doing, in a few words for a message: its catch line (<see cref="CatchStatus"/>, read on the framework thread)
+    /// when it isn't idle, the next voyage booked, and its repeat setting. Reads its saved settings: not on the framework thread.
     /// </summary>
-    public static string Doing()
+    public static string Doing(string? line)
     {
         var parts = new List<string>();
-        if (CatchStatus() is { } line && !line.StartsWith("Idle", StringComparison.OrdinalIgnoreCase) && !line.StartsWith("unreadable", StringComparison.Ordinal))
+        if (line is not null && !line.StartsWith("Idle", StringComparison.OrdinalIgnoreCase) && !line.StartsWith("unreadable", StringComparison.Ordinal))
             parts.Add($"its catch: \"{line}\"");
         var (bookings, repeats) = Saved();
         if (bookings.Count > 0) parts.Add($"{WahToolsState.Describe(bookings[0])} is booked" + (bookings.Count > 1 ? $" (and {bookings.Count - 1} more)" : ""));

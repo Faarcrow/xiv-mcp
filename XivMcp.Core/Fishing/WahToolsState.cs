@@ -26,14 +26,12 @@ public static class WahToolsState
     /// <summary>The voyages booked from <paramref name="feeshJson"/> leaving after <paramref name="after"/>, soonest first.</summary>
     public static IReadOnlyList<WahToolsBooking> Bookings(string feeshJson, DateTime after)
     {
-        JsonNode? root;
-        try { root = JsonNode.Parse(feeshJson); }
-        catch (System.Text.Json.JsonException) { return []; }
-        var fallback = Mode(root?["Mode"]);
-        return (root?["Schedule"] as JsonArray ?? []).OfType<JsonObject>()
+        if (Root(feeshJson) is not { } root) return [];
+        var fallback = Mode(root["Mode"]);
+        return (root["Schedule"] as JsonArray ?? []).OfType<JsonObject>()
             .Select(b => DateTime.TryParse(b["DepartsUtc"]?.ToString(), CultureInfo.InvariantCulture,
                                            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var at)
-                ? new WahToolsBooking(at, b["Ruby"]?.GetValue<bool>() == true, Mode(b["Mode"]) ?? fallback)
+                ? new WahToolsBooking(at, Flag(b["Ruby"]), Mode(b["Mode"]) ?? fallback)
                 : null)
             .OfType<WahToolsBooking>()
             .Where(b => b.DepartsUtc > after)
@@ -42,11 +40,15 @@ public static class WahToolsState
     }
 
     /// <summary>Whether WahTools repeats voyages by itself (its "Repeat voyages" setting) in <paramref name="feeshJson"/>.</summary>
-    public static bool RepeatsVoyages(string feeshJson)
+    public static bool RepeatsVoyages(string feeshJson) => Root(feeshJson) is { } root && Flag(root["AutoTrip"]);
+
+    private static JsonObject? Root(string json)
     {
-        try { return JsonNode.Parse(feeshJson)?["AutoTrip"]?.GetValue<bool>() == true; }
-        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException) { return false; }
+        try { return JsonNode.Parse(json) as JsonObject; }
+        catch (System.Text.Json.JsonException) { return null; }
     }
+
+    private static bool Flag(JsonNode? node) => node is JsonValue v && v.TryGetValue<bool>(out var b) && b;
 
     /// <summary>A booking in a few words: "the Ruby voyage leaving 18:00 UTC (Achievement)".</summary>
     public static string Describe(WahToolsBooking b) =>

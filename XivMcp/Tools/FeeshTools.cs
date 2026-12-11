@@ -77,13 +77,18 @@ internal static class FeeshTools
                           "It also skips a voyage booked in WahTools that it is getting ready for (later bookings stay); the result says what " +
                           "it was doing. Refused while a job step runs: pause or cancel the job instead.",
             ReadOnly = false,
-            Handler = (_, _) => Game.Run<object?>(() =>
+            Handler = async (_, _) =>
             {
-                var was = WahToolsBridge.Loaded ? WahToolsBridge.Doing() : null;
-                WahToolsBridge.StopFishing();
-                WahToolsBridge.ReleaseHeldFish();
-                return new { stopped = true, was };
-            }),
+                // Stopped first; what it was doing is told after (from its line read just before, and its saved bookings).
+                var line = await Game.Run(() =>
+                {
+                    var before = WahToolsBridge.Loaded ? WahToolsBridge.CatchStatus() : null;
+                    WahToolsBridge.StopFishing();
+                    WahToolsBridge.ReleaseHeldFish();
+                    return before;
+                }).ConfigureAwait(false);
+                return new { stopped = true, was = line is null ? null : WahToolsBridge.Doing(line) };
+            },
         };
     }
 
@@ -111,15 +116,16 @@ internal static class FeeshTools
         bool? doneEvent = null;
         using var done = WahToolsBridge.OnCatchDone((caught, full) => { if (caught == fish) doneEvent = full; });
         var asked = DateTime.UtcNow;
-        var (before, taken) = await Game.RunLoggedIn(() =>
+        var (before, taken, busy) = await Game.RunLoggedIn(() =>
         {
             WahToolsBridge.Require();
-            // What it is busy with matters: stop_fishing also skips a voyage WahTools is getting ready for.
-            if (WahToolsBridge.Busy)
-                throw new ToolException($"WahTools is busy: {WahToolsBridge.Doing()}. Ask the player before stop_fishing: it stops that, a booked voyage it is getting ready for included.");
+            if (WahToolsBridge.Busy) return (0, false, WahToolsBridge.CatchStatus());
             var have = Have();
-            return (have, WahToolsBridge.Catch(fish, quantity, collectability));
+            return (have, WahToolsBridge.Catch(fish, quantity, collectability), (string?)null);
         }).ConfigureAwait(false);
+        // What it is busy with matters: stop_fishing also skips a voyage WahTools is getting ready for.
+        if (busy is not null)
+            throw new ToolException($"WahTools is busy: {WahToolsBridge.Doing(busy)}. Ask the player before stop_fishing: it stops that, a booked voyage it is getting ready for included.");
         if (!taken)
         {
             var why = await WahToolsBridge.Refusal(collectability > 0 ? "CatchCollectable" : "Catch", asked, ct).ConfigureAwait(false);
