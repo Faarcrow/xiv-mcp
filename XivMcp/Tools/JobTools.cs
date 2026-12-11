@@ -155,7 +155,9 @@ internal static class JobTools
                     {
                         job = m.Get(id);
                         if (!KeepWaiting(job, started)) break;
-                        await Task.WhenAny(changed.Task, Task.Delay(max - (DateTime.UtcNow - started), ct)).ConfigureAwait(false);
+                        var left = max - (DateTime.UtcNow - started);
+                        if (left <= TimeSpan.Zero) break;
+                        await Task.WhenAny(changed.Task, Task.Delay(left, ct)).ConfigureAwait(false);
                     }
                     finally { m.Updated -= OnUpdated; }
                     ct.ThrowIfCancellationRequested();
@@ -299,12 +301,12 @@ internal static class JobTools
     private static bool Running(JobManager.Job job) => job.State is JobManager.JobState.Queued or JobManager.JobState.Running;
 
     /// <summary>
-    /// wait_for_job waits while the job runs, unless it began to wait for the player since the wait started (an approval window, or
-    /// something only they can do): then the assistant hears of it. A wait on the player already going on when it started doesn't
-    /// end it again.
+    /// wait_for_job waits while the job runs, unless a step waits for the player (an approval window, or something only they can do)
+    /// and the assistant hasn't heard of it: the wait began since this call, or since the assistant last read the job (a step asking
+    /// right after start_job). A wait it was told about doesn't end the next call again.
     /// </summary>
     private static bool KeepWaiting(JobManager.Job job, DateTime started) =>
-        Running(job) && !(job.WaitingSince is { } since && since >= started);
+        Running(job) && !(job.WaitingSince is { } since && (since >= started || job.ToldUtc is not { } told || since > told));
 
     private static List<JobManager.Step> ParseSteps(JsonNode? node)
     {

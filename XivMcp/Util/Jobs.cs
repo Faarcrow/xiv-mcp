@@ -361,14 +361,14 @@ internal sealed class JobManager : IDisposable, ICache
     }
 
     /// <summary>A wait of the running step on the player (<see cref="WaitOnPlayer"/>); ending it says how it ended in the job's log.</summary>
-    public sealed class PlayerWait(JobManager manager, Job job)
+    public sealed class PlayerWait(JobManager manager, Job job, DateTime since)
     {
         private int ended;
 
-        /// <summary>Ends the wait; <paramref name="outcome"/> (e.g. "approved") goes into the log.</summary>
+        /// <summary>Ends the wait (only this one: a later wait of the job stays); <paramref name="outcome"/> (e.g. "approved") goes into the log.</summary>
         public void End(string? outcome = null)
         {
-            if (Interlocked.Exchange(ref ended, 1) == 0) manager.EndWait(job, outcome);
+            if (Interlocked.Exchange(ref ended, 1) == 0) manager.EndWait(job, since, outcome);
         }
     }
 
@@ -384,18 +384,19 @@ internal sealed class JobManager : IDisposable, ICache
             if (runningJobId is not { } id || liveStatus is not { } live || !ReferenceEquals(CallStatus.Current, live) ||
                 jobs.FirstOrDefault(j => j.Id == id) is not { } job)
                 return null;
-            (job.WaitingOn, job.WaitingFor, job.WaitingSince) = (kind, what, DateTime.UtcNow);
+            var since = DateTime.UtcNow;
+            (job.WaitingOn, job.WaitingFor, job.WaitingSince) = (kind, what, since);
             AddLog(job, $"{job.Current?.Id}: waiting for {(kind == "approval" ? "your approval" : "you")}: {what}");
             Changed();
-            return new PlayerWait(this, job);
+            return new PlayerWait(this, job, since);
         }
     }
 
-    private void EndWait(Job job, string? outcome)
+    private void EndWait(Job job, DateTime since, string? outcome)
     {
         lock (sync)
         {
-            if (job.WaitingOn is null) return;
+            if (job.WaitingOn is null || job.WaitingSince != since) return;
             if (outcome is not null) AddLog(job, $"{job.Current?.Id}: {outcome}.");
             (job.WaitingOn, job.WaitingFor, job.WaitingSince) = (null, null, null);
             Changed();
@@ -405,8 +406,8 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>What a tool that starts a job did: started one (<see cref="Job"/>), or added its steps to the job it runs in.</summary>
     public sealed record Launch(Job? Job, int Added)
     {
-        /// <summary>The job it started, for the assistant.</summary>
-        public object? Started => Job is null ? null : Describe(Job);
+        /// <summary>The job it started, for the assistant: a copy read under the runner's lock, which may have started it already.</summary>
+        public object? Started => Job is null ? null : Describe(Instance?.Get(Job.Id) ?? Job);
 
         /// <summary>When it ran as a job step: where its steps went.</summary>
         public string? AddedText => Job is null ? $"{Added} step(s) right after this one in the running job, which goes on with them." : null;
@@ -465,18 +466,24 @@ internal sealed class JobManager : IDisposable, ICache
     private void OnLogout(ConnectionWatch.Logout logout)
     {
         if (logout.Kind == XivMcp.Jobs.ConnectionLoss.Kind.Deliberate) return;
+        var lost = logout.Kind == XivMcp.Jobs.ConnectionLoss.Kind.ConnectionLost;
+        CancellationTokenSource? stop = null;
         lock (sync)
         {
-            foreach (var job in jobs.Where(j => Mine(j) && !j.Finished))
+            // A logout the player made: no job goes on by itself at the next login, whatever paused it before.
+            if (!lost) lostConnection.Clear();
+            foreach (var job in jobs.Where(j => Mine(j) && !j.Finished).ToList())
             {
                 string? stepId = null;
                 if (runningJobId == job.Id && job.State == JobState.Running)
                 {
                     stepId = job.Current?.Id;
                     loggedOutDuringRun = true;
-                    stepCts?.Cancel();
+                    stop = stepCts;
                 }
-                else if (job.State == JobState.Pending && job.Current is { State: StepState.Failed, FinishedUtc: { } failed } step &&
+                // Only a lost connection: the game stops answering before it reports it, so a step that failed just before failed
+                // because of it. Before a logout the player made, a failure is a failure.
+                else if (lost && job.State == JobState.Pending && job.Current is { State: StepState.Failed, FinishedUtc: { } failed } step &&
                          XivMcp.Jobs.ConnectionLoss.FailedBecause(failed, logout.At))
                 {
                     stepId = step.Id;
@@ -488,11 +495,17 @@ internal sealed class JobManager : IDisposable, ICache
                 job.State = JobState.Paused;
                 job.Reason = XivMcp.Jobs.ConnectionLoss.Reason(logout.Kind, logout.Code, stepId);
                 AddLog(job, job.Reason);
-                if (logout.Kind == XivMcp.Jobs.ConnectionLoss.Kind.ConnectionLost) lostConnection[job.Id] = (logout.ContentId, job.Reason);
-                else lostConnection.Remove(job.Id);
+                if (lost) lostConnection[job.Id] = (logout.ContentId, job.Reason);
             }
             Changed();
         }
+        // Stopped outside the lock and off the game's thread: cancelling runs the step's continuations right where it is called.
+        if (stop is not null)
+            _ = Task.Run(() =>
+            {
+                try { stop.Cancel(); }
+                catch (ObjectDisposedException) { }
+            });
     }
 
     private void OnLogin()
@@ -513,13 +526,21 @@ internal sealed class JobManager : IDisposable, ICache
                                  !Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas51];
         try
         {
-            var until = DateTime.UtcNow.AddMinutes(3);
-            while (DateTime.UtcNow < until && !await Game.Run(InWorld).ConfigureAwait(false))
-                await Task.Delay(500, shutdown.Token).ConfigureAwait(false);
-            await Task.Delay(XivMcp.Jobs.ConnectionLoss.Settle, shutdown.Token).ConfigureAwait(false);
-            var (who, name) = await Game.Run(() => InWorld() ? (Svc.PlayerState.ContentId, Svc.Objects.LocalPlayer?.Name.TextValue) : (0UL, null))
+            // In the world, and still after a moment for plugins (a teleport right after the login is waited out); logged out again:
+            // the next login looks again.
+            ulong who = 0;
+            string? name = null;
+            while (who == 0)
+            {
+                while (!await Game.Run(InWorld).ConfigureAwait(false))
+                {
+                    if (!await Game.Run(() => Svc.ClientState.IsLoggedIn).ConfigureAwait(false)) return;
+                    await Task.Delay(500, shutdown.Token).ConfigureAwait(false);
+                }
+                await Task.Delay(XivMcp.Jobs.ConnectionLoss.Settle, shutdown.Token).ConfigureAwait(false);
+                (who, name) = await Game.Run(() => InWorld() ? (Svc.PlayerState.ContentId, Svc.Objects.LocalPlayer?.Name.TextValue) : (0UL, null))
                                         .ConfigureAwait(false);
-            if (who == 0) return; // logged out again: the next login looks again
+            }
             var resumed = false;
             lock (sync)
             {
@@ -699,7 +720,10 @@ internal sealed class JobManager : IDisposable, ICache
             // running step itself, and retry or skip, wait for a pause.
             var running = runningJobId == job.Id;
             if (running && action is "retry" or "skip") throw new ToolException($"A step of this job is running; pause_job first to {action} it.");
-            var runningStep = running ? job.Steps.FirstOrDefault(s => s.State == StepState.Running)?.Id : null;
+            var runningStep = running ? job.Steps.FirstOrDefault(s => s.State == StepState.Running) : null;
+            // New steps are arranged before the finally steps: with a finally step running they would come after a clean-up that ran.
+            if (runningStep is { Finally: true } && steps?.Any(s => !s.Finally) == true)
+                throw new ToolException($"Step {runningStep.Id} is a finally step running now: only finally steps can be added until it ends.");
             if (job.Cancelling && steps?.Any(s => !s.Finally) == true)
                 throw new ToolException("The job is being cancelled: only its finally steps run, so only finally steps can be added.");
             var current = job.Current;
@@ -733,7 +757,7 @@ internal sealed class JobManager : IDisposable, ICache
                 }
                 case "edit":
                 {
-                    var step = job.Steps[StepEdits.Changeable(job.Steps.Select(s => s.Id).ToList(), job.Steps.Select(StillToCome).ToList(), change.Step, "edit", runningStep)];
+                    var step = job.Steps[StepEdits.Changeable(job.Steps.Select(s => s.Id).ToList(), job.Steps.Select(StillToCome).ToList(), change.Step, "edit", runningStep?.Id)];
                     if (change.Args is null && change.Note is null) throw new ToolException("edit needs 'args' (the arguments to change) or 'note'.");
                     if (change.Args is { } changes)
                     {
@@ -746,7 +770,7 @@ internal sealed class JobManager : IDisposable, ICache
                 }
                 case "remove":
                 {
-                    var step = job.Steps[StepEdits.Changeable(job.Steps.Select(s => s.Id).ToList(), job.Steps.Select(StillToCome).ToList(), change.Step, "remove", runningStep)];
+                    var step = job.Steps[StepEdits.Changeable(job.Steps.Select(s => s.Id).ToList(), job.Steps.Select(StillToCome).ToList(), change.Step, "remove", runningStep?.Id)];
                     job.Steps.Remove(step);
                     AddLog(job, $"Removed step {step.Id} ({step.Shown}).");
                     break;
@@ -784,8 +808,9 @@ internal sealed class JobManager : IDisposable, ICache
                 default:
                     throw new ToolException("action must be retry, skip, append, insert, edit, remove or replace_remaining.");
             }
-            // A running job goes on as it is: the runner takes the changed steps after the running one.
-            if (!running && resume) { job.State = JobState.Queued; job.Reason = null; }
+            // A running job goes on as it is: the runner takes the changed steps after the running one. A paused one whose step is still
+            // winding down is resumed when asked: the runner then runs the stopped step again.
+            if (resume && (!running || job.State == JobState.Paused)) { job.State = JobState.Queued; job.Reason = null; }
             else if (!running && job.State != JobState.Paused)
             {
                 if (job.State != JobState.Pending) job.PendingSince = DateTime.UtcNow;
@@ -799,7 +824,7 @@ internal sealed class JobManager : IDisposable, ICache
                 wake.Release();
             }
             Changed();
-            if (resume && !running) wake.Release();
+            if (resume && job.State == JobState.Queued) wake.Release();
             return job;
         }
     }
@@ -854,6 +879,7 @@ internal sealed class JobManager : IDisposable, ICache
                     playerInConversation = false;
                     playerTookOver = false;
                     loggedOutDuringRun = false;
+                    stepCts?.Dispose();
                     stepCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
                     AddLog(job, $"Step {step.Id}: {step.Tool} started.");
                     Changed();
