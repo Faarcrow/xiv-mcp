@@ -57,7 +57,8 @@ internal static class DesynthTools
                           "of a stack goes one item at a time, about 5 seconds each. The player approves the whole list in game first, " +
                           "every time: desynthesis can't be undone. Items the game would ask an extra tick for (unique, untradable, " +
                           "collectable, with materia melded), glamoured gear and gear a gear set uses are left alone and reported. Returns " +
-                          "how many of each were desynthesized and what came into the bags. Desynthesis must be unlocked; out of combat, " +
+                          "how many of each were desynthesized and what came into the bags; an item left alone, not there or stopped makes " +
+                          "the outcome partial. Desynthesis must be unlocked; out of combat, " +
                           "not mounted, with free bag slots for the results. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
@@ -113,8 +114,14 @@ internal static class DesynthTools
                     var results = plans.Where(p => p.Refused is not null || p.Steps.Count == 0)
                         .Select(p => (object)new { item = p.Name, desynthesized = 0, note = p.Refused ?? "Nothing to desynthesize (none in the bags, none of the asked quality, or all kept)." })
                         .ToList();
+                    // Asked for and not done: refused by a rule, none there (unless 'keep' kept them, as asked), stopped, not started.
+                    var left = plans.Select((p, i) => (p, i))
+                        .Where(x => x.p.Refused is not null || x.p.Steps.Count == 0 && wanted[x.i].Keep == 0)
+                        .Select(x => new LeftOut(x.p.Name, x.p.Refused ?? "none in the bags (of the asked quality)", x.p.Refused is not null ? LeftOutCodes.Refused : LeftOutCodes.NotFound))
+                        .ToList();
+                    object? Outcome(object data) => ToolOutcome.Of(data, left, () => $"Not desynthesized: {ToolOutcome.List(left)}.");
                     var todo = plans.Where(p => p.Refused is null && p.Steps.Count > 0).ToList();
-                    if (todo.Count == 0) return new { desynthesized = results, obtained = Array.Empty<object>() };
+                    if (todo.Count == 0) return Outcome(new { desynthesized = results, obtained = Array.Empty<object>() });
 
                     await Approve(todo, args.Caller, ct).ConfigureAwait(false);
                     var before = await Game.Run(BagCounts).ConfigureAwait(false);
@@ -133,6 +140,7 @@ internal static class DesynthTools
                                 if (stopped is not null)
                                 {
                                     results.Add(new { item = plan.Name, desynthesized = 0, note = "Not started: desynthesis stopped at an earlier item." });
+                                    left.Add(new LeftOut(plan.Name, "not started: desynthesis stopped at an earlier item", LeftOutCodes.NotTried));
                                     continue;
                                 }
                                 var had = await Game.Run(() => Items.CountInBags(plan.ItemId)).ConfigureAwait(false);
@@ -147,9 +155,9 @@ internal static class DesynthTools
                                                 await DesynthOne(stack, stack.Quantity - i, plan.Name, ct).ConfigureAwait(false);
                                     }
                                 }
-                                catch (ToolException e) { stopped = e.Message; }
-                                var left = await Game.Run(() => Items.CountInBags(plan.ItemId)).ConfigureAwait(false);
-                                results.Add(new { item = plan.Name, desynthesized = had - left, left, stopped });
+                                catch (ToolException e) { stopped = e.Message; left.Add(new LeftOut(plan.Name, e.Message, LeftOutCodes.Failed)); }
+                                var inBags = await Game.Run(() => Items.CountInBags(plan.ItemId)).ConfigureAwait(false);
+                                results.Add(new { item = plan.Name, desynthesized = had - inBags, left = inBags, stopped });
                             }
                         }
                         finally
@@ -162,7 +170,7 @@ internal static class DesynthTools
                     var obtained = after.Where(kv => kv.Value > before.GetValueOrDefault(kv.Key))
                         .Select(kv => (object)new { item = Items.Name(kv.Key), quantity = kv.Value - before.GetValueOrDefault(kv.Key) })
                         .ToList();
-                    return new { desynthesized = results, obtained };
+                    return Outcome(new { desynthesized = results, obtained });
                 }
                 finally { InventoryActionTools.Gate.Release(); }
             },

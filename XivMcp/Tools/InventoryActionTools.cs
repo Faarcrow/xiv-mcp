@@ -153,7 +153,8 @@ internal static class InventoryActionTools
                           "Crystals go only between crystal containers, into their kind's slot, at most 9,999 per slot (the result says how " +
                           "many moved); part of a stack goes to or from a retainer through Entrust/Retrieve, the FC chest takes whole " +
                           "stacks. Armoury containers take only matching gear. Stops at the first failed move unless continue_on_error=true. " +
-                          "Requires 'Items & retainers' in /xivmcp.",
+                          "A failed move, moves not tried after it, or crystals that only partly fit make the outcome partial; as a job step, " +
+                          "running it again does only the moves left. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -194,14 +195,24 @@ internal static class InventoryActionTools
                 await Gate.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    var results = new List<object>();
+                    var results = new List<MoveResult>();
                     var sw = Stopwatch.StartNew();
                     var pauses = new List<int>();
+                    // A job step run again goes on with the moves an earlier run didn't make: by slot, a done move would find its slot
+                    // empty; by item, it would move the next stack.
+                    const string MoveTool = "move_items";
+                    var done = XivMcp.Jobs.ListMemory.DoneBefore(JobManager.Instance?.StepMemory(MoveTool), moves).ToHashSet();
                     foreach (var request in requests)
                     {
                         ct.ThrowIfCancellationRequested();
+                        if (done.Contains(request.Index)) { results.Add(new MoveResult(request.Index, true, "done before", null, null, null, "made by an earlier run of this step")); continue; }
                         var result = await ExecuteMove(request, ct).ConfigureAwait(false);
                         results.Add(result);
+                        if (result.Ok && result.Status != "skipped")
+                        {
+                            done.Add(request.Index);
+                            JobManager.Instance?.SetStepMemory(MoveTool, XivMcp.Jobs.ListMemory.For(moves, done));
+                        }
                         if (!result.Ok && !continueOnError) break;
                         if (result.Ok && result.Index < requests.Count - 1)
                         {
@@ -210,19 +221,26 @@ internal static class InventoryActionTools
                             await Task.Delay(pause, ct).ConfigureAwait(false);
                         }
                     }
-                    var moved = results.Cast<MoveResult>().Count(r => r.Ok && r.Status != "skipped");
+                    var moved = results.Count(r => r.Ok && r.Status is not ("skipped" or "done before"));
                     Svc.Log.Information($"[MCP] Moved {moved}/{requests.Count} item(s)");
-                    return new
+                    var data = new
                     {
                         requested = requests.Count,
                         moved,
-                        failed = results.Cast<MoveResult>().Count(r => !r.Ok),
-                        skipped = requests.Count - results.Count + results.Cast<MoveResult>().Count(r => r.Status == "skipped"),
+                        failed = results.Count(r => !r.Ok),
+                        notTried = requests.Count - results.Count,
+                        skipped = results.Count(r => r.Status == "skipped"),
                         seconds = Math.Round(sw.Elapsed.TotalSeconds, 1),
                         pauseBetweenMoves = config.MoveDelayDescription,
                         pausesMs = pauses,
                         results,
                     };
+                    // Skipped by if_at_least is what was asked; a failed move, a move not tried and crystals that only partly fit are not.
+                    var left = results.Where(r => !r.Ok || r.Short is not null)
+                        .Select(r => new LeftOut($"move #{r.Index}{(r.Item is null ? "" : $" ({r.Item})")}", r.Reason ?? r.Status, r.Ok ? r.Short! : LeftOutCodes.Failed))
+                        .Concat(requests.Skip(results.Count).Select(q => new LeftOut($"move #{q.Index}", "not tried: the moves stopped at a failed one", LeftOutCodes.NotTried)))
+                        .ToList();
+                    return ToolOutcome.Of(data, left, () => $"Made {moved} of {requests.Count} moves; not done: {ToolOutcome.List(left)}.");
                 }
                 finally { Gate.Release(); }
             },
@@ -233,8 +251,8 @@ internal static class InventoryActionTools
             Name = "use_item",
             Description = "Uses an item from the bags: food, potion, manual, recipe book, folklore tome, orchestrion roll, mount or minion.\n" +
                           "Like a hotbar or its context menu's Use. A Yes/No the game asks about it is answered Yes. Uses one at a time " +
-                          "('quantity' for several) and counts only what left the bags. Out of combat, not while crafting or gathering. " +
-                          "Requires 'Items & retainers' in /xivmcp.",
+                          "('quantity' for several) and counts only what left the bags; fewer used than asked makes the outcome partial. Out " +
+                          "of combat, not while crafting or gathering. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -305,7 +323,7 @@ internal static class InventoryActionTools
                         await Task.Delay(1500, ct).ConfigureAwait(false);
                     }
                     Svc.Log.Information($"[MCP] Used {used}x {name}");
-                    return new
+                    var data = new
                     {
                         item = name,
                         used,
@@ -313,6 +331,11 @@ internal static class InventoryActionTools
                         leftInBags = await Game.Run(() => Items.CountInBags(item.RowId)).ConfigureAwait(false),
                         messages,
                     };
+                    var why = messages.LastOrDefault() ?? "stopped";
+                    List<LeftOut> left = used < quantity
+                        ? [new LeftOut(name, why, why.StartsWith("None left", StringComparison.Ordinal) ? LeftOutCodes.NotFound : LeftOutCodes.Failed, quantity - used)]
+                        : [];
+                    return ToolOutcome.Of(data, left, () => $"Used {used} of {quantity} {name}: {why}");
                 }
                 finally { Gate.Release(); }
             },
@@ -379,7 +402,8 @@ internal static class InventoryActionTools
         }
     }
 
-    internal sealed record MoveResult(int Index, bool Ok, string Status, string? Item, string? From, string? To, string? Reason)
+    /// <summary>One move's outcome; <paramref name="Short"/> (a <see cref="LeftOutCodes"/> code) when it moved less than asked (crystals).</summary>
+    internal sealed record MoveResult(int Index, bool Ok, string Status, string? Item, string? From, string? To, string? Reason, string? Short = null)
     {
         public static MoveResult Fail(int index, string reason, string? item = null, string? from = null, string? to = null) =>
             new(index, false, "failed", item, from, to, reason);
@@ -519,7 +543,8 @@ internal static class InventoryActionTools
                 return (dst.ItemId == p.ItemId && dst.ItemId != p.DstItemId) || merged;
             }).ConfigureAwait(false);
             if (confirmed)
-                return new MoveResult(req.Index, true, p.DstItemId != 0 && p.DstItemId != p.ItemId ? "swapped" : "moved", p.Name, fromText, toText, note);
+                return new MoveResult(req.Index, true, p.DstItemId != 0 && p.DstItemId != p.ItemId ? "swapped" : "moved", p.Name, fromText, toText, note,
+                                      p.Note is null ? null : p.Note.Contains(" fit") ? LeftOutCodes.NoRoom : LeftOutCodes.NotFound);
         }
         return MoveResult.Fail(req.Index, "The game did not confirm the move within 4 seconds (it may have been rejected, e.g. item not allowed there).", p.Name, fromText, toText);
     }

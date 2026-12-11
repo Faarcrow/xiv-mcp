@@ -70,6 +70,9 @@ public static class LeftOutCodes
 
     /// <summary>The player declined it in game.</summary>
     public const string Declined = "declined";
+
+    /// <summary>Left alone by a rule (an item in a gear set, with materia, unique): the call doesn't do it for this one.</summary>
+    public const string Refused = "refused";
 }
 
 /// <summary>

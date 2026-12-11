@@ -91,8 +91,8 @@ internal static class FcChestTools
                           "action: deposit | withdraw | withdraw_missing (withdraw up to the given amounts) | stop. Give 'items' as " +
                           "{\"itemId\": quantity}, or a preset: all, duplicates (deposit only), custom (your FCCH list), workshop (withdraw " +
                           "workshop materials); or 'gil': 15k, 5m, 50% or all. FCCH opens the chest when you stand at it. Waits until FCCH " +
-                          "is done. Single items, crystals and gil need no plugin (move_items, move_gil with the chest open). Requires FCCH " +
-                          "and its module in /xivmcp.",
+                          "is done; less moved than asked (or nothing, or FCCH still busy at the timeout) makes the outcome partial. Single " +
+                          "items, crystals and gil need no plugin (move_items, move_gil with the chest open). Requires FCCH and its module in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -151,7 +151,8 @@ internal static class FcChestTools
                         return call();
                     }).ConfigureAwait(false);
                     if (!accepted)
-                        return new { accepted = false, via = ipc, note = "FCCH refused the command (e.g. not at the company chest, invalid amount, or no access to that chest tab). Its chat message has details." };
+                        throw new ToolException("FCCH refused the command (e.g. not at the company chest, invalid amount, or no access to that chest tab); nothing moved. Its chat message has details.")
+                        { Cause = FailureCause.GameRefused };
 
                     // Wait until FCCH has finished its queued moves.
                     var started = DateTime.UtcNow;
@@ -173,7 +174,7 @@ internal static class FcChestTools
                     var gilDelta = (long)after.PlayerGil - before.PlayerGil;
                     var nothingMoved = items is not null ? itemChanges.Count == 0 : gil is not null ? gilDelta == 0 : bagDelta == 0;
 
-                    return new
+                    var data = new
                     {
                         accepted = true,
                         via = ipc,
@@ -186,6 +187,20 @@ internal static class FcChestTools
                         note = !finished ? "FCCH is still working; check again later or use action=stop."
                              : nothingMoved ? NothingMovedReason(action) : null,
                     };
+                    var left = new List<LeftOut>();
+                    if (!finished) left.Add(new LeftOut("the transfer", $"FCCH was still working after {timeout.TotalSeconds:0} s", LeftOutCodes.NotTried));
+                    if (items is not null)
+                        foreach (var (id, wanted) in items)
+                        {
+                            int had = (int)before.Items.GetValueOrDefault(id), now = (int)after.Items.GetValueOrDefault(id);
+                            var got = action switch { "deposit" => had - now, "withdraw" => now - had, _ => now };
+                            if (got < wanted)
+                                left.Add(new LeftOut(InventoryTools.ItemName(id) ?? id.ToString(),
+                                                     action == "withdraw_missing" ? $"{now} in the bags of the {wanted} wanted" : $"{Math.Max(0, got)} of {wanted} moved",
+                                                     LeftOutCodes.NotFound, wanted - Math.Max(0, got)));
+                        }
+                    else if (nothingMoved && finished) left.Add(new LeftOut(preset ?? "gil", NothingMovedReason(action), LeftOutCodes.NotFound));
+                    return ToolOutcome.Of(data, left, () => $"The chest {action} fell short: {ToolOutcome.List(left)}.");
                 }
                 finally { InventoryActionTools.Gate.Release(); }
             },

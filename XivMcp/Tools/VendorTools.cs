@@ -81,7 +81,8 @@ internal static class VendorTools
                           "or changed meanwhile is left alone and reported under 'skipped'. Sold items can be bought back from a merchant's " +
                           "buyback tab until the shop closes, or the retainer's \"Item buyback\" until it is dismissed; before XIV MCP " +
                           "closes that shop or dismisses that retainer, the player is asked in game when they are worth more than their " +
-                          "market board limit (default 15,000 gil) or their value is unknown. Requires 'Market & purchases' in /xivmcp.",
+                          "market board limit (default 15,000 gil) or their value is unknown. An item left unsold (refused, not approved, " +
+                          "stopped) makes the outcome partial. Requires 'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -173,18 +174,26 @@ internal static class VendorTools
                     // A retainer selling her own items keeps the gil (seen in game 2026-12-07); items from the bags pay the player.
                     var gilBefore = await Game.Run(() => Gil(fromRetainer)).ConfigureAwait(false);
                     var results = new List<object>();
+                    var left = new List<LeftOut>();
                     foreach (var (item, stacks, pick, refused, inSaddlebag) in plans)
                     {
                         var name = item.Name.ExtractText();
+                        if (left.Any(l => l.Code == LeftOutCodes.Failed))
+                        {
+                            left.Add(new LeftOut(name, "not tried: selling stopped at an earlier item", LeftOutCodes.NotTried));
+                            continue;
+                        }
                         XivMcp.Jobs.CallStatus.Set($"Selling {name}", results.Count, plans.Count > 1 ? plans.Count : null, plans.Count > 1 ? "items" : null, XivMcp.Jobs.Activities.Shop);
                         if (refused is not null)
                         {
                             results.Add(new { item = name, sold = 0, note = refused });
+                            left.Add(new LeftOut(name, refused, LeftOutCodes.Refused));
                             continue;
                         }
                         if (item.IsUntradable && pick.Count > 0 && !untradableApproved.Contains(item.RowId))
                         {
                             results.Add(new { item = name, sold = 0, note = "Untradable: the player did not approve selling it in game, so it was left alone." });
+                            left.Add(new LeftOut(name, "untradable, and the player did not approve selling it", LeftOutCodes.Declined));
                             continue;
                         }
                         var sold = 0;
@@ -211,20 +220,21 @@ internal static class VendorTools
                             }
                             await Task.Delay(Random.Shared.Next(350, 650), ct).ConfigureAwait(false);
                         }
-                        var left = stacks.Sum(s => s.Quantity) - sold;
                         results.Add(new
                         {
-                            item = name, sold, left, vendorPrice = item.PriceLow, stopped, skipped = skipped.Count > 0 ? skipped : null,
+                            item = name, sold, left = stacks.Sum(s => s.Quantity) - sold, vendorPrice = item.PriceLow, stopped, skipped = skipped.Count > 0 ? skipped : null,
                             saddlebag = VendorSale.LeftInSaddlebag(inSaddlebag, atShop),
                         });
-                        if (stopped is not null) break;
+                        if (stopped is not null) left.Add(new LeftOut(name, stopped, LeftOutCodes.Failed));
+                        else if (skipped.Count > 0) left.Add(new LeftOut(name, string.Join(" ", skipped), LeftOutCodes.NotFound));
                     }
                     var gilAfter = await Game.Run(() => Gil(fromRetainer)).ConfigureAwait(false);
-                    return new
+                    var data = new
                     {
                         sold = results, gilGained = gilAfter - gilBefore, gil = gilAfter, gilWentTo = fromRetainer ? sellingRetainer : null,
                         retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false),
                     };
+                    return ToolOutcome.Of(data, left, () => $"Sold for {data.gilGained:N0} gil; not sold: {ToolOutcome.List(left)}.");
                 }
                 finally { InventoryActionTools.Gate.Release(); }
             },
