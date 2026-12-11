@@ -74,8 +74,8 @@ internal static class VendorTools
                           "bell within reach is used; she stays open); without it, the open shop or retainer. 'from': \"inventory\" " +
                           "(default: bags, then armoury chest) or \"retainer\" (that retainer's own inventory, nothing moved to the bags; she " +
                           "keeps the gil). " +
-                          "Whole stacks, smallest first: all of an item, at most 'quantity', or all but 'keep'. Vendors pay little (often 1 " +
-                          "to 10 gil each). Items a vendor doesn't buy, and items a gear set uses (every copy you carry), are reported and left alone. " +
+                          "Whole stacks, smallest first: all of an item, at most 'quantity', or all but 'keep'. Vendors pay little. Items a " +
+                          "vendor doesn't buy, and items a gear set uses (every copy you carry), are reported and left alone. " +
                           "The game doesn't sell from the saddlebag: copies there are reported with how to move them to the bags. " +
                           "Untradable items are sold only after the player approves them in game (one question per call). A stack moved " +
                           "or changed meanwhile is left alone and reported under 'skipped'. Sold items can be bought back from a merchant's " +
