@@ -120,6 +120,11 @@ internal static class Universalis
                 status = (int)response.StatusCode;
                 error = $"Universalis did not answer: HTTP {status} ({response.ReasonPhrase})";
             }
+            // A page in place of the data (a proxy's error page during an outage): as good as no answer.
+            catch (System.Text.Json.JsonException)
+            {
+                error = "Universalis did not answer: what came back isn't its data";
+            }
             catch (HttpRequestException ex)
             {
                 status = ex.StatusCode is { } code ? (int)code : null;
