@@ -7,12 +7,12 @@ namespace XivMcp.Util;
 
 /// <summary>
 /// Whether the gathering and fishing plugins can take the character to a zone: they teleport there (Gather &amp; Chill tried to
-/// teleport to Garlemald without its aetheryte and only spammed "not attuned", 2026-12-08; WahTools refuses "no attuned aetheryte in
+/// teleport to Mare Lamentorum without its aetheryte and only spammed "not attuned", 2026-12-08; WahTools refuses "no attuned aetheryte in
 /// (zone)"), so the zone must be the one the character is in or have an attuned aetheryte. Framework thread.
 /// </summary>
 internal static class Reachability
 {
-    /// <summary>Why the zone can't be reached by teleport ("no attuned aetheryte in Garlemald"), or null when it can.</summary>
+    /// <summary>Why the zone can't be reached by teleport ("no attuned aetheryte in Mare Lamentorum"), or null when it can.</summary>
     public static string? Why(uint territoryId)
     {
         if (territoryId == 0 || Svc.ClientState.TerritoryType == territoryId) return null;

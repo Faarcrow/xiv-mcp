@@ -202,7 +202,7 @@ internal static class ItemSourceTools
             {
                 type = JsonNumber.Int(n["type"]) is int t && t >= 0 && t < NodeTypes.Length ? NodeTypes[t] : n["type"]?.ToString(),
                 level = JsonNumber.Int(n["level"]),
-                // Teamcraft's zoneId names the area within the zone ("The Crushing Brand"); the node's map names the zone (Garlemald).
+                // Teamcraft's zoneId names the area within the zone ("The Crushing Brand"); the node's map names the zone (Mare Lamentorum).
                 zone = MapZone(n["map"]) ?? Excel.NameOf<PlaceName>(UInt(n["zoneId"])),
                 area = MapZone(n["map"]) is { } zone && Excel.NameOf<PlaceName>(UInt(n["zoneId"])) is { Length: > 0 } area && area != zone ? area : null,
                 map = new { x = n["x"]?.GetValue<double>(), y = n["y"]?.GetValue<double>() },

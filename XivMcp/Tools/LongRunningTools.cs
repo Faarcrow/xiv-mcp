@@ -285,7 +285,7 @@ internal static class LongRunningTools
         };
     }
 
-    /// <summary>Items gather_until leaves out, with why ("Bismuth Ore (no attuned aetheryte in Garlemald)").</summary>
+    /// <summary>Items gather_until leaves out, with why ("Bismuth Ore (no attuned aetheryte in Mare Lamentorum)").</summary>
     private static string LeftOut(Dictionary<uint, string> leftOut) =>
         string.Join(", ", leftOut.Select(kv => $"{Items.Name(kv.Key)} ({kv.Value})"));
 
