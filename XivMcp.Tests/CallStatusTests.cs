@@ -407,6 +407,11 @@ public class JobWordsTests
     [InlineData("You stopped Questionable, so the job is paused; resume_job carries on.", "Paused: you stopped Questionable")]
     [InlineData("Paused because the plugin was reloaded; resume_job to continue.", "Paused when XIV MCP was reloaded")]
     [InlineData("Paused because the plugin was unloaded; resume_job to continue.", "Paused when XIV MCP stopped")]
+    [InlineData("Paused: the connection to the game server was lost (logout code 90002) during step deliver. It resumes by itself when the player logs back in as the same character; otherwise resume_job.",
+                "Paused: connection lost, goes on when you log back in")]
+    [InlineData("Paused: the connection to the game server was lost, and the player logged in as another character next; resume_job once the job's character is back in.",
+                "Paused: connection lost, then another character")]
+    [InlineData("Paused: the player logged out during step gather; resume_job once they are back in.", "Paused: you logged out")]
     [InlineData("Interrupted.", "Paused")]
     [InlineData(null, "Paused")]
     public void A_pause_says_who_paused_it(string? reason, string words) => Assert.Equal(words, JobWords.Paused(reason));

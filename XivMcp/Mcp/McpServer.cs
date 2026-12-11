@@ -474,6 +474,9 @@ public sealed partial class McpServer : IDisposable
             text = $"Tool '{name}' failed: {ex.GetType().Name}: {ex.Message}";
             isError = true;
         }
+        // The game logged out while the call ran: that, not the tool, is why it failed.
+        if (isError && XivMcp.Util.ConnectionWatch.Since(started) is { Kind: not XivMcp.Jobs.ConnectionLoss.Kind.Deliberate } logout)
+            text = XivMcp.Jobs.ConnectionLoss.DuringCall(logout.Kind, logout.Code, text);
 
         var ended = DateTime.UtcNow;
         Activity.End(activity, isError, ended);

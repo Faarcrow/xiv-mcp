@@ -27,6 +27,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly StorageTracker storage;
     private readonly SalesTracker sales;
     private readonly GameLocaleReader locale;
+    private readonly ConnectionWatch connection;
     private readonly CharacterRoster roster;
     private JobManager? jobs;
     internal JobManager? Jobs => jobs;
@@ -80,6 +81,7 @@ public sealed class Plugin : IDalamudPlugin
         storage = new StorageTracker();
         sales = new SalesTracker();
         locale = new GameLocaleReader();
+        connection = new ConnectionWatch();
         roster = new CharacterRoster();
         compat = new PluginCompat();
         setAside = XivMcp.Tools.QuestionableTools.WatchSetAside();
@@ -162,7 +164,7 @@ public sealed class Plugin : IDalamudPlugin
         Buyback.Start(Config);
         MappingTheRealmBridge.GilReserve = () => Config.ShopReserves.TryGetValue(1, out var gil) && gil > 0 ? (int)Math.Min(gil, int.MaxValue) : null;
 
-        jobs = new JobManager(registry, gate, () => roster.CurrentAccount, compat);
+        jobs = new JobManager(registry, gate, () => roster.CurrentAccount, compat, connection);
         caches.Add(jobs);
         System.Threading.Tasks.Task.Run(() =>
         {
@@ -273,6 +275,7 @@ public sealed class Plugin : IDalamudPlugin
         storage.Dispose();
         sales.Dispose();
         locale.Dispose();
+        connection.Dispose();
         roster.Dispose();
         compat.Dispose();
         setAside.Dispose();

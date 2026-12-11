@@ -195,6 +195,8 @@ internal static class LoginTools
     {
         var automatic = PluginCompat.IsLoaded(Lifestream);
         if (!await Gate.WaitAsync(0, ct).ConfigureAwait(false)) throw new ToolException("A character switch or world travel is already running.");
+        // Data center travel logs out and in again: XIV MCP's own, no job pauses for it.
+        using var deliberate = ConnectionWatch.Deliberately();
         try
         {
             var target = await Game.RunLoggedIn(() =>

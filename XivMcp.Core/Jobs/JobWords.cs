@@ -24,6 +24,9 @@ public static class JobWords
         _ when Has(reason, "by a plugin") => "Paused by a plugin",
         _ when Has(reason, "plugin was reloaded") => "Paused when XIV MCP was reloaded",
         _ when Has(reason, "plugin was unloaded") => "Paused when XIV MCP stopped",
+        _ when Has(reason, "logged in as") => "Paused: connection lost, then another character",
+        _ when Has(reason, "connection to the game server was lost") => "Paused: connection lost, goes on when you log back in",
+        _ when Has(reason, "player logged out") => "Paused: you logged out",
         _ => "Paused",
     };
 

@@ -148,12 +148,26 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>A job this client shows and runs: its account's, or one without an owner.</summary>
     private bool Mine(Job j) => j.Owner is null || j.Owner == account();
 
-    public JobManager(ToolRegistry tools, XivMcp.Permissions.ToolGate gate, Func<string?> account, PluginCompat compat)
+    private readonly ConnectionWatch connection;
+
+    /// <summary>
+    /// Jobs a lost connection paused, by id: the character it was on and the reason it was given. They go on when the player logs back
+    /// in as that character (<see cref="XivMcp.Jobs.ConnectionLoss"/>). Not saved: after a game restart they wait for a resume.
+    /// </summary>
+    private readonly Dictionary<string, (ulong ContentId, string Reason)> lostConnection = [];
+
+    /// <summary>The game logged out during the running step's run: whatever the step reports, the logout stopped it.</summary>
+    private bool loggedOutDuringRun;
+
+    public JobManager(ToolRegistry tools, XivMcp.Permissions.ToolGate gate, Func<string?> account, PluginCompat compat, ConnectionWatch connection)
     {
         this.tools = tools;
         this.gate = gate;
         this.account = account;
         this.compat = compat;
+        this.connection = connection;
+        connection.LoggedOut += OnLogout;
+        connection.LoggedIn += OnLogin;
         try { jobs = File.Exists(file) ? JsonSerializer.Deserialize<List<Job>>(File.ReadAllText(file), JsonOptions) ?? [] : []; }
         catch (Exception ex) { Svc.Log.Warning($"[MCP] jobs.json unreadable, starting empty: {ex.Message}"); jobs = []; }
         // Steps saved under a tool's old name run as the tool now (XivMcp.Mcp.ToolRenames).
@@ -180,6 +194,8 @@ internal sealed class JobManager : IDisposable, ICache
 
     public void Dispose()
     {
+        connection.LoggedOut -= OnLogout;
+        connection.LoggedIn -= OnLogin;
         shutdown.Cancel();
         stepCts?.Cancel();
         lock (sync)
@@ -364,6 +380,95 @@ internal sealed class JobManager : IDisposable, ICache
         }
         Pause(id, reason);
         return true;
+    }
+
+    /// <summary>
+    /// The game logged out (not XIV MCP's own logout): every active job pauses. The running step is stopped, and a step that failed just
+    /// before counts as stopped by the logout, since the game stops answering before it reports a lost connection. After a lost
+    /// connection the jobs go on when the player logs back in as the same character (<see cref="OnLogin"/>); otherwise they wait.
+    /// </summary>
+    private void OnLogout(ConnectionWatch.Logout logout)
+    {
+        if (logout.Kind == XivMcp.Jobs.ConnectionLoss.Kind.Deliberate) return;
+        lock (sync)
+        {
+            foreach (var job in jobs.Where(j => Mine(j) && !j.Finished))
+            {
+                string? stepId = null;
+                if (runningJobId == job.Id && job.State == JobState.Running)
+                {
+                    stepId = job.Current?.Id;
+                    loggedOutDuringRun = true;
+                    stepCts?.Cancel();
+                }
+                else if (job.State == JobState.Pending && job.Current is { State: StepState.Failed, FinishedUtc: { } failed } step &&
+                         XivMcp.Jobs.ConnectionLoss.FailedBecause(failed, logout.At))
+                {
+                    stepId = step.Id;
+                    step.State = StepState.Interrupted;
+                    job.PendingSince = null;
+                    AddLog(job, $"Step {step.Id} failed just before the logout ({step.Error}): counted as stopped by it.");
+                }
+                else if (job.State is not (JobState.Queued or JobState.Running)) continue;
+                job.State = JobState.Paused;
+                job.Reason = XivMcp.Jobs.ConnectionLoss.Reason(logout.Kind, logout.Code, stepId);
+                AddLog(job, job.Reason);
+                if (logout.Kind == XivMcp.Jobs.ConnectionLoss.Kind.ConnectionLost) lostConnection[job.Id] = (logout.ContentId, job.Reason);
+                else lostConnection.Remove(job.Id);
+            }
+            Changed();
+        }
+    }
+
+    private void OnLogin()
+    {
+        lock (sync)
+            if (lostConnection.Count == 0) return;
+        _ = Task.Run(ResumeAfterLogin);
+    }
+
+    /// <summary>
+    /// After a login: once the character is in the world and plugins had a moment, the jobs a lost connection paused go on if this is
+    /// their character, and keep waiting with a new reason if not. A job someone changed meanwhile is left as it is.
+    /// </summary>
+    private async Task ResumeAfterLogin()
+    {
+        static bool InWorld() => Svc.ClientState.IsLoggedIn && Svc.Objects.LocalPlayer is not null &&
+                                 !Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas] &&
+                                 !Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas51];
+        try
+        {
+            var until = DateTime.UtcNow.AddMinutes(3);
+            while (DateTime.UtcNow < until && !await Game.Run(InWorld).ConfigureAwait(false))
+                await Task.Delay(500, shutdown.Token).ConfigureAwait(false);
+            await Task.Delay(XivMcp.Jobs.ConnectionLoss.Settle, shutdown.Token).ConfigureAwait(false);
+            var (who, name) = await Game.Run(() => InWorld() ? (Svc.PlayerState.ContentId, Svc.Objects.LocalPlayer?.Name.TextValue) : (0UL, null))
+                                        .ConfigureAwait(false);
+            if (who == 0) return; // logged out again: the next login looks again
+            var resumed = false;
+            lock (sync)
+            {
+                foreach (var (id, mark) in lostConnection.ToList())
+                {
+                    lostConnection.Remove(id);
+                    if (jobs.FirstOrDefault(j => j.Id == id) is not { State: JobState.Paused } job || job.Reason != mark.Reason) continue;
+                    if (!XivMcp.Jobs.ConnectionLoss.ResumesAfterLogin(mark.ContentId, who))
+                    {
+                        job.Reason = XivMcp.Jobs.ConnectionLoss.OtherCharacter(name);
+                        AddLog(job, job.Reason);
+                        continue;
+                    }
+                    job.State = JobState.Queued;
+                    job.Reason = null;
+                    AddLog(job, "Back in as the same character after the lost connection: resumed.");
+                    resumed = true;
+                }
+                Changed();
+            }
+            if (resumed) wake.Release();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Svc.Log.Warning($"[MCP] Resuming jobs after the login failed: {ex.Message}"); }
     }
 
     public string? RunningJobName
@@ -647,6 +752,7 @@ internal sealed class JobManager : IDisposable, ICache
                     runningPassive = PassiveTools.Contains(step.Tool);
                     playerInConversation = false;
                     playerTookOver = false;
+                    loggedOutDuringRun = false;
                     stepCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
                     AddLog(job, $"Step {step.Id}: {step.Tool} started.");
                     Changed();
@@ -685,13 +791,18 @@ internal sealed class JobManager : IDisposable, ICache
 
             // A step that failed or was stopped can leave the character in a conversation or window that blocks everything after it.
             // A retainer the player chose to keep (buyback) is left too: recovery would only ask the same question again.
-            bool leftToPlayer;
-            lock (sync) leftToPlayer = playerInConversation || playerTookOver || keptRetainer;
-            var recovery = XivMcp.Jobs.StepRecovery.ShouldRecover(error is not null || interrupted, runningPassive, shutdown.IsCancellationRequested, leftToPlayer)
+            bool leftToPlayer, loggedOut;
+            lock (sync)
+            {
+                leftToPlayer = playerInConversation || playerTookOver || keptRetainer;
+                loggedOut = loggedOutDuringRun;
+            }
+            // After a logout there is no character to free.
+            var recovery = !loggedOut && XivMcp.Jobs.StepRecovery.ShouldRecover(error is not null || interrupted, runningPassive, shutdown.IsCancellationRequested, leftToPlayer)
                 ? await Recover(job).ConfigureAwait(false) : null;
 
             // Failures that only mean the game was briefly busy (still loading after travel, the market board not answering) are run again.
-            var autoRetry = error is not null && !interrupted && XivMcp.Jobs.StepRetry.ShouldRetry(error, step.Attempts);
+            var autoRetry = error is not null && !interrupted && !loggedOut && XivMcp.Jobs.StepRetry.ShouldRetry(error, step.Attempts);
             if (autoRetry)
             {
                 using var retrying = CallStatus.Push($"Trying again in {XivMcp.Jobs.StepRetry.Delay.TotalSeconds:0} s", Activities.Wait,
@@ -712,6 +823,13 @@ internal sealed class JobManager : IDisposable, ICache
                 runningPassive = false;
                 step.EndRun(DateTime.UtcNow);
                 step.LastStatus = status?.Snapshot is { IsEmpty: false } last ? last : null;
+                // The game logged out during the run (also during recovery or the wait before a retry): the logout stopped the step,
+                // whatever it reported, and the job is paused (OnLogout).
+                if (loggedOutDuringRun && !interrupted && error is not null)
+                {
+                    AddLog(job, $"Step {step.Id} ended after the logout: {error}");
+                    interrupted = true;
+                }
                 if (job.Cancelling && !step.Finally && (interrupted || error is not null))
                 {
                     // Stopped by the cancel: skipped, and the finally steps run next.

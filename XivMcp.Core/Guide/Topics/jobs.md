@@ -31,7 +31,8 @@ conversation: the player can close the app and the job keeps going.
 
 - Pending: a step failed or was stopped, and the job waits for you. Read the step's error in `get_job`, then `update_job`
   to retry, skip, edit or remove a step, or add steps (insert, append, replace_remaining), and resume it.
-- Paused: by the player, by you (`pause_job`), or by a plugin reload. `resume_job` continues it; the paused step starts over.
+- Paused: by the player, by you (`pause_job`), a reload or a logout. `resume_job` continues it (the step starts over); after a
+  lost connection it goes on when the same character is back.
 - Stopped by the player in the game (Esc, their own stop): ask before resuming.
 - A job that used a summoning bell leaves it before it counts as completed (cancelled: right after); a retainer the player
   kept for its buyback stays.

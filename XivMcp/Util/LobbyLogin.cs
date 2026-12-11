@@ -32,6 +32,8 @@ internal static class LobbyLogin
     /// <summary>Logs into the target. With relog=true it logs out first even if the target is already in game (to show the lobby list).</summary>
     public static async Task<string> Run(Target target, TimeSpan timeout, Action<string> step, CancellationToken ct, bool relog = false)
     {
+        // Its logout is XIV MCP's own: no job pauses for it.
+        using var deliberate = ConnectionWatch.Deliberately();
         var mustLeave = relog;
         var deadline = DateTime.UtcNow + timeout;
         var lastAction = DateTime.MinValue;
