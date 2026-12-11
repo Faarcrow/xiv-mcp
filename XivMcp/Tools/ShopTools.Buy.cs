@@ -297,12 +297,13 @@ internal static partial class ShopTools
             var line = lines[0];
             if (line.Left is { } problem) throw new ToolException(problem);
             var now = await Game.Run(() => Items.CountReceived(line.ItemId)).ConfigureAwait(false);
-            return new
+            // Fewer than asked (a standing approval or 'up_to' ran out on the way) is short, unless up_to allowed it.
+            return ToolOutcome.Of(new
             {
                 bought = line.Bought, requested = line.Need, item = line.Name, from = line.From,
                 paidWith = string.Join(" and ", line.Way!.CostIds.Select(Items.Name)), nowInBags = now, shopLeftOpen, steps,
                 workarounds = MappingTheRealmBridge.Used(workarounds),
-            };
+            }, Short(line, upTo), () => $"Bought {line.Bought} of {line.Need} {line.Name}.");
         }
         if (lines.All(l => l.Bought == 0) && lines.Any(l => l.Left is not null && l.Way is not null))
             throw new ToolException("Nothing was bought. " + string.Join(" ", lines.Where(l => l.Left is not null).GroupBy(l => l.Left)
@@ -315,16 +316,23 @@ internal static partial class ShopTools
     /// going on as if it were: what was bought stays bought, and with 'own' a retry buys only the rest. Items already held or learned
     /// are fine, and so, with up_to, are items the currency did not reach.
     /// </summary>
-    private static object Finish(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps, Integrations.WorkaroundLog workarounds, bool upTo)
+    private static object? Finish(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps, Integrations.WorkaroundLog workarounds, bool upTo)
     {
         var result = Result(lines, stops, shopLeftOpen, steps, workarounds);
         var missing = lines.Where(l => !l.Satisfied && !(upTo && l.RanOut) && (l.Left is not null || l.Bought < l.Need)).ToList();
         if (missing.Count == 0) return result;
-        var bought = lines.Where(l => l.Bought > 0).Select(l => $"{l.Bought} {l.Name}").ToList();
-        throw new ToolException((bought.Count > 0 ? $"Bought {string.Join(", ", bought)}." : "Nothing was bought.") +
-                                $" Not bought in full: {string.Join("; ", missing.GroupBy(l => l.Left ?? "short").Select(g => $"{string.Join(", ", g.Select(l => $"{l.Name} ({l.Bought} of {l.Need})"))}: {g.Key}"))}. Details: " +
-                                System.Text.Json.JsonSerializer.Serialize(result, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        var left = missing.SelectMany(l => Short(l, upTo)).ToList();
+        var bought = lines.Count(l => l.Bought > 0);
+        var summary = (bought > 0 ? $"Bought {bought} of {lines.Count} items." : "Nothing was bought.") + $" Not bought in full: {ToolOutcome.List(left)}.";
+        if (bought == 0) throw new ToolException(summary) { Cause = FailureCause.Missing, Details = result };
+        return ToolOutcome.Of(result, left, () => summary);
     }
+
+    /// <summary>What a line fell short of: not bought in full, unless held or learned already, or 'up_to' let the currency run out.</summary>
+    private static List<LeftOut> Short(Line l, bool upTo) =>
+        l.Satisfied || upTo && l.RanOut || l.Left is null && l.Bought >= l.Need
+            ? []
+            : [new LeftOut(l.Name, l.Left ?? $"{l.Bought} of {l.Need} bought", LeftOutCodes.NotBought, Math.Max(0, l.Need - l.Bought))];
 
     /// <summary>
     /// One line, on the framework thread: the item (already learned unique items are left out), how many are still needed, the ways
@@ -551,7 +559,9 @@ internal static partial class ShopTools
                 try { await ShopVisit.Close(args.Caller, ct).ConfigureAwait(false); }
                 catch (ToolException e) when (Buyback.Declined(e)) { shopLeftOpen = e.Message; }
                 var now = await Game.Run(() => Items.CountReceived(line.ItemId)).ConfigureAwait(false);
-                return new { bought, requested = line.Need, item = line.Name, from = "the shop you opened", nowInBags = now, shopLeftOpen, steps };
+                List<LeftOut> left = bought < line.Need ? [new LeftOut(line.Name, $"{bought} of {line.Need} bought", LeftOutCodes.NotBought, line.Need - bought)] : [];
+                return ToolOutcome.Of(new { bought, requested = line.Need, item = line.Name, from = "the shop you opened", nowInBags = now, shopLeftOpen, steps },
+                                      left, () => $"Bought {bought} of {line.Need} {line.Name} in the shop you opened.");
             }
             catch
             {

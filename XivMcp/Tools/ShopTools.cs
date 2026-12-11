@@ -129,7 +129,7 @@ internal static partial class ShopTools
                           "Nearest stop first, it travels " +
                           "with MappingTheRealm (needs 'Game & navigation'; the FC workshop with Lifestream), opens each shop through the " +
                           "NPC's menus and buys in batches of up to 99. A refused item is reported, the rest goes on; " +
-                          "full bags stop the list. Any item not bought in full fails the call at the end, saying what was bought; held " +
+                          "full bags stop the list. Any item not bought in full makes the outcome partial (nothing bought: fails); held " +
                           "('own') or learned items are fine, and with up_to so are items the currency didn't reach. A direct call with " +
                           "more than 6 items or more than one stop is refused before asking: it runs as a job step. An item no NPC sells: " +
                           "the player opens a shop selling it. 'workarounds': where XIV MCP made up for MappingTheRealm. " +

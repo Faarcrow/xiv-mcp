@@ -301,7 +301,11 @@ internal static partial class MarketBoardTools
                     try { await LoginTools.TravelToWorld(WorldName(setup.Base.Id), TravelTimeout, ct).ConfigureAwait(false); steps.Add($"Back on {WorldName(setup.Base.Id)}."); }
                     catch (ToolException back) { steps.Add($"Could not get back to {WorldName(setup.Base.Id)}: {back.Message}"); }
                 }
-                throw new ToolException($"{Summary(lines)} Stopped: {e.Message} Steps: {string.Join(" → ", steps)}");
+                throw new ToolException($"{Summary(lines)} Stopped: {e.Message}")
+                {
+                    Cause = FailureCauses.Of(e),
+                    Details = new { items = Bought(lines), gilSpent = spent, steps },
+                };
             }
         }
         finally
@@ -324,12 +328,18 @@ internal static partial class MarketBoardTools
             steps,
             workarounds = MappingTheRealmBridge.Used(workarounds),
         };
-        // Fewer than wanted: fail, so a job doesn't go on as if all were bought (with 'own', a retry only buys the rest).
-        if (lines.Any(l => l.Missing > 0))
-            throw new ToolException($"{Summary(lines)}{(tripWouldSave is null ? "" : $" {tripWouldSave}")} Details: " +
-                                    System.Text.Json.JsonSerializer.Serialize(result, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-        return result;
+        // Fewer than wanted: short, so a job doesn't go on as if all were bought (with 'own', a retry only buys the rest); nothing bought
+        // at all is a failure.
+        var left = lines.Where(l => l.Missing > 0)
+            .Select(l => new LeftOut(l.Name, l.Stopped ?? Cheapest(l, known, WorldName, thisWorldOnly ? here : null), LeftOutCodes.NotBought, l.Missing)).ToList();
+        var summary = $"{Summary(lines)}{(tripWouldSave is null ? "" : $" {tripWouldSave}")}";
+        if (left.Count > 0 && lines.All(l => l.Bought == 0))
+            throw new ToolException(summary) { Cause = FailureCause.Missing, Details = result };
+        return ToolOutcome.Of(result, left, () => summary);
     }
+
+    private static object Bought(List<Line> lines) =>
+        lines.Select(l => new { item = l.Name, wanted = l.Wanted, bought = l.Bought, gil = l.Gil, missing = l.Missing > 0 ? l.Missing : (int?)null }).ToList();
 
     /// <summary>
     /// Buys this world's share: plans the rest again with what is known now (this world live), takes the listings planned here, and
@@ -541,11 +551,15 @@ internal static partial class MarketBoardTools
         return MarketPurchase.OverLimit(l.Missing > 0 ? l.Missing : l.Wanted, l.Max, listed, worldName, l.Extras);
     }
 
+    /// <summary>
+    /// One line: how much was bought for how much ("Bought 19 of 20 items for 13,885 gil."), then what is still missing. Each purchase is
+    /// in the result: listing them here made a 6 KB job reason (2026-12-11). Starts "Bought " or "Nothing was bought." (StepRetry).
+    /// </summary>
     private static string Summary(List<Line> lines)
     {
-        var bought = lines.Where(l => l.Bought > 0).Select(l => $"{l.Bought} {l.Name} ({l.Gil:N0} gil)").ToList();
+        var boughtLines = lines.Count(l => l.Bought > 0);
         var missing = lines.Where(l => l.Missing > 0).Select(l => $"{l.Missing} {l.Name}{(l.Stopped is { } s ? $" ({s})" : "")}").ToList();
-        return (bought.Count > 0 ? $"Bought {string.Join(", ", bought)}." : "Nothing was bought.") +
-               (missing.Count > 0 ? $" Still missing: {string.Join(", ", missing)}." : "");
+        return (boughtLines > 0 ? $"Bought {boughtLines} of {lines.Count} items for {lines.Sum(l => l.Gil):N0} gil." : "Nothing was bought.") +
+               (missing.Count > 0 ? $" Still missing: {string.Join(", ", missing.Take(5))}{(missing.Count > 5 ? $" and {missing.Count - 5} more" : "")}." : "");
     }
 }

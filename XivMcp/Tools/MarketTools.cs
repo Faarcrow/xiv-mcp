@@ -194,8 +194,9 @@ internal static class MarketTools
                           "'price' it reads the live board (\"Compare prices\") and undercuts the cheapest offer by Penny Pincher's settings " +
                           "if installed (amount, rounding, minimum, own retainers), else 1 gil below other players. Refuses under half the " +
                           "recent Universalis average unless allow_low_price; under 'min_price' nothing is listed. Uses the summoning bell " +
-                          "within reach if the retainer list isn't open; the retainer stays open afterwards. Requires 'Market & purchases' " +
-                          "in /xivmcp.",
+                          "within reach if the retainer list isn't open; the retainer stays open afterwards. An item not there, a listing " +
+                          "a guard skipped, or a stop make the outcome partial; as a job step, running it again lists only what is left. " +
+                          "Requires 'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -255,20 +256,31 @@ internal static class MarketTools
 
                     await RetainerUi.GoTo(RetainerTarget.Menu(retainer), compat, args.Caller, ct).ConfigureAwait(false);
                     steps.Add($"Opened {retainer}.");
+                    // A job step run again lists only the entries an earlier run didn't finish: their stack went to the market.
+                    const string SellTool = "sell_item";
+                    var entries = args.Node("items");
+                    var done = XivMcp.Jobs.ListMemory.DoneBefore(JobManager.Instance?.StepMemory(SellTool), entries).ToHashSet();
+                    var left = new List<LeftOut>();
                     // Each entry's stack and listings, all checked before anything is listed. The retainer's inventory is loaded once she is called.
-                    var plans = await Game.Run(() => items.Select(i =>
+                    // An item that isn't there is left out, the rest is listed.
+                    var plans = await Game.Run(() => items.Select((i, index) => (i, index)).Where(x => !done.Contains(x.index)).Select(x =>
                     {
+                        var (i, index) = x;
                         var hq = i.Args.Node("hq") is null ? (bool?)null : i.Args.Bool("hq", false);
-                        var stack = FindStack(i.Id, hq, fromRetainer)
-                                    ?? throw new ToolException($"No {i.Name}{(hq == true ? " (HQ)" : "")} in {(fromRetainer ? $"{retainer}'s inventory" : "your bags")}.");
+                        if (FindStack(i.Id, hq, fromRetainer) is not { } stack)
+                        {
+                            left.Add(new LeftOut(i.Name, $"no {i.Name}{(hq == true ? " (HQ)" : "")} in {(fromRetainer ? $"{retainer}'s inventory" : "your bags")}", LeftOutCodes.NotFound));
+                            return default;
+                        }
                         var quantity = Math.Clamp(i.Args.Int("quantity", stack.Quantity, 1, 9999), 1, stack.Quantity);
                         var split = i.Args.Int("split", 1, 1, 9999);
                         if (ListingSplit.Problem(quantity, split) is { } bad) throw new ToolException($"{i.Name}: {bad}");
                         var sizes = ListingSplit.Sizes(quantity, split);
                         var price = i.Args.Node("price") is null ? (int?)null : i.Args.Int("price", 0, 1, 999_999_999);
                         if (price is { } p && ListingPrice.Problem(p, sizes[0]) is { } tooHigh) throw new ToolException($"{i.Name}: {tooHigh}");
-                        return (Item: i, Stack: stack, Sizes: sizes, Price: price);
-                    }).ToList()).ConfigureAwait(false);
+                        return (Item: i, Stack: stack, Sizes: sizes, Price: price, Index: index);
+                    }).Where(p => p.Stack is not null).ToList()).ConfigureAwait(false);
+                    if (plans.Count == 0 && left.Count > 0) throw new ToolException(ToolOutcome.List(left) + ".") { Cause = FailureCause.Precondition };
                     if (ListingSplit.Room(retainer, listed, plans.Sum(p => p.Sizes.Count)) is { } full) throw new ToolException(full);
 
                     var results = new List<object>();
@@ -297,7 +309,11 @@ internal static class MarketTools
                                 listings.Add(new { quantity, outcome });
                                 await Game.Run(() => { CloseAddon("RetainerSell"); CloseAddon("ItemSearchResult"); return true; }).ConfigureAwait(false);
                                 // A price that was refused is refused for the rest too.
-                                if (Action(outcome) != "listed") break;
+                                if (Action(outcome) != "listed")
+                                {
+                                    left.Add(new LeftOut(plan.Item.Name, outcome.GetType().GetProperty("reason")?.GetValue(outcome) as string ?? "not listed", LeftOutCodes.Refused));
+                                    break;
+                                }
                                 listedCount++;
                                 // The server takes the listing out of the stack before the next one comes from it.
                                 if (!await GameWindows.WaitFor(() => SlotHolds(stack, plan.Item.Id) <= stack.Quantity - quantity, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
@@ -305,15 +321,25 @@ internal static class MarketTools
                                 await Task.Delay(400, ct).ConfigureAwait(false);
                             }
                         }
-                        catch (ToolException e) { failed = $"{plan.Item.Name}: {e.Message}"; }
+                        catch (ToolException e) { failed = $"{plan.Item.Name}: {e.Message}"; left.Add(new LeftOut(plan.Item.Name, e.Message, LeftOutCodes.Failed)); }
                         results.Add(new { item = plan.Item.Name, hq = plan.Stack.Hq ? true : (bool?)null, listings });
+                        if (failed is null && !left.Any(l => l.What == plan.Item.Name))
+                        {
+                            done.Add(plan.Index);
+                            JobManager.Instance?.SetStepMemory(SellTool, XivMcp.Jobs.ListMemory.For(entries, done));
+                        }
                         // Whatever stopped this one (a window, the retainer) would stop the rest too.
-                        if (failed is not null) break;
+                        if (failed is not null)
+                        {
+                            left.AddRange(plans.SkipWhile(p => p.Index != plan.Index).Skip(1)
+                                .Select(p => new LeftOut(p.Item.Name, "not tried: listing stopped at an earlier item", LeftOutCodes.NotTried)));
+                            break;
+                        }
                     }
-                    if (failed is not null)
-                        throw new ToolException($"Listed {listedCount} listing(s), then stopped: {failed}. Done so far: " +
-                                                System.Text.Json.JsonSerializer.Serialize(results));
-                    return new { retainer, results, steps, retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
+                    var data = new { retainer, listed = listedCount, results, steps, retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
+                    if (failed is not null && listedCount == 0)
+                        throw new ToolException($"Nothing was listed: {failed}") { Details = data };
+                    return ToolOutcome.Of(data, left, () => $"Listed {listedCount} listing(s); not listed: {ToolOutcome.List(left)}.");
                 }
                 finally
                 {
@@ -332,7 +358,7 @@ internal static class MarketTools
                           "(Penny Pincher's settings if installed, else 1 gil below other players); listings already cheapest stay. A cut over " +
                           "max_drop_percent (default 30) is skipped and reported, so one dumped listing can't crash your price. 'items' limits " +
                           "it to those listings, each undercut or, with 'price', set to that exact price (no checks), so one call sets many; " +
-                          "entries that match no listing are reported. Each retainer is opened once. dry_run=true only reports. Uses the " +
+                          "entries that match no listing, and listings it can't open, make the outcome partial. Each retainer is opened once. dry_run=true only reports. Uses the " +
                           "summoning bell within reach if the retainer list isn't open; the last retainer stays open. Requires 'Market & " +
                           "purchases' in /xivmcp.",
             InputSchema = """
@@ -395,6 +421,7 @@ internal static class MarketTools
                     if (targets.Count == 0) throw new ToolException("No retainer with market listings (or the named retainers have none).");
 
                     var used = new HashSet<RepriceEntry>();
+                    var notAdjusted = new List<LeftOut>();
                     var retainerNumber = 0;
                     foreach (var retainer in targets)
                     {
@@ -413,6 +440,7 @@ internal static class MarketTools
                             if (!await OpenAdjust(listing.Slot, ct).ConfigureAwait(false))
                             {
                                 results.Add(new { retainer, item = itemName, skipped = "Could not open \"Adjust price\" for this listing." });
+                                notAdjusted.Add(new LeftOut($"{itemName} ({retainer})", "could not open \"Adjust price\" for this listing", LeftOutCodes.Failed));
                                 continue;
                             }
                             var set = entry?.Price;
@@ -425,12 +453,16 @@ internal static class MarketTools
                     }
                     var notListed = entries.Where(e => !used.Contains(e))
                                            .Select(e => e.Name + (e.Retainer is null ? "" : $" ({e.Retainer})") + (e.Hq is { } q ? q ? " HQ" : " NQ" : "")).ToList();
-                    return new
+                    var data = new
                     {
                         dryRun, rules = await Game.Run(() => Rules().Describe).ConfigureAwait(false), results,
                         notListed = notListed.Count > 0 ? notListed : null,
                         retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false),
                     };
+                    // A listing it couldn't open, and an item asked for by name that no retainer lists, fall short; a guard (max_drop_percent,
+                    // min_price) skipping a cut does what was asked.
+                    var left = notAdjusted.Concat(notListed.Select(n => new LeftOut(n, "no retainer lists it", LeftOutCodes.NotFound))).ToList();
+                    return ToolOutcome.Of(data, left, () => $"Repriced; not repriced: {ToolOutcome.List(left)}.");
                 }
                 finally
                 {
@@ -451,8 +483,8 @@ internal static class MarketTools
         Description = "Takes an item's market board listings back from a retainer, into your bags or the retainer's inventory.\n" +
                       "As the listing's \"Return Items to Inventory\" (or \"Return to Retainer\") does; crystals go to your crystals. " +
                       "Listings go one at a time, smallest first, while they fit (a crystal slot holds at most 9,999), up to 'max_quantity' " +
-                      "in total. Uses the summoning bell within reach if the retainer list isn't open; the retainer stays open afterwards. " +
-                      "Requires 'Market & purchases' in /xivmcp.",
+                      "in total; one that doesn't fit makes the outcome partial. Uses the summoning bell within reach if the retainer list " +
+                      "isn't open; the retainer stays open afterwards. Requires 'Market & purchases' in /xivmcp.",
         InputSchema = """
             {
               "type": "object",
@@ -489,6 +521,7 @@ internal static class MarketTools
                 await RetainerUi.GoTo(RetainerTarget.SellList(plan.Retainer, SellListKind.Bags), compat, args.Caller, ct).ConfigureAwait(false);
                 await Task.Delay(500, ct).ConfigureAwait(false);
                 var total = 0;
+                var noRoom = new List<LeftOut>();
                 var listings = (await Game.Run(ReadListings).ConfigureAwait(false)).Where(l => l.ItemId == plan.Item).OrderBy(l => l.Quantity).ToList();
                 if (listings.Count == 0) throw new ToolException($"{plan.Retainer} has no {plan.ItemName} listed.");
                 foreach (var listing in listings)
@@ -496,7 +529,12 @@ internal static class MarketTools
                     ct.ThrowIfCancellationRequested();
                     if (total + listing.Quantity > maxTotal) { skipped.Add($"{listing.Quantity:N0} (over max_quantity)"); continue; }
                     var room = await Game.Run(() => CrystalRoom(plan.Item, toRetainer)).ConfigureAwait(false);
-                    if (room is { } r && listing.Quantity > r) { skipped.Add($"{listing.Quantity:N0} (only {r:N0} fit)"); continue; }
+                    if (room is { } r && listing.Quantity > r)
+                    {
+                        skipped.Add($"{listing.Quantity:N0} (only {r:N0} fit)");
+                        noRoom.Add(new LeftOut($"{listing.Quantity:N0} {plan.ItemName}", $"only {r:N0} fit", LeftOutCodes.NoRoom, listing.Quantity));
+                        continue;
+                    }
                     await Game.Run(() => OpenListingMenu(listing.Slot)).ConfigureAwait(false);
                     if (!await GameWindows.WaitFor(() => GameWindows.Ready("ContextMenu"), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
                         throw new ToolException("The listing's context menu did not open.");
@@ -508,8 +546,10 @@ internal static class MarketTools
                     taken.Add(new { quantity = listing.Quantity, price = listing.Price });
                     await Task.Delay(Random.Shared.Next(500, 800), ct).ConfigureAwait(false);
                 }
-                return new { retainer = plan.Retainer, item = plan.ItemName, to = toRetainer ? "retainer" : "inventory", total, taken, skipped,
-                             retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) };
+                // Over max_quantity is what was asked; a listing that doesn't fit is not.
+                return ToolOutcome.Of(new { retainer = plan.Retainer, item = plan.ItemName, to = toRetainer ? "retainer" : "inventory", total, taken, skipped,
+                                            retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false) },
+                                      noRoom, () => $"Took back {total:N0} {plan.ItemName}; left listed: {ToolOutcome.List(noRoom)}.");
             }
             finally
             {

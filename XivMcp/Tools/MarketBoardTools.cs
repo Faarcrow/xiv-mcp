@@ -46,7 +46,8 @@ internal static partial class MarketBoardTools
                           "board; other worlds are reached by World Visit (Lifestream, else the player is asked), then back to the world it " +
                           "started on. Slow: a few seconds per item (the server refuses faster searches) and about a minute per world. A " +
                           "direct call reads at most 10 items on the world you are on; more, or other worlds, only as a job step. Other " +
-                          "worlds also need 'Game & navigation'. Buys nothing. Requires 'Market & purchases' in /xivmcp.",
+                          "worlds also need 'Game & navigation'. Buys nothing. A world it couldn't reach or read, an item it couldn't read, " +
+                          "or not getting back makes the outcome partial. Requires 'Market & purchases' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -76,7 +77,7 @@ internal static partial class MarketBoardTools
                           "between plans with fewer or more worlds (a standing gil 'approval' takes the best plan it covers); bags, gil " +
                           "(less what the player keeps) and the approval are checked before anything is bought. Each world's board is read " +
                           "and the rest planned again; a listing gone means a new plan (a world not picked, or more gil, asks again). Ends " +
-                          "on 'base_world' (home by default), buying what is still missing there within the limits. Fails at the end naming " +
+                          "on 'base_world' (home by default), buying what is still missing there within the limits. Ends partial naming " +
                           "what is still missing. A direct call is refused with more than 10 items (run it as a job step), or when its " +
                           "plans visit other worlds (a job step, or this_world_only, which says what a trip would save). Requires 'Market & " +
                           "purchases' in /xivmcp.",
@@ -168,6 +169,7 @@ internal static partial class MarketBoardTools
         var steps = new List<string>();
         var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
         var results = new List<object>();
+        var unread = new List<LeftOut>();
         var here = start.Id;
         try
         {
@@ -190,6 +192,7 @@ internal static partial class MarketBoardTools
                         {
                             results.Add(new { world = world.Name, dataCenter = world.DataCenter, error = $"Could not get there: {e.Message}" });
                             steps.Add($"Could not get to {world.Name}: {e.Message}");
+                            unread.Add(new LeftOut(world.Name, $"could not get there: {e.Message}", LeftOutCodes.Failed));
                             continue;
                         }
                         steps.Add($"Travelled to {world.Name} (late: {e.Message}).");
@@ -199,6 +202,7 @@ internal static partial class MarketBoardTools
                 catch (ToolException e)
                 {
                     results.Add(new { world = world.Name, dataCenter = world.DataCenter, error = $"No market board: {e.Message}" });
+                    unread.Add(new LeftOut(world.Name, $"no market board: {e.Message}", LeftOutCodes.Failed));
                     continue;
                 }
                 var read = new List<object>();
@@ -206,7 +210,11 @@ internal static partial class MarketBoardTools
                 {
                     XivMcp.Jobs.CallStatus.Set($"Checking prices on {world.Name}", results.Count * items.Count + read.Count, order.Count * items.Count, "prices", XivMcp.Jobs.Activities.Shop);
                     try { read.Add(Describe(item.Name, await MarketBoardSession.Read(item.Id, ct).ConfigureAwait(false))); }
-                    catch (ToolException e) { read.Add(new { item = item.Name, error = e.Message }); }
+                    catch (ToolException e)
+                    {
+                        read.Add(new { item = item.Name, error = e.Message });
+                        unread.Add(new LeftOut($"{item.Name} on {world.Name}", e.Message, LeftOutCodes.Failed));
+                    }
                 }
                 results.Add(new { world = world.Name, dataCenter = world.DataCenter, items = read });
             }
@@ -223,9 +231,13 @@ internal static partial class MarketBoardTools
                 await LoginTools.TravelToWorld(start.Name, TravelTimeout, ct).ConfigureAwait(false);
                 steps.Add($"Back on {start.Name}.");
             }
-            catch (ToolException e) { steps.Add($"Could not get back to {start.Name}: {e.Message}"); }
+            catch (ToolException e)
+            {
+                steps.Add($"Could not get back to {start.Name}: {e.Message}");
+                unread.Add(new LeftOut($"back to {start.Name}", e.Message, LeftOutCodes.Failed));
+            }
         }
-        return new
+        return ToolOutcome.Of(new
         {
             worlds = results,
             skipped = skipped.Count > 0 ? skipped : null,
@@ -233,7 +245,7 @@ internal static partial class MarketBoardTools
                           "its settings (on by default); get_market_prices shows it there after a minute or so.",
             steps,
             workarounds = MappingTheRealmBridge.Used(workarounds),
-        };
+        }, unread, () => $"Read the boards; not read: {ToolOutcome.List(unread)}.");
     }
 
     private static object Describe(string name, BoardRead r) => new
