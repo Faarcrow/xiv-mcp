@@ -54,8 +54,8 @@ internal static class GearsetTools
             Description = "Changes job by equipping a gearset, like clicking it in the Gear Set list: by number, name or job.\n" +
                           "A job (\"WAR\", \"Warrior\") picks its highest item level set. When an item of the set is missing, the game asks " +
                           "whether to replace it with another it found; replace_missing answers that (default Yes). Returns once the job has " +
-                          "changed (up to 30 seconds) and the set's pieces are on. Not in combat, while crafting or gathering. Needs " +
-                          "'Game & navigation' in /xivmcp.",
+                          "changed (up to 30 seconds) and the set's pieces are on; items of the set not found, with nothing put in their " +
+                          "place, make the outcome partial. Not in combat, while crafting or gathering. Needs 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -74,12 +74,16 @@ internal static class GearsetTools
                 var steps = new List<string>();
                 var set = await Gearsets.Switch(args.String("gearset") ?? throw new ToolException("Give 'gearset'."), ct,
                     args.Bool("replace_missing", true), steps).ConfigureAwait(false);
-                return new
+                // Pieces of the set the character doesn't have, nothing put in their place: the set is on, short of them.
+                List<LeftOut> missing = set.MissingItems > 0 && steps.Count == 0
+                    ? [new LeftOut($"{set.MissingItems} item(s) of {set.Name}", "not in your inventory", LeftOutCodes.NotFound, set.MissingItems)]
+                    : [];
+                return ToolOutcome.Of(new
                 {
                     equipped = set.Number, name = set.Name, job = set.Job, itemLevel = set.ItemLevel,
                     warning = set.MissingItems > 0 && steps.Count == 0 ? $"{set.MissingItems} item(s) of this set are not in your inventory." : null,
                     steps = steps.Count > 0 ? steps : null,
-                };
+                }, missing, () => $"Switched to {set.Name}, without {set.MissingItems} of its items (not in your inventory).");
             },
         };
 
@@ -91,7 +95,7 @@ internal static class GearsetTools
                           "stats, and returns what changed. save=true also saves the gear worn afterwards into the worn gear set, even when " +
                           "nothing changed (off by default: the saved set stays as it is). Pieces the game recommends but leaves off (e.g. a full " +
                           "armoury chest tab with no room for the piece taken off) are in notPutOn with what the game said. Not in combat, " +
-                          "while crafting or gathering. Needs 'Game & navigation' in /xivmcp.",
+                          "while crafting or gathering. A recommended piece the game left off makes the outcome partial. Needs 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -160,7 +164,7 @@ internal static class GearsetTools
                             return (int?)(index + 1);
                         }
                     }).ConfigureAwait(false);
-                return new
+                return ToolOutcome.Of(new
                 {
                     changed,
                     note = notPutOn.Count > 0 ? null : changed.Count == 0 ? "You already wear the recommended gear." : null,
@@ -171,7 +175,8 @@ internal static class GearsetTools
                           "replaces has nowhere to go: make room there (move_items to the bags), or put the piece on with equip_items."
                         : null,
                     savedIntoGearset = saved,
-                };
+                }, notPutOn.Select(p => new LeftOut(p?.ToString() ?? "a piece", "the game recommended it but left it off (a full armoury chest tab?)", LeftOutCodes.Failed)).ToList(),
+                () => $"Not put on: {string.Join(", ", notPutOn)}.");
             },
         };
 

@@ -25,7 +25,7 @@ Boarding opens at every even hour (UTC) for 15 minutes; the boat leaves when it 
 
 ## The ocean fishing job
 
-`go_ocean_fishing` takes a target: a number of `voyages`, a total of `points`, or a `fish` (with `max_voyages` as a cap). Without one, it does one voyage. `route` picks Indigo (the default) or Ruby.
+`go_ocean_fishing` takes a target: a number of `voyages`, a total of `points`, or a `fish` (with `max_voyages` as a cap). Without one, it does one voyage. When `max_voyages` runs out before the target, the job says it fell short and waits for your assistant. `route` picks Indigo (the default) or Ruby.
 
 WahTools does the voyages: it switches to your Fisher gear set, restocks the ocean baits, waits for boarding to open, boards, fishes every stop, and leaves the boat after the results. XIV MCP sets the route, records the points and catches of each voyage, and has WahTools stop once the target is reached. `get_job` shows the voyages so far and their points. What WahTools aims for on a voyage, and what it does with the catches afterwards, are its own settings.
 

@@ -128,8 +128,8 @@ internal static class OceanFishingTools
             Name = "fish_ocean_voyages",
             Description = "Has WahTools fish ocean voyages one after another until a target, as go_ocean_fishing's job step.\n" +
                           "It can take many hours: WahTools waits for each boarding window, boards, fishes and leaves the boat; XIV MCP " +
-                          "records each voyage's points and fish and has WahTools stop once the target is reached. Requires 'Fishing and " +
-                          "hunting' in /xivmcp.",
+                          "records each voyage's points and fish and has WahTools stop once the target is reached; stopping at " +
+                          "'max_voyages' before it makes the outcome partial. Requires 'Fishing and hunting' in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -471,14 +471,18 @@ internal static class OceanFishingTools
                     if (target.Reached(progress))
                     {
                         ended = true;
-                        return new
+                        // Stopped by max_voyages before the target: short of it.
+                        List<LeftOut> left = target.Met(progress) ? []
+                            : [new LeftOut(Describe(target), $"max_voyages ({target.MaxVoyages}) used up first: {points:N0} points" +
+                                           (target.Fish is { } wanted ? $", {caughtTotal.GetValueOrDefault(wanted)} of {target.FishCount} {Items.Name(wanted)}" : ""), LeftOutCodes.Missing)];
+                        return ToolOutcome.Of(new
                         {
                             voyages = progress.Voyages,
                             points,
                             target = Describe(target),
                             fish = target.Fish is { } f ? new { fish = Items.Name(f), caught = caughtTotal.GetValueOrDefault(f) } : null,
                             log,
-                        };
+                        }, left, () => $"{progress.Voyages} voyages without reaching the target: {left[0].Why}.");
                     }
                 }
                 wasOnBoat = onBoat;

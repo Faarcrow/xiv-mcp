@@ -261,8 +261,12 @@ internal static partial class QuestionableTools
     /// The job's result once Do dailies finished (or the day did, <paramref name="dayTurned"/>): every run added up, and each society's
     /// reputation then and now.
     /// </summary>
-    private static object DailiesResult(IReadOnlyList<Tribe> tribes, DailiesTally tally, JsonObject before, WorkaroundLog workarounds,
-                                        bool dayTurned = false) => new
+    /// <remarks>
+    /// Quests accepted and not finished fall short: they stay in the journal, holding allowances. Not accepted (a rank, a quest that
+    /// isn't offered) and societies left out are only reported, as are quests a daily reset kept from being taken.
+    /// </remarks>
+    private static object? DailiesResult(IReadOnlyList<Tribe> tribes, DailiesTally tally, JsonObject before, WorkaroundLog workarounds,
+                                         bool dayTurned = false) => ToolOutcome.Of(new
     {
         done = true,
         dailyReset = dayTurned
@@ -282,7 +286,8 @@ internal static partial class QuestionableTools
             now = $"{r.RankName} {r.Value}/{r.Needed}",
         } : null).ToList(),
         workarounds = workarounds.Report(),
-    };
+    }, tally.Unfinished.Select(p => new LeftOut(QuestByNumber(p.Key)?.Name ?? $"quest {p.Key}", $"accepted, not finished: {p.Value}", LeftOutCodes.Failed)).ToList(),
+    () => $"Not finished: {tally.Unfinished.Count} accepted quest(s) still in the journal.");
 
     private static string Summary(DailiesTally tally) =>
         tally.Runs == 0 ? "" : $" Done so far: {tally.Done.Count(id => !tally.RankUps.Contains(id))} dailies and {tally.RankUps.Count} story quests.";

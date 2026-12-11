@@ -267,7 +267,8 @@ internal static class SaucyTools
             Description = "Plays Triple Triad matches against an NPC with Saucy, for a number of matches or until a card drops.\n" +
                           "XIV MCP goes to the NPC (with MappingTheRealm, or showing the way) and starts the match; Saucy picks the deck, plays " +
                           "and rematches. Stops after 'matches' matches, or 'until' any card drops, the player has 'card', or all the opponent's " +
-                          "cards. A card in the bags waiting to be registered counts as had. Long-running: run it as a job step. Match fees cost MGP.",
+                          "cards. A card in the bags waiting to be registered counts as had. Fewer matches than asked, or no card for any_card, " +
+                          "makes the outcome partial. Long-running: run it as a job step. Match fees cost MGP.",
             InputSchema = """
                 {
                   "type": "object",
@@ -590,7 +591,14 @@ internal static class SaucyTools
         var cards = ((Dictionary<int, int>)after["CardsWon"]!).Where(kv => kv.Value > wonBefore.GetValueOrDefault(kv.Key))
             .Select(kv => db.Cards.TryGetValue(kv.Key, out var c) ? c.Name : kv.Key.ToString()).ToList();
         var bagsNow = await Game.Run(() => TriadData.InBags(npc.RewardCards.Select(c => db.Cards[c]))).ConfigureAwait(false);
-        return new
+        // Saucy's one run ended short of what was asked: fewer matches, or no card for until=any_card (the card goals loop or fail).
+        var playedNow = Diff("GamesPlayedWithSaucy");
+        var left = new List<LeftOut>();
+        if (until == "matches" && playedNow < matches)
+            left.Add(new LeftOut($"{matches - playedNow} of {matches} matches", "Saucy's run ended before them", LeftOutCodes.NotTried, matches - playedNow));
+        if (until == "any_card" && cards.Count == 0)
+            left.Add(new LeftOut($"a card from {npc.Name}", $"none dropped in {playedNow} matches", LeftOutCodes.Missing));
+        return ToolOutcome.Of(new
         {
             npc = npc.Name,
             played = Diff("GamesPlayedWithSaucy"), won = Diff("GamesWonWithSaucy"), lost = Diff("GamesLostWithSaucy"), drawn = Diff("GamesDrawnWithSaucy"),
@@ -599,7 +607,7 @@ internal static class SaucyTools
             note = bagsNow.Count > 0 ? "Cards in your bags join the collection once you use (register) them." : null,
             steps,
             workarounds = MappingTheRealmBridge.Used(workarounds),
-        };
+        }, left, () => $"Played {playedNow} matches against {npc.Name}; not done: {ToolOutcome.List(left)}.");
     }
 
     /// <summary>Waits until Saucy's run ends; returns the matches it finished. Progress counts from 'earlier' (matches of earlier runs).</summary>

@@ -170,7 +170,8 @@ internal static class PluginTools
                           "Fetches the plugin repositories again, then updates each plugin with a newer version (all, or those named); " +
                           "check_only=true only lists them. XIV MCP updates itself last, a few seconds after answering: the connection drops " +
                           "while it reloads (reconnect), and background jobs come back paused. Refused while a job step acts in game. Asks in " +
-                          "game first unless the player allows toggling and updating plugins without asking. Requires 'Plugin management' in /xivmcp.",
+                          "game first unless the player allows toggling and updating plugins without asking. A plugin Dalamud didn't update makes the " +
+                          "outcome partial. Requires 'Plugin management' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -245,14 +246,17 @@ internal static class PluginTools
                         catch (Exception ex) { Svc.Log.Warning(ex, "[MCP] Updating XIV MCP itself failed"); }
                     });
 
-                return new
+                // Dalamud's status per plugin: anything but Success left that plugin as it was.
+                var failed = results.Where(r => !r.Status.StartsWith("Success", StringComparison.OrdinalIgnoreCase))
+                    .Select(r => new LeftOut(r.Plugin, $"Dalamud's update status: {r.Status}", LeftOutCodes.Failed)).ToList();
+                return ToolOutcome.Of(new
                 {
                     available,
                     updated = results.Select(r => new { plugin = r.Plugin, status = r.Status, version = r.Version }).ToList(),
                     selfUpdate = self.Count > 0
                         ? $"XIV MCP updates itself to {DalamudInternals.UpdateVersion(self[0])} in a few seconds: the connection drops while it reloads; reconnect afterwards. Running jobs come back paused."
                         : null,
-                };
+                }, failed, () => $"Not updated: {ToolOutcome.List(failed)}.");
             },
         };
 

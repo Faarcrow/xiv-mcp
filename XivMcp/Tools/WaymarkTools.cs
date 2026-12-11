@@ -191,7 +191,7 @@ internal static class WaymarkTools
             Name = "place_waymark_preset",
             Description = "Places a waymark preset in the current duty, like loading it from the Waymarks window.\n" +
                           "Only inside a duty and out of combat (the game's rule for presets). Library presets go through the waymark preset " +
-                          "plugin, if one is installed. Requires 'Game & navigation' in /xivmcp.",
+                          "plugin, if one is installed (fails when it refuses). Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -221,7 +221,8 @@ internal static class WaymarkTools
                         else if (number is { } n)
                             placed = Svc.PluginInterface.GetIpcSubscriber<int, bool>($"{WaymarkPlugin}.PlacePresetByIndex").InvokeFunc((int)n);
                         else throw new ToolException("Give 'name' or 'number' of the library preset.");
-                        return new { placed, via = WaymarkPlugin, note = placed ? null : "WaymarkPresetPlugin refused (wrong duty or preset not found)." };
+                        if (!placed) throw new ToolException("WaymarkPresetPlugin refused to place it (wrong duty or preset not found).") { Cause = FailureCause.GameRefused };
+                        return new { placed, via = WaymarkPlugin };
                     }
 
                     var slot = (int)(args.UInt("number") ?? throw new ToolException("Give the game slot 'number' (1-30)."));

@@ -92,6 +92,9 @@ public class OceanTargetTests
         Assert.True(target.Reached(new OceanProgress(1, 0, new Dictionary<uint, int> { [29788] = 1 })));
         Assert.True(target.Reached(new OceanProgress(4, 0, new Dictionary<uint, int>())));
         Assert.False(target.Reached(new OceanProgress(3, 0, new Dictionary<uint, int>())));
+        // Stopping at max_voyages without the fish falls short of the target.
+        Assert.False(target.Met(new OceanProgress(4, 0, new Dictionary<uint, int>())));
+        Assert.True(target.Met(new OceanProgress(1, 0, new Dictionary<uint, int> { [29788] = 1 })));
     }
 }
 

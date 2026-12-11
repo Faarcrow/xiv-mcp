@@ -149,14 +149,16 @@ internal static class InteractionTools
                           "window crashed the game) and, as a last resort, presses Escape a few times. Never acts in combat, cutscenes or while " +
                           "loading. Failed or stopped job steps run it on their own. A shop whose buyback holds valuable items sold with " +
                           "sell_to_vendor is only closed after the player approves in game. Returns what it did and whether the character is " +
-                          "free. Requires 'Game & navigation' in /xivmcp.",
+                          "free; not free makes the outcome partial. Requires 'Game & navigation' in /xivmcp.",
             ReadOnly = false,
             Handler = async (args, ct) =>
             {
                 RequireEnabled();
                 await Game.RunLoggedIn(() => true).ConfigureAwait(false);
                 var result = await Recovery.Run(ct, caller: args.Caller).ConfigureAwait(false);
-                return new { free = result.Recovered, actions = result.Actions, problem = result.Problem };
+                List<LeftOut> left = result.Recovered ? [] : [new LeftOut("freeing the character", result.Problem ?? "still held", LeftOutCodes.Failed)];
+                return ToolOutcome.Of(new { free = result.Recovered, actions = result.Actions, problem = result.Problem }, left,
+                                      () => $"The character is not free: {result.Problem ?? "still held"}.");
             },
         };
 
@@ -445,7 +447,7 @@ internal static class InteractionTools
             Name = "load_game_data",
             Description = "Loads the player's completed achievements or unlocked titles without opening their window, so they can be checked.\n" +
                           "The game normally sends them only when the window opens. Waits until they arrived; the progress cache then keeps a " +
-                          "snapshot. Requires 'Game & navigation' in /xivmcp.",
+                          "snapshot; fails when the game doesn't answer within 10 seconds. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 { "type": "object", "properties": { "data": { "type": "string", "enum": ["achievements", "titles"] } }, "required": ["data"] }
                 """,
@@ -472,6 +474,7 @@ internal static class InteractionTools
                     return false;
                 }).ConfigureAwait(false);
                 var ok = already || await WaitFor(loaded, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+                if (!ok) throw new ToolException($"Requested the {which}, but the game has not answered within 10 seconds.") { Cause = FailureCause.NoAnswer };
                 return new
                 {
                     data = which,

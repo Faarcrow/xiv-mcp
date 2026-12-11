@@ -46,8 +46,8 @@ internal static class MeldTools
                           "failed fewer than 'max_failures' times per slot. Of several pieces with the same name it melds the first with " +
                           "room for all the materia. The result's 'tries' and 'materiaUsed' count the materia that left the bags, " +
                           "including retries another plugin confirmed. 'dry_run' only shows the plan (slots, chances, materia expected " +
-                          "to be used). Overmelding needs Advanced Materia Melding unlocked and gear that allows it. Out of combat. " +
-                          "Requires 'Items & retainers' in /xivmcp.",
+                          "to be used); a meld min_chance keeps from starting makes the outcome partial. Overmelding needs Advanced Materia " +
+                          "Melding unlocked and gear that allows it. Out of combat. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -110,14 +110,18 @@ internal static class MeldTools
         if (dryRun || tooUnlikely is not null)
         {
             var have = await Game.Run(() => picks.Select(m => m.ItemId).Distinct().ToDictionary(id => id, BagCount)).ConfigureAwait(false);
-            return new
+            // min_chance kept a real meld from starting: nothing melded, as the guard asked, but short of the meld.
+            List<LeftOut> left = !dryRun && tooUnlikely is not null
+                ? [new LeftOut($"{target.Name}, slot {tooUnlikely.Slot + 1} ({tooUnlikely.Materia.Name})", $"succeeds only {tooUnlikely.ChancePercent}%, below min_chance {minChance}", LeftOutCodes.Refused)]
+                : [];
+            return ToolOutcome.Of(new
             {
                 item = target.Name, hq = target.Hq, guaranteedSlots = target.GuaranteedSlots, alreadyMelded = target.Filled, plan = planView,
                 expectedMateria = Math.Round(MeldPlanner.ExpectedMateria(plan), 1),
                 inBags = have.ToDictionary(kv => picks.First(m => m.ItemId == kv.Key).Name, kv => kv.Value),
                 melded = false,
                 note = tooUnlikely is not null ? $"Slot {tooUnlikely.Slot + 1} ({tooUnlikely.Materia.Name}) succeeds only {tooUnlikely.ChancePercent}%, below min_chance {minChance}; nothing melded." : "Dry run: nothing melded.",
-            };
+            }, left, () => $"Nothing melded: {ToolOutcome.List(left)}.");
         }
 
         await Game.Run(() =>

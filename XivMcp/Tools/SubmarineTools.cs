@@ -185,7 +185,8 @@ internal static class SubmarineTools
                           "collected; the route is checked against the rank and sectors that brought, and the result lists rank-ups and new " +
                           "sectors), and parts below 'repair_below' percent are repaired (default 20; 0: never). Without 'submersible', every " +
                           "one that is back or was just collected goes out on its previous route; a new route needs 'submersible'. Uses Ceruleum " +
-                          "Tanks as fuel. The character must stand at the voyage control panel. Requires 'Items & retainers' in /xivmcp.",
+                          "Tanks as fuel. A submersible that didn't leave makes the outcome partial (none left: fails). The character must stand at " +
+                          "the voyage control panel. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -216,6 +217,7 @@ internal static class SubmarineTools
                     if (vessels.Count == 0) throw await Game.Run(NoneReturned).ConfigureAwait(false);
                     var before = await Game.Run(Fleet).ConfigureAwait(false);
                     var results = new List<object>();
+                    var notSent = new List<LeftOut>();
                     var deployed = 0;
                     string? lastError = null;
                     foreach (var vessel in vessels)
@@ -240,6 +242,7 @@ internal static class SubmarineTools
                         }
                         else deployed++;
                         lastError = error ?? lastError;
+                        if (error is not null) notSent.Add(new LeftOut(vessel.Name, error, LeftOutCodes.Failed));
                         results.Add(new
                         {
                             submersible = vessel.Name,
@@ -253,7 +256,9 @@ internal static class SubmarineTools
                     await Leave(ct).ConfigureAwait(false);
                     if (deployed == 0 && lastError is not null) throw new ToolException(lastError);
                     var progress = await Game.Run(() => DescribeProgress(VoyageProgress.Between(before, Fleet()))).ConfigureAwait(false);
-                    return new { deployed, submersibles = results, progress, ceruleumLeft = await Game.Run(() => Items.CountInBags(Ceruleum)).ConfigureAwait(false) };
+                    // Some left, some didn't: the ones that didn't fall short.
+                    return ToolOutcome.Of(new { deployed, submersibles = results, progress, ceruleumLeft = await Game.Run(() => Items.CountInBags(Ceruleum)).ConfigureAwait(false) },
+                                          notSent, () => $"Sent {deployed}; not sent: {ToolOutcome.List(notSent)}.");
                 }
                 catch
                 {
