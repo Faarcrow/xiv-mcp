@@ -91,6 +91,8 @@ internal static class CraftGatherTools
                 var memory = args.InJob ? CraftListMemory.FromJson(JobManager.Instance?.StepMemory(tool)) : null;
                 await LongRunningTools.ReadyToCraft(ct, waitForFight: args.InJob).ConfigureAwait(false);
                 var started = DateTime.UtcNow;
+                // Why Artisan gives up, which it says only in chat.
+                using var artisanSaid = new ArtisanChat();
                 var plan = await Game.RunLoggedIn(() =>
                 {
                     RequireArtisan();
@@ -137,9 +139,10 @@ internal static class CraftGatherTools
                 var watch = new CraftRunWatch(progress, started, stallAfter, answerBy: answerBy, startedRunning: true);
                 var end = await LongRunningTools.FollowArtisan(tool, null, progress, watch, Counts, () => Remember(), ct).ConfigureAwait(false);
                 if (end == CraftRunCheck.Answer) return Result(false, progress.ItemStillCrafting());
-                var free = await Game.Run(Items.FreeBagSlots).ConfigureAwait(false);
                 // Stopping early is a failure: the steps after it would run short of the crafts still missing.
-                if (progress.ItemShortfall(bagsFull: free == 0, args.InJob) is { } shortfall) throw new ToolException(shortfall);
+                if (progress.Current is { } stoppedAt &&
+                    progress.ItemShortfall(args.InJob, await LongRunningTools.StopCause(stoppedAt, artisanSaid.Lines).ConfigureAwait(false)) is { } shortfall)
+                    throw new ToolException(shortfall);
                 return Result(true, CraftItemStep.Note(plan.Resume, plan.Crafts));
             },
         };

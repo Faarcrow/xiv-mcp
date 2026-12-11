@@ -161,18 +161,19 @@ public sealed class CraftListProgress
     /// get the rest; null when every craft was made.
     /// </summary>
     /// <param name="inJob">A job step remembers its crafts, so running it again makes only the rest; a direct call does not.</param>
-    public string? ItemShortfall(bool bagsFull, bool inJob)
+    /// <param name="cause">Why it stopped (<see cref="CraftStopCause.Describe"/>).</param>
+    public string? ItemShortfall(bool inJob, string cause)
     {
         if (Current is not { } item) return null;
         var done = CraftsDone(item.RecipeId);
         var head = MadeProgressThisRun
             ? $"Artisan stopped after {done} of {item.Crafts} crafts of {item.Item}."
             : $"Artisan stopped without crafting {item.Item} ({done} of {item.Crafts} crafts are made).";
-        var cause = bagsFull ? " The bags are full: free some slots first." : " Likely causes: missing materials, or the wrong job or gear.";
+        var why = $" Why: {cause}.";
         var rest = done == 0 ? ""
             : inJob ? RunAgainNote()
             : $" Calling craft_item with the same amount would craft all of it once more: ask for amount={item.Crafts - done} to get the rest.";
-        return head + cause + rest;
+        return head + why + rest;
     }
 
     /// <summary>A direct call that answers while one item (a run with one entry) is still being crafted: how far it got, and how to wait for the end.</summary>

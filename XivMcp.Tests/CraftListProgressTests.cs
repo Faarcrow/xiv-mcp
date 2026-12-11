@@ -180,12 +180,11 @@ public class CraftListProgressTests
     }
 
     [Fact]
-    public void An_item_run_that_crafted_nothing_names_the_likely_causes()
+    public void An_item_run_that_crafted_nothing_names_its_cause()
     {
-        var message = IngotRun(made: 0).ItemShortfall(bagsFull: false, inJob: true);
+        var message = IngotRun(made: 0).ItemShortfall(inJob: true, "its next craft lacks 1 Tin Ore");
         Assert.Contains("without crafting Bronze Ingot", message);
-        Assert.Contains("missing materials", message);
-        Assert.Contains("wrong job or gear", message);
+        Assert.Contains("Why: its next craft lacks 1 Tin Ore.", message);
         Assert.DoesNotContain("again", message); // nothing to continue from
     }
 
@@ -193,21 +192,13 @@ public class CraftListProgressTests
     public void An_item_run_cut_short_says_how_many_were_made_and_how_to_get_the_rest()
     {
         var p = IngotRun(made: 2);
-        var inJob = p.ItemShortfall(bagsFull: false, inJob: true);
+        var inJob = p.ItemShortfall(inJob: true, "x");
         Assert.Contains("2 of 3", inJob);
         Assert.Contains("running this job step again", inJob);
         // Called directly, nothing remembers the crafts: asking for the full amount again would craft it all once more.
-        var direct = p.ItemShortfall(bagsFull: false, inJob: false);
+        var direct = p.ItemShortfall(inJob: false, "x");
         Assert.Contains("2 of 3", direct);
         Assert.Contains("amount=1", direct);
-    }
-
-    [Fact]
-    public void Full_bags_are_named_as_the_cause()
-    {
-        var message = IngotRun(made: 1).ItemShortfall(bagsFull: true, inJob: true);
-        Assert.Contains("bags are full", message);
-        Assert.DoesNotContain("missing materials", message);
     }
 
     [Fact]
@@ -230,7 +221,7 @@ public class CraftListProgressTests
 
     [Fact]
     public void A_finished_item_run_has_no_shortfall() =>
-        Assert.Null(IngotRun(made: 3).ItemShortfall(bagsFull: true, inJob: true));
+        Assert.Null(IngotRun(made: 3).ItemShortfall(inJob: true, "x"));
 
     [Fact]
     public void A_direct_call_that_answers_early_says_how_far_the_crafting_got_and_that_it_goes_on()

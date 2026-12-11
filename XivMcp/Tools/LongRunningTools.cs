@@ -159,8 +159,9 @@ internal static class LongRunningTools
             Name = "run_crafting_list",
             Description = "Crafts an Artisan crafting list to the end and reports what was made per recipe; resumes where it stopped.\n" +
                           "'list': id or name (e.g. from prepare_craft_plan). Items and crafts per recipe are counted as the products " +
-                          "arrive, so intermediates count even when later crafts use them up. Fails if Artisan stops without crafting " +
-                          "anything (e.g. missing materials), and when Artisan stays busy with no craft progress for 'stall_minutes' " +
+                          "arrive, so intermediates count even when later crafts use them up. Fails when Artisan stops short (it skips a " +
+                          "recipe it can't make), saying why: what the bags lack for that recipe's next craft, a recipe beyond the job's " +
+                          "reach, and Artisan's own words from chat; and when Artisan stays busy with no craft progress for 'stall_minutes' " +
                           "(default 5): Artisan is stopped and the error names the stuck recipe, typically one with an equipment " +
                           "ingredient, which Artisan can't select. When Artisan's Raphael solver works on one craft for 3 minutes, Artisan " +
                           "is stopped too (in a job the step then runs again by itself). Cancelling stops Artisan. Meant as a job step: " +
@@ -249,26 +250,43 @@ internal static class LongRunningTools
                                  restored = written.SequenceEqual(resume.Original) ? null : await RestoreList(plan.Id, resume.Original).ConfigureAwait(false),
                                  note = (string?)"Every craft of this list was already made by an earlier run of this step." };
 
+                // Artisan skips a recipe it can't make and goes on with the next, saying why only in chat.
+                using var artisanSaid = new ArtisanChat();
                 await Game.Run(() => { Svc.PluginInterface.GetIpcSubscriber<int, object>("Artisan.StartListById").InvokeAction(plan.Id); return true; }).ConfigureAwait(false);
                 await FollowArtisan(tool, plan.Name, progress, new CraftRunWatch(progress, started, stallAfter, timeout), Counts, () => Remember(), ct).ConfigureAwait(false);
 
                 if (!progress.MadeProgressThisRun && !progress.Finished)
-                    throw new ToolException($"Artisan stopped without crafting anything from '{plan.Name}' (stopped at {progress.Current!.Item}: missing materials, wrong job or gear?)." +
+                    throw new ToolException($"Artisan stopped without crafting anything from '{plan.Name}' (stopped at {progress.Current!.Item}: " +
+                                            $"{await StopCause(progress.Current, artisanSaid.Lines).ConfigureAwait(false)})." +
                                             (GearIngredients.Note(progress.Current.GearIngredients) is { } manual ? " " + manual : ""));
                 // Stopping early is a failure: the steps after it (quests, turn-ins) would run short of the crafts still missing.
                 if (!progress.Finished)
-                {
-                    var free = await Game.Run(Items.FreeBagSlots).ConfigureAwait(false);
-                    throw new ToolException($"Artisan stopped early on '{plan.Name}', at {progress.Current!.Item}: not every craft was made" +
-                                            (free == 0 ? " (the bags are full: free some slots first)." : " (missing materials, wrong job or gear?).") +
-                                            progress.RunAgainNote());
-                }
+                    throw new ToolException($"Artisan stopped early on '{plan.Name}', at {progress.Current!.Item}: not every craft was made " +
+                                            $"({await StopCause(progress.Current, artisanSaid.Lines).ConfigureAwait(false)})." + progress.RunAgainNote());
                 var restored = !written.SequenceEqual(resume.Original) ? await RestoreList(plan.Id, resume.Original).ConfigureAwait(false) : null;
                 return new { list = plan.Name, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1), crafted = Report(plan.Entries, progress),
                              resumed = resumeNote, restored };
             },
         };
     }
+
+    /// <summary>
+    /// Why Artisan stopped at a recipe (<see cref="CraftStopCause"/>): full bags, what the bags lack for its next craft, a recipe beyond
+    /// the job's reach, and what Artisan said in chat.
+    /// </summary>
+    internal static Task<string> StopCause(ListRecipe at, IReadOnlyList<string> artisanSaid) => Game.Run(() =>
+    {
+        var shortages = new List<Shortage>();
+        string? level = null;
+        if (Svc.Data.GetExcelSheet<Recipe>().GetRowOrDefault(at.RecipeId) is { } recipe)
+        {
+            foreach (var (item, amount) in CraftPlanner.Ingredients(recipe))
+                if (Items.CountInBags(item) is var have && have < amount) shortages.Add(new Shortage(Items.Name(item), amount - have));
+            var job = Svc.Data.GetExcelSheet<ClassJob>().GetRow(recipe.CraftType.RowId + 8);
+            level = CraftLevel.Problem(job.Abbreviation.ExtractText(), Svc.PlayerState.GetClassJobLevel(job), recipe.RecipeLevelTable.ValueNullable?.ClassJobLevel ?? 0);
+        }
+        return CraftStopCause.Describe(Items.FreeBagSlots() == 0, shortages, level, artisanSaid);
+    });
 
     /// <summary>
     /// Gets the character away from a gathering node: the gathering plugin can stop while the node's window is still open, and
