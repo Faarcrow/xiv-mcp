@@ -174,15 +174,16 @@ internal static class LongRunningTools
         {
             Name = "run_crafting_list",
             Description = "Crafts an Artisan crafting list to the end and reports what was made per recipe; resumes where it stopped.\n" +
-                          "'list': id or name (e.g. from prepare_craft_plan). Items and crafts per recipe are counted as the products " +
-                          "arrive, so intermediates count even when later crafts use them up. Fails when Artisan stops short (it skips a " +
-                          "recipe it can't make), saying why: what the bags lack for that recipe's next craft, a recipe beyond the job's " +
-                          "reach, and Artisan's own words from chat; and when Artisan stays busy with no craft progress for 'stall_minutes' " +
-                          "(default 5): Artisan is stopped and the error names the stuck recipe, typically one with an equipment " +
-                          "ingredient, which Artisan can't select. When Artisan's Raphael solver works on one craft for 3 minutes, Artisan " +
-                          "is stopped too (in a job the step then runs again by itself). Cancelling stops Artisan. Meant as a job step: " +
-                          "run again (resume, retry) it continues instead of starting over, shrinking the Artisan list to the crafts still " +
-                          "missing and restoring its quantities once all is made. Requires Artisan and its module in /xivmcp.",
+                          "'list': id or name (e.g. from prepare_craft_plan). First it checks the list against the bags: only the crafts " +
+                          "they cover start (the list's own products counted); recipes left out (materials missing, no gear set for the " +
+                          "job, a crafting log page not open, an equipment ingredient Artisan can't select) make the outcome partial, and " +
+                          "nothing covered fails before anything is used. Items, crafts and HQ per recipe are counted as the products " +
+                          "arrive. Fails when Artisan stops short of what was covered, saying why (what the bags lack, Artisan's words from " +
+                          "chat), and when Artisan stays busy with no progress for 'stall_minutes' (default 5) or its Raphael solver works " +
+                          "on one craft for 3 minutes: Artisan is stopped. When Artisan pauses its list by itself (the game refused its " +
+                          "commands), the character is freed and the list resumed, twice at most. Cancelling stops Artisan. Meant as a job " +
+                          "step: run again it continues instead of starting over, restoring the list's quantities afterwards. Requires " +
+                          "Artisan and its module in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -220,15 +221,26 @@ internal static class LongRunningTools
                 // everything again, so the list is shrunk to what the earlier runs haven't made.
                 const string tool = "run_crafting_list";
                 var resume = CraftListResume.Plan(CraftListMemory.FromJson(JobManager.Instance?.StepMemory(tool)), listId, current);
+                // Pre-flight: Artisan skips a recipe whose next craft it can't make and goes on, so a list started blind ends short after
+                // using materials up. Only the crafts the bags cover now start (the list's own products counted); the rest is named.
+                var remaining = resume.AllDone ? [] : CraftListResume.Remaining(resume.Original, resume.Done);
+                var coverage = await Game.RunLoggedIn(() => Coverage(remaining)).ConfigureAwait(false);
+                var gaps = coverage.Left.Select(g => new LeftOut($"{g.Crafts}x {g.Item}", Named(g.Why), g.Blocked ? LeftOutCodes.Refused : LeftOutCodes.Missing, g.Crafts)).ToList();
+                if (!resume.AllDone && coverage.Covered.Count == 0)
+                    throw new ToolException($"Nothing on '{listName}' can be crafted now: {ToolOutcome.List(gaps)}.") { Cause = FailureCause.Missing, Details = new { left = gaps } };
+                var toRun = resume.AllDone ? null : coverage.All ? resume.Shrink : coverage.Covered.ToList();
                 var written = current;
                 string? resumeNote = null;
-                if (resume.Shrink is { } left && !resume.AllDone)
+                if (toRun is { } left && !left.SequenceEqual(current))
                 {
                     await CraftGatherTools.WriteCraftingList(listId.ToString(), null, left.Select(r => (r.RecipeId, r.Crafts)).ToList(), append: false, skipIfEnough: null).ConfigureAwait(false);
                     await WaitForPlugin(CraftGatherTools.Artisan, ct).ConfigureAwait(false);
                     written = left;
-                    resumeNote = $"Continued an earlier run: the list was shrunk to the {left.Sum(r => r.Crafts)} craft(s) still missing.";
+                    resumeNote = resume.Shrink is null ? null : $"Continued an earlier run: the list was shrunk to the {remaining.Sum(r => r.Crafts)} craft(s) still missing.";
                 }
+                // The crafts this run is to make, per recipe: what earlier runs made plus what the bags cover now.
+                var expected = new Dictionary<uint, int>(resume.Done);
+                foreach (var c in coverage.Covered) expected[c.RecipeId] = expected.GetValueOrDefault(c.RecipeId) + c.Crafts;
 
                 var plan = await Game.RunLoggedIn(() =>
                 {
@@ -268,8 +280,21 @@ internal static class LongRunningTools
 
                 // Artisan skips a recipe it can't make and goes on with the next, saying why only in chat.
                 using var artisanSaid = new ArtisanChat();
+                var hqBefore = await Game.Run(() => plan.Entries.Select(e => e.ItemId).Distinct().ToDictionary(id => id, Items.CountHqInBags)).ConfigureAwait(false);
                 await Game.Run(() => { Svc.PluginInterface.GetIpcSubscriber<int, object>("Artisan.StartListById").InvokeAction(plan.Id); return true; }).ConfigureAwait(false);
-                await FollowArtisan(tool, plan.Name, progress, new CraftRunWatch(progress, started, stallAfter, timeout), Counts, () => Remember(), ct).ConfigureAwait(false);
+                await FollowArtisan(tool, plan.Name, progress, new CraftRunWatch(progress, started, stallAfter, timeout), Counts, () => Remember(), ct,
+                                    ResumeWhenItPausedItself(artisanSaid, ct)).ConfigureAwait(false);
+                var hq = await Game.Run(() => hqBefore.ToDictionary(kv => kv.Key, kv => Math.Max(0, Items.CountHqInBags(kv.Key) - kv.Value))).ConfigureAwait(false);
+
+                // Short of the list, with everything the bags covered made: the left-out crafts were named before the start.
+                var coveredMade = expected.All(kv => progress.CraftsDone(kv.Key) >= Math.Min(kv.Value, resume.Original.Where(r => r.RecipeId == kv.Key).Sum(r => r.Crafts)));
+                if (!progress.Finished && coveredMade && gaps.Count > 0)
+                {
+                    var restoredShort = !written.SequenceEqual(resume.Original) ? await RestoreList(plan.Id, resume.Original).ConfigureAwait(false) : null;
+                    return ToolOutcome.Of(new { list = plan.Name, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1), crafted = Report(plan.Entries, progress, hq),
+                                                resumed = resumeNote, restored = restoredShort },
+                                          gaps, () => $"Crafted what the bags covered on '{plan.Name}'; not crafted: {ToolOutcome.List(gaps)}.");
+                }
 
                 if (!progress.MadeProgressThisRun && !progress.Finished)
                     throw new ToolException($"Artisan stopped without crafting anything from '{plan.Name}' (stopped at {progress.Current!.Item}: " +
@@ -280,9 +305,65 @@ internal static class LongRunningTools
                     throw new ToolException($"Artisan stopped early on '{plan.Name}', at {progress.Current!.Item}: not every craft was made " +
                                             $"({await StopCause(progress.Current, artisanSaid).ConfigureAwait(false)})." + progress.RunAgainNote());
                 var restored = !written.SequenceEqual(resume.Original) ? await RestoreList(plan.Id, resume.Original).ConfigureAwait(false) : null;
-                return new { list = plan.Name, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1), crafted = Report(plan.Entries, progress),
+                return new { list = plan.Name, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1), crafted = Report(plan.Entries, progress, hq),
                              resumed = resumeNote, restored };
             },
+        };
+    }
+
+    /// <summary>
+    /// The pre-flight for a list's remaining crafts: per recipe what one craft takes and makes, and what blocks it whatever the bags
+    /// hold (no gear set for its job, the crafting log page not open, an equipment ingredient Artisan can't select); then the crafts
+    /// the bags cover, in list order. Framework thread.
+    /// </summary>
+    private static CoveragePlan Coverage(List<RecipeCount> remaining)
+    {
+        var recipes = Svc.Data.GetExcelSheet<Recipe>();
+        var jobs = Svc.Data.GetExcelSheet<ClassJob>();
+        var currentJob = Svc.Objects.LocalPlayer?.ClassJob.RowId ?? 0;
+        var entries = new List<CoverageEntry>();
+        var watched = new HashSet<uint>();
+        foreach (var r in remaining)
+        {
+            if (recipes.GetRowOrDefault(r.RecipeId) is not { } rec || rec.ItemResult.RowId == 0) continue;
+            var job = jobs.GetRow(rec.CraftType.RowId + 8);
+            var abbr = job.Abbreviation.ExtractText();
+            var (opening, page) = RecipePages.Of(rec);
+            var blocked = CraftLevel.Problem(abbr, Svc.PlayerState.GetClassJobLevel(job), rec.RecipeLevelTable.ValueNullable?.ClassJobLevel ?? 0, opening, page)
+                          ?? (job.RowId != currentJob && !CraftPlanTools.HasGearset(job.RowId) ? $"no gear set for {abbr}: Artisan switches jobs by gear set" : null)
+                          ?? (GearIngredients.Note(CraftPlanner.GearIngredientNames(rec)) is { } byHand ? byHand : null);
+            var ingredients = CraftPlanner.Ingredients(rec).ToList();
+            entries.Add(new CoverageEntry(rec.RowId, Items.Name(rec.ItemResult.RowId), rec.ItemResult.RowId, r.Crafts, Math.Max(1, (int)rec.AmountResult),
+                                          ingredients, blocked));
+            watched.Add(rec.ItemResult.RowId);
+            foreach (var (item, _) in ingredients) watched.Add(item);
+        }
+        return CraftCoverage.Plan(entries, watched.ToDictionary(id => id, Items.CountInBags));
+    }
+
+    /// <summary>A coverage gap's reason with its item named ("lacks 4 of item 5397" reads "lacks 4 White Ash Log"). Any thread.</summary>
+    private static string Named(string why) =>
+        System.Text.RegularExpressions.Regex.Replace(why, @"of item (\d+)", m => uint.TryParse(m.Groups[1].Value, out var id) ? Items.Name(id) : m.Value);
+
+    /// <summary>
+    /// When Artisan pauses its list by itself (too many errors in a row: the game refused its commands), gets the character free (the
+    /// state broker leaves the bell, closes what holds it) and resumes the list, twice at most; a list the player paused is left paused.
+    /// </summary>
+    private static Func<Task<bool>> ResumeWhenItPausedItself(ArtisanChat said, CancellationToken ct)
+    {
+        var handled = 0;
+        var resumed = 0;
+        return async () =>
+        {
+            if (said.SelfPauses <= handled) return false;
+            handled = said.SelfPauses;
+            var why = said.GameSaid.LastOrDefault() ?? said.Lines.LastOrDefault() ?? "too many errors";
+            if (++resumed > 2)
+                throw new ToolException($"Artisan paused its list by itself a third time ({why}); it was left paused.") { Cause = FailureCause.GameRefused };
+            var freed = CharacterState.Instance is { } broker ? await broker.Reach(XivMcp.Ui.CharacterNeed.Free, null, ct).ConfigureAwait(false) : [];
+            await Game.Run(() => { Svc.PluginInterface.GetIpcSubscriber<bool, object>("Artisan.SetListPause").InvokeAction(false); return true; }).ConfigureAwait(false);
+            XivMcp.Jobs.CallStatus.Milestone($"Artisan paused its list by itself ({why}); {(freed.Count > 0 ? string.Join(" ", freed) + " " : "")}resumed it.");
+            return true;
         };
     }
 
@@ -382,12 +463,14 @@ internal static class LongRunningTools
     private static string Missing(List<KeyValuePair<uint, int>> missing, Dictionary<uint, int> have) =>
         string.Join(", ", missing.Select(m => $"{m.Value - have[m.Key]}x {Items.Name(m.Key)}"));
 
-    private static object Report(List<ListRecipe> entries, CraftListProgress progress) => entries.Select(e => Report(e, progress)).ToList();
+    /// <param name="hq">High-quality items that came into the bags per item id (each item once, on its first entry).</param>
+    private static object Report(List<ListRecipe> entries, CraftListProgress progress, IReadOnlyDictionary<uint, int>? hq = null) =>
+        entries.Select((e, i) => Report(e, progress, hq is not null && entries.FindIndex(x => x.ItemId == e.ItemId) == i ? hq.GetValueOrDefault(e.ItemId) : null)).ToList();
 
-    internal static object Report(ListRecipe e, CraftListProgress progress) => new
+    internal static object Report(ListRecipe e, CraftListProgress progress, int? hq = null) => new
     {
         item = e.Item, recipeId = e.RecipeId, crafts = e.Crafts, craftsDone = progress.CraftsDone(e.RecipeId),
-        expected = e.Crafts * e.Yield, made = progress.ItemsMade(e.RecipeId),
+        expected = e.Crafts * e.Yield, made = progress.ItemsMade(e.RecipeId), hq = hq > 0 ? hq : null,
     };
 
     /// <summary>
@@ -419,8 +502,10 @@ internal static class LongRunningTools
     /// </summary>
     /// <param name="list">The list's name, for the error messages; null when one item is crafted a number of times (craft_item).</param>
     /// <param name="remember">Saves the progress as the job step's memory; called after every count.</param>
+    /// <param name="selfPaused">When Artisan's list is paused: deals with a pause Artisan made by itself; true when it resumed the list.</param>
     internal static async Task<CraftRunCheck> FollowArtisan(string tool, string? list, CraftListProgress progress, CraftRunWatch watch,
-                                                           Func<Dictionary<uint, int>> counts, System.Action remember, CancellationToken ct)
+                                                           Func<Dictionary<uint, int>> counts, System.Action remember, CancellationToken ct,
+                                                           Func<Task<bool>>? selfPaused = null)
     {
         async Task Stop()
         {
@@ -457,6 +542,11 @@ internal static class LongRunningTools
                     CraftGatherTools.Ipc("Artisan.IsListPaused") == true,
                     RaphaelBusy())).ConfigureAwait(false);
                 solvingNow = solving;
+                if (paused && selfPaused is not null && await selfPaused().ConfigureAwait(false))
+                {
+                    progress.Touch(DateTime.UtcNow);
+                    continue;
+                }
                 var now = DateTime.UtcNow;
                 switch (watch.Check(now, running, paused, solving))
                 {

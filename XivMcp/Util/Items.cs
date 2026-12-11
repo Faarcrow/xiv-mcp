@@ -103,6 +103,26 @@ internal static class Items
         return count;
     }
 
+    /// <summary>How many high-quality copies of an item are in the bags (crafts report how many came out HQ). Framework thread.</summary>
+    public static unsafe int CountHqInBags(uint itemId)
+    {
+        var im = InventoryManager.Instance();
+        if (im == null || IsCrystal(itemId)) return 0;
+        var count = 0;
+        foreach (var bag in Bags)
+        {
+            var c = im->GetInventoryContainer(bag);
+            if (c == null) continue;
+            for (var i = 0; i < c->Size; i++)
+            {
+                var slot = c->GetInventorySlot(i);
+                if (slot != null && slot->ItemId == itemId && slot->Flags.HasFlag(FFXIVClientStructs.FFXIV.Client.Game.InventoryItem.ItemFlags.HighQuality))
+                    count += slot->Quantity;
+            }
+        }
+        return count;
+    }
+
     /// <summary>
     /// How many of an item are in the bags at <paramref name="minCollectability"/> or more, as the game's own count does with a
     /// minimum collectability. Framework thread.

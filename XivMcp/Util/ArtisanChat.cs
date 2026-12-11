@@ -28,6 +28,14 @@ internal sealed class ArtisanChat : IDisposable
         Svc.Chat.LogMessage += OnLog;
     }
 
+    /// <summary>
+    /// How often Artisan paused its list by itself ("paused due to too many errors in succession": the game refused its commands, a
+    /// job change at the bell on 2026-12-11), as opposed to the player pausing it.
+    /// </summary>
+    public int SelfPauses => selfPauses;
+
+    private int selfPauses;
+
     /// <summary>Artisan's lines, oldest first.</summary>
     public IReadOnlyList<string> Lines => [.. lines];
 
@@ -43,6 +51,7 @@ internal sealed class ArtisanChat : IDisposable
         }
         // Artisan prints without a sender; a player typing "[Artisan] …" has one.
         if (m.Sender.TextValue.Trim().Length > 0 || CraftStopCause.ArtisanLine(m.Message.TextValue) is not { } line) return;
+        if (line.Contains("paused due to too many errors", StringComparison.OrdinalIgnoreCase)) System.Threading.Interlocked.Increment(ref selfPauses);
         Keep(lines, line, $"Artisan: {line}");
     }
 

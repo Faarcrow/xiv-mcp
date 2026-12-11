@@ -399,13 +399,16 @@ internal static class CraftPlanTools
         await Task.Delay(1000, ct).ConfigureAwait(false); // let it finish loading its config and Raphael cache
     }
 
-    private static unsafe bool HasGearset(string jobAbbr)
+    private static bool HasGearset(string jobAbbr) =>
+        HasGearset(Svc.Data.GetExcelSheet<ClassJob>().FirstOrDefault(j => j.Abbreviation.ExtractText() == jobAbbr).RowId);
+
+    /// <summary>Whether a gear set of this job exists (Artisan switches jobs by gear set); true when the job isn't known. Framework thread.</summary>
+    internal static unsafe bool HasGearset(uint classJobId)
     {
-        var job = Svc.Data.GetExcelSheet<ClassJob>().FirstOrDefault(j => j.Abbreviation.ExtractText() == jobAbbr);
         var module = RaptureGearsetModule.Instance();
-        if (module == null || job.RowId == 0) return true;
+        if (module == null || classJobId == 0) return true;
         for (var i = 0; i < 100; i++)
-            if (module->IsValidGearset(i) && module->GetGearset(i)->ClassJob == job.RowId) return true;
+            if (module->IsValidGearset(i) && module->GetGearset(i)->ClassJob == classJobId) return true;
         return false;
     }
 }
