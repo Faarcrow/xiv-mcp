@@ -155,7 +155,9 @@ internal static class RetainerTools
                           "Each transfer is { item (exact name or id), from, to, stacks?, hq? }; from/to is a retainer name or \"player\". Retainer to " +
                           "retainer goes through the bags (the game has no direct transfer), so it needs free bag slots for the stacks in " +
                           "flight. Uses the bell within reach if the retainer list isn't open; the last retainer stays open. Each move is " +
-                          "confirmed by the server before the next. Requires 'Items & retainers' in /xivmcp.",
+                          "confirmed by the server before the next. A transfer with nothing to move (the item is gone) or no room is left " +
+                          "out and the rest go on; a move the game refuses stops the list. Anything left out makes the outcome partial, " +
+                          "with what and why; as a job step, running it again moves only what is left. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -187,6 +189,7 @@ internal static class RetainerTools
                 if (args.Node("transfers") is not JsonArray list || list.Count == 0) throw new ToolException("'transfers' must be a non-empty array.");
                 if (list.Count > 50) throw new ToolException("At most 50 transfers per call.");
                 var transfers = list.Select((n, i) => Transfer.Parse(n as JsonObject, i)).ToList();
+                const string TransferTool = "transfer_retainer_items";
 
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
                 try
@@ -194,20 +197,36 @@ internal static class RetainerTools
                     await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
                     await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
 
-                    var results = new List<object>();
+                    // A job step run again (retry, resume) goes on with the transfers an earlier run didn't finish.
+                    var done = XivMcp.Jobs.ListMemory.DoneBefore(JobManager.Instance?.StepMemory(TransferTool), list).ToHashSet();
+                    var results = new List<TransferResult>();
+                    TransferResult? stoppedAt = null;
                     foreach (var t in transfers)
                     {
-                        XivMcp.Jobs.CallStatus.Set($"Moving {XivMcp.Util.Items.Name(t.ItemId)} from {Place(t.From)} to {Place(t.To)}", results.Count, transfers.Count > 1 ? transfers.Count : null,
+                        var name = XivMcp.Util.Items.Name(t.ItemId);
+                        if (done.Contains(t.Index)) { results.Add(TransferResult.DoneBefore(t, name)); continue; }
+                        if (stoppedAt is not null) { results.Add(TransferResult.NotTried(t, name, stoppedAt.Index)); continue; }
+                        XivMcp.Jobs.CallStatus.Set($"Moving {name} from {Place(t.From)} to {Place(t.To)}", results.Count, transfers.Count > 1 ? transfers.Count : null,
                                 transfers.Count > 1 ? "items" : null, XivMcp.Jobs.Activities.Work);
                         var result = await RunTransfer(t, config, compat, args.Caller, ct).ConfigureAwait(false);
                         results.Add(result);
-                        if (!result.Ok) break;
+                        if (result.Ok)
+                        {
+                            done.Add(t.Index);
+                            JobManager.Instance?.SetStepMemory(TransferTool, XivMcp.Jobs.ListMemory.For(list, done));
+                        }
+                        // Nothing to move or no room changes nothing, so the rest can go on; a move the game refused leaves the state
+                        // uncertain, so the list stops there.
+                        else if (result.Code == LeftOutCodes.Failed) stoppedAt = result;
                     }
-                    return new
+                    var data = new
                     {
-                        completed = results.Cast<TransferResult>().Count(r => r.Ok), requested = transfers.Count, results,
+                        completed = results.Count(r => r.Ok), requested = transfers.Count, results,
                         retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false),
                     };
+                    var left = results.Where(r => !r.Ok)
+                        .Select(r => new LeftOut($"{r.Item}, {Place(r.From)} to {Place(r.To)}", r.Error ?? "not moved", r.Code ?? LeftOutCodes.Failed)).ToList();
+                    return ToolOutcome.Of(data, left, () => $"Moved {data.completed} of {data.requested}: not moved: {ToolOutcome.List(left)}.");
                 }
                 finally { InventoryActionTools.Gate.Release(); }
             },
@@ -220,7 +239,8 @@ internal static class RetainerTools
                           "The game only sends a retainer's inventory when it is opened (automation plugins usually don't open it). Uses the " +
                           "bell within reach if the retainer list isn't open (stand within ~8 yalms). Only opens and closes windows, never " +
                           "moves items. Pick retainers by name, or those whose snapshot is older than older_than_hours. Retainer automation " +
-                          "and dialogue-skipping plugins are paused while it runs. Requires 'Items & retainers' in /xivmcp.",
+                          "and dialogue-skipping plugins are paused while it runs. A retainer not read makes the outcome partial, naming her. " +
+                          "Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -288,7 +308,7 @@ internal static class RetainerTools
                         catch (ToolException ex) { bellLeftOpen = ex.Message; }
                     }
 
-                    return new
+                    var data = new
                     {
                         refreshed = results.Count(r => r.Refreshed),
                         selected = targets.Count,
@@ -298,6 +318,13 @@ internal static class RetainerTools
                         bellLeftOpen,
                         retainerOpen = await RetainerUi.OpenRetainer().ConfigureAwait(false),
                     };
+                    // A retainer not read (no snapshot came, an error, or not reached after one) keeps its old snapshot.
+                    var left = targets.Select(name => (name, r: results.FirstOrDefault(r => r.Retainer == name)))
+                        .Where(x => x.r is not { Refreshed: true })
+                        .Select(x => new LeftOut(x.name, x.r?.Error ?? (x.r is null ? "not reached: the refresh stopped at an earlier retainer" : "her inventory didn't come in 6 s"),
+                                                 x.r?.Error is not null ? LeftOutCodes.Failed : x.r is null ? LeftOutCodes.NotTried : LeftOutCodes.Failed))
+                        .ToList();
+                    return ToolOutcome.Of(data, left, () => $"Refreshed {data.refreshed} of {data.selected} retainers; not refreshed: {ToolOutcome.List(left)}.");
                 }
                 finally { InventoryActionTools.Gate.Release(); }
             },
@@ -333,13 +360,30 @@ internal static class RetainerTools
         }
     }
 
-    private sealed record TransferResult(int Index, bool Ok, string Item, string From, string To, int StacksMoved, int QuantityMoved, string? Error, List<InventoryActionTools.MoveResult> Moves);
+    /// <summary>
+    /// One transfer's outcome. <paramref name="Code"/> (<see cref="LeftOutCodes"/>) when it didn't happen: not_found and no_room change
+    /// nothing in the game, so the list goes on; failed (the game refused a move) stops it. <paramref name="Earlier"/>: an earlier run of
+    /// the same job step did it.
+    /// </summary>
+    private sealed record TransferResult(int Index, bool Ok, string Item, string From, string To, int StacksMoved, int QuantityMoved, string? Error,
+                                         List<InventoryActionTools.MoveResult> Moves, string? Code = null, bool? Earlier = null)
+    {
+        public static TransferResult DoneBefore(Transfer t, string item) => new(t.Index, true, item, t.From, t.To, 0, 0, null, [], Earlier: true);
+
+        public static TransferResult NotTried(Transfer t, string item, int stoppedAt) =>
+            new(t.Index, false, item, t.From, t.To, 0, 0, $"not tried: the transfers stopped at #{stoppedAt}", [], LeftOutCodes.NotTried);
+    }
 
     private static async Task<TransferResult> RunTransfer(Transfer t, Configuration config, PluginCompat compat, Permissions.Caller? caller, CancellationToken ct)
     {
         var itemName = InventoryTools.ItemName(t.ItemId) ?? t.ItemId.ToString();
         var moves = new List<InventoryActionTools.MoveResult>();
-        TransferResult Fail(string error, int stacks = 0, int qty = 0) => new(t.Index, false, itemName, t.From, t.To, stacks, qty, error, moves);
+        TransferResult Fail(string error, string code, int stacks = 0, int qty = 0) => new(t.Index, false, itemName, t.From, t.To, stacks, qty, error, moves, code);
+
+        // Asked for more stacks than there were: what was there moved, and the transfer says it fell short.
+        TransferResult Moved(int stacks, int qty) => t.Stacks is { } wanted && stacks < wanted
+            ? Fail($"Only {stacks} of {wanted} stacks of {itemName} were there; those moved.", LeftOutCodes.NotFound, stacks, qty)
+            : new(t.Index, true, itemName, t.From, t.To, stacks, qty, null, moves);
 
         var fromPlayer = t.From.Equals(Player, StringComparison.OrdinalIgnoreCase);
         var toPlayer = t.To.Equals(Player, StringComparison.OrdinalIgnoreCase);
@@ -352,30 +396,30 @@ internal static class RetainerTools
             if (fromPlayer)
             {
                 inBags = await Svc.Framework.RunOnFrameworkThread(() => FindStacks(Bags, t.ItemId, t.Hq, t.Stacks)).ConfigureAwait(false);
-                if (inBags.Count == 0) return Fail($"{itemName} is not in your bags.");
-                if (toPlayer) return Fail("from and to are both the player.");
+                if (inBags.Count == 0) return Fail($"{itemName} is not in your bags.", LeftOutCodes.NotFound);
+                if (toPlayer) return Fail("from and to are both the player.", LeftOutCodes.NotFound);
             }
             else
             {
                 await RetainerUi.GoTo(RetainerTarget.Inventory(t.From), compat, caller, ct).ConfigureAwait(false);
                 var stacks = await Svc.Framework.RunOnFrameworkThread(() => FindStacks(RetainerPages, t.ItemId, t.Hq, t.Stacks)).ConfigureAwait(false);
-                if (stacks.Count == 0) return Fail($"{t.From} has no {itemName}.");
+                if (stacks.Count == 0) return Fail($"{t.From} has no {itemName}.", LeftOutCodes.NotFound);
                 var free = await Svc.Framework.RunOnFrameworkThread(() => CountEmpty(Bags)).ConfigureAwait(false);
-                if (free < stacks.Count) return Fail($"Need {stacks.Count} free bag slots, you have {free}.");
+                if (free < stacks.Count) return Fail($"Need {stacks.Count} free bag slots, you have {free}.", LeftOutCodes.NoRoom);
 
                 inBags = [];
                 foreach (var s in stacks)
                 {
                     var target = await Svc.Framework.RunOnFrameworkThread(() => FirstEmpty(Bags)).ConfigureAwait(false);
-                    if (target is null) return Fail("Bags are full.", inBags.Count, inBags.Sum(b => b.Quantity));
+                    if (target is null) return Fail("Bags are full.", LeftOutCodes.NoRoom, inBags.Count, inBags.Sum(b => b.Quantity));
                     var r = await InventoryActionTools.ExecuteMove(
                         new InventoryActionTools.MoveRequest(moves.Count, s.Container, s.Slot, null, null, target.Value.Container, target.Value.Slot), ct).ConfigureAwait(false);
                     moves.Add(r);
-                    if (!r.Ok) return Fail($"Withdrawing failed: {r.Reason}", inBags.Count, inBags.Sum(b => b.Quantity));
+                    if (!r.Ok) return Fail($"Withdrawing failed: {r.Reason}", LeftOutCodes.Failed, inBags.Count, inBags.Sum(b => b.Quantity));
                     inBags.Add((target.Value.Container, target.Value.Slot, s.Quantity));
                     await Task.Delay(config.NextMoveDelay(), ct).ConfigureAwait(false);
                 }
-                if (toPlayer) return new TransferResult(t.Index, true, itemName, t.From, t.To, inBags.Count, inBags.Sum(b => b.Quantity), null, moves);
+                if (toPlayer) return Moved(inBags.Count, inBags.Sum(b => b.Quantity));
             }
 
             // 2) Entrust the stacks to the target retainer.
@@ -386,20 +430,20 @@ internal static class RetainerTools
             {
                 var target = await Svc.Framework.RunOnFrameworkThread(() => FirstEmpty(RetainerPages)).ConfigureAwait(false);
                 if (target is null)
-                    return Fail($"{t.To}'s inventory is full; {inBags.Count - entrusted} stack(s) stayed in your bags.", entrusted, quantity);
+                    return Fail($"{t.To}'s inventory is full; {inBags.Count - entrusted} stack(s) stayed in your bags.", LeftOutCodes.NoRoom, entrusted, quantity);
                 var r = await InventoryActionTools.ExecuteMove(
                     new InventoryActionTools.MoveRequest(moves.Count, b.Container, b.Slot, null, null, target.Value.Container, target.Value.Slot), ct).ConfigureAwait(false);
                 moves.Add(r);
-                if (!r.Ok) return Fail($"Entrusting failed: {r.Reason}. {inBags.Count - entrusted} stack(s) are in your bags.", entrusted, quantity);
+                if (!r.Ok) return Fail($"Entrusting failed: {r.Reason}. {inBags.Count - entrusted} stack(s) are in your bags.", LeftOutCodes.Failed, entrusted, quantity);
                 entrusted++;
                 quantity += b.Quantity;
                 await Task.Delay(config.NextMoveDelay(), ct).ConfigureAwait(false);
             }
-            return new TransferResult(t.Index, true, itemName, t.From, t.To, entrusted, quantity, null, moves);
+            return Moved(entrusted, quantity);
         }
         catch (ToolException ex)
         {
-            return Fail(ex.Message);
+            return Fail(ex.Message, LeftOutCodes.Failed);
         }
     }
 
