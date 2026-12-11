@@ -34,8 +34,8 @@ internal static class LongRunningTools
             Description = "Gathers items as Miner or Botanist with Gather & Chill until the bags hold the wanted quantities.\n" +
                           "'items': [{ item, quantity }], quantity being how many to have in the bags. Gather & Chill travels to the nodes " +
                           "and gathers in a job of its own that leaves your saved gather list alone; 'job' limits it to Miner or Botanist " +
-                          "routes. An item none of whose zones has an attuned aetheryte is left out (Gather & Chill teleports), the rest gathered, then the " +
-                          "call fails naming it. Fails when Gather & Chill has no route for an item, when its job ends short (with its reason), when the " +
+                          "routes. An item none of whose zones has an attuned aetheryte is left out (Gather & Chill teleports), the rest gathered, and " +
+                          "the outcome is partial naming it. Fails when Gather & Chill has no route for an item, when its job ends short (with its reason), when the " +
                           "bags are full, when the character stands idle for 'stall_minutes' with no count changing (default 6; waiting " +
                           "for a timed node never counts), and at the timeout. Meant as a job step: it can run for hours. Requires " +
                           "Gather & Chill and its module in /xivmcp.",
@@ -89,8 +89,11 @@ internal static class LongRunningTools
                     return (targets, need.Where(n => !leftOut.ContainsKey(n.ItemId)).ToArray(), leftOut);
                 }).ConfigureAwait(false);
                 var started = DateTime.UtcNow;
+                // Gathered what it could reach; the items out of reach are what it fell short on.
+                var outOfReach = leftOut.Select(kv => new LeftOut(Items.Name(kv.Key), $"Gather & Chill can't get there: {kv.Value}", LeftOutCodes.OutOfReach)).ToList();
+                object? Gathered(object data) => ToolOutcome.Of(data, outOfReach, () => $"Gathered what it could reach; not gathered: {ToolOutcome.List(outOfReach)}. Get those another way.");
                 if (need.Length == 0)
-                    return new { done = true, gathered = Describe(targets, await Game.Run(() => Have(targets)).ConfigureAwait(false)), minutes = 0.0 };
+                    return Gathered(new { done = true, gathered = Describe(targets, await Game.Run(() => Have(targets)).ConfigureAwait(false)), minutes = 0.0 });
 
                 // A window that holds the character (the retainer list at a bell) keeps the gathering from starting.
                 if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false)) await Recovery.Run(ct).ConfigureAwait(false);
@@ -129,10 +132,7 @@ internal static class LongRunningTools
                         var progress = string.Join(" · ", targets.Select(t => $"{Items.Name(t.Key)} {state.Have[t.Key]}/{t.Value}"));
                         if (progress != lastProgress) lastProgress = progress;
                         var minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1);
-                        if (missing.Count == 0 && leftOut.Count > 0)
-                            throw new ToolException($"Gathered: {string.Join(", ", targets.Select(t => $"{state.Have[t.Key]} {Items.Name(t.Key)}"))} in the bags ({minutes} min); but Gather & Chill can't get to " +
-                                                    $"{LeftOut(leftOut)}. Get those another way.");
-                        if (missing.Count == 0) return new { done = true, gathered = Describe(targets, state.Have), minutes };
+                        if (missing.Count == 0) return Gathered(new { done = true, gathered = Describe(targets, state.Have), minutes });
                         if (state.Job is GatherChillBridge.JobState.Succeeded or GatherChillBridge.JobState.Failed or GatherChillBridge.JobState.Cancelled
                             or GatherChillBridge.JobState.Unknown)
                         {
@@ -141,9 +141,10 @@ internal static class LongRunningTools
                                                     $"{Missing(missing, state.Have)}.{LeftOutNote(leftOut)}");
                         }
                         if (state.Free == 0) throw new ToolException($"Bags are full; still missing {Missing(missing, state.Have)}.{LeftOutNote(leftOut)}");
+                        // The session's time is up: what was asked (a job takes a break between sessions), not a shortfall.
                         if (session is { } s && DateTime.UtcNow - started > s)
-                            return new { done = false, session = "over", gathered = Describe(targets, state.Have), minutes,
-                                         leftOut = leftOut.Count > 0 ? LeftOut(leftOut) : null };
+                            return Gathered(new { done = false, session = "over", gathered = Describe(targets, state.Have), minutes,
+                                                  leftOut = leftOut.Count > 0 ? LeftOut(leftOut) : null });
                         if (DateTime.UtcNow - started > timeout) throw new ToolException($"Timed out; still missing {Missing(missing, state.Have)}.{LeftOutNote(leftOut)}");
                         if (stall.Observe(DateTime.UtcNow, state.Have, state.Activity))
                         {

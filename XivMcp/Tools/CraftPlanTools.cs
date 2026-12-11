@@ -55,8 +55,8 @@ internal static class CraftPlanTools
                           "Same arguments as plan_craft, plus the batch to prepare. Switches the list's recipes to Artisan's Raphael solver " +
                           "and builds each solution with exactly the stats Artisan will craft with (the job's gear set, the recipe's food " +
                           "and potion settings), so crafts start from a cached macro instead of solving (and maybe timing out) mid-list. " +
-                          "Cached solutions are reused; calling again continues unfinished ones. Missing materials are reported, not " +
-                          "obtained. Refuses, with the list written, when a solution wouldn't finish a craft or reach the lowest collectable " +
+                          "Cached solutions are reused; calling again continues unfinished ones. Materials not in the bags (missing, or on " +
+                          "retainers) are reported, not obtained, and make the outcome partial. Refuses, with the list written, when a solution wouldn't finish a craft or reach the lowest collectable " +
                           "tier. Recipes with an equipment ingredient are marked \"craft by hand\": Artisan's list stalls on them. " +
                           "run_crafting_list in a job crafts the list (crafting_control start_list doesn't follow it). Requires Artisan and " +
                           "its module in /xivmcp.",
@@ -167,7 +167,11 @@ internal static class CraftPlanTools
                 var missing = plan.Materials.Where(m => m.Missing > 0).Select(m => new { item = m.Item, missing = m.Missing }).ToList();
                 var withdraw = plan.Materials.Where(m => m.OnRetainers > 0)
                     .SelectMany(m => m.RetainerStock.Select(r => new { item = m.Item, retainer = r.Retainer, quantity = r.Quantity })).ToList();
-                return new
+                // The list is written either way; crafting it now would stop at what the bags lack.
+                var left = missing.Select(m => new LeftOut(m.item, "missing: not in your bags or on your retainers", LeftOutCodes.Missing, m.missing))
+                    .Concat(withdraw.Select(w => new LeftOut(w.item, $"on {w.retainer}: withdraw it first", LeftOutCodes.Missing, w.quantity)))
+                    .ToList();
+                return ToolOutcome.Of(new
                 {
                     list = new
                     {
@@ -184,7 +188,7 @@ internal static class CraftPlanTools
                     next = missing.Count > 0 || withdraw.Count > 0
                         ? "Get the missing materials into your bags first (see plan_craft for sources), then start_job with a run_crafting_list step, list=" + listId
                         : "Ready: start_job with a run_crafting_list step, list=" + listId + " (it follows the list, reports per recipe and resumes).",
-                };
+                }, left, () => $"The Artisan list '{name}' is written, but its materials aren't all in your bags: {ToolOutcome.List(left)}.");
             },
         };
     }

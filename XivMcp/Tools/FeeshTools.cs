@@ -23,7 +23,8 @@ internal static class FeeshTools
             Description = "Catches 'quantity' more of a fish with WahTools as a job step, waiting until it is done.\n" +
                           "WahTools switches to Fisher, buys missing bait (if its setting allows), travels to a spot, waits for the fish's " +
                           "time and weather window and fishes. With 'collectability', only collectables at or above it count (lower ones " +
-                          "stay as plain fish). Fails with WahTools' reason when it ends short, and at the timeout. Not for ocean fish. " +
+                          "stay as plain fish). Fails with WahTools' reason when it ends short, and at the timeout; when WahTools says it is " +
+                          "done with fewer in the bags, the outcome is partial. Not for ocean fish. " +
                           "Requires the 'Fishing and hunting' module in /xivmcp.",
             InputSchema = """
                 {
@@ -152,7 +153,12 @@ internal static class FeeshTools
                 finished = doneEvent is not null || WahToolsLine.Parse(line) is { Ended: true } or { Idle: true };
                 var caught = await Game.Run(Have).ConfigureAwait(false) - before;
                 if (end == WatchEnd.Failed) throw new ToolException($"{why} ({Math.Max(0, caught)} of {quantity} {name} caught).");
-                return new { done = true, fish = name, caught, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1), wahTools = line };
+                // WahTools said it is done; the bags say how many came in.
+                List<LeftOut> left = caught < quantity
+                    ? [new LeftOut(name, $"WahTools ended with {Math.Max(0, caught)} of {quantity} caught{(string.IsNullOrWhiteSpace(line) ? "" : $" ({line})")}", LeftOutCodes.Missing, quantity - Math.Max(0, caught))]
+                    : [];
+                return ToolOutcome.Of(new { done = true, fish = name, caught, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1), wahTools = line },
+                                      left, () => $"Caught {Math.Max(0, caught)} of {quantity} {name}.");
             }
         }
         finally
