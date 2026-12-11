@@ -4,15 +4,18 @@ using System.Linq;
 
 namespace XivMcp.Ui;
 
-public enum RecoveryStep { Done, Blocked, AdvanceTalk, AnswerNo, LeaveMenu, CloseWindow, PressEscape, GiveUp }
+public enum RecoveryStep { Done, Blocked, AdvanceTalk, AnswerNo, LeaveMenu, CloseWindow, PressEscape, GiveUp, Wait }
 
 /// <summary>
 /// What recovery sees in one frame. <paramref name="Occupied"/>: the game holds the player in a conversation, menu or shop (they can't
 /// move or act). <paramref name="Windows"/>: the windows that take input, innermost first, shown or hidden. <paramref name="Blocker"/>:
 /// a state recovery must not interrupt (combat, a cutscene, loading). <paramref name="TriesOnTop"/>: how often the innermost window
-/// was already acted on without going away.
+/// was already acted on without going away. <paramref name="HeldBy"/>: the condition flag that holds the character, for the report.
+/// <paramref name="Settled"/>: a hold with no window has lasted <see cref="RecoveryPlanner.Settle"/> (the game drops some a moment
+/// after a window closes).
 /// </summary>
-public sealed record RecoverySnapshot(bool Occupied, IReadOnlyList<string> Windows, string? Blocker, int EscapesSent, int TriesOnTop);
+public sealed record RecoverySnapshot(bool Occupied, IReadOnlyList<string> Windows, string? Blocker, int EscapesSent, int TriesOnTop,
+                                      string? HeldBy = null, bool Settled = true);
 
 public sealed record RecoveryAction(RecoveryStep Step, string? Window = null, string? Reason = null);
 
@@ -35,6 +38,12 @@ public static class RecoveryPlanner
     /// <summary>Escape presses before recovery gives up and asks the player.</summary>
     public const int MaxEscapes = 3;
 
+    /// <summary>
+    /// How long a hold with no window is waited out before Escape: after a world visit or the market board the game still held the
+    /// character for a moment, and the Escape pressed then opened the system menu (2026-12-11).
+    /// </summary>
+    public static readonly System.TimeSpan Settle = System.TimeSpan.FromSeconds(3);
+
     /// <summary>Windows that only show something (HUD, chat, name plates): never in the way, never closed.</summary>
     public static bool IsClosable(string window) =>
         !window.StartsWith('_') && !window.StartsWith("ChatLog", StringComparison.Ordinal) &&
@@ -52,11 +61,14 @@ public static class RecoveryPlanner
         if (!s.Occupied)
             return windows.FirstOrDefault() == "SystemMenu" ? new(RecoveryStep.CloseWindow, "SystemMenu") : new(RecoveryStep.Done);
 
+        var held = s.HeldBy is null ? "" : $" ({s.HeldBy})";
+        if (windows.Count == 0 && !s.Settled)
+            return new(RecoveryStep.Wait, Reason: $"The game holds the character{held} with no window: waiting for it to pass.");
         if (windows.Count == 0 || s.TriesOnTop >= (windows[0] == "Talk" ? MaxDialogueLines : TriesPerWindow))
             return s.EscapesSent < MaxEscapes
-                ? new(RecoveryStep.PressEscape, windows.FirstOrDefault())
+                ? new(RecoveryStep.PressEscape, windows.FirstOrDefault(), windows.Count == 0 ? $"held the character{held} with no window" : null)
                 : new(RecoveryStep.GiveUp, windows.FirstOrDefault(), windows.Count == 0
-                    ? "The game still holds the character in a conversation, but no window is left to close, and Escape didn't end it."
+                    ? $"The game still holds the character{held}, but no window is left to close, and Escape didn't end it."
                     : $"The window {windows[0]} doesn't close, not even with Escape.");
 
         var top = windows[0];

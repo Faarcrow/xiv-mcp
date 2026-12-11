@@ -122,4 +122,20 @@ public class RecoveryTests
         Assert.True(RecoveryPlanner.IsClosable("SatisfactionSupply"));
         Assert.Equal(RecoveryStep.PressEscape, RecoveryPlanner.Next(Stuck("ChatLog", "_DTR")).Step);
     }
+
+    [Fact]
+    public void A_hold_with_no_window_is_waited_out_before_escape()
+    {
+        // 2026-12-11: after the market board the game held the character for a moment; the Escape pressed then opened the system menu.
+        var fresh = new RecoverySnapshot(true, [], null, 0, 0, HeldBy: "Occupied33", Settled: false);
+        var wait = RecoveryPlanner.Next(fresh);
+        Assert.Equal(RecoveryStep.Wait, wait.Step);
+        Assert.Contains("Occupied33", wait.Reason);
+        var still = RecoveryPlanner.Next(fresh with { Settled = true });
+        Assert.Equal(RecoveryStep.PressEscape, still.Step);
+        Assert.Contains("Occupied33", still.Reason);
+        Assert.Contains("Occupied33", RecoveryPlanner.Next(fresh with { Settled = true, EscapesSent = RecoveryPlanner.MaxEscapes }).Reason);
+        // A window to close goes at once.
+        Assert.Equal(RecoveryStep.AdvanceTalk, RecoveryPlanner.Next(fresh with { Windows = ["Talk"] }).Step);
+    }
 }

@@ -52,6 +52,9 @@ internal static class Recovery
     /// <summary>Whether the game holds the character in a conversation, menu or shop right now. Framework thread.</summary>
     public static bool Occupied => OccupiedFlags.Any(f => Svc.Condition[f]);
 
+    /// <summary>The condition flag that holds the character, for reports ("OccupiedInEvent"); null when none does. Framework thread.</summary>
+    public static string? HeldBy => OccupiedFlags.Where(f => Svc.Condition[f]).Select(f => f.ToString()).FirstOrDefault();
+
     /// <summary>The game holds the character in a conversation, but no window of it is left (shown or hidden). Framework thread.</summary>
     public static bool OrphanedEvent => Occupied && !Windows().Any(RecoveryPlanner.IsClosable);
 
@@ -70,6 +73,7 @@ internal static class Recovery
         string? lastWindow = null;
         var tries = 0;
         var shopConfirmed = false;
+        DateTime? orphanSince = null;
         if (await Game.Run(IdleCamera.Leave).ConfigureAwait(false))
         {
             actions.Add("Ended the idle camera.");
@@ -92,14 +96,21 @@ internal static class Recovery
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var (occupied, windows, blocker) = await Game.Run(Read).ConfigureAwait(false);
+            var (occupied, windows, blocker, heldBy) = await Game.Run(Read).ConfigureAwait(false);
             var top = windows.FirstOrDefault(RecoveryPlanner.IsClosable);
             var triesOnTop = top is not null && top == lastWindow ? tries : 0;
-            var action = RecoveryPlanner.Next(new RecoverySnapshot(occupied, windows, blocker, escapes, triesOnTop));
+            // Held with no window: some holds pass a moment after a window closes; Escape then would open the system menu.
+            var now = DateTime.UtcNow;
+            orphanSince = occupied && top is null ? orphanSince ?? now : null;
+            var settled = orphanSince is not { } since || now - since >= RecoveryPlanner.Settle;
+            var action = RecoveryPlanner.Next(new RecoverySnapshot(occupied, windows, blocker, escapes, triesOnTop, heldBy, settled));
             switch (action.Step)
             {
                 case RecoveryStep.Done:
                     return new Result(true, actions, null);
+                case RecoveryStep.Wait:
+                    await Task.Delay(300, ct).ConfigureAwait(false);
+                    continue;
                 case RecoveryStep.Blocked:
                     return new Result(false, actions, action.Reason, Blocked: true);
                 case RecoveryStep.GiveUp:
@@ -128,8 +139,8 @@ internal static class Recovery
         }
     }
 
-    private static (bool Occupied, List<string> Windows, string? Blocker) Read() =>
-        (Occupied, Windows(), Blockers.FirstOrDefault(b => Svc.Condition[b.Flag]).What);
+    private static (bool Occupied, List<string> Windows, string? Blocker, string? HeldBy) Read() =>
+        (Occupied, Windows(), Blockers.FirstOrDefault(b => Svc.Condition[b.Flag]).What, HeldBy);
 
     /// <summary>
     /// The shown windows that take input: the ones the game has focused (innermost first), then shown event windows. Hidden windows
@@ -175,7 +186,7 @@ internal static class Recovery
             case RecoveryStep.PressEscape:
                 // Escape clears the target before it closes anything: clear it first, so the press goes to the conversation.
                 TargetSystem.Instance()->Target = null;
-                return action.Window is null ? "Pressed Escape: the game still held the character, with no window left." : $"Pressed Escape: {action.Window} didn't close.";
+                return action.Window is null ? $"Pressed Escape: the game still {action.Reason ?? "held the character with no window"}." : $"Pressed Escape: {action.Window} didn't close.";
             default:
                 return $"{action.Window} was already gone.";
         }
