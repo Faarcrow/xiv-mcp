@@ -87,12 +87,10 @@ internal sealed class CharacterState(Configuration config, PluginCompat compat)
                             done.AddRange(await Tools.NavigationTools.GoToSummoningBell(config, ct).ConfigureAwait(false));
                         break;
                     case ReachStep.Dismount:
+                        // Lands first when flying, and waits out the landing and the drop after it, which the game also refuses
+                        // commands during ("while jumping").
                         using (XivMcp.Jobs.CallStatus.Push("Getting off the mount", XivMcp.Jobs.Activities.Ride))
-                        {
-                            await Game.Run(Dismount).ConfigureAwait(false);
-                            // Flying, the mount lands first.
-                            if (await GameWindows.WaitFor(() => !Mounted(), TimeSpan.FromSeconds(10), ct).ConfigureAwait(false)) done.Add("Got off the mount.");
-                        }
+                            await Tools.NavigationTools.GetOffMount(done, ct).ConfigureAwait(false);
                         break;
                 }
             }
@@ -122,11 +120,5 @@ internal sealed class CharacterState(Configuration config, PluginCompat compat)
             Mounted: Mounted());
     }
 
-    private static bool Mounted() => Svc.Condition[ConditionFlag.Mounted] || Svc.Condition[ConditionFlag.RidingPillion];
-
-    /// <summary>The game's Dismount (general action 23), as its hotbar button. Framework thread.</summary>
-    private static unsafe bool Dismount() =>
-        FFXIVClientStructs.FFXIV.Client.Game.ActionManager.Instance()->UseAction(FFXIVClientStructs.FFXIV.Client.Game.ActionType.GeneralAction, DismountAction);
-
-    private const uint DismountAction = 23;
+    private static bool Mounted() => Svc.Condition[ConditionFlag.Mounted];
 }
