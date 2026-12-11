@@ -122,8 +122,9 @@ internal sealed class LumiView
     private static void Blit(ImDrawListPtr drawList, IDalamudTextureWrap texture, MascotSheet sheet, SheetFrame f, Vector2 at, int k)
     {
         var size = new Vector2(sheet.Image.Width, sheet.Image.Height);
+        // Opaque white: the style's alpha doesn't touch her (the overlay's unseen layout frame draws only her).
         drawList.AddImage(texture.Handle, at, at + new Vector2(f.Width, f.Height) * k,
-                          new Vector2(f.X, f.Y) / size, new Vector2(f.X + f.Width, f.Y + f.Height) / size);
+                          new Vector2(f.X, f.Y) / size, new Vector2(f.X + f.Width, f.Y + f.Height) / size, 0xFFFFFFFF);
     }
 }
 

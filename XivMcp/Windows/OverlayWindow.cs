@@ -49,8 +49,15 @@ internal sealed class OverlayWindow : Window
 
     private readonly LumiView lumi = new();
 
-    /// <summary>Where Lumi was on screen when a click on her switched layouts: the overlay moves so she stays there.</summary>
+    /// <summary>
+    /// Where Lumi was on screen when a click on her switched layouts. The next frame lays the new layout out unseen (where she lands in it,
+    /// how big the window gets: neither is known before) with her drawn on this spot; the frame after, the window has moved so the new
+    /// layout puts her here. So she never leaves it; the card comes or goes a frame late.
+    /// </summary>
     private Vector2? keepLumiAt;
+
+    /// <summary>This frame lays out a new layout unseen (see <see cref="keepLumiAt"/>).</summary>
+    private bool unseen;
 
     /// <summary>Where the overlay goes on the next frame (after a layout switch).</summary>
     private Vector2? moveTo;
@@ -166,6 +173,13 @@ internal sealed class OverlayWindow : Window
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, alone ? 0 : 1);
         ImGui.PushStyleColor(ImGuiCol.Border, Accent with { W = 0.35f });
         pushedStyles = 3;
+        // Everything drawn with the style's colours is invisible; Lumi's images aren't (LumiView draws them opaque).
+        unseen = keepLumiAt is not null;
+        if (unseen)
+        {
+            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, 0f);
+            pushedStyles++;
+        }
     }
 
     public override void PostDraw()
@@ -173,6 +187,9 @@ internal sealed class OverlayWindow : Window
         ImGui.PopStyleVar(pushedStyles);
         ImGui.PopStyleColor();
         pushedStyles = 0;
+        // At most one unseen frame, even if she wasn't drawn in it (turned off meanwhile).
+        if (unseen) keepLumiAt = null;
+        unseen = false;
     }
 
     public override void Draw()
@@ -681,8 +698,10 @@ internal sealed class OverlayWindow : Window
         var hovered = ImGui.IsItemHovered();
         if (keepLumiAt is { } keep)
         {
+            // The new layout's unseen frame: the window moves next frame so she lands where she was; this frame she is drawn there.
             moveTo = ImGui.GetWindowPos() + keep - cell;
             keepLumiAt = null;
+            cell = keep;
         }
         lumi.DrawCell(ImGui.GetWindowDrawList(), cell, px, pose, Settings.LumiStill, free: true);
         var pressed = settingsWindow.Controls.Consume("overlay:lumi");
