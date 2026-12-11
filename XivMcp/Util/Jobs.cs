@@ -35,6 +35,22 @@ internal sealed class JobManager : IDisposable, ICache
         public StepState State { get; set; } = StepState.Queued;
         public JsonNode? Result { get; set; }
         public string? Error { get; set; }
+
+        /// <summary>Why its last run failed (<see cref="FailureCauses.Code"/>): "no_answer", "precondition", …; null when it didn't.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? Cause { get; set; }
+
+        /// <summary>
+        /// Its last run fell short (<see cref="PartialResult"/>): it did part of its work, <see cref="Result"/> says what is left. A step that
+        /// fell short waits like a failed one (state failed) until the assistant accepts it as it is, retries or skips it.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Short { get; set; }
+
+        /// <summary>Falling short is fine for this step (the assistant said so): it counts as done and the job goes on.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool AcceptPartial { get; set; }
+
         public DateTime? StartedUtc { get; set; }
         public DateTime? FinishedUtc { get; set; }
         public int Attempts { get; set; }
@@ -385,6 +401,7 @@ internal sealed class JobManager : IDisposable, ICache
                 jobs.FirstOrDefault(j => j.Id == id) is not { } job)
                 return null;
             var since = DateTime.UtcNow;
+            what = PlainText.Of(what);
             (job.WaitingOn, job.WaitingFor, job.WaitingSince) = (kind, what, since);
             AddLog(job, $"{job.Current?.Id}: waiting for {(kind == "approval" ? "your approval" : "you")}: {what}");
             Changed();
@@ -483,11 +500,12 @@ internal sealed class JobManager : IDisposable, ICache
                 }
                 // Only a lost connection: the game stops answering before it reports it, so a step that failed just before failed
                 // because of it. Before a logout the player made, a failure is a failure.
-                else if (lost && job.State == JobState.Pending && job.Current is { State: StepState.Failed, FinishedUtc: { } failed } step &&
-                         XivMcp.Jobs.ConnectionLoss.FailedBecause(failed, logout.At))
+                else if (lost && job.State == JobState.Pending && job.Current is { State: StepState.Failed, Short: false, FinishedUtc: { } failed } step &&
+                         XivMcp.Jobs.ConnectionLoss.FailedBecause(failed, logout.At, FailureCauses.FromCode(step.Cause)))
                 {
                     stepId = step.Id;
                     step.State = StepState.Interrupted;
+                    step.Cause = null;
                     job.PendingSince = null;
                     AddLog(job, $"Step {step.Id} failed just before the logout ({step.Error}): counted as stopped by it.");
                 }
@@ -655,7 +673,10 @@ internal sealed class JobManager : IDisposable, ICache
         {
             var job = Find(id);
             if (job.Finished) throw new ToolException($"Job {job.Id} has already {job.State.ToString().ToLowerInvariant()}.");
-            if (job.Current is { State: StepState.Failed }) throw new ToolException("The current step failed; use update_job with action retry or skip (or change the steps) first.");
+            if (job.Current is { State: StepState.Failed } failed)
+                throw new ToolException(failed.Short
+                    ? "The current step fell short; use update_job with action accept (take it as it is), retry or skip (or change the steps) first."
+                    : "The current step failed; use update_job with action retry or skip (or change the steps) first.") { Cause = FailureCause.Precondition };
             job.State = JobState.Queued;
             job.Reason = null;
             AddLog(job, "Resumed.");
@@ -719,7 +740,7 @@ internal sealed class JobManager : IDisposable, ICache
             // While a step runs, the steps still to come can change (the runner reads the job's steps again once the step ends); the
             // running step itself, and retry or skip, wait for a pause.
             var running = runningJobId == job.Id;
-            if (running && action is "retry" or "skip") throw new ToolException($"A step of this job is running; pause_job first to {action} it.");
+            if (running && action is "retry" or "skip" or "accept") throw new ToolException($"A step of this job is running; pause_job first to {action} it.");
             var runningStep = running ? job.Steps.FirstOrDefault(s => s.State == StepState.Running) : null;
             // New steps are arranged before the finally steps: with a finally step running they would come after a clean-up that ran.
             if (runningStep is { Finally: true } && steps?.Any(s => !s.Finally) == true)
@@ -731,8 +752,15 @@ internal sealed class JobManager : IDisposable, ICache
             {
                 case "retry":
                     if (current is null) throw new ToolException("No step to retry.");
-                    current.State = StepState.Queued; current.Error = null;
+                    current.State = StepState.Queued; current.Error = null; current.Cause = null; current.Short = false;
                     AddLog(job, $"Step {current.Id} ({current.Tool}) will be retried.");
+                    break;
+                case "accept":
+                    if (current is not { State: StepState.Failed, Short: true })
+                        throw new ToolException("accept takes a step that fell short as it is; the current step " +
+                                                (current is null ? "doesn't exist." : current.State == StepState.Failed ? "failed: retry or skip it." : "didn't fall short."));
+                    current.State = StepState.Done; current.Error = null;
+                    AddLog(job, $"Step {current.Id} ({current.Tool}) accepted as it is.");
                     break;
                 case "skip":
                     if (current is null) throw new ToolException("No step to skip.");
@@ -806,7 +834,7 @@ internal sealed class JobManager : IDisposable, ICache
                     break;
                 }
                 default:
-                    throw new ToolException("action must be retry, skip, append, insert, edit, remove or replace_remaining.");
+                    throw new ToolException("action must be retry, skip, accept, append, insert, edit, remove or replace_remaining.");
             }
             // A running job goes on as it is: the runner takes the changed steps after the running one. A paused one whose step is still
             // winding down is resumed when asked: the runner then runs the stopped step again.
@@ -898,6 +926,8 @@ internal sealed class JobManager : IDisposable, ICache
 
             object? result = null;
             string? error = null;
+            var cause = FailureCause.Unknown;
+            object? details = null;
             var interrupted = false;
             var keptRetainer = false;
             try
@@ -909,8 +939,9 @@ internal sealed class JobManager : IDisposable, ICache
                 result = await gate.InvokeAsync(stepTool, new ToolArgs(args), stepCts.Token, inJob: true, caller: CallerOf(job), status: status).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { interrupted = true; }
-            catch (ToolException ex) { error = ex.Message; keptRetainer = RetainerUi.DismissalDeclined(ex); }
-            catch (Exception ex) { error = $"{ex.GetType().Name}: {ex.Message}"; Svc.Log.Error(ex, $"[MCP] Job step {step.Tool} failed"); }
+            catch (ToolException ex) { error = ex.Message; cause = FailureCauses.Of(ex); details = ex.Details; keptRetainer = RetainerUi.DismissalDeclined(ex); }
+            catch (Exception ex) { error = $"{ex.GetType().Name}: {ex.Message}"; cause = FailureCause.Internal; Svc.Log.Error(ex, $"[MCP] Job step {step.Tool} failed"); }
+            var partial = result as PartialResult;
             // The bell this step left open, for the job to leave at its end. Not during a waiting step: direct calls may use the bell then,
             // and what they leave open is theirs. Not when the player kept a retainer for its buyback: asking again would only repeat it.
             if (keptRetainer) job.BellStamp = 0;
@@ -953,12 +984,12 @@ internal sealed class JobManager : IDisposable, ICache
                 step.LastStatus = status?.Snapshot is { IsEmpty: false } last ? last : null;
                 // The game logged out during the run (also during recovery or the wait before a retry): the logout stopped the step,
                 // whatever it reported, and the job is paused (OnLogout).
-                if (loggedOutDuringRun && !interrupted && error is not null)
+                if (loggedOutDuringRun && !interrupted && (error ?? partial?.Summary) is { } ended)
                 {
-                    AddLog(job, $"Step {step.Id} ended after the logout: {error}");
+                    AddLog(job, $"Step {step.Id} ended after the logout: {ended}");
                     interrupted = true;
                 }
-                if (job.Cancelling && !step.Finally && (interrupted || error is not null))
+                if (job.Cancelling && !step.Finally && (interrupted || error is not null || partial is not null))
                 {
                     // Stopped by the cancel: skipped, and the finally steps run next.
                     step.State = StepState.Skipped;
@@ -981,14 +1012,20 @@ internal sealed class JobManager : IDisposable, ICache
                 }
                 else if (error is not null)
                 {
-                    Fail(job, step, error);
+                    Fail(job, step, error, cause, details);
+                }
+                else if (partial is not null && !step.AcceptPartial)
+                {
+                    FallShort(job, step, partial);
                 }
                 else
                 {
                     step.State = StepState.Done;
                     step.Error = null;
+                    step.Cause = null;
+                    step.Short = partial is not null;
                     step.Result = ToNode(result);
-                    AddLog(job, $"Step {step.Id}: {step.Tool} done.");
+                    AddLog(job, partial is null ? $"Step {step.Id}: {step.Tool} done." : $"Step {step.Id}: {step.Tool} done, short as the step allows: {partial.Summary}");
                     // The last step: the job completes once the bell its steps left open is closed. Until then it still counts as a
                     // running step: other acting calls and update_job wait, and pause or cancel stop the leaving.
                     if (job.Current is null && job.BellStamp != 0)
@@ -1080,10 +1117,15 @@ internal sealed class JobManager : IDisposable, ICache
         }
     }
 
-    private void Fail(Job job, Step step, string error)
+    private void Fail(Job job, Step step, string error, FailureCause cause = FailureCause.Unknown, object? details = null)
     {
+        error = PlainText.Of(error);
         step.State = StepState.Failed;
         step.Error = error;
+        step.Short = false;
+        step.Cause = FailureCauses.Code(cause == FailureCause.Unknown ? FailureCauses.Classify(error) : cause);
+        // What the step did and found before it failed: the assistant reads it in get_job, the reason and log stay one line.
+        step.Result = details is null ? null : ToNode(details);
         job.State = JobState.Pending;
         job.PendingSince = DateTime.UtcNow;
         var left = job.Steps.Where(s => s.Finally && s.State is StepState.Queued).Select(s => s.Note ?? s.Tool).ToList();
@@ -1093,6 +1135,31 @@ internal sealed class JobManager : IDisposable, ICache
               (step.Finally || left.Count == 0 ? "" : $" Cancelling still runs its finally steps: {string.Join("; ", left)}.");
         AddLog(job, $"Step {step.Id} failed: {error}");
         Svc.Log.Information($"[MCP] Job '{job.Name}' pending: step {step.Id} ({step.Tool}) failed");
+    }
+
+    /// <summary>
+    /// A step that did part of its work (<see cref="PartialResult"/>): it waits like a failed one, so the steps after it don't go on as if
+    /// everything was done, with what it did and what is left as its result. accept takes it as it is.
+    /// </summary>
+    private void FallShort(Job job, Step step, PartialResult partial)
+    {
+        var summary = PlainText.Of(partial.Summary);
+        step.State = StepState.Failed;
+        step.Short = true;
+        step.Error = summary;
+        step.Cause = null;
+        // Too big for the job file whole: what is left stays readable, the rest is cut.
+        step.Result = ToNode(partial) is JsonObject whole ? whole
+            : new JsonObject { ["outcome"] = "partial", ["summary"] = summary, ["left"] = JsonSerializer.SerializeToNode(partial.Left, JsonOptions), ["cut"] = true };
+        job.State = JobState.Pending;
+        job.PendingSince = DateTime.UtcNow;
+        var left = job.Steps.Where(s => s.Finally && s.State is StepState.Queued).Select(s => s.Note ?? s.Tool).ToList();
+        job.Reason = job.Cancelling
+            ? $"Step {step.Id} ({step.Tool}) fell short while the job is being cancelled: {summary} Accept, retry or skip it (update_job), or cancel again to stop at once."
+            : $"Step {step.Id} ({step.Tool}) fell short: {summary} Waiting for accept (take it as it is), retry, skip, new steps or cancel (update_job)." +
+              (step.Finally || left.Count == 0 ? "" : $" Cancelling still runs its finally steps: {string.Join("; ", left)}.");
+        AddLog(job, $"Step {step.Id} fell short: {summary}");
+        Svc.Log.Information($"[MCP] Job '{job.Name}' pending: step {step.Id} ({step.Tool}) fell short");
     }
 
     private void Complete(Job job)
@@ -1141,7 +1208,7 @@ internal sealed class JobManager : IDisposable, ICache
     private static void AddLog(Job job, string line)
     {
         // UTC, ":" whatever the culture: the window splits the time off by that shape (JobTimeline.SplitLog).
-        job.Log.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{DateTime.UtcNow:HH:mm:ss} {line}"));
+        job.Log.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{DateTime.UtcNow:HH:mm:ss} {PlainText.Of(line)}"));
         if (job.Log.Count > 200) job.Log.RemoveRange(0, job.Log.Count - 200);
         job.UpdatedUtc = DateTime.UtcNow;
     }
@@ -1309,7 +1376,11 @@ internal sealed class JobManager : IDisposable, ICache
         waitingSince = j.WaitingSince,
         progress = $"{j.Steps.Count(s => s.State is StepState.Done or StepState.Skipped)}/{j.Steps.Count}",
         currentStep = j.Current is { } c
-            ? new { c.Id, c.Tool, title = c.Shown, state = c.State.ToString().ToLowerInvariant(), since = c.StartedUtc, c.Error, status = StatusJson(status ?? Instance?.StatusOf(j)) }
+            ? new
+            {
+                c.Id, c.Tool, title = c.Shown, state = c.State.ToString().ToLowerInvariant(), outcome = c.Short ? "partial" : null, since = c.StartedUtc, c.Error,
+                cause = c.Cause, left = c.Short && c.Result is JsonObject r ? r["left"] : null, status = StatusJson(status ?? Instance?.StatusOf(j)),
+            }
             : null,
         created = j.CreatedUtc,
         updated = j.UpdatedUtc,

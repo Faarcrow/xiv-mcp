@@ -15,8 +15,8 @@ public static class ConnectionLoss
     public const int NormalLogout = 10000;
 
     /// <summary>
-    /// A step that failed this long before a logout failed because of it: the game stops answering (a window doesn't open) before it
-    /// reports the lost connection.
+    /// A step that failed this long before a lost connection, of a cause a lost connection explains (the game stopped answering: a window
+    /// didn't open), failed because of it: the game stops answering before it reports the lost connection.
     /// </summary>
     public static readonly TimeSpan FailedJustBefore = TimeSpan.FromSeconds(60);
 
@@ -29,9 +29,13 @@ public static class ConnectionLoss
     public static Kind Of(int code, bool deliberate) =>
         deliberate ? Kind.Deliberate : code == NormalLogout ? Kind.LoggedOut : Kind.ConnectionLost;
 
-    /// <summary>Whether a step that failed at <paramref name="failedAt"/> failed because of a logout at <paramref name="logoutAt"/>.</summary>
-    public static bool FailedBecause(DateTime failedAt, DateTime logoutAt) =>
-        failedAt <= logoutAt && logoutAt - failedAt <= FailedJustBefore;
+    /// <summary>
+    /// Whether a step that failed at <paramref name="failedAt"/> with <paramref name="cause"/> failed because of a lost connection at
+    /// <paramref name="logoutAt"/>: shortly before, and a failure the game not answering explains. A step that failed for its own
+    /// reason (no summoning bell nearby, 16 s before a disconnect on 2026-12-11) stays failed.
+    /// </summary>
+    public static bool FailedBecause(DateTime failedAt, DateTime logoutAt, XivMcp.Mcp.FailureCause cause) =>
+        failedAt <= logoutAt && logoutAt - failedAt <= FailedJustBefore && XivMcp.Mcp.FailureCauses.LostConnectionExplains(cause);
 
     /// <summary>The paused job's reason, for the assistant (<see cref="JobWords.Paused"/> words it for the player).</summary>
     public static string Reason(Kind kind, int code, string? step) => kind == Kind.ConnectionLost

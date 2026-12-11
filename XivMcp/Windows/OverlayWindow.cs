@@ -424,7 +424,7 @@ internal sealed class OverlayWindow : Window
         else if (job.State == JobState.Pending)
         {
             ImGui.TextColored(Amber, XivMcp.Jobs.JobWords.Pending);
-            if (job.Current is { State: StepState.Failed, Error: { } error }) ImGui.TextColored(Red, error);
+            if (job.Current is { State: StepState.Failed, Error: { } error } failedStep) ImGui.TextColored(failedStep.Short ? Amber : Red, error);
             ImGui.TextColored(Muted, job.AssistantTold ? XivMcp.Jobs.JobWords.Told : XivMcp.Jobs.JobWords.NotTold);
         }
         ImGui.PopTextWrapPos();
@@ -500,8 +500,8 @@ internal sealed class OverlayWindow : Window
         {
             var step = job.Steps[i];
             var isCurrent = i == current;
-            var color = StepColor(step.State);
-            IconText(StepIcon(step.State), step.State == StepState.Running ? color with { W = 0.55f + 0.45f * Pulse() } : color);
+            var color = StepColor(step);
+            IconText(StepIcon(step), step.State == StepState.Running ? color with { W = 0.55f + 0.45f * Pulse() } : color);
             ImGui.SameLine();
             Row(step.Shown, StepTimeOf(step, isCurrent ? status : null, now), ImGui.GetCursorPosX(), start + width - ImGui.GetCursorPosX(),
                 isCurrent ? Bright : step.State is StepState.Done or StepState.Skipped ? Muted : Bright with { W = 0.75f });
@@ -511,7 +511,7 @@ internal sealed class OverlayWindow : Window
             if (step.State == StepState.Failed && step.Error is { } error)
             {
                 ImGui.PushTextWrapPos(start + width);
-                ImGui.TextColored(Red, error);
+                ImGui.TextColored(step.Short ? Amber : Red, error);
                 ImGui.PopTextWrapPos();
             }
             else if (status is { IsEmpty: false }) StatusLines(status, step.State == StepState.Running, ImGui.GetCursorPosX(), start + width - ImGui.GetCursorPosX(), null);

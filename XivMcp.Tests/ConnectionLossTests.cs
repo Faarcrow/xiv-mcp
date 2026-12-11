@@ -1,4 +1,5 @@
 using XivMcp.Jobs;
+using XivMcp.Mcp;
 
 namespace XivMcp.Tests;
 
@@ -20,10 +21,25 @@ public class ConnectionLossTests
     public void A_step_that_failed_just_before_the_logout_failed_because_of_it()
     {
         // 2026-12-08: the hand-in failed at 23:30:19.6 ("the mission list didn't open"), the connection was reported lost after.
-        Assert.True(ConnectionLoss.FailedBecause(T0.AddSeconds(19.6), T0.AddSeconds(21)));
-        Assert.True(ConnectionLoss.FailedBecause(T0, T0.AddSeconds(60)));
-        Assert.False(ConnectionLoss.FailedBecause(T0, T0.AddSeconds(61)));
-        Assert.False(ConnectionLoss.FailedBecause(T0.AddSeconds(5), T0));
+        var noAnswer = FailureCauses.Classify("The Grand Company mission list didn't open.");
+        Assert.Equal(FailureCause.NoAnswer, noAnswer);
+        Assert.True(ConnectionLoss.FailedBecause(T0.AddSeconds(19.6), T0.AddSeconds(21), noAnswer));
+        Assert.True(ConnectionLoss.FailedBecause(T0, T0.AddSeconds(60), noAnswer));
+        Assert.False(ConnectionLoss.FailedBecause(T0, T0.AddSeconds(61), noAnswer));
+        Assert.False(ConnectionLoss.FailedBecause(T0.AddSeconds(5), T0, noAnswer));
+    }
+
+    [Fact]
+    public void A_step_that_failed_for_its_own_reason_stays_failed()
+    {
+        // 2026-12-11: the bell step failed 16 s before a real disconnect, because no summoning bell was near.
+        var precondition = FailureCauses.Classify("The retainer list is not open and no summoning bell is nearby: navigate_to summoning_bell first.");
+        Assert.Equal(FailureCause.Precondition, precondition);
+        Assert.False(ConnectionLoss.FailedBecause(T0.AddSeconds(12), T0.AddSeconds(28), precondition));
+        Assert.False(ConnectionLoss.FailedBecause(T0.AddSeconds(12), T0.AddSeconds(28), FailureCause.Unknown));
+        Assert.False(ConnectionLoss.FailedBecause(T0.AddSeconds(12), T0.AddSeconds(28), FailureCause.Declined));
+        // An exception the tool didn't expect, with the game going away under it, counts as the connection's.
+        Assert.True(ConnectionLoss.FailedBecause(T0.AddSeconds(12), T0.AddSeconds(28), FailureCause.Internal));
     }
 
     [Fact]

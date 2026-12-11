@@ -179,7 +179,7 @@ public sealed record ApprovalPrompt
         if (!string.IsNullOrWhiteSpace(Warning)) parts.Add(Warning);
         if (!string.IsNullOrWhiteSpace(IfApproved)) parts.Add($"{ApprovedLead} {IfApproved}" + Items(IfApprovedItems));
         if (!string.IsNullOrWhiteSpace(IfDeclined)) parts.Add($"{DeclinedLead} {IfDeclined}" + Items(IfDeclinedItems));
-        return string.Join(" ", parts.Where(p => p.Length > 0)).Replace(PromptText.GilIcon, "gil");
+        return PlainText.Of(string.Join(" ", parts.Where(p => p.Length > 0)));
         static string Items(IReadOnlyList<PromptCell> items) => items.Count == 0 ? "" : " " + string.Join("; ", items.Select(i => i.Plain)) + ".";
     }
 }
@@ -197,7 +197,7 @@ public sealed record PromptParagraph(IReadOnlyList<PromptCell> Runs)
     /// <summary>A paragraph of these runs: <c>PromptParagraph.Of("Buy ", new PromptCell("Hi-Cordial", 12669, Count: 5), "?")</c>.</summary>
     public static PromptParagraph Of(params PromptCell[] runs) => new(runs);
 
-    /// <summary>The paragraph as plain text, for logs.</summary>
+    /// <summary>The paragraph as plain text, for logs and the assistant: the gil symbol as "gil" (<see cref="PlainText"/>).</summary>
     public string Plain => string.Concat(Runs.Select(r => r.Plain));
 
     public override string ToString() => Plain;
@@ -261,8 +261,8 @@ public sealed record PromptCell(string Text, uint? Item = null, bool Hq = false,
     /// <summary>The count before the icon, as drawn: "5x".</summary>
     public string? CountText => Count is { } n ? $"{PromptText.Number(n)}x" : null;
 
-    /// <summary>The cell as plain text, for logs: "5x Grade 4 Dark Matter".</summary>
-    public string Plain => CountText is { } c ? $"{c} {Text}" : Text;
+    /// <summary>The cell as plain text, for logs and the assistant: "5x Grade 4 Dark Matter", "481 gil" (<see cref="PlainText"/>).</summary>
+    public string Plain => PlainText.Of(CountText is { } c ? $"{c} {Text}" : Text);
 
     public override string ToString() => Plain;
 }

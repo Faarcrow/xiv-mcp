@@ -76,7 +76,7 @@ public sealed partial class McpServer
         if (!taskState.Ended || taskState.Status != "completed") return (taskState, null);
         var text = job is null
             ? $"Job {record.JobId} no longer exists (finished jobs are kept for 7 days)."
-            : JsonSerializer.Serialize(XivMcp.Tools.JobTools.WaitResult(job, record.CreatedUtc), JsonOptions);
+            : PlainText.OfJson(JsonSerializer.Serialize(XivMcp.Tools.JobTools.WaitResult(job, record.CreatedUtc), JsonOptions));
         return (taskState, new JsonObject
         {
             ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),

@@ -116,8 +116,22 @@ public sealed record ToolImage(byte[] Png, string? Caption = null);
 /// <summary>Tool result that carries images besides its JSON data.</summary>
 public sealed record ToolResultWithImages(object? Data, IReadOnlyList<ToolImage> Images);
 
-/// <summary>Thrown by tool handlers for user-facing errors (reported as an MCP tool error, not a protocol error).</summary>
-public sealed class ToolException(string message) : Exception(message);
+/// <summary>
+/// Thrown by tool handlers for user-facing errors (reported as an MCP tool error, not a protocol error). The message is one line for the
+/// assistant and the job's log; <see cref="Details"/> carries the data (a job keeps it as the failed step's result), <see cref="Cause"/>
+/// what kind of failure it is (<see cref="FailureCauses"/> recognises the common ones when it isn't given).
+/// </summary>
+public sealed class ToolException(string message) : Exception(message)
+{
+    public FailureCause Cause { get; init; }
+
+    /// <summary>What the call did and found before it failed, as data (serialized like a result).</summary>
+    public object? Details { get; init; }
+
+    /// <summary>The message, then the details as compact JSON: what a direct call's answer and a plugin read.</summary>
+    public string Text(System.Text.Json.JsonSerializerOptions options) =>
+        Details is null ? Message : $"{Message}\nDetails: {System.Text.Json.JsonSerializer.Serialize(Details, options)}";
+}
 
 /// <summary>Typed access to the "arguments" object of a tools/call request.</summary>
 public sealed class ToolArgs(JsonObject? args)

@@ -76,6 +76,15 @@ internal sealed partial class ConfigWindow
         _ => "Cancelled. Its remaining steps were not run.",
     };
 
+    /// <summary>A step's color: amber for one that fell short (did part of its work), like a paused one.</summary>
+    internal static Vector4 StepColor(JobManager.Step step) => step is { State: StepState.Failed, Short: true } ? Amber : StepColor(step.State);
+
+    /// <summary>A step's icon: a warning for one that fell short.</summary>
+    internal static FontAwesomeIcon StepIcon(JobManager.Step step) =>
+        step is { State: StepState.Failed, Short: true } ? FontAwesomeIcon.ExclamationTriangle : StepIcon(step.State);
+
+    private static string StepStateText(JobManager.Step step) => step is { State: StepState.Failed, Short: true } ? "fell short" : StepStateText(step.State);
+
     internal static Vector4 StepColor(StepState s) => s switch
     {
         StepState.Done => Green,
@@ -536,7 +545,7 @@ internal sealed partial class ConfigWindow
                 {
                     StepState.Queued => new Vector4(1, 1, 1, 0.08f),
                     StepState.Skipped => Muted with { W = 0.45f },
-                    var other => StepColor(other) with { W = 0.85f },
+                    _ => StepColor(s) with { W = 0.85f },
                 };
                 dl.AddRectFilled(a, a + new Vector2(segment, height), ImGui.GetColorU32(c), 2 * scale);
             }
@@ -568,7 +577,7 @@ internal sealed partial class ConfigWindow
             var index = job.Steps.IndexOf(cur) + 1;
             Figure(cur.State == StepState.Running ? FontAwesomeIcon.Play : FontAwesomeIcon.MapMarkerAlt, $"Step {index}:", "Where the job is now.");
             ImGui.SameLine(0, 4 * scale);
-            ImGui.TextColored(StepColor(cur.State), cur.Shown);
+            ImGui.TextColored(StepColor(cur), cur.Shown);
             if (cur is { State: StepState.Running, StartedUtc: { } began } && JobTimeline.WaitEnds(cur.Tool, cur.Args, began) is { } ends)
             {
                 ImGui.SameLine(0, 6 * scale);
@@ -606,7 +615,7 @@ internal sealed partial class ConfigWindow
         return iconWidth + ImGui.CalcTextSize(label).X + ImGui.GetStyle().FramePadding.X * 2 + ImGui.GetStyle().ItemInnerSpacing.X;
     }
 
-    private enum JobAction { Pause, Resume, Retry, Skip, Cancel }
+    private enum JobAction { Pause, Resume, Retry, Skip, Accept, Cancel }
 
     private const string ReallyCancel = "Really cancel?";
 
@@ -615,6 +624,12 @@ internal sealed partial class ConfigWindow
         var failed = job.Current?.State == StepState.Failed;
         if (job.State is JobState.Running or JobState.Queued)
             yield return (JobAction.Pause, FontAwesomeIcon.Pause, "Pause", Amber, "Pauses the job. A running step is stopped safely and runs again from its start when you resume.");
+        else if (failed && job.Current is { Short: true })
+        {
+            yield return (JobAction.Accept, FontAwesomeIcon.Check, "Accept", Green, "Keeps what the step did, short as it fell, and continues with the next one.");
+            yield return (JobAction.Retry, FontAwesomeIcon.Redo, "Retry", Green, "Runs the step again for what is left and continues the job.");
+            yield return (JobAction.Skip, FontAwesomeIcon.Forward, "Skip", Muted, "Skips the step and continues with the next one.");
+        }
         else if (failed)
         {
             yield return (JobAction.Retry, FontAwesomeIcon.Redo, "Retry", Green, "Runs the failed step again and continues the job.");
@@ -655,6 +670,7 @@ internal sealed partial class ConfigWindow
                     case JobAction.Resume: manager.Resume(job.Id); break;
                     case JobAction.Retry: manager.Update(job.Id, "retry", null, resume: true); break;
                     case JobAction.Skip: manager.Update(job.Id, "skip", null, resume: true); break;
+                    case JobAction.Accept: manager.Update(job.Id, "accept", null, resume: true); break;
                     case JobAction.Cancel:
                         if (label != ReallyCancel) cancelArmed[job.Id] = DateTime.UtcNow;
                         else
@@ -710,7 +726,7 @@ internal sealed partial class ConfigWindow
             var rowTop = ImGui.GetCursorScreenPos();
             var center = new Vector2(rowTop.X + gutter / 2 - 2 * scale, rowTop.Y + ImGui.GetTextLineHeight() / 2 + 1 * scale);
             nodes.Add((center, step.State is not StepState.Queued));
-            DrawNode(dl, center, radius, step.State);
+            DrawNode(dl, center, radius, step);
 
             ImGui.SetCursorPosX(left + gutter);
             using (ImRaii.Group())
@@ -719,9 +735,9 @@ internal sealed partial class ConfigWindow
                 var isCurrent = i == current && !job.Finished;
                 ImGui.TextColored(Muted, $"{i + 1}.");
                 ImGui.SameLine();
-                ImGui.TextColored(step.State == StepState.Queued ? new Vector4(0.8f, 0.81f, 0.85f, 1) : isCurrent ? StepColor(step.State) : new Vector4(0.92f, 0.93f, 0.95f, 1), step.Shown);
+                ImGui.TextColored(step.State == StepState.Queued ? new Vector4(0.8f, 0.81f, 0.85f, 1) : isCurrent ? StepColor(step) : new Vector4(0.92f, 0.93f, 0.95f, 1), step.Shown);
                 ImGui.SameLine();
-                ImGui.TextColored(StepColor(step.State) with { W = step.State == StepState.Queued ? 0.7f : 1 }, StepStateText(step.State));
+                ImGui.TextColored(StepColor(step) with { W = step.State == StepState.Queued ? 0.7f : 1 }, StepStateText(step));
                 if (step.Finally)
                 {
                     ImGui.SameLine();
@@ -753,7 +769,7 @@ internal sealed partial class ConfigWindow
                 if (status is { IsEmpty: false }) DrawStatus(status, step.State == StepState.Running, left + inner);
                 ImGui.PushTextWrapPos(left + inner);
                 if (step.Error is { } error && step.State is StepState.Failed or StepState.Interrupted)
-                    ImGui.TextColored(step.State == StepState.Failed ? Red : Amber, error);
+                    ImGui.TextColored(step is { State: StepState.Failed, Short: false } ? Red : Amber, error);
                 ImGui.PopTextWrapPos();
             }
             StepTooltip(step);
@@ -772,10 +788,11 @@ internal sealed partial class ConfigWindow
         dl.ChannelsSetCurrent(2);
     }
 
-    private static void DrawNode(ImDrawListPtr dl, Vector2 center, float radius, StepState state)
+    private static void DrawNode(ImDrawListPtr dl, Vector2 center, float radius, JobManager.Step step)
     {
         var scale = Ui.Scale;
-        var color = StepColor(state);
+        var state = step.State;
+        var color = StepColor(step);
         switch (state)
         {
             case StepState.Queued:
@@ -789,7 +806,7 @@ internal sealed partial class ConfigWindow
                 break;
             default:
                 dl.AddCircleFilled(center, radius, ImGui.GetColorU32(color with { W = state == StepState.Skipped ? 0.5f : 0.95f }));
-                var icon = StepIcon(state);
+                var icon = StepIcon(step);
                 using (Ui.IconFont())
                 {
                     ImGui.SetWindowFontScale(0.55f);

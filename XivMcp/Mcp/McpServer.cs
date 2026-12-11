@@ -465,7 +465,8 @@ public sealed partial class McpServer : IDisposable
         }
         catch (ToolException ex)
         {
-            text = ex.Message;
+            // One line, then what the call did and found before it failed, as data.
+            text = ex.Text(JsonOptions);
             isError = true;
         }
         catch (Exception ex)
@@ -477,6 +478,8 @@ public sealed partial class McpServer : IDisposable
         // The game logged out while the call ran: that, not the tool, is why it failed.
         if (isError && XivMcp.Util.ConnectionWatch.Since(started) is { Kind: not XivMcp.Jobs.ConnectionLoss.Kind.Deliberate } logout)
             text = XivMcp.Jobs.ConnectionLoss.DuringCall(logout.Kind, logout.Code, text);
+        // The game's own symbols (the gil sign in a window title) read as nothing outside its font.
+        text = PlainText.OfJson(text);
 
         var ended = DateTime.UtcNow;
         Activity.End(activity, isError, ended);

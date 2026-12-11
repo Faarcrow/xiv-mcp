@@ -145,7 +145,8 @@ public class BuybackLedgerTests
         Assert.Equal(expected, BuybackRule.UnitValue(hq, nq, hqAverage, any));
     }
 
-    private const string G = Permissions.PromptText.GilIcon;
+    // The summaries are read as plain text (logs, the assistant): the gil symbol reads "gil" there.
+    private const string G = "gil";
 
     [Fact]
     public void The_question_says_how_many_items_and_what_they_are_worth()

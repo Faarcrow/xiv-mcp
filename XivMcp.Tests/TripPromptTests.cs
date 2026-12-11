@@ -81,8 +81,8 @@ public class TripPromptTests
     {
         var p = Replan();
         p.Check();
-        Assert.Equal($"Mid-trip: visit 2 more worlds for 524 {G} more?", p.Title.Plain);
-        Assert.Equal($"The Odin listing of 5x Lignum Vitae Log for 1,400 {G} is gone.\nThe rest now costs 8,100 {G} on Odin.", p.Context?.Plain);
+        Assert.Equal($"Mid-trip: visit 2 more worlds for 524 gil more?", p.Title.Plain);
+        Assert.Equal($"The Odin listing of 5x Lignum Vitae Log for 1,400 gil is gone.\nThe rest now costs 8,100 gil on Odin.", p.Context?.Plain);
         // The listing's item is a run of its own: its count and icon go before its name.
         Assert.Equal(new PromptCell("Lignum Vitae Log", Log, Count: 5), p.Context!.Runs[1]);
         Assert.Equal(new PromptFact[] { new("Approved", $"14,805 {G}"), new("Spent so far", $"7,372 {G}"), new("Left", $"7,433 {G}") }, p.Facts);
@@ -154,7 +154,7 @@ public class TripPromptTests
                                                         new HashSet<uint>(), [Odin], null), View());
         Assert.Equal(new[] { new PromptFact("Spent so far", $"0 {G}") }, r.Facts);
         Assert.Equal("Mid-trip: also visit Zodiark?", r.Title.Plain);
-        Assert.Equal($"Other worlds have the rest for 1,000 {G} less.", r.Context?.Plain);
+        Assert.Equal($"Other worlds have the rest for 1,000 gil less.", r.Context?.Plain);
         Assert.Empty(r.IfDeclinedItems);
     }
 }

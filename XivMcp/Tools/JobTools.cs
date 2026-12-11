@@ -14,13 +14,14 @@ internal static class JobTools
     private const string StepsSchema = """
         "steps": {
           "type": "array",
-          "description": "Tool calls in order: [{ \"id\": optional step id, \"tool\": tool name, \"args\": { ... }, \"note\": optional, \"finally\": optional }]. A string argument \"{{stepId.path}}\" is replaced by that value from the result of an earlier step (e.g. \"{{plan.list.id}}\").",
+          "description": "Tool calls in order: [{ \"id\": optional step id, \"tool\": tool name, \"args\": { ... }, \"note\": optional, \"finally\": optional, \"accept_partial\": optional }]. A string argument \"{{stepId.path}}\" is replaced by that value from the result of an earlier step (e.g. \"{{plan.list.id}}\").",
           "items": {
             "type": "object",
             "properties": {
               "id": { "type": "string" }, "tool": { "type": "string" }, "args": { "type": "object" },
               "note": { "type": "string", "description": "The step's title for the player, a few words (e.g. \"Buy the crystals\"). Optional: without it the step is titled from its tool and arguments." },
-              "finally": { "type": "boolean", "description": "Run it after the other steps, and also when the job is cancelled, like a finally block: to put back what the job changed (default false)." }
+              "finally": { "type": "boolean", "description": "Run it after the other steps, and also when the job is cancelled, like a finally block: to put back what the job changed (default false)." },
+              "accept_partial": { "type": "boolean", "description": "Falling short is fine for this step: when it does only part of its work (outcome partial), the job goes on instead of waiting (default false)." }
             },
             "required": ["tool"]
           }
@@ -34,8 +35,9 @@ internal static class JobTools
             Name = "start_job",
             Description = "Starts a background job: a queue of tool calls run one after another in the game, for as long as they take.\n" +
                           "E.g. gather_until for hours, then prepare_craft_plan, then run_crafting_list. It runs on without this conversation or " +
-                          "connection. Watch it with wait_for_job. A step that fails or is stopped makes the job 'pending': it waits for " +
-                          "update_job (retry, skip, append, replace the remaining steps) and resume_job. Steps marked 'finally' run last, also " +
+                          "connection. Watch it with wait_for_job. A step that fails, falls short (did only part of its work: outcome " +
+                          "partial, with what is left) or is stopped makes the job 'pending': it waits for update_job (accept, retry, skip, " +
+                          "append, replace the remaining steps) and resume_job. Steps marked 'finally' run last, also " +
                           "when the job is cancelled, to put back what it changed (a gear set, say). While a step runs, other tool calls that " +
                           "change the game are refused (reading is fine). Each step still needs its own permission.",
             InputSchema = $$"""
@@ -102,6 +104,9 @@ internal static class JobTools
                             args = s.Args,
                             result = s.Result,
                             error = s.Error,
+                            outcome = s.Short ? "partial" : null,
+                            cause = s.Cause,
+                            acceptPartial = s.AcceptPartial ? true : (bool?)null,
                             started = s.StartedUtc,
                             finished = s.FinishedUtc,
                             attempts = s.Attempts,
@@ -171,7 +176,8 @@ internal static class JobTools
         {
             Name = "update_job",
             Description = "Changes a background job: retries or skips its stopped step, or edits, removes or adds steps, also while it runs.\n" +
-                          "action=retry runs the current step again; skip moves past it; edit changes one step still to come ('step', with " +
+                          "action=retry runs the current step again (a list tool goes on with what is left); skip moves past it; accept takes " +
+                          "a step that fell short as it is (its result stays usable); edit changes one step still to come ('step', with " +
                           "'args' to change, null removes an argument, and/or 'note'); remove drops one step still to come ('step'); insert " +
                           "puts 'steps' before or after a step id ('before'/'after', only among steps still to come); append adds steps " +
                           "before its finally steps; replace_remaining swaps every step not yet run, a failed or interrupted current one " +
@@ -185,7 +191,7 @@ internal static class JobTools
                   "type": "object",
                   "properties": {
                     "id": { "type": "string" },
-                    "action": { "type": "string", "enum": ["retry", "skip", "edit", "remove", "insert", "append", "replace_remaining"] },
+                    "action": { "type": "string", "enum": ["retry", "skip", "accept", "edit", "remove", "insert", "append", "replace_remaining"] },
                     "step": { "type": "string", "description": "For edit and remove: the step's id (get_job lists them)." },
                     "args": { "type": "object", "description": "For edit: the arguments to change; a null value removes that argument, the others stay." },
                     "note": { "type": "string", "description": "For edit: the step's new title for the player (\"\" removes it)." },
@@ -290,7 +296,9 @@ internal static class JobTools
               "tell them, then wait_for_job again."
             : job.State switch
         {
-            JobManager.JobState.Pending => "A step failed or was stopped: read its error, then update_job (retry, skip or new steps) with resume=true.",
+            JobManager.JobState.Pending => job.Current is { Short: true }
+                ? "A step fell short (did part of its work; currentStep.left says what is left): update_job accept (take it as it is), retry, skip or new steps, with resume=true."
+                : "A step failed or was stopped: read its error, then update_job (retry, skip or new steps) with resume=true.",
             JobManager.JobState.Paused => "Paused: resume_job continues it.",
             JobManager.JobState.Queued or JobManager.JobState.Running => "Still running: wait_for_job again while the player waits, or end your turn.",
             _ => null,
@@ -318,10 +326,14 @@ internal static class JobTools
             Args = s["args"] as JsonObject is { } a ? (JsonObject)a.DeepClone() : [],
             Note = s["note"]?.ToString(),
             Finally = Finally(s),
+            AcceptPartial = Flag(s, "accept_partial"),
         }).ToList();
     }
 
     /// <summary>A step's "finally" flag (true or "true"); anything else is not one.</summary>
-    internal static bool Finally(JsonObject step) =>
-        step["finally"] is JsonValue v && (v.TryGetValue<bool>(out var b) ? b : v.TryGetValue<string>(out var t) && bool.TryParse(t, out var p) && p);
+    internal static bool Finally(JsonObject step) => Flag(step, "finally");
+
+    /// <summary>A step's flag (true or "true"); anything else is false.</summary>
+    internal static bool Flag(JsonObject step, string name) =>
+        step[name] is JsonValue v && (v.TryGetValue<bool>(out var b) ? b : v.TryGetValue<string>(out var t) && bool.TryParse(t, out var p) && p);
 }
