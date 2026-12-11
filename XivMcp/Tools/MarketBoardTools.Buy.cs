@@ -164,7 +164,7 @@ internal static partial class MarketBoardTools
             }
             if (options.Count == 0)
                 throw new ToolException("Nothing can be bought within your limits" + (thisWorldOnly ? $" on {WorldName(here)}" : "") + ". " +
-                                        string.Join(" ", lines.Select(l => $"{l.Name}: {Cheapest(l, known, WorldName)}.")) + (tripWouldSave is null ? "" : $" {tripWouldSave}"));
+                                        string.Join(" ", lines.Select(l => $"{l.Name}: {Cheapest(l, known, WorldName, thisWorldOnly ? here : null)}.")) + (tripWouldSave is null ? "" : $" {tripWouldSave}"));
             var fitting = new List<TripOption>();
             string? why = null;
             foreach (var option in options)
@@ -311,7 +311,7 @@ internal static partial class MarketBoardTools
             items = lines.Select(l => new
             {
                 item = l.Name, wanted = l.Wanted, bought = l.Bought, gil = l.Gil,
-                missing = l.Missing > 0 ? l.Missing : (int?)null, why = l.Missing > 0 ? l.Stopped ?? Cheapest(l, known, WorldName) : null,
+                missing = l.Missing > 0 ? l.Missing : (int?)null, why = l.Missing > 0 ? l.Stopped ?? Cheapest(l, known, WorldName, thisWorldOnly ? here : null) : null,
                 purchases = l.Purchases,
             }).ToList(),
             gilSpent = spent,
@@ -530,9 +530,11 @@ internal static partial class MarketBoardTools
                (noNavigation ? "the player can allow Game & navigation in /xivmcp to go." : "run it without this_world_only as a job step to go.");
     }
 
-    private static string Cheapest(Line l, Dictionary<uint, List<TripListing>> known, Func<uint, string> worldName)
+    /// <param name="onlyWorld">Buying on this world only: its listings say why (what a trip would get is said apart).</param>
+    private static string Cheapest(Line l, Dictionary<uint, List<TripListing>> known, Func<uint, string> worldName, uint? onlyWorld = null)
     {
-        var listed = All(known).Where(x => x.ItemId == l.ItemId && (l.Hq is null || x.Hq == l.Hq)).ToList();
+        var listed = All(known).Where(x => x.ItemId == l.ItemId && (l.Hq is null || x.Hq == l.Hq) && (onlyWorld is null || x.World == onlyWorld)).ToList();
+        if (onlyWorld is { } world && listed.Count == 0) return $"nobody sells it on {worldName(world)} right now";
         return MarketPurchase.OverLimit(l.Missing > 0 ? l.Missing : l.Wanted, l.Max, listed, worldName, l.Extras);
     }
 
