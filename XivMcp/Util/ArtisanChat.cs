@@ -49,8 +49,7 @@ internal sealed class ArtisanChat : IDisposable
     {
         if (((int)m.LogKind & 0x7F) == GameFeedback.ErrorMessage && GameFeedback.Clean(m.Message.TextValue) is { } error)
         {
-            Refused(error);
-            Keep(game, error, $"The game: {error}");
+            GameError(error);
             return;
         }
         // Artisan prints without a sender; a player typing "[Artisan] …" has one.
@@ -63,15 +62,26 @@ internal sealed class ArtisanChat : IDisposable
     {
         if (m.GameData.ValueNullable is { } row && (int)row.LogKind.RowId == GameFeedback.ErrorMessage &&
             GameFeedback.Clean(row.Text.ExtractText()) is { } error)
-        {
-            Refused(error);
-            Keep(game, error, $"The game: {error}");
-        }
+            GameError(error);
     }
 
-    private void Refused(string error)
+    private string? lastError;
+    private DateTime lastErrorAt;
+
+    /// <summary>
+    /// One red error line: the game shows it in chat and as a log message, and both events come for the same line, so the second one
+    /// (the same text within a moment) is not counted again (two refusals counted as four on 2026-12-11).
+    /// </summary>
+    private void GameError(string error)
     {
-        lock (Refusals) Refusals.Saw(error);
+        var now = DateTime.UtcNow;
+        lock (Refusals)
+        {
+            if (error == lastError && now - lastErrorAt < TimeSpan.FromMilliseconds(500)) return;
+            (lastError, lastErrorAt) = (error, now);
+            Refusals.Saw(error);
+        }
+        Keep(game, error, $"The game: {error}");
     }
 
     private void Keep(ConcurrentQueue<string> queue, string line, string warning)
