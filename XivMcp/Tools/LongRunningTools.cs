@@ -138,16 +138,18 @@ internal static class LongRunningTools
                         {
                             over = true;
                             throw new ToolException($"Gather & Chill's job ended ({state.Job}{(state.Message.Length > 0 ? $": {state.Message}" : "")}); still missing " +
-                                                    $"{Missing(missing, state.Have)}.");
+                                                    $"{Missing(missing, state.Have)}.{LeftOutNote(leftOut)}");
                         }
-                        if (state.Free == 0) throw new ToolException($"Bags are full; still missing {Missing(missing, state.Have)}.");
-                        if (session is { } s && DateTime.UtcNow - started > s) return new { done = false, session = "over", gathered = Describe(targets, state.Have), minutes };
-                        if (DateTime.UtcNow - started > timeout) throw new ToolException($"Timed out; still missing {Missing(missing, state.Have)}.");
+                        if (state.Free == 0) throw new ToolException($"Bags are full; still missing {Missing(missing, state.Have)}.{LeftOutNote(leftOut)}");
+                        if (session is { } s && DateTime.UtcNow - started > s)
+                            return new { done = false, session = "over", gathered = Describe(targets, state.Have), minutes,
+                                         leftOut = leftOut.Count > 0 ? LeftOut(leftOut) : null };
+                        if (DateTime.UtcNow - started > timeout) throw new ToolException($"Timed out; still missing {Missing(missing, state.Have)}.{LeftOutNote(leftOut)}");
                         if (stall.Observe(DateTime.UtcNow, state.Have, state.Activity))
                         {
                             Svc.Log.Warning($"[MCP] gather_until: Gather & Chill idle for {stall.IdleFor(DateTime.UtcNow).TotalMinutes:0} min ({state.Message}); giving up.");
                             throw new ToolException(GatherStallWatch.Message(missing.Select(m => $"{m.Value - state.Have[m.Key]}x {Items.Name(m.Key)}"),
-                                state.Message, stall.IdleFor(DateTime.UtcNow)));
+                                state.Message, stall.IdleFor(DateTime.UtcNow)) + LeftOutNote(leftOut));
                         }
                     }
                 }
@@ -286,6 +288,9 @@ internal static class LongRunningTools
     /// <summary>Items gather_until leaves out, with why ("Bismuth Ore (no attuned aetheryte in Garlemald)").</summary>
     private static string LeftOut(Dictionary<uint, string> leftOut) =>
         string.Join(", ", leftOut.Select(kv => $"{Items.Name(kv.Key)} ({kv.Value})"));
+
+    private static string LeftOutNote(Dictionary<uint, string> leftOut) =>
+        leftOut.Count == 0 ? "" : $" Left out, as Gather & Chill can't get there: {LeftOut(leftOut)}.";
 
     /// <summary>
     /// Why Artisan stopped at a recipe (<see cref="CraftStopCause"/>): full bags, what the bags lack for its next craft, a recipe beyond

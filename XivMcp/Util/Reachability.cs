@@ -16,10 +16,28 @@ internal static class Reachability
     public static string? Why(uint territoryId)
     {
         if (territoryId == 0 || Svc.ClientState.TerritoryType == territoryId) return null;
-        // The teleport list holds only attuned aetherytes (and the player's houses).
-        if (Svc.Aetherytes.Any(a => a.TerritoryId == territoryId)) return null;
+        // The teleport list holds only attuned aetherytes (and the player's houses). A city's other areas (Limsa Upper Decks, Old
+        // Gridania) have aethernet shards only: the city's aetheryte, attuned, opens them.
+        var gateways = Gateways.Value.GetValueOrDefault(territoryId);
+        if (Svc.Aetherytes.Any(a => a.TerritoryId == territoryId || gateways?.Contains(a.AetheryteId) == true)) return null;
         return $"no attuned aetheryte in {Tools.NavigationTools.TerritoryName(territoryId)}";
     }
+
+    /// <summary>Per zone, the aetherytes that lead there: its own, and for an area with aethernet shards only, its city's.</summary>
+    private static readonly Lazy<Dictionary<uint, HashSet<uint>>> Gateways = new(() =>
+    {
+        var rows = Svc.Data.GetExcelSheet<Aetheryte>().Where(a => a.Territory.RowId != 0).ToList();
+        var mainByGroup = rows.Where(a => a.IsAetheryte && a.AethernetGroup != 0)
+                              .GroupBy(a => a.AethernetGroup).ToDictionary(g => g.Key, g => g.Select(a => a.RowId).ToHashSet());
+        var result = new Dictionary<uint, HashSet<uint>>();
+        foreach (var a in rows)
+        {
+            if (!result.TryGetValue(a.Territory.RowId, out var ids)) result[a.Territory.RowId] = ids = [];
+            if (a.IsAetheryte) ids.Add(a.RowId);
+            else if (a.AethernetGroup != 0 && mainByGroup.TryGetValue(a.AethernetGroup, out var main)) ids.UnionWith(main);
+        }
+        return result;
+    });
 
     /// <summary>The zones (territories) where an item grows on a mining or harvesting node, from the game data. Any thread.</summary>
     public static IReadOnlySet<uint> GatheringZones(uint itemId) => GatherZones.Value.GetValueOrDefault(itemId) ?? (IReadOnlySet<uint>)new HashSet<uint>();
