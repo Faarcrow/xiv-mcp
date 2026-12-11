@@ -124,7 +124,7 @@ internal static class DutyTools
                           "Unless 'duty' is given, it finds the duties that drop it (FFXIV Teamcraft's data, online: needs 'Online lookups') " +
                           "and picks one AutoDuty has a path for, preferring one it can run with NPCs (Duty Support, Trust, Squadron), then the " +
                           "lowest level. The job's run_duty step uses a copy of the player's default AutoDuty profile whose stop condition is " +
-                          "the item and quantity, and switches back after. Watch it with wait_for_job. Needs 'Game & navigation' in /xivmcp.",
+                          "the item and quantity, and switches back after. Watch it with wait_for_job; as a job step it adds its steps after itself. Needs 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -171,9 +171,9 @@ internal static class DutyTools
                 if (mode is not null) stepArgs["mode"] = mode;
                 if (args.String("gearset") is { } gearset) stepArgs["gearset"] = gearset;
                 var dutyName = await Game.Run(() => ResolveDuty(AutoDutyBridge.Duties(), duty).Name).ConfigureAwait(false);
-                var job = jobs().Start($"Farm {name} in {dutyName}",
+                var launch = jobs().StartOrInsert("farm_duty_item", $"Farm {name} in {dutyName}",
                     [new JobManager.Step { Id = "farm", Tool = "run_duty", Args = stepArgs, Note = $"Runs {dutyName} until you have {quantity} {name}" }], client());
-                return new { started = JobManager.Describe(job), item = name, have, quantity, duty = dutyName, mode, next = $"wait_for_job id={job.Id}" };
+                return new { started = launch.Started, added = launch.AddedText, item = name, have, quantity, duty = dutyName, mode, next = launch.Next };
             },
         };
 

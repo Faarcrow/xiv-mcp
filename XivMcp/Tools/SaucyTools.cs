@@ -294,7 +294,7 @@ internal static class SaucyTools
                           "opponents give, opponent to opponent (current zone first, then zone by zone, nearest next), optionally in one 'zone' " +
                           "and for at most 'max_npcs'. Opponents locked behind a quest are left out; with skip_unavailable (default true) also " +
                           "those outside their hours now. Each step plays one opponent until every card still missing from them dropped. " +
-                          "Dropped cards land in the bags and join the collection only once used (registered). Watch it with wait_for_job.",
+                          "Dropped cards land in the bags and join the collection only once used (registered). Watch it with wait_for_job; as a job step it adds its steps after itself.",
             InputSchema = """
                 {
                   "type": "object",
@@ -324,13 +324,13 @@ internal static class SaucyTools
                 if (card is not null) stepArgs["card"] = db.Cards[goal.Cards[0]].Name;
                 if (args.Node("deck") is { } deck) stepArgs["deck"] = deck.DeepClone();
                 var target = card is null ? $"{missing.Count} card{(missing.Count == 1 ? "" : "s")}" : db.Cards[goal.Cards[0]].Name;
-                var job = jobs().Start($"Triple Triad: {target} from {npc.Name}",
+                var launch = jobs().StartOrInsert("farm_triad_cards", $"Triple Triad: {target} from {npc.Name}",
                     [new JobManager.Step { Id = "farm", Tool = "play_triple_triad", Args = stepArgs, Note = $"Plays {npc.Name} until you have {target}" }],
                     client());
                 return new
                 {
-                    started = JobManager.Describe(job), npc = npc.Name, npc.Zone,
-                    missing = missing.Select(c => db.Cards[c].Name).ToList(), next = $"wait_for_job id={job.Id}",
+                    started = launch.Started, added = launch.AddedText, npc = npc.Name, npc.Zone,
+                    missing = missing.Select(c => db.Cards[c].Name).ToList(), next = launch.Next,
                 };
             },
         };
@@ -687,14 +687,15 @@ internal static class SaucyTools
             };
         }).ToList();
         var cards = route.Sum(s => s.Missing.Count);
-        var job = jobs.Start($"Triple Triad: {cards} card{(cards == 1 ? "" : "s")} from {route.Count} opponent{(route.Count == 1 ? "" : "s")}", steps, client);
+        var launch = jobs.StartOrInsert("farm_triad_cards", $"Triple Triad: {cards} card{(cards == 1 ? "" : "s")} from {route.Count} opponent{(route.Count == 1 ? "" : "s")}", steps, client);
         return new
         {
-            started = JobManager.Describe(job),
+            started = launch.Started,
+            added = launch.AddedText,
             route = route.Select(s => new { npc = s.Name, s.Zone, cards = s.Missing.Select(c => db.Cards[c].Name).ToList() }).ToList(),
             skipped = skipped.Count > 0 ? skipped : null,
             notInThisJob = left > 0 ? $"{left} more missing card(s) from opponents beyond max_npcs; start another job once this one is done." : null,
-            next = $"wait_for_job id={job.Id}",
+            next = launch.Next,
         };
     }
 

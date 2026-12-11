@@ -87,8 +87,8 @@ internal static class CustomDeliveryTools
                           "top collectability tier). 'kind' applies to every client, 'clients' limits it. The plan shows per run its " +
                           "'rankUpDelivery', if one of its deliveries ranks the client up. With 'player_ranks_up' each rank-up story is left to " +
                           "the player (see deliver_custom_delivery): the deliveries stop at the first rank-up, followed by a do_custom_deliveries " +
-                          "step that plans the rest again (the client has new requests then). As a job step with player_ranks_up it puts its " +
-                          "steps into that job right after itself (the job's later steps stay) instead of starting another job. Watch it with " +
+                          "step that plans the rest again (the client has new requests then). As a job step it puts its steps into that job " +
+                          "right after itself (the job's later steps stay) instead of starting another job. Watch it with " +
                           "wait_for_job. Requires 'Custom Deliveries' in /xivmcp; each step follows its own module.",
             InputSchema = """
                 {
@@ -161,16 +161,16 @@ internal static class CustomDeliveryTools
                     ranksUp = p.Npc.GainsRank, rankUpDelivery = rankUps[i], achievementDeliveriesLeft = p.Npc.AchievementLeft,
                 });
                 var plansAgain = planAgain ? $"The deliveries stop after {plan[runs - 1].Npc.Name}'s rank-up, and the rest is planned again then: the client has new requests." : null;
-                if (playerRanksUp && JobManager.Instance?.InsertAfterCurrent("do_custom_deliveries", steps) == true)
-                    return new { added = $"{steps.Count} step(s) after this one.", allowancesLeft = allowances, plan = planned, plansAgain,
-                                 leftOutForLevel = leftOut.Count > 0 ? leftOut : null };
                 var clientCount = plan.Select(p => p.Npc.Name).Distinct().Count();
-                // A job that plans again changes its deliveries on the way: its name keeps no counts.
-                var job = jobs().Start(playerRanksUp ? "Custom deliveries, rank-ups by you"
+                // A job that plans again changes its deliveries on the way: its name keeps no counts. As a job step (a rank-up's "plan the
+                // rest again" step too) the steps go right after it in that job.
+                var launch = jobs().StartOrInsert("do_custom_deliveries", playerRanksUp ? "Custom deliveries, rank-ups by you"
                                                      : $"Custom deliveries: {plan.Sum(p => p.Count)} for {clientCount} client{(clientCount == 1 ? "" : "s")}", steps, client());
                 return new
                 {
-                    started = JobManager.Describe(job),
+                    started = launch.Started,
+                    added = launch.AddedText,
+                    next = launch.Next,
                     allowancesLeft = allowances,
                     plan = planned,
                     plansAgain,

@@ -83,7 +83,7 @@ internal static partial class QuestionableTools
                           "own priority list is put back afterwards. The job fails, naming the step, where Questionable leaves a step to the " +
                           "player (a duty it can't run, a quest battle, something by hand), or with Questionable's reason when it stops on its " +
                           "own. It pauses when the player stops Questionable; stop_questing pauses it too (after a fight). 'watch': the talk, " +
-                          "cutscenes and choices of those quests or kinds are left to the player. Watch it with wait_for_job.",
+                          "cutscenes and choices of those quests or kinds are left to the player. Watch it with wait_for_job; as a job step it adds its steps after itself.",
             InputSchema = """
                 {
                   "type": "object",
@@ -111,7 +111,7 @@ internal static partial class QuestionableTools
                           "(such as the Qitari stelae) is the player's. The job pauses when the player stops Questionable; stop_questing pauses " +
                           "it too (after a fight). The result adds up every run: quests done, those left and why, each society's reputation " +
                           "before and after. If the daily reset (15:00 UTC) comes during the job, quests already accepted are finished, no new " +
-                          "ones taken, and the job ends. Needs Questionable 16 or newer. Watch it with wait_for_job.",
+                          "ones taken, and the job ends. Needs Questionable 16 or newer. Watch it with wait_for_job; as a job step it adds its steps after itself.",
             InputSchema = """
                 {
                   "type": "object",

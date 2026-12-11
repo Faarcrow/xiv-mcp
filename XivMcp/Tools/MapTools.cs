@@ -162,7 +162,7 @@ internal static class MapTools
             Name = "start_route",
             Description = "Starts a route of map stops: flags each stop on the map in turn, once the player has reached the one before.\n" +
                           "Runs as a background job and clears the flag after the last stop. The player travels (walking, mounting, teleporting) " +
-                          "however they like; XIV MCP only marks the way. Zones can change between stops. Watch it with wait_for_job.",
+                          "however they like; XIV MCP only marks the way. Zones can change between stops. Watch it with wait_for_job; as a job step it adds its steps after itself.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -207,8 +207,8 @@ internal static class MapTools
                                                            .Select(z => Excel.Name(ResolveZone(z).Territory.PlaceName)).ToList()).ConfigureAwait(false);
                 var name = args.String("name") ?? $"Route ({waypoints.Count} stops)";
                 var steps = plan.Select(s => new JobManager.Step { Id = s.Id, Tool = s.Tool, Args = s.Args, Note = s.Note }).ToList();
-                var job = jobs().Start(name, steps, client());
-                return new { started = JobManager.Describe(job), stops = waypoints.Count, zones, next = $"wait_for_job id={job.Id}" };
+                var launch = jobs().StartOrInsert("start_route", name, steps, client());
+                return new { started = launch.Started, added = launch.AddedText, stops = waypoints.Count, zones, next = launch.Next };
             },
         };
     }

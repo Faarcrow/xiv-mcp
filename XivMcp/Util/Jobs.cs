@@ -346,6 +346,25 @@ internal sealed class JobManager : IDisposable, ICache
         }
     }
 
+    /// <summary>What a tool that starts a job did: started one (<see cref="Job"/>), or added its steps to the job it runs in.</summary>
+    public sealed record Launch(Job? Job, int Added)
+    {
+        /// <summary>The job it started, for the assistant.</summary>
+        public object? Started => Job is null ? null : Describe(Job);
+
+        /// <summary>When it ran as a job step: where its steps went.</summary>
+        public string? AddedText => Job is null ? $"{Added} step(s) right after this one in the running job, which goes on with them." : null;
+
+        public string? Next => Job is null ? null : $"wait_for_job id={Job.Id}";
+    }
+
+    /// <summary>
+    /// For a tool that starts a job of its own: running as a job step, it puts its steps right after itself in that job
+    /// (<see cref="InsertAfterCurrent"/>), so the job does them before going on; called directly, it starts a job with them.
+    /// </summary>
+    public Launch StartOrInsert(string tool, string name, List<Step> steps, string? client) =>
+        InsertAfterCurrent(tool, steps) ? new Launch(null, steps.Count) : new Launch(Start(name, steps, client), 0);
+
     /// <summary>
     /// While the running step (if it is <paramref name="tool"/>) has the player in a conversation they want to see, such as a client's
     /// rank-up story: when it fails or is stopped then, the runner leaves the game as it is instead of recovering.

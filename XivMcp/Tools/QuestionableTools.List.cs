@@ -59,7 +59,7 @@ internal static partial class QuestionableTools
             throw new ToolException($"Questionable has no path for {Join(unknown.Select(q => q.Name))}. Do {(unknown.Count == 1 ? "it" : "them")} yourself first, then try again.");
 
         var title = targets.Count == 1 ? targets[0].Name : $"{targets[0].Name} and {targets.Count - 1} more";
-        var job = jobs.Start($"Quest: {title}",
+        var launch = jobs.StartOrInsert("complete_quest", $"Quest: {title}",
             [new JobManager.Step
             {
                 Id = "quests", Tool = "do_quests",
@@ -74,9 +74,11 @@ internal static partial class QuestionableTools
             }], client);
         return new
         {
-            started = JobManager.Describe(job),
+            started = launch.Started,
+            added = launch.AddedText,
             plan = view,
             otherQuestsNamedSo = alternatives.Count > 0 ? alternatives.Select(Describe) : null,
+            next = launch.Next,
         };
     }
 

@@ -45,7 +45,7 @@ internal static class FeeshTools
         {
             Name = "catch_fish",
             Description = "Catches a fish for you with WahTools in a background job: Fisher, bait, travel, its window and the fishing.\n" +
-                          "Starts a job with one fish_until step and returns it. Watch it with wait_for_job.",
+                          "Starts a job with one fish_until step and returns it. Watch it with wait_for_job; as a job step it adds its steps after itself.",
             InputSchema = """
                 {
                   "type": "object",
@@ -65,8 +65,8 @@ internal static class FeeshTools
                 var quantity = args.Int("quantity", 1, 1, 999);
                 var step = CatchStep(fish, quantity, args.Node("collectability") is null ? 0 : args.Int("collectability", 1, 1, 1000),
                                      args.Int("timeout_minutes", 240, 1, 1440), "");
-                var job = jobs().Start($"Fishing: {quantity} {Items.Name(fish)}", [step], client());
-                return new { started = JobManager.Describe(job) };
+                var launch = jobs().StartOrInsert("catch_fish", $"Fishing: {quantity} {Items.Name(fish)}", [step], client());
+                return new { started = launch.Started, added = launch.AddedText, next = launch.Next };
             },
         };
 

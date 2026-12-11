@@ -332,7 +332,7 @@ internal static class CraftPlanTools
             if (Gatherable.Value.TryGetValue(id, out var g))
                 options.Add(new { how = "gather", job = g.Job, level = g.Level, tool = GatherChillBridge.Loaded ? "gather_until" : null });
             if (Fish.Value.Contains(id))
-                options.Add(new { how = "fish", job = "FSH", tool = WahToolsBridge.Loaded ? "catch_fish" : null });
+                options.Add(new { how = "fish", job = "FSH", tool = WahToolsBridge.Loaded ? "fish_until" : null });
             // Vendors that take other currencies (gemstones, scrips) show up under "exchange", and may need unlocking first.
             if (GilShopItems.Value.Contains(id))
                 options.Add(new { how = "buy", from = "gil vendor", tool = "find_vendors / buy_item" });

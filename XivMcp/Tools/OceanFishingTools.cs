@@ -101,7 +101,7 @@ internal static class OceanFishingTools
             Description = "Goes ocean fishing in a background job: WahTools fishes voyages until a number of voyages, points or a fish.\n" +
                           "Without a target, one voyage; 'max_voyages' caps a fish or points target. WahTools switches to Fisher, restocks " +
                           "ocean baits, waits for each boarding window (every 2 hours), boards, fishes every stop and leaves the boat; XIV " +
-                          "MCP counts the voyages, points and fish. Watch it with wait_for_job. Requires 'Fishing and hunting' in /xivmcp.",
+                          "MCP counts the voyages, points and fish. Watch it with wait_for_job; as a job step it adds its steps after itself. Requires 'Fishing and hunting' in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -117,9 +117,9 @@ internal static class OceanFishingTools
                 foreach (var key in new[] { "voyages", "points", "fish", "fish_count", "max_voyages", "route" })
                     if (args.Node(key) is { } v) voyageArgs[key] = v.DeepClone();
                 var target = Target(args);
-                var job = jobs().Start($"Ocean fishing: {Describe(target)}",
+                var launch = jobs().StartOrInsert("go_ocean_fishing", $"Ocean fishing: {Describe(target)}",
                     [new() { Id = "voyages", Tool = "fish_ocean_voyages", Args = voyageArgs, Note = $"WahTools fishes ocean voyages until {Describe(target)}" }], client());
-                return new { started = JobManager.Describe(job), next = await Game.Run(() => NextVoyage()).ConfigureAwait(false) };
+                return new { started = launch.Started, added = launch.AddedText, next = await Game.Run(() => NextVoyage()).ConfigureAwait(false) };
             },
         };
 

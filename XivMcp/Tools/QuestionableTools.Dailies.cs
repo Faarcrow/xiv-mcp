@@ -48,7 +48,7 @@ internal static partial class QuestionableTools
                                                    : "Do dailies has nothing to do for these societies today.",
                 plan = plan.View,
             };
-        var job = jobs.Start($"Allied society quests: {Join(plan.Run.Select(t => t.Name))}",
+        var launch = jobs.StartOrInsert("do_tribe_dailies", $"Allied society quests: {Join(plan.Run.Select(t => t.Name))}",
             [new JobManager.Step
             {
                 Id = "quests", Tool = "do_quests",
@@ -60,7 +60,7 @@ internal static partial class QuestionableTools
                 },
                 Note = $"Do dailies for {Join(plan.Run.Select(t => t.Name))}" + (plan.Choices.Count > 0 ? ", your story choice first" : ""),
             }], client);
-        return new { started = JobManager.Describe(job), plan = plan.View };
+        return new { started = launch.Started, added = launch.AddedText, plan = plan.View, next = launch.Next };
     }
 
     /// <summary>The societies Do dailies runs, the story choices the player makes first, and the preview as the result shows it.</summary>

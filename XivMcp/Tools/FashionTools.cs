@@ -254,9 +254,9 @@ internal static partial class FashionTools
                           "changes to it first and plans again from what is worn (next best set if that falls short; asking again only if it " +
                           "buys more). Finally steps, also run on cancel, change back to the gear set and outfit worn at the start " +
                           "(restore_outfit) and move pieces worn for the report to the bags. If no outfit reaches the target it says how far " +
-                          "the best gets and starts nothing. Starting while judging is closed (the job only prepares the outfit) or before the " +
-                          "site has this week's hints is asked in game; a decline fails. Dyes are left out until the site has found them. " +
-                          "Watch it with wait_for_job. Requires 'Gold Saucer' and 'Online lookups' in /xivmcp; each step follows its own module.",
+                          "the best gets and starts nothing. Starting while judging is closed (it only prepares the outfit) or before the " +
+                          "site has this week's hints is asked in game. Dyes are left out until the site has found them. " +
+                          "Watch it with wait_for_job; as a job step it adds its steps after itself. Requires 'Gold Saucer' and 'Online lookups' in /xivmcp; each step follows its own module.",
             InputSchema = """
                 {
                   "type": "object",
@@ -370,10 +370,10 @@ internal static partial class FashionTools
                         Id = "restore", Tool = "restore_outfit", Args = worn, Finally = true,
                         Note = "Puts back the outfit worn at the start, and the pieces worn for the report into the bags",
                     });
-                var job = jobs().Start($"Fashion Report: {report.Theme}", steps, client());
+                var launch = jobs().StartOrInsert("complete_fashion_report", $"Fashion Report: {report.Theme}", steps, client());
                 return new
                 {
-                    started = JobManager.Describe(job), week = report.Week, theme = report.Theme, target, plan = plan.Describe(),
+                    started = launch.Started, added = launch.AddedText, week = report.Week, theme = report.Theme, target, plan = plan.Describe(),
                     note = string.Join(" ", new[]
                     {
                         judging ? null
@@ -386,7 +386,7 @@ internal static partial class FashionTools
                               "that needs 'Items & retainers' in /xivmcp."
                             : null,
                     }.OfType<string>()) is { Length: > 0 } n ? n : null,
-                    next = $"wait_for_job id={job.Id}",
+                    next = launch.Next,
                 };
             },
         };
