@@ -41,6 +41,11 @@ public class MarketTripTests(ITestOutputHelper output)
                      "('extras' buys it anyway)", stack);
         var dear = MarketPurchase.OverLimit(3, 100, [L(Home, 150, 2), L(Other, 160, 1)], w => w == Home ? "Odin" : "Zodiark");
         Assert.StartsWith("the cheapest 3 cost", dear);
+        // Already allowing spares, or a stack above the limit per unit: no hint that extras would help.
+        Assert.DoesNotContain("extras", MarketPurchase.OverLimit(1, 2500, [L(Other, 1999, 2)], _ => "Zodiark", extras: true));
+        Assert.DoesNotContain("extras", MarketPurchase.OverLimit(1, 1900, [L(Other, 1999, 2)], _ => "Zodiark"));
+        // Cheap enough in the region: the worlds were the problem, not the price.
+        Assert.StartsWith("within your limit only on worlds", MarketPurchase.OverLimit(2, 100, [L(Other, 90, 2)], _ => "Zodiark"));
         Assert.Equal("nobody sells it in your region right now", MarketPurchase.OverLimit(1, 100, [], _ => ""));
         Assert.StartsWith("only 1 are listed", MarketPurchase.OverLimit(4, 100, [L(Home, 150, 1)], _ => "Odin"));
     }

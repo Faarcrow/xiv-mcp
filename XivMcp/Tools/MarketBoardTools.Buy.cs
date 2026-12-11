@@ -533,7 +533,7 @@ internal static partial class MarketBoardTools
     private static string Cheapest(Line l, Dictionary<uint, List<TripListing>> known, Func<uint, string> worldName)
     {
         var listed = All(known).Where(x => x.ItemId == l.ItemId && (l.Hq is null || x.Hq == l.Hq)).ToList();
-        return MarketPurchase.OverLimit(l.Missing > 0 ? l.Missing : l.Wanted, l.Max, listed, worldName);
+        return MarketPurchase.OverLimit(l.Missing > 0 ? l.Missing : l.Wanted, l.Max, listed, worldName, l.Extras);
     }
 
     private static string Summary(List<Line> lines)

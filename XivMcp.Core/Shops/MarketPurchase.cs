@@ -42,10 +42,12 @@ public static class MarketPurchase
     /// Why an item isn't bought within its limit, for the message: the cheapest way to get the wanted items from these listings (bought
     /// whole), which can cost more per wanted item than any unit price: a stack of 2 at 1,999 for 1 wanted is 4,197 with tax.
     /// </summary>
-    public static string OverLimit(int wanted, int maxPrice, IReadOnlyList<TripListing> listings, Func<uint, string> worldName)
+    /// <param name="extras">The item already allows spares (a bigger listing under the limit per unit is fine).</param>
+    public static string OverLimit(int wanted, int maxPrice, IReadOnlyList<TripListing> listings, Func<uint, string> worldName, bool extras = false)
     {
         var offers = listings.Where(l => l.Quantity > 0).ToList();
         if (offers.Count == 0) return "nobody sells it in your region right now";
+        if (wanted <= 0) return "nothing more is wanted";
         var cover = Cheapest(offers.Select((l, i) => new MarketOffer((ulong)i, l.UnitPrice, l.Quantity, l.Tax)).ToList(), wanted)
                     .Select(o => offers[(int)o.Id]).ToList();
         var units = cover.Sum(l => (long)l.Quantity);
@@ -55,9 +57,12 @@ public static class MarketPurchase
         var worlds = string.Join(", ", cover.Select(l => worldName(l.World)).Distinct());
         var limit = $"your limit is {maxPrice:N0} each";
         if (units < wanted) return $"only {units:N0} are listed in your region ({gil:N0} gil with tax on {worlds}); {limit}";
+        // Within the limit in the region: price isn't what kept it out, the worlds this purchase could reach are.
+        if (gil <= WithTax((long)wanted * maxPrice))
+            return $"within your limit only on worlds this purchase didn't reach ({gil:N0} gil with tax on {worlds})";
         if (cover is [var one] && one.Quantity > wanted)
             return $"only as a stack of {one.Quantity:N0} at {one.UnitPrice:N0} gil on {worlds}: {gil:N0} gil with tax for the {wanted:N0} you want " +
-                   $"({each:N0} each); {limit} ('extras' buys it anyway)";
+                   $"({each:N0} each); {limit}" + (!extras && one.UnitPrice <= maxPrice ? " ('extras' buys it anyway)" : "");
         return $"the cheapest {wanted:N0} cost {gil:N0} gil with tax on {worlds} ({each:N0} each); {limit}";
     }
 
