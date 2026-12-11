@@ -36,7 +36,8 @@ public static class CraftStopCause
         if (bagsFull) parts.Add("the bags are full: free some slots first");
         if (shortages.Count > 0) parts.Add("its next craft lacks " + string.Join(", ", shortages.Select(s => $"{s.Short} {s.Item}")));
         if (levelProblem is not null) parts.Add(levelProblem.TrimEnd('.'));
-        var said = artisanSaid.Distinct().Take(5).ToList();
+        // The last few, as the reason for the stop comes last.
+        var said = artisanSaid.Reverse().Distinct().Take(5).Reverse().ToList();
         if (said.Count > 0) parts.Add("Artisan said: " + string.Join(" ", said.Select(l => $"\"{l}\"")));
         return parts.Count > 0 ? string.Join("; ", parts) : "Artisan gave no reason (the wrong job or gear, or a window in the way?)";
     }

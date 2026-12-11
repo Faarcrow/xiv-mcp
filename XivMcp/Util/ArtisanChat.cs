@@ -24,9 +24,13 @@ internal sealed class ArtisanChat : IDisposable
 
     private void OnChat(IChatMessage m)
     {
-        if (lines.Count >= 50 || CraftStopCause.ArtisanLine(m.Message.TextValue) is not { } line) return;
+        // Artisan prints without a sender; a player typing "[Artisan] …" has one.
+        if (m.Sender.TextValue.Trim().Length > 0 || CraftStopCause.ArtisanLine(m.Message.TextValue) is not { } line) return;
+        // The latest lines matter most (the stop's reason comes last).
         lines.Enqueue(line);
-        status?.Warn($"Artisan: {line}");
+        while (lines.Count > 20) lines.TryDequeue(out _);
+        // A job step's warning writes its log and saves the jobs: not on the game's thread.
+        if (status is { } s) _ = System.Threading.Tasks.Task.Run(() => s.Warn($"Artisan: {line}"));
     }
 
     public void Dispose() => Svc.Chat.ChatMessage -= OnChat;
