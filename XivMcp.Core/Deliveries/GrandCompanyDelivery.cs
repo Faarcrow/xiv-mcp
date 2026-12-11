@@ -25,8 +25,13 @@ public sealed record BagStack(uint ItemId, uint Container, int Slot, int Quantit
 public sealed record GcHandIn(GcTab Tab, uint ItemId, int Quantity, uint Container, int Slot, bool HighQuality, long Seals, long Exp,
                               Mission? Mission = null, ExpertEntry? Expert = null);
 
-/// <summary>Something left out of a delivery, and why (JobId 0 for expert delivery).</summary>
-public sealed record GcLeftOut(GcTab Tab, uint ItemId, uint JobId, string Why);
+/// <summary>
+/// Something left out of a delivery, and why (JobId 0 for expert delivery). <paramref name="Short"/> (a
+/// <see cref="XivMcp.Mcp.LeftOutCodes"/> code) when the delivery fell short on it: ready to hand in and not handed in (split across
+/// stacks, past the seal cap, the delivery stopped, not listed by the officer). Null for what isn't ready (none in the bags, a gear set
+/// uses it, already delivered).
+/// </summary>
+public sealed record GcLeftOut(GcTab Tab, uint ItemId, uint JobId, string Why, string? Short = null);
 
 /// <summary>
 /// A delivery: what fits under the seal cap, what would pass it (handed in only when the player says so in game), what is left out,
@@ -92,8 +97,10 @@ public static class GrandCompanyDelivery
         if (stack is not null) return (stack, null);
         // Enough, but the hand-in takes one stack: sorting merges stacks of one quality, never NQ with HQ.
         var oneQuality = Math.Max(usable.Where(b => b.HighQuality).Sum(b => b.Quantity), usable.Where(b => !b.HighQuality).Sum(b => b.Quantity));
-        return (null, oneQuality >= m.Quantity ? "split across stacks" : "split between NQ and HQ");
+        return (null, oneQuality >= m.Quantity ? SplitAcrossStacks : "split between NQ and HQ");
     }
+
+    public const string SplitAcrossStacks = "split across stacks";
 
     /// <summary>A high-quality item doubles a supply mission's seals and EXP.</summary>
     public static long Doubled(GcTab tab, bool highQuality, long amount) => tab == GcTab.Supply && highQuality ? amount * 2 : amount;
@@ -111,7 +118,8 @@ public static class GrandCompanyDelivery
         foreach (var m in missions.OrderBy(m => m.JobId))
         {
             var (stack, why) = StackFor(m, bags, gearsetItems);
-            if (stack is null) { left.Add(new GcLeftOut(m.Tab, m.ItemId, m.JobId, why!)); continue; }
+            // Enough in the bags, only in several stacks: ready, and not handed in.
+            if (stack is null) { left.Add(new GcLeftOut(m.Tab, m.ItemId, m.JobId, why!, why == SplitAcrossStacks ? XivMcp.Mcp.LeftOutCodes.Failed : null)); continue; }
             candidates.Add(new GcHandIn(m.Tab, m.ItemId, m.Quantity, stack.Container, stack.Slot, stack.HighQuality,
                 Doubled(m.Tab, stack.HighQuality, m.Seals), Doubled(m.Tab, stack.HighQuality, m.Exp), Mission: m));
         }

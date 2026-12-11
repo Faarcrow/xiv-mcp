@@ -53,6 +53,17 @@ public class GrandCompanyDeliveryTests
     }
 
     [Fact]
+    public void Only_what_is_ready_and_left_counts_as_falling_short()
+    {
+        // Enough in the bags, in two stacks: ready, and not handed in. None in the bags, or too few: not ready, only reported.
+        var plan = GrandCompanyDelivery.Plan([Alchemist, Carpenter, Miner], [Stack(1002, 2, slot: 1), Stack(1002, 1, slot: 2), Stack(1003, 4, slot: 3)], [],
+                                             NoGearsets, 0, 90_000);
+        Assert.Equal(XivMcp.Mcp.LeftOutCodes.Failed, plan.Left.Single(l => l.ItemId == 1002).Short);
+        Assert.Null(plan.Left.Single(l => l.ItemId == 1001).Short);
+        Assert.Null(plan.Left.Single(l => l.ItemId == 1003).Short);
+    }
+
+    [Fact]
     public void High_quality_doubles_supply_rewards_only()
     {
         Assert.Equal(1000, GrandCompanyDelivery.Doubled(GcTab.Supply, true, 500));

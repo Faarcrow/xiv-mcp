@@ -86,7 +86,8 @@ internal static class GrandCompanyTools
                           "the cap waits for the player's answer in the same approval window (leave it out, or hand it in and lose the seals " +
                           "past the cap). Each item goes through the game's own windows, checked to name it; any question the game asks that " +
                           "the approval doesn't cover stops it. Reports what went with its seals and EXP, the seals before and after, and what " +
-                          "was left out and why. Requires 'Items & retainers' in /xivmcp.",
+                          "was left out and why; anything ready that wasn't handed in (past the cap, split across stacks, a stop) makes " +
+                          "the outcome partial. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -287,7 +288,7 @@ internal static class GrandCompanyTools
             var queue = anyway ? plan.Fits.Concat(plan.PastCap).ToList() : plan.Fits.ToList();
             if (!anyway)
                 left.AddRange(plan.PastCap.Select(h => new GcLeftOut(h.Tab, h.ItemId, h.Mission?.JobId ?? 0,
-                    "the seals would pass the cap: spend seals with buy_item, then deliver again")));
+                    "the seals would pass the cap: spend seals with buy_item, then deliver again", LeftOutCodes.PastCap)));
 
             foreach (var h in queue)
             {
@@ -302,7 +303,8 @@ internal static class GrandCompanyTools
                 catch (ToolException e)
                 {
                     stopped = e.Message;
-                    left.AddRange(queue.Skip(handed.Count).Select(x => new GcLeftOut(x.Tab, x.ItemId, x.Mission?.JobId ?? 0, "not handed in: the delivery stopped")));
+                    left.AddRange(queue.Skip(handed.Count).Select(x => new GcLeftOut(x.Tab, x.ItemId, x.Mission?.JobId ?? 0, "not handed in: the delivery stopped",
+                                                                                     x == h ? LeftOutCodes.Failed : LeftOutCodes.NotTried)));
                     break;
                 }
             }
@@ -413,7 +415,7 @@ internal static class GrandCompanyTools
 
     private static Task<object?> Result(byte gc, uint sealsBefore, List<GcHandIn> handed, List<GcLeftOut> left, List<string> closedTabs, string? nextMissions,
                                         string? note, List<string> steps, Integrations.WorkaroundLog workarounds) =>
-        Game.Run<object?>(() => new
+        Game.Run<object?>(() => ToolOutcome.Of(new
         {
             handedIn = handed.Select(h => new
             {
@@ -437,7 +439,11 @@ internal static class GrandCompanyTools
             note,
             steps,
             workarounds = MappingTheRealmBridge.Used(workarounds),
-        });
+        },
+        // Fell short on what was ready to hand in; what isn't ready (none in the bags, delivered today) is only reported.
+        left.Where(l => l.Short is not null)
+            .Select(l => new LeftOut(l.JobId > 0 ? $"{Job(l.JobId)}: {Items.Name(l.ItemId)}" : Items.Name(l.ItemId), l.Why, l.Short!)).ToList(),
+        () => $"Handed in {handed.Count}; not handed in: {ToolOutcome.List(left.Where(l => l.Short is not null).Select(l => new LeftOut(Items.Name(l.ItemId), l.Why, l.Short!)).ToList())}."));
 
     /// <summary>Talks to the Personnel Officer and picks the missions line (by its key, in any client language).</summary>
     private static async Task OpenList(byte gc, List<string> steps, CancellationToken ct)
@@ -565,9 +571,15 @@ internal static class GrandCompanyTools
     {
         var jobs = Svc.Data.GetExcelSheet<ClassJob>();
         return MemoryMissions().Where(m => m.Tab == tab && !listed.Contains(m))
-            .Select(m => new GcLeftOut(tab, m.ItemId, m.JobId,
-                !m.Open ? "already delivered today"
-                : jobs.GetRowOrDefault(m.JobId) is { } job && Svc.PlayerState.GetClassJobLevel(job) > 0 ? "not listed by the officer" : "the job isn't unlocked"))
+            .Select(m =>
+            {
+                if (!m.Open) return new GcLeftOut(tab, m.ItemId, m.JobId, "already delivered today");
+                if (jobs.GetRowOrDefault(m.JobId) is not { } job || Svc.PlayerState.GetClassJobLevel(job) <= 0)
+                    return new GcLeftOut(tab, m.ItemId, m.JobId, "the job isn't unlocked");
+                // Open, and the bags hold it: ready, and the officer didn't take it.
+                return new GcLeftOut(tab, m.ItemId, m.JobId, "not listed by the officer",
+                                     Items.CountInBags(m.ItemId) >= m.Quantity ? LeftOutCodes.Failed : null);
+            })
             .ToList();
     }
 

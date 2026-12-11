@@ -57,7 +57,8 @@ internal static class CustomDeliveryTools
                           "request that job can't make (levelOk false) is refused before anything is bought, and without 'kind' the next kind is " +
                           "chosen. With 'player_ranks_up' the delivery that ranks the client up is handed in without Satisfier and the tool waits " +
                           "until the player is out of the rank-up story. The result's 'workarounds' names Satisfier's version and where XIV MCP " +
-                          "stepped in for it. Requires 'Custom Deliveries' in /xivmcp.",
+                          "stepped in for it. Fewer delivered than asked (the scrip cap, a stop) makes the outcome partial; a rank-up ending it " +
+                          "early does not. Requires 'Custom Deliveries' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -326,7 +327,7 @@ internal static class CustomDeliveryTools
         }
     }
 
-    private static async Task<object> Deliver(string name, DeliveryKind? kind, bool playerRanksUp, CancellationToken ct)
+    private static async Task<object?> Deliver(string name, DeliveryKind? kind, bool playerRanksUp, CancellationToken ct)
     {
         var (found, allowances, levelsOf) = await ReadClients(ct, name).ConfigureAwait(false);
         var c = found[0];
@@ -365,6 +366,7 @@ internal static class CustomDeliveryTools
 
         var item = Items.Name(c.Items[(int)chosen]);
         var planned = c.Remaining[(int)chosen];
+        var requested = planned;
         var statuses = new List<string>();
 
         // A turn-in that would take a scrip over its cap makes the game ask first, and nobody answers that question: deliver only
@@ -515,19 +517,30 @@ internal static class CustomDeliveryTools
         if (delivered <= 0)
             throw new ToolException($"Satisfier stopped without delivering {item} to {c.Name}. Its last step: {statuses.LastOrDefault() ?? "none"}. " +
                                     "Satisfier's window (/vsatisfy) and the Dalamud log say more.");
-        return new
+        // Short of what the request still takes: the scrip cap kept some back, or Satisfier stopped. A rank-up ends it early by design (new
+        // requests come with it).
+        var left = new List<LeftOut>();
+        if (!rankedUp && delivered < requested)
+        {
+            var capped = requested - planned;
+            if (capped > 0) left.Add(new LeftOut($"{item} for {c.Name}", "the scrip cap leaves no room for them", LeftOutCodes.PastCap, capped));
+            if (planned - delivered > 0)
+                left.Add(new LeftOut($"{item} for {c.Name}", $"Satisfier stopped: {statuses.LastOrDefault() ?? "no last step"}", LeftOutCodes.Failed, planned - delivered));
+        }
+        return ToolOutcome.Of(new
         {
             client = c.Name,
             kind = chosen.ToString().ToLowerInvariant(),
             item,
             delivered,
+            requested,
             rank = after.Rank,
             rankedUp = rankedUp ? $"{c.Name} reached rank {after.Rank}: new requests. Plan the rest again (get_custom_deliveries, do_custom_deliveries)." : null,
             deliveriesLeft = after.DeliveriesLeft,
             deliveriesLeftThisWeek = await Game.Run(SatisfierBridge.Allowances).ConfigureAwait(false),
             steps = statuses,
             workarounds = workarounds.Report(),
-        };
+        }, left, () => $"Delivered {delivered} of {requested} {item} to {c.Name}; not delivered: {ToolOutcome.List(left)}.");
     }
 
     private const string DeliverTool = "deliver_custom_delivery";

@@ -34,7 +34,8 @@ internal static class CollectableTools
                           "Without 'items', every collectable the appraiser accepts. Getting there needs 'Game & navigation': a " +
                           "MappingTheRealm route, else the player is shown the way or asked to go. Stops before the scrip cap (answers the " +
                           "overcap warning No: nothing lost) and at a trade that doesn't go through (collectability too low). Reports " +
-                          "scrips before and after and what is left. Requires 'Items & retainers' in /xivmcp.",
+                          "scrips before and after and what is left. Collectables skipped, or left by a stop (the scrip cap, a trade that " +
+                          "didn't go through), make the outcome partial. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -85,6 +86,7 @@ internal static class CollectableTools
                 compat.PauseClickers();
                 var traded = new Dictionary<uint, int>();
                 string? stopped = null;
+                var left = new List<LeftOut>();
                 try
                 {
                     await OpenWindow(npc.Value, steps, ct).ConfigureAwait(false);
@@ -95,11 +97,21 @@ internal static class CollectableTools
                         var itemName = Items.Name(group.Key);
                         XivMcp.Jobs.CallStatus.Set($"Turning in {itemName}", done, toTurnIn > 1 ? toTurnIn : null, toTurnIn > 1 ? "collectables" : null, XivMcp.Jobs.Activities.Deliver);
                         var job = JobTab(group.Key);
-                        if (job is null) { steps.Add($"{itemName}: no crafting/gathering job known; skipped."); continue; }
+                        if (job is null)
+                        {
+                            steps.Add($"{itemName}: no crafting/gathering job known; skipped.");
+                            left.Add(new LeftOut(itemName, "no crafting or gathering job known for it", LeftOutCodes.Refused, group.Count()));
+                            continue;
+                        }
                         await Act(() => { Fire(14, (uint)job.Value); return $"Job tab {job}."; }, ct).ConfigureAwait(false);
                         await Task.Delay(600, ct).ConfigureAwait(false);
                         var index = await Game.Run(() => ItemIndex(itemName)).ConfigureAwait(false);
-                        if (index < 0) { steps.Add($"{itemName}: not in this appraiser's list; skipped."); continue; }
+                        if (index < 0)
+                        {
+                            steps.Add($"{itemName}: not in this appraiser's list; skipped.");
+                            left.Add(new LeftOut(itemName, "not in this appraiser's list", LeftOutCodes.Refused, group.Count()));
+                            continue;
+                        }
                         await Act(() => { Fire(12, (uint)index); return $"Selected {itemName}."; }, ct).ConfigureAwait(false);
                         await Task.Delay(600, ct).ConfigureAwait(false);
 
@@ -110,13 +122,30 @@ internal static class CollectableTools
                             if (before == 0) break;
                             await Game.Run(() => { Fire(15, 0u, updateState: true); return true; }).ConfigureAwait(false);
                             var outcome = await WaitForTrade(group.Key, before, ct).ConfigureAwait(false);
-                            if (outcome == TradeOutcome.Overcap) { stopped = "The next trade would go over the scrip cap (answered No)."; break; }
-                            if (outcome == TradeOutcome.NoChange) { stopped = $"The trade of {itemName} didn't go through (collectability too low for this appraiser?)."; break; }
+                            if (outcome == TradeOutcome.Overcap)
+                            {
+                                stopped = "The next trade would go over the scrip cap (answered No).";
+                                left.Add(new LeftOut(itemName, "the next trade would go over the scrip cap", LeftOutCodes.PastCap, before));
+                                break;
+                            }
+                            if (outcome == TradeOutcome.NoChange)
+                            {
+                                stopped = $"The trade of {itemName} didn't go through (collectability too low for this appraiser?).";
+                                left.Add(new LeftOut(itemName, "the trade didn't go through (collectability too low for this appraiser?)", LeftOutCodes.Failed, before));
+                                break;
+                            }
                             traded[group.Key] = traded.GetValueOrDefault(group.Key) + 1;
                             done++;
                             await Task.Delay(Random.Shared.Next(500, 800), ct).ConfigureAwait(false);
                         }
-                        if (stopped is not null || done >= max) break;
+                        if (stopped is not null || done >= max)
+                        {
+                            // Not reached: the groups after a stop (reaching 'max' is what was asked).
+                            if (stopped is not null)
+                                left.AddRange(plan.Bags.GroupBy(c => c.ItemId).SkipWhile(g => g.Key != group.Key).Skip(1)
+                                    .Select(g => new LeftOut(Items.Name(g.Key), "not tried: the turn-in stopped at an earlier item", LeftOutCodes.NotTried, g.Count())));
+                            break;
+                        }
                     }
                 }
                 finally
@@ -126,7 +155,7 @@ internal static class CollectableTools
                 }
 
                 var after = await Game.Run(() => (Scrips: ScripCounts(), Left: CollectablesInBags())).ConfigureAwait(false);
-                return new
+                var data = new
                 {
                     turnedIn = traded.Select(t => new { item = Items.Name(t.Key), count = t.Value }).ToList(),
                     scrips = Scrips.Where(s => plan.Scrips[s] != after.Scrips[s] || after.Scrips[s] > 0)
@@ -136,6 +165,7 @@ internal static class CollectableTools
                     steps,
                     workarounds = MappingTheRealmBridge.Used(workarounds),
                 };
+                return ToolOutcome.Of(data, left, () => $"Turned in {traded.Values.Sum()}; not turned in: {ToolOutcome.List(left)}.");
             },
         };
     }
