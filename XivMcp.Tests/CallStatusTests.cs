@@ -432,6 +432,22 @@ public class StepEditsTests
         Assert.Equal(at, StepEdits.InsertAt(Ids, Open, before, after));
 
     [Fact]
+    public void A_replaced_step_kept_as_history_frees_its_id()
+    {
+        // The new steps reuse "plan" (2026-12-05: "Duplicate step id 'plan'" when a failed step's id was still taken).
+        Assert.Equal("plan-replaced", StepEdits.HistoryId("plan", new HashSet<string> { "plan", "craft" }));
+        Assert.Equal("plan-replaced2", StepEdits.HistoryId("plan", new HashSet<string> { "plan", "plan-replaced" }));
+    }
+
+    [Fact]
+    public void The_running_step_waits_for_a_pause()
+    {
+        var ex = Assert.Throws<XivMcp.Mcp.ToolException>(() => StepEdits.Changeable(Ids, [false, false, true, true], "b", "edit", running: "b"));
+        Assert.Contains("is running now", ex.Message);
+        Assert.Equal(2, StepEdits.Changeable(Ids, [false, false, true, true], "c", "edit", running: "b"));
+    }
+
+    [Fact]
     public void New_steps_never_go_among_steps_that_ran()
     {
         Assert.Throws<ToolException>(() => StepEdits.InsertAt(Ids, Open, "a", null));

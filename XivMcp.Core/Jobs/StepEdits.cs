@@ -29,13 +29,25 @@ public static class StepEdits
         return at;
     }
 
-    /// <summary>The step's index, for an edit or a removal: it must exist and still be to come.</summary>
-    public static int Changeable(IReadOnlyList<string> ids, IReadOnlyList<bool> open, string? step, string action)
+    /// <summary>The step's index, for an edit or a removal: it must exist and still be to come (<paramref name="running"/>: the step running now).</summary>
+    public static int Changeable(IReadOnlyList<string> ids, IReadOnlyList<bool> open, string? step, string action, string? running = null)
     {
         if (string.IsNullOrWhiteSpace(step)) throw new ToolException($"{action} needs 'step' (the step's id).");
         var i = Index(ids, step);
+        if (step == running) throw new ToolException($"Step '{step}' is running now; pause_job first to change it.");
         if (!open[i]) throw new ToolException($"Step '{step}' has run already; only steps still to come (queued, failed or paused) can be changed.");
         return i;
+    }
+
+    /// <summary>
+    /// The id a step replace_remaining keeps as history gets (it failed or was stopped, and a new step of its tool may pick up where it
+    /// stopped): "id-replaced", numbered when taken, so the new steps can use the old id.
+    /// </summary>
+    public static string HistoryId(string id, ISet<string> taken)
+    {
+        var candidate = $"{id}-replaced";
+        for (var n = 2; taken.Contains(candidate); n++) candidate = $"{id}-replaced{n}";
+        return candidate;
     }
 
     /// <summary>The arguments with <paramref name="changes"/> applied: a value replaces the argument, null removes it.</summary>

@@ -167,13 +167,16 @@ internal static class JobTools
         yield return new McpTool
         {
             Name = "update_job",
-            Description = "Changes a pending or paused background job: retry or skip the step, edit, remove or add steps.\n" +
+            Description = "Changes a background job: retries or skips its stopped step, or edits, removes or adds steps, also while it runs.\n" +
                           "action=retry runs the current step again; skip moves past it; edit changes one step still to come ('step', with " +
                           "'args' to change, null removes an argument, and/or 'note'); remove drops one step still to come ('step'); insert " +
                           "puts 'steps' before or after a step id ('before'/'after', only among steps still to come); append adds steps " +
                           "before its finally steps; replace_remaining swaps every step not yet run, a failed or interrupted current one " +
-                          "included (the first new step becomes current, so don't skip afterwards; finally steps stay unless new ones are " +
-                          "given). Steps still to come: queued, failed or paused ones. resume=true continues right away.",
+                          "included (kept as skipped history under '<id>-replaced', so the new steps may reuse its id and a new step of its " +
+                          "tool continues where it stopped; the first new step becomes current, so don't skip afterwards; finally steps stay " +
+                          "unless new ones are given). Steps still to come: queued, failed or paused ones. While a step runs, every action " +
+                          "but retry and skip changes the steps after it and the job goes on. resume=true continues right away. Returns the " +
+                          "job and all its steps.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -200,7 +203,13 @@ internal static class JobTools
                                                       args.Node("note") is null ? null : args.String("note") ?? "", args.String("before"), args.String("after"));
                 var job = manager().Update(args.String("id") ?? throw new ToolException("'id' is required."), args.String("action") ?? "", steps,
                                            args.Bool("resume", false), change);
-                return Task.FromResult<object?>(JobManager.Describe(job));
+                // A copy taken under the runner's lock: a running job's steps may change once its step ends.
+                job = manager().Get(job.Id);
+                return Task.FromResult<object?>(new
+                {
+                    job = JobManager.Describe(job),
+                    steps = job.Steps.Select(s => new { s.Id, s.Tool, title = s.Shown, @finally = s.Finally ? true : (bool?)null, state = s.State.ToString().ToLowerInvariant() }),
+                });
             },
         };
 

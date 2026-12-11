@@ -639,7 +639,11 @@ internal sealed class JobManager : IDisposable, ICache
         {
             var job = Find(id);
             if (job.Finished) throw new ToolException($"Job {job.Id} has already {job.State.ToString().ToLowerInvariant()}.");
-            if (runningJobId == job.Id) throw new ToolException("A step of this job is running; pause_job first.");
+            // While a step runs, the steps still to come can change (the runner reads the job's steps again once the step ends); the
+            // running step itself, and retry or skip, wait for a pause.
+            var running = runningJobId == job.Id;
+            if (running && action is "retry" or "skip") throw new ToolException($"A step of this job is running; pause_job first to {action} it.");
+            var runningStep = running ? job.Steps.FirstOrDefault(s => s.State == StepState.Running)?.Id : null;
             if (job.Cancelling && steps?.Any(s => !s.Finally) == true)
                 throw new ToolException("The job is being cancelled: only its finally steps run, so only finally steps can be added.");
             var current = job.Current;
@@ -673,7 +677,7 @@ internal sealed class JobManager : IDisposable, ICache
                 }
                 case "edit":
                 {
-                    var step = job.Steps[StepEdits.Changeable(job.Steps.Select(s => s.Id).ToList(), job.Steps.Select(StillToCome).ToList(), change.Step, "edit")];
+                    var step = job.Steps[StepEdits.Changeable(job.Steps.Select(s => s.Id).ToList(), job.Steps.Select(StillToCome).ToList(), change.Step, "edit", runningStep)];
                     if (change.Args is null && change.Note is null) throw new ToolException("edit needs 'args' (the arguments to change) or 'note'.");
                     if (change.Args is { } changes)
                     {
@@ -686,25 +690,47 @@ internal sealed class JobManager : IDisposable, ICache
                 }
                 case "remove":
                 {
-                    var step = job.Steps[StepEdits.Changeable(job.Steps.Select(s => s.Id).ToList(), job.Steps.Select(StillToCome).ToList(), change.Step, "remove")];
+                    var step = job.Steps[StepEdits.Changeable(job.Steps.Select(s => s.Id).ToList(), job.Steps.Select(StillToCome).ToList(), change.Step, "remove", runningStep)];
                     job.Steps.Remove(step);
                     AddLog(job, $"Removed step {step.Id} ({step.Shown}).");
                     break;
                 }
                 case "replace_remaining":
-                    Validate(steps ?? throw new ToolException("replace_remaining needs 'steps'."), job);
-                    Titled(steps);
+                {
+                    if (steps is null) throw new ToolException("replace_remaining needs 'steps'.");
                     // The finally steps left stay, unless new finally steps take their place.
                     var newFinally = steps.Any(s => s.Finally);
-                    job.Steps.RemoveAll(s => s.State is StepState.Queued or StepState.Failed or StepState.Interrupted && (!s.Finally || newFinally));
-                    job.Steps = XivMcp.Jobs.FinallySteps.Arrange(job.Steps.Concat(steps), s => s.Finally);
+                    bool Replaced(Step s) => s.State is StepState.Queued or StepState.Failed or StepState.Interrupted && (!s.Finally || newFinally);
+                    // A step that ran and stopped (failed, or paused) stays as skipped history under a new id, so the new steps may use its
+                    // id and a new step of its tool picks up where it stopped (StepMemory); steps that never ran go.
+                    var history = job.Steps.Where(s => Replaced(s) && s.State is StepState.Failed or StepState.Interrupted).ToList();
+                    var kept = job.Steps.Where(s => !Replaced(s) || history.Contains(s)).ToList();
+                    var taken = kept.Select(s => s.Id).Concat(steps.Select(s => s.Id)).Where(i => !string.IsNullOrWhiteSpace(i)).ToHashSet();
+                    var renamed = new Dictionary<Step, string>();
+                    foreach (var h in history)
+                    {
+                        renamed[h] = StepEdits.HistoryId(h.Id, taken);
+                        taken.Add(renamed[h]);
+                    }
+                    Validate(steps, new Job { Steps = kept.Select(s => new Step { Id = renamed.TryGetValue(s, out var r) ? r : s.Id }).ToList() });
+                    Titled(steps);
+                    foreach (var (h, newId) in renamed)
+                    {
+                        AddLog(job, $"Step {h.Id} ({h.Tool}) replaced: kept as {newId}, skipped.");
+                        h.Id = newId;
+                        h.State = StepState.Skipped;
+                        h.FinishedUtc ??= DateTime.UtcNow;
+                    }
+                    job.Steps = XivMcp.Jobs.FinallySteps.Arrange(kept.Concat(steps), s => s.Finally);
                     AddLog(job, $"Replaced the remaining steps with {steps.Count} step(s).");
                     break;
+                }
                 default:
                     throw new ToolException("action must be retry, skip, append, insert, edit, remove or replace_remaining.");
             }
-            if (resume) { job.State = JobState.Queued; job.Reason = null; }
-            else if (job.State != JobState.Paused)
+            // A running job goes on as it is: the runner takes the changed steps after the running one.
+            if (!running && resume) { job.State = JobState.Queued; job.Reason = null; }
+            else if (!running && job.State != JobState.Paused)
             {
                 if (job.State != JobState.Pending) job.PendingSince = DateTime.UtcNow;
                 job.State = JobState.Pending;
@@ -717,7 +743,7 @@ internal sealed class JobManager : IDisposable, ICache
                 wake.Release();
             }
             Changed();
-            if (resume) wake.Release();
+            if (resume && !running) wake.Release();
             return job;
         }
     }
