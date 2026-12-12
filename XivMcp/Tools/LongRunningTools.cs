@@ -203,7 +203,7 @@ internal static class LongRunningTools
                 var timeout = TimeSpan.FromMinutes(args.Int("timeout_minutes", 600, 1, 24 * 60));
                 var stallAfter = TimeSpan.FromMinutes(args.Int("stall_minutes", 5, 0, 120));
                 await ReadyToCraft(ct).ConfigureAwait(false);
-                var (listId, listName, current) = await Game.RunLoggedIn(() =>
+                var (listId, listName, current, skipIfEnough, skipLiteral) = await Game.RunLoggedIn(() =>
                 {
                     CraftGatherTools.RequireArtisan();
                     CraftGatherTools.EnsureArtisanIdle();
@@ -214,7 +214,8 @@ internal static class LongRunningTools
                         .Where(r => r.RecipeId != 0 && r.Crafts > 0).ToList();
                     if (Svc.PluginInterface.GetIpcSubscriber<bool>("Artisan.GetEnduranceStatus").InvokeFunc())
                         throw new ToolException("Artisan's Endurance mode is on; lists can't start while it is active.");
-                    return (list["ID"]!.GetValue<int>(), list["Name"]?.ToString() ?? listArg, counts);
+                    return (list["ID"]!.GetValue<int>(), list["Name"]?.ToString() ?? listArg, counts,
+                            list["SkipIfEnough"]?.GetValue<bool>() == true, list["SkipLiteral"]?.GetValue<bool>() == true);
                 }).ConfigureAwait(false);
 
                 // Run again after a pause or failure (job resume / retry): Artisan would start the list from the top and craft
@@ -224,20 +225,29 @@ internal static class LongRunningTools
                 // Pre-flight: Artisan skips a recipe whose next craft it can't make and goes on, so a list started blind ends short after
                 // using materials up. Only the crafts the bags cover now start (the list's own products counted); the rest is named.
                 var remaining = resume.AllDone ? [] : CraftListResume.Remaining(resume.Original, resume.Done);
-                var coverage = await Game.RunLoggedIn(() => Coverage(remaining)).ConfigureAwait(false);
+                // With the list's "skip items you already have enough of", Artisan crafts only until the bags hold enough: the coverage
+                // counts the crafts it would really make.
+                var coverage = await Game.RunLoggedIn(() => Coverage(remaining, skipIfEnough, skipLiteral)).ConfigureAwait(false);
                 var gaps = coverage.Left.Select(g => new LeftOut($"{g.Crafts}x {g.Item}", Named(g.Why), g.Blocked ? LeftOutCodes.Refused : LeftOutCodes.Missing, g.Crafts)).ToList();
-                if (!resume.AllDone && coverage.Covered.Count == 0)
+                if (!resume.AllDone && coverage.Covered.Count == 0 && gaps.Count > 0)
                     throw new ToolException($"Nothing on '{listName}' can be crafted now: {ToolOutcome.List(gaps)}.") { Cause = FailureCause.Missing, Details = new { left = gaps } };
-                var toRun = resume.AllDone ? null : coverage.All ? resume.Shrink : coverage.Covered.ToList();
+                // Artisan runs exactly the crafts to make now. Written with "skip if enough" off: a shrunk list would otherwise want only
+                // its new quantity, which the bags may already hold; the quantities and the setting come back afterwards.
+                var toRun = resume.AllDone ? null : coverage.Covered.ToList();
                 var written = current;
                 string? resumeNote = null;
-                if (toRun is { } left && !left.SequenceEqual(current))
+                if (toRun is { Count: > 0 } left && !left.SequenceEqual(current))
                 {
-                    await CraftGatherTools.WriteCraftingList(listId.ToString(), null, left.Select(r => (r.RecipeId, r.Crafts)).ToList(), append: false, skipIfEnough: null).ConfigureAwait(false);
+                    await CraftGatherTools.WriteCraftingList(listId.ToString(), null, left.Select(r => (r.RecipeId, r.Crafts)).ToList(), append: false,
+                                                             skipIfEnough: skipIfEnough ? false : null).ConfigureAwait(false);
                     await WaitForPlugin(CraftGatherTools.Artisan, ct).ConfigureAwait(false);
                     written = left;
                     resumeNote = resume.Shrink is null ? null : $"Continued an earlier run: the list was shrunk to the {remaining.Sum(r => r.Crafts)} craft(s) still missing.";
                 }
+                // Put back once, however the run ends (a retry matches the original list as well as the shrunk one).
+                Task<string?>? restoring = null;
+                Task<string?> Restore() => restoring ??= written.SequenceEqual(resume.Original) ? Task.FromResult<string?>(null)
+                                                                                                : RestoreList(listId, resume.Original, skipIfEnough);
                 // The crafts this run is to make, per recipe: what earlier runs made plus what the bags cover now.
                 var expected = new Dictionary<uint, int>(resume.Done);
                 foreach (var c in coverage.Covered) expected[c.RecipeId] = expected.GetValueOrDefault(c.RecipeId) + c.Crafts;
@@ -273,40 +283,41 @@ internal static class LongRunningTools
                 }
                 Remember(force: true);
 
-                if (resume.AllDone)
+                if (resume.AllDone || toRun is { Count: 0 })
                     return new { list = plan.Name, minutes = 0.0, crafted = Report(plan.Entries, progress), resumed = (string?)null,
-                                 restored = written.SequenceEqual(resume.Original) ? null : await RestoreList(plan.Id, resume.Original).ConfigureAwait(false),
-                                 note = (string?)"Every craft of this list was already made by an earlier run of this step." };
+                                 restored = await Restore().ConfigureAwait(false),
+                                 note = (string?)(resume.AllDone ? "Every craft of this list was already made by an earlier run of this step."
+                                                                 : "Nothing to craft: the bags hold enough of every item already (the list skips what you have enough of).") };
 
-                // Artisan skips a recipe it can't make and goes on with the next, saying why only in chat.
-                using var artisanSaid = new ArtisanChat();
-                var hqBefore = await Game.Run(() => plan.Entries.Select(e => e.ItemId).Distinct().ToDictionary(id => id, Items.CountHqInBags)).ConfigureAwait(false);
-                await Game.Run(() => { Svc.PluginInterface.GetIpcSubscriber<int, object>("Artisan.StartListById").InvokeAction(plan.Id); return true; }).ConfigureAwait(false);
-                await FollowArtisan(tool, plan.Name, progress, new CraftRunWatch(progress, started, stallAfter, timeout), Counts, () => Remember(), ct,
-                                    artisanSaid).ConfigureAwait(false);
-                var hq = await Game.Run(() => hqBefore.ToDictionary(kv => kv.Key, kv => Math.Max(0, Items.CountHqInBags(kv.Key) - kv.Value))).ConfigureAwait(false);
-
-                // Short of the list, with everything the bags covered made: the left-out crafts were named before the start.
-                var coveredMade = expected.All(kv => progress.CraftsDone(kv.Key) >= Math.Min(kv.Value, resume.Original.Where(r => r.RecipeId == kv.Key).Sum(r => r.Crafts)));
-                if (!progress.Finished && coveredMade && gaps.Count > 0)
+                try
                 {
-                    var restoredShort = !written.SequenceEqual(resume.Original) ? await RestoreList(plan.Id, resume.Original).ConfigureAwait(false) : null;
-                    return ToolOutcome.Of(new { list = plan.Name, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1), crafted = Report(plan.Entries, progress, hq),
-                                                resumed = resumeNote, restored = restoredShort },
-                                          gaps, () => $"Crafted what the bags covered on '{plan.Name}'; not crafted: {ToolOutcome.List(gaps)}.");
-                }
+                    // Artisan skips a recipe it can't make and goes on with the next, saying why only in chat.
+                    using var artisanSaid = new ArtisanChat();
+                    var hqBefore = await Game.Run(() => plan.Entries.Select(e => e.ItemId).Distinct().ToDictionary(id => id, Items.CountHqInBags)).ConfigureAwait(false);
+                    await Game.Run(() => { Svc.PluginInterface.GetIpcSubscriber<int, object>("Artisan.StartListById").InvokeAction(plan.Id); return true; }).ConfigureAwait(false);
+                    await FollowArtisan(tool, plan.Name, progress, new CraftRunWatch(progress, started, stallAfter, timeout), Counts, () => Remember(), ct,
+                                        artisanSaid).ConfigureAwait(false);
+                    var hq = await Game.Run(() => hqBefore.ToDictionary(kv => kv.Key, kv => Math.Max(0, Items.CountHqInBags(kv.Key) - kv.Value))).ConfigureAwait(false);
 
-                if (!progress.MadeProgressThisRun && !progress.Finished)
-                    throw new ToolException($"Artisan stopped without crafting anything from '{plan.Name}' (stopped at {progress.Current!.Item}: " +
-                                            $"{await StopCause(progress.Current, artisanSaid).ConfigureAwait(false)})." +
-                                            (GearIngredients.Note(progress.Current.GearIngredients) is { } manual ? " " + manual : ""));
-                // Stopping early is a failure: the steps after it (quests, turn-ins) would run short of the crafts still missing.
-                if (!progress.Finished)
-                    throw new ToolException($"Artisan stopped early on '{plan.Name}', at {progress.Current!.Item}: not every craft was made " +
-                                            $"({await StopCause(progress.Current, artisanSaid).ConfigureAwait(false)})." + progress.RunAgainNote());
-                var restored = !written.SequenceEqual(resume.Original) ? await RestoreList(plan.Id, resume.Original).ConfigureAwait(false) : null;
-                return new { list = plan.Name, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1), crafted = Report(plan.Entries, progress, hq),
-                             resumed = resumeNote, restored };
+                    // Everything this run was to make is made: done, or short of the crafts named before the start (left out).
+                    var coveredMade = expected.All(kv => progress.CraftsDone(kv.Key) >= Math.Min(kv.Value, resume.Original.Where(r => r.RecipeId == kv.Key).Sum(r => r.Crafts)));
+                    if (coveredMade)
+                        return ToolOutcome.Of(new { list = plan.Name, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1), crafted = Report(plan.Entries, progress, hq),
+                                                    resumed = resumeNote, restored = await Restore().ConfigureAwait(false) },
+                                              gaps, () => $"Crafted what the bags covered on '{plan.Name}'; not crafted: {ToolOutcome.List(gaps)}.");
+
+                    if (!progress.MadeProgressThisRun && !progress.Finished)
+                        throw new ToolException($"Artisan stopped without crafting anything from '{plan.Name}' (stopped at {progress.Current!.Item}: " +
+                                                $"{await StopCause(progress.Current, artisanSaid).ConfigureAwait(false)})." +
+                                                (GearIngredients.Note(progress.Current.GearIngredients) is { } manual ? " " + manual : ""));
+                    // Stopping early is a failure: the steps after it (quests, turn-ins) would run short of the crafts still missing.
+                    if (!progress.Finished)
+                        throw new ToolException($"Artisan stopped early on '{plan.Name}', at {progress.Current!.Item}: not every craft was made " +
+                                                $"({await StopCause(progress.Current, artisanSaid).ConfigureAwait(false)})." + progress.RunAgainNote());
+                    return new { list = plan.Name, minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1), crafted = Report(plan.Entries, progress, hq),
+                                 resumed = resumeNote, restored = await Restore().ConfigureAwait(false) };
+                }
+                finally { await Restore().ConfigureAwait(false); }
             },
         };
     }
@@ -316,7 +327,7 @@ internal static class LongRunningTools
     /// hold (no gear set for its job, the crafting log page not open, an equipment ingredient Artisan can't select); then the crafts
     /// the bags cover, in list order. Framework thread.
     /// </summary>
-    private static CoveragePlan Coverage(List<RecipeCount> remaining)
+    private static CoveragePlan Coverage(List<RecipeCount> remaining, bool skipIfEnough, bool skipLiteral)
     {
         var recipes = Svc.Data.GetExcelSheet<Recipe>();
         var jobs = Svc.Data.GetExcelSheet<ClassJob>();
@@ -338,7 +349,7 @@ internal static class LongRunningTools
             watched.Add(rec.ItemResult.RowId);
             foreach (var (item, _) in ingredients) watched.Add(item);
         }
-        return CraftCoverage.Plan(entries, watched.ToDictionary(id => id, Items.CountInBags));
+        return CraftCoverage.Plan(entries, watched.ToDictionary(id => id, Items.CountInBags), skipIfEnough, skipLiteral);
     }
 
     /// <summary>A coverage gap's reason with its item named ("lacks 4 of item 5397" reads "lacks 4 White Ash Log"). Any thread.</summary>
@@ -642,11 +653,12 @@ internal static class LongRunningTools
     }
 
     /// <summary>Puts the list's original quantities back after a resumed run shrank it and everything is crafted.</summary>
-    private static async Task<string?> RestoreList(int listId, List<RecipeCount> original)
+    /// <param name="skipIfEnough">The list's own "skip items you already have enough of", put back too (a run turns it off).</param>
+    private static async Task<string?> RestoreList(int listId, List<RecipeCount> original, bool skipIfEnough)
     {
         try
         {
-            await CraftGatherTools.WriteCraftingList(listId.ToString(), null, original.Select(r => (r.RecipeId, r.Crafts)).ToList(), append: false, skipIfEnough: null).ConfigureAwait(false);
+            await CraftGatherTools.WriteCraftingList(listId.ToString(), null, original.Select(r => (r.RecipeId, r.Crafts)).ToList(), append: false, skipIfEnough: skipIfEnough).ConfigureAwait(false);
             return "The Artisan list has its original quantities again.";
         }
         catch (Exception ex)

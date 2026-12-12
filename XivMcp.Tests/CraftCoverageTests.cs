@@ -58,4 +58,31 @@ public class CraftCoverageTests
         Assert.Equal("no gear set for CRP", plan.Left.Single().Why);
         Assert.Null(CraftCoverage.ShortItem(plan.Left.Single()));
     }
+
+    [Fact]
+    public void Skip_if_enough_crafts_only_up_to_what_the_list_wants_held()
+    {
+        // 2026-12-11: a list of 4 Copper Ingots with 3 held and "skip items you already have enough of": Artisan made 1.
+        const uint Ore = 20, Ingot = 21, Shard = 22;
+        var list = new[] { Entry(30, Ingot, 4, 1, (Ore, 3), (Shard, 1)) };
+        var bags = new Dictionary<uint, int> { [Ingot] = 3, [Ore] = 57, [Shard] = 99 };
+        Assert.Equal([new RecipeCount(30, 1)], CraftCoverage.Plan(list, bags, skipIfEnough: true).Covered);
+        Assert.Equal([new RecipeCount(30, 4)], CraftCoverage.Plan(list, bags).Covered);
+        // Holding enough already: nothing to craft, and nothing left out.
+        var plan = CraftCoverage.Plan(list, new Dictionary<uint, int> { [Ingot] = 9 }, skipIfEnough: true);
+        Assert.Empty(plan.Covered);
+        Assert.True(plan.All);
+    }
+
+    [Fact]
+    public void Skip_if_enough_wants_of_an_intermediate_what_the_list_uses_up()
+    {
+        // 2 rods take 4 lumber: with 3 lumber held, one lumber craft (yield 1) is wanted, not the list's 4; literally, 4 - 3 = 1 as well,
+        // so make it a list of 2 lumber where the use (4) is more than the quantity.
+        var entries = new[] { Entry(10, Lumber, 2, 1, (Log, 4)), Entry(11, Rod, 2, 1, (Lumber, 2), (Ingot, 1)) };
+        var bags = new Dictionary<uint, int> { [Lumber] = 3, [Log] = 40, [Ingot] = 2 };
+        Assert.Equal(1, CraftCoverage.Plan(entries, bags, skipIfEnough: true).Covered.Single(c => c.RecipeId == 10).Crafts);
+        // Literal: the list's own quantity (2) is held already: no lumber crafted.
+        Assert.DoesNotContain(CraftCoverage.Plan(entries, bags, skipIfEnough: true, skipLiteral: true).Covered, c => c.RecipeId == 10);
+    }
 }

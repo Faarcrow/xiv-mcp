@@ -28,22 +28,40 @@ public sealed record CoverageGap(uint RecipeId, string Item, int Crafts, string 
 /// </summary>
 public static class CraftCoverage
 {
-    public static CoveragePlan Plan(IReadOnlyList<CoverageEntry> entries, IReadOnlyDictionary<uint, int> bags)
+    /// <param name="skipIfEnough">
+    /// The list's "skip items you already have enough of": Artisan crafts a recipe only until the bags hold what it wants of the product
+    /// (and skips it when they do), so fewer crafts than the list says can be all of it (2026-12-11: 1 craft of a list of 4 with 3 held,
+    /// then "Skipping Copper Ingot due to having enough"). What it wants: the list's quantity times the yield, or, for an item the list
+    /// itself uses up, that use (unless <paramref name="skipLiteral"/>), as Artisan's ListPlan counts it.
+    /// </param>
+    public static CoveragePlan Plan(IReadOnlyList<CoverageEntry> entries, IReadOnlyDictionary<uint, int> bags, bool skipIfEnough = false, bool skipLiteral = false)
     {
         var stock = new Dictionary<uint, int>(bags);
         var covered = new List<RecipeCount>();
         var left = new List<CoverageGap>();
+        var usedByList = new Dictionary<uint, int>();
+        foreach (var e in entries)
+            foreach (var (item, amount) in e.Ingredients)
+                usedByList[item] = usedByList.GetValueOrDefault(item) + amount * e.Crafts;
         foreach (var e in entries)
         {
             if (e.Crafts <= 0) continue;
+            var yield = Math.Max(1, e.Yield);
+            var target = e.Crafts;
+            if (skipIfEnough)
+            {
+                var wanted = !skipLiteral && usedByList.TryGetValue(e.ItemId, out var used) ? used : e.Crafts * yield;
+                target = Math.Min(e.Crafts, Math.Max(0, (wanted - stock.GetValueOrDefault(e.ItemId) + yield - 1) / yield));
+                if (target == 0) continue;
+            }
             if (e.Blocked is { } blocked)
             {
-                left.Add(new CoverageGap(e.RecipeId, e.Item, e.Crafts, blocked, Blocked: true));
+                left.Add(new CoverageGap(e.RecipeId, e.Item, target, blocked, Blocked: true));
                 continue;
             }
             var crafts = 0;
             string? short_ = null;
-            while (crafts < e.Crafts)
+            while (crafts < target)
             {
                 var lacking = e.Ingredients.FirstOrDefault(i => stock.GetValueOrDefault(i.Item) < i.Amount);
                 if (lacking.Item != 0)
@@ -52,11 +70,11 @@ public static class CraftCoverage
                     break;
                 }
                 foreach (var (item, amount) in e.Ingredients) stock[item] = stock.GetValueOrDefault(item) - amount;
-                stock[e.ItemId] = stock.GetValueOrDefault(e.ItemId) + Math.Max(1, e.Yield);
+                stock[e.ItemId] = stock.GetValueOrDefault(e.ItemId) + yield;
                 crafts++;
             }
             if (crafts > 0) covered.Add(new RecipeCount(e.RecipeId, crafts));
-            if (crafts < e.Crafts) left.Add(new CoverageGap(e.RecipeId, e.Item, e.Crafts - crafts, short_!, Blocked: false));
+            if (crafts < target) left.Add(new CoverageGap(e.RecipeId, e.Item, target - crafts, short_!, Blocked: false));
         }
         return new CoveragePlan(covered, left);
     }
