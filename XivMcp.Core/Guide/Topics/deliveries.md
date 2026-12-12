@@ -32,5 +32,5 @@ left out), saved if the player says so.
 
 ## Collectables
 
-`turn_in_collectables` trades bag collectables to an appraiser for scrips, going to one when none is near. It stops before a
-scrip cap (answers No, nothing lost) and at a trade that doesn't go through (collectability too low). Needs Items & retainers.
+`turn_in_collectables` trades bag collectables to an appraiser for scrips, going to one when none is near. Scrips past the cap
+are settled like seals, in a window first. It stops at a trade that doesn't go through. Needs Items & retainers.

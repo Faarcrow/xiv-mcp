@@ -8,7 +8,10 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
+using XivMcp.Deliveries;
 using XivMcp.Mcp;
+using XivMcp.Permissions;
+using XivMcp.Shops;
 using XivMcp.Util;
 
 namespace XivMcp.Tools;
@@ -25,17 +28,20 @@ internal static class CollectableTools
     // Scrips the appraisers pay (crafters' and gatherers' scrips).
     private static readonly uint[] Scrips = [33913, 33914, 41784, 41785];
 
-    public static IEnumerable<McpTool> Create(Configuration config, PluginCompat compat)
+    public static IEnumerable<McpTool> Create(Configuration config, PluginCompat compat, Func<JobManager> jobs)
     {
         yield return new McpTool
         {
             Name = "turn_in_collectables",
             Description = "Turns in collectables from the bags to a Collectable Appraiser for scrips, going to one if none is near.\n" +
                           "Without 'items', every collectable the appraiser accepts. Getting there needs 'Game & navigation': a " +
-                          "MappingTheRealm route, else the player is shown the way or asked to go. Stops before the scrip cap (answers the " +
-                          "overcap warning No: nothing lost) and at a trade that doesn't go through (collectability too low). Reports " +
-                          "scrips before and after and what is left. Collectables skipped, or left by a stop (the scrip cap, a trade that " +
-                          "didn't go through), make the outcome partial. Requires 'Items & retainers' in /xivmcp.",
+                          "MappingTheRealm route, else the player is shown the way or asked to go. When the scrips would pass their cap, " +
+                          "a window in game asks first what to do with the scrips past it: spend them on an item of a scrip exchange (it " +
+                          "ranks those that sell fast on the home world and those the player keeps; bought with buy_item after the " +
+                          "collectables that fit, then the rest is turned in), turn the collectables in and lose them, or leave them out. " +
+                          "Kept for every time, the answer isn't asked again (/xivmcp → Jobs lists it). Stops at a trade that doesn't go " +
+                          "through (collectability too low). Reports scrips before, spent and after, and what is left. Collectables skipped, " +
+                          "or left by the cap or a stop, make the outcome partial. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -47,127 +53,311 @@ internal static class CollectableTools
                 }
                 """,
             ReadOnly = false,
+            AsksInCall = true,
             Handler = async (args, ct) =>
             {
                 if (!config.AllowItemsRetainers)
                     throw new ToolException("Turning in collectables is disabled. Enable \"Items & retainers\" in the XIV MCP settings window (/xivmcp) in game.");
-                var max = args.Int("max", int.MaxValue, 1, int.MaxValue);
-                var steps = new List<string>();
-                var catalog = (await ItemUseData.Get(ct).ConfigureAwait(false)).Catalog;
-
-                var plan = await Game.RunLoggedIn(() =>
-                {
-                    InventoryActionTools.EnsureNotBusy();
-                    var only = args.StringList("items").Select(i => Items.Resolve(i).RowId).ToHashSet();
-                    var bags = CollectablesInBags().Where(c => only.Count == 0 || only.Contains(c.ItemId)).ToList();
-                    if (bags.Count == 0) throw new ToolException(only.Count == 0 ? "No collectables in your bags that an appraiser accepts." : "None of those collectables are in your bags.");
-                    var all = AppraisersFor(catalog, bags.Select(b => b.ItemId));
-                    if (all.Count == 0) throw new ToolException("No NPC accepts these collectables.");
-                    // Only appraisers the story has put up for the player can be talked to.
-                    var npcs = all.Where(n => Npcs.Live(n, Npcs.Quests)).ToHashSet();
-                    if (npcs.Count == 0)
-                        throw new ToolException($"{Npcs.NotThere(all.First(), Npcs.Quests)}" +
-                                                (all.Count == 1 ? ", and no other NPC accepts these collectables." : $"; the {all.Count - 1} other NPCs that accept them are not there for you yet either."));
-                    return (Bags: bags, Scrips: ScripCounts(), Npcs: npcs);
-                }).ConfigureAwait(false);
-
-                // Get to an appraiser.
-                var npc = await Game.Run(() => NearbyAppraiser(plan.Npcs)).ConfigureAwait(false);
-                var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
-                if (npc is null)
-                {
-                    if (!config.AllowGameNavigation) throw new ToolException("No Collectable Appraiser nearby and 'Game & navigation' is off; go to one first.");
-                    var spot = await AppraiserSpot(args.UInt("npc"), plan.Npcs, workarounds, ct).ConfigureAwait(false);
-                    if (spot is not null) await NavigationTools.GoToNpc(spot, steps, ct, workarounds: workarounds).ConfigureAwait(false);
-                    else await AskForAppraiser(plan.Npcs, steps, ct).ConfigureAwait(false);
-                    npc = await Game.Run(() => NearbyAppraiser(plan.Npcs)).ConfigureAwait(false) ?? throw new ToolException("Arrived, but no appraiser is in reach.");
-                }
-
-                compat.PauseClickers();
-                var traded = new Dictionary<uint, int>();
-                string? stopped = null;
-                var left = new List<LeftOut>();
-                try
-                {
-                    await OpenWindow(npc.Value, steps, ct).ConfigureAwait(false);
-                    var done = 0;
-                    var toTurnIn = Math.Min(max, plan.Bags.Count);
-                    foreach (var group in plan.Bags.GroupBy(c => c.ItemId))
-                    {
-                        var itemName = Items.Name(group.Key);
-                        XivMcp.Jobs.CallStatus.Set($"Turning in {itemName}", done, toTurnIn > 1 ? toTurnIn : null, toTurnIn > 1 ? "collectables" : null, XivMcp.Jobs.Activities.Deliver);
-                        var job = JobTab(group.Key);
-                        if (job is null)
-                        {
-                            steps.Add($"{itemName}: no crafting/gathering job known; skipped.");
-                            left.Add(new LeftOut(itemName, "no crafting or gathering job known for it", LeftOutCodes.Refused, group.Count()));
-                            continue;
-                        }
-                        await Act(() => { Fire(14, (uint)job.Value); return $"Job tab {job}."; }, ct).ConfigureAwait(false);
-                        await Task.Delay(600, ct).ConfigureAwait(false);
-                        var index = await Game.Run(() => ItemIndex(itemName)).ConfigureAwait(false);
-                        if (index < 0)
-                        {
-                            steps.Add($"{itemName}: not in this appraiser's list; skipped.");
-                            left.Add(new LeftOut(itemName, "not in this appraiser's list", LeftOutCodes.Refused, group.Count()));
-                            continue;
-                        }
-                        await Act(() => { Fire(12, (uint)index); return $"Selected {itemName}."; }, ct).ConfigureAwait(false);
-                        await Task.Delay(600, ct).ConfigureAwait(false);
-
-                        while (done < max)
-                        {
-                            ct.ThrowIfCancellationRequested();
-                            var before = await Game.Run(() => CountCollectable(group.Key)).ConfigureAwait(false);
-                            if (before == 0) break;
-                            await Game.Run(() => { Fire(15, 0u, updateState: true); return true; }).ConfigureAwait(false);
-                            var outcome = await WaitForTrade(group.Key, before, ct).ConfigureAwait(false);
-                            if (outcome == TradeOutcome.Overcap)
-                            {
-                                stopped = "The next trade would go over the scrip cap (answered No).";
-                                left.Add(new LeftOut(itemName, "the next trade would go over the scrip cap", LeftOutCodes.PastCap, before));
-                                break;
-                            }
-                            if (outcome == TradeOutcome.NoChange)
-                            {
-                                stopped = $"The trade of {itemName} didn't go through (collectability too low for this appraiser?).";
-                                left.Add(new LeftOut(itemName, "the trade didn't go through (collectability too low for this appraiser?)", LeftOutCodes.Failed, before));
-                                break;
-                            }
-                            traded[group.Key] = traded.GetValueOrDefault(group.Key) + 1;
-                            done++;
-                            await Task.Delay(Random.Shared.Next(500, 800), ct).ConfigureAwait(false);
-                        }
-                        if (stopped is not null || done >= max)
-                        {
-                            // Not reached: the groups after a stop (reaching 'max' is what was asked).
-                            if (stopped is not null)
-                                left.AddRange(plan.Bags.GroupBy(c => c.ItemId).SkipWhile(g => g.Key != group.Key).Skip(1)
-                                    .Select(g => new LeftOut(Items.Name(g.Key), "not tried: the turn-in stopped at an earlier item", LeftOutCodes.NotTried, g.Count())));
-                            break;
-                        }
-                    }
-                }
-                finally
-                {
-                    await Game.Run(() => { CloseWindow(); return true; }).ConfigureAwait(false);
-                    compat.ResumeClickers();
-                }
-
-                var after = await Game.Run(() => (Scrips: ScripCounts(), Left: CollectablesInBags())).ConfigureAwait(false);
-                var data = new
-                {
-                    turnedIn = traded.Select(t => new { item = Items.Name(t.Key), count = t.Value }).ToList(),
-                    scrips = Scrips.Where(s => plan.Scrips[s] != after.Scrips[s] || after.Scrips[s] > 0)
-                        .Select(s => new { currency = Items.Name(s), before = plan.Scrips[s], after = after.Scrips[s], gained = after.Scrips[s] - plan.Scrips[s] }).ToList(),
-                    stopped,
-                    left = after.Left.GroupBy(c => c.ItemId).Select(g => new { item = Items.Name(g.Key), count = g.Count() }).ToList(),
-                    steps,
-                    workarounds = MappingTheRealmBridge.Used(workarounds),
-                };
-                return ToolOutcome.Of(data, left, () => $"Turned in {traded.Values.Sum()}; not turned in: {ToolOutcome.List(left)}.");
+                return await TurnIn(config, compat, args, jobs, ct).ConfigureAwait(false);
             },
         };
+    }
+
+    /// <summary>How the collectables go, in the overflow question's words.</summary>
+    private const string Verb = "turn";
+
+    /// <summary>A scrip the collectables pay: how many the player has, its cap, what they would bring, and what would pass the cap.</summary>
+    private sealed record Scrip(uint Currency, long Have, long Max, long Gains)
+    {
+        public long Past => CurrencyOverflow.PastCap(Have, Gains, Max);
+    }
+
+    private static async Task<object?> TurnIn(Configuration config, PluginCompat compat, ToolArgs args, Func<JobManager> jobs, CancellationToken ct)
+    {
+        var max = args.Int("max", int.MaxValue, 1, int.MaxValue);
+        var steps = new List<string>();
+        var uses = await ItemUseData.Get(ct).ConfigureAwait(false);
+
+        var plan = await Game.RunLoggedIn(() =>
+        {
+            InventoryActionTools.EnsureNotBusy();
+            var only = args.StringList("items").Select(i => Items.Resolve(i).RowId).ToHashSet();
+            var bags = CollectablesInBags().Where(c => only.Count == 0 || only.Contains(c.ItemId)).ToList();
+            if (bags.Count == 0) throw new ToolException(only.Count == 0 ? "No collectables in your bags that an appraiser accepts." : "None of those collectables are in your bags.");
+            var all = AppraisersFor(uses.Catalog, bags.Select(b => b.ItemId));
+            if (all.Count == 0) throw new ToolException("No NPC accepts these collectables.");
+            // Only appraisers the story has put up for the player can be talked to.
+            var npcs = all.Where(n => Npcs.Live(n, Npcs.Quests)).ToHashSet();
+            if (npcs.Count == 0)
+                throw new ToolException($"{Npcs.NotThere(all.First(), Npcs.Quests)}" +
+                                        (all.Count == 1 ? ", and no other NPC accepts these collectables." : $"; the {all.Count - 1} other NPCs that accept them are not there for you yet either."));
+            var batches = CollectableTurnIn.Batches(bags.Select(Pays), max);
+            var scrips = batches.SelectMany(b => b.Copies).Where(c => c.Currency != 0).GroupBy(c => c.Currency).Select(g =>
+            {
+                var (have, cap, _) = Collectables.CurrencyRoom(g.Key);
+                return new Scrip(g.Key, have, cap, g.Sum(c => (long)c.Scrips));
+            }).ToList();
+            return (Batches: batches, Npcs: npcs, Scrips: scrips, Before: ScripCounts());
+        }).ConfigureAwait(false);
+
+        var choices = await Approve(plan.Batches, plan.Scrips, uses, args, steps, ct).ConfigureAwait(false);
+
+        var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
+        var npc = await GoToAppraiser(config, args, plan.Npcs, workarounds, steps, ct).ConfigureAwait(false);
+        var traded = new Dictionary<uint, int>();
+        var why = new Dictionary<uint, (string Why, string Code)>();
+        var capped = new Dictionary<uint, string>();
+        var spent = new Dictionary<uint, OverflowShop.Spend>();
+        string? stopped;
+        compat.PauseClickers();
+        try
+        {
+            stopped = await Trades(npc, plan.Batches, choices, capped, traded, why, steps, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            await Game.Run(() => { CloseWindow(); return true; }).ConfigureAwait(false);
+            compat.ResumeClickers();
+        }
+
+        // The player picked an item for the scrips past the cap: bought now, then the collectables left by the cap go.
+        var buying = stopped is null ? capped.Keys.Where(c => choices.GetValueOrDefault(c) is { Way: OverflowWay.Buy }).ToList() : [];
+        foreach (var currency in buying)
+        {
+            var item = choices[currency]!.ItemId;
+            var rest = Rest(plan.Batches, traded).Where(b => b.Copies[0].Currency == currency).ToList();
+            try
+            {
+                var (price, have, cap) = await Game.RunLoggedIn(() => (OverflowShop.Sells(currency, uses).GetValueOrDefault(item), Collectables.CurrencyHeld(currency),
+                                                                       Collectables.CurrencyRoom(currency).Max)).ConfigureAwait(false);
+                if (price == 0) throw new ToolException($"{Items.Name(item)} isn't sold to you for {Items.Name(currency)} now");
+                var count = CurrencyOverflow.ToBuy(CurrencyOverflow.PastCap(have, rest.SelectMany(b => b.Copies).Sum(c => (long)c.Scrips), cap), price);
+                spent[currency] = await OverflowShop.Buy(item, count, price, currency, () => Collectables.CurrencyHeld(currency), args, jobs, steps, ct).ConfigureAwait(false);
+            }
+            catch (ToolException e)
+            {
+                foreach (var b in rest) why[b.ItemId] = ($"the scrips would pass the cap, and buying {Items.Name(item)} with them first failed: {e.Message.TrimEnd('.')}", LeftOutCodes.PastCap);
+                continue;
+            }
+            capped.Remove(currency);
+            npc = await GoToAppraiser(config, args, plan.Npcs, workarounds, steps, ct).ConfigureAwait(false);
+            compat.PauseClickers();
+            try
+            {
+                stopped = await Trades(npc, rest, choices, capped, traded, why, steps, ct, afterBuying: true).ConfigureAwait(false);
+            }
+            finally
+            {
+                await Game.Run(() => { CloseWindow(); return true; }).ConfigureAwait(false);
+                compat.ResumeClickers();
+            }
+            if (stopped is not null) break;
+        }
+
+        var after = await Game.Run(() => (Scrips: ScripCounts(), Left: CollectablesInBags())).ConfigureAwait(false);
+        var left = Rest(plan.Batches, traded).Select(b => why.TryGetValue(b.ItemId, out var w)
+                ? new LeftOut(Items.Name(b.ItemId), w.Why, w.Code, b.Copies.Count)
+                : new LeftOut(Items.Name(b.ItemId), "not tried: the turn-in stopped at an earlier item", LeftOutCodes.NotTried, b.Copies.Count)).ToList();
+        var result = new
+        {
+            turnedIn = traded.Select(t => new { item = Items.Name(t.Key), count = t.Value }).ToList(),
+            scrips = Scrips.Where(s => plan.Before[s] != after.Scrips[s] || after.Scrips[s] > 0)
+                .Select(s => new
+                {
+                    currency = Items.Name(s),
+                    before = plan.Before[s],
+                    spent = spent.TryGetValue(s, out var x) && x.Spent > 0 ? new { on = $"{x.Quantity}x {x.Item}", scrips = x.Spent } : null,
+                    after = after.Scrips[s],
+                }).ToList(),
+            stopped,
+            left = after.Left.GroupBy(c => c.ItemId).Select(g => new { item = Items.Name(g.Key), count = g.Count() }).ToList(),
+            steps,
+            workarounds = MappingTheRealmBridge.Used(workarounds),
+        };
+        return ToolOutcome.Of(result, left, () => $"Turned in {traded.Values.Sum()}; not turned in: {ToolOutcome.List(left)}.");
+    }
+
+    /// <summary>What each copy pays: the scrip and the reward of the tier its collectability reaches. Framework thread.</summary>
+    private static CollectablePay Pays(Collectable c) => Collectables.RewardFor(c.ItemId) is { } r
+        ? new CollectablePay(c.ItemId, c.Collectability, r.CurrencyItemId,
+                             CollectableTurnIn.Scrips(c.Collectability, r.LowCollectability, r.MidCollectability, r.HighCollectability, r.LowReward, r.MidReward, r.HighReward))
+        : new CollectablePay(c.ItemId, c.Collectability, 0, 0);
+
+    /// <summary>What is left of the turn-ins after these trades: each item's copies not traded yet.</summary>
+    private static List<(uint ItemId, List<CollectablePay> Copies)> Rest(IEnumerable<(uint ItemId, List<CollectablePay> Copies)> batches, Dictionary<uint, int> traded) =>
+        batches.Select(b => (b.ItemId, Copies: b.Copies.Skip(traded.GetValueOrDefault(b.ItemId)).ToList())).Where(b => b.Copies.Count > 0).ToList();
+
+    /// <summary>
+    /// Settles what to do with each scrip past its cap: the player's saved answer when it can be followed now, else a question in a
+    /// window in game, which also lists the turn-ins. The window shows only for a question, or when the player set the tool to Ask.
+    /// The answer per scrip (none for one that stays under its cap).
+    /// </summary>
+    private static async Task<Dictionary<uint, OverflowChoice?>> Approve(List<(uint ItemId, List<CollectablePay> Copies)> batches, List<Scrip> scrips, ItemUseData.Data data,
+                                                                        ToolArgs args, List<string> steps, CancellationToken ct)
+    {
+        var choices = new Dictionary<uint, OverflowChoice?>();
+        var asked = new List<(Scrip Scrip, List<OverflowBuy> Options, string World)>();
+        var notes = new List<string>();
+        var savedText = new Dictionary<uint, string>();
+        foreach (var s in scrips.Where(s => s.Past > 0))
+        {
+            var name = await Game.Run(() => Items.Name(s.Currency)).ConfigureAwait(false);
+            if (OverflowShop.Saved(s.Currency) is { } saved)
+            {
+                var (whyNot, text) = await Game.RunLoggedIn(() => (OverflowShop.WhyNot(saved, s.Currency, s.Past, data),
+                    OverflowShop.Describe(saved, Verb, s.Past, OverflowShop.Sells(s.Currency, data).GetValueOrDefault(saved.ItemId)))).ConfigureAwait(false);
+                if (whyNot is null)
+                {
+                    choices[s.Currency] = saved;
+                    savedText[s.Currency] = text;
+                    continue;
+                }
+                notes.Add($"For {name} past the cap you chose every time to {await Game.Run(() => OverflowShop.Describe(saved, Verb)).ConfigureAwait(false)}, but {whyNot}: pick for this time.");
+            }
+            XivMcp.Jobs.CallStatus.Set($"Pricing what {name} buys", null, null, null, XivMcp.Jobs.Activities.Deliver);
+            var (options, world, noPrices) = await OverflowShop.Options(s.Currency, s.Past, data, ct).ConfigureAwait(false);
+            if (noPrices is not null) notes.Add($"Market prices couldn't be read ({noPrices.TrimEnd('.')}), so only items you keep are offered for {name}.");
+            asked.Add((s, options, world));
+        }
+        if (!args.MustAsk && asked.Count == 0)
+        {
+            foreach (var (currency, text) in savedText) steps.Add($"{await Game.Run(() => Items.Name(currency)).ConfigureAwait(false)} past the cap: {text} (your saved choice).");
+            return choices;
+        }
+
+        var count = batches.Sum(b => b.Copies.Count);
+        var (table, facts, questions) = await Game.Run(() =>
+        {
+            var table = new PromptTable([new("Item"), new("Pays"), new("Scrips", PromptAlign.Right)],
+                batches.Select(b => (IReadOnlyList<PromptCell>)
+                [
+                    new PromptCell(Items.Name(b.ItemId), b.ItemId, Count: b.Copies.Count),
+                    b.Copies[0].Currency == 0 ? "nothing known" : new PromptCell(Items.Name(b.Copies[0].Currency), b.Copies[0].Currency),
+                    PromptText.Number(b.Copies.Sum(c => (long)c.Scrips)),
+                ]).ToList(), "To turn in");
+            var facts = scrips.Select(s => new PromptFact(Items.Name(s.Currency),
+                $"{PromptText.Number(s.Have)} of {PromptText.Number(s.Max)}, {PromptText.Number(s.Have + s.Gains)} after" +
+                (s.Past > 0 ? $": {PromptText.Number(s.Past)} past the cap" + (savedText.TryGetValue(s.Currency, out var t) ? $", {t} (your saved choice)" : "") : ""))).ToList();
+            var questions = asked.SelectMany(a => OverflowShop.Questions(a.Scrip.Currency, a.Scrip.Past, a.Options, a.World, Verb)).ToList();
+            return (table, facts, questions);
+        }).ConfigureAwait(false);
+        var buys = asked.Count > 0 || choices.Values.Any(c => c?.Way == OverflowWay.Buy);
+        var prompt = new ApprovalPrompt
+        {
+            Title = $"Turn in {count} collectable{(count == 1 ? "" : "s")}?",
+            Context = notes.Count > 0 ? string.Join(" ", notes) : null,
+            Facts = facts,
+            Sections = [table],
+            Choices = questions,
+            IfApproved = buys ? "Anything bought with scrips is bought after the collectables that fit are turned in, then the rest follow." : null,
+            Source = args.Caller?.Name,
+            Timeout = ConsentTimeout,
+        };
+        steps.Add("Waiting for approval in game.");
+        var answer = (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow();
+        steps.Add("Approved in game.");
+        for (var i = 0; i < asked.Count; i++)
+        {
+            var (s, options, _) = asked[i];
+            var choice = OverflowShop.Picked(answer.Picks[2 * i], options);
+            var keep = answer.Picks[2 * i + 1] == 1;
+            choices[s.Currency] = choice;
+            steps.Add(await Game.Run(() =>
+            {
+                if (keep) OverflowShop.Keep(s.Currency, choice, Verb);
+                var price = options.FirstOrDefault(o => o.ItemId == choice.ItemId)?.Price ?? 0;
+                return $"{Items.Name(s.Currency)} past the cap: {OverflowShop.Describe(choice, Verb, s.Past, price)}{(keep ? " (kept for every time)" : "")}.";
+            }).ConfigureAwait(false));
+        }
+        foreach (var (currency, text) in savedText) steps.Add($"{await Game.Run(() => Items.Name(currency)).ConfigureAwait(false)} past the cap: {text} (your saved choice).");
+        return choices;
+    }
+
+    private static readonly TimeSpan ConsentTimeout = TimeSpan.FromMinutes(2);
+
+    /// <summary>Goes to an appraiser unless one is near (a route, else the player is shown the way or asked to go); the one in reach.</summary>
+    private static async Task<(uint NpcId, ulong ObjectId)> GoToAppraiser(Configuration config, ToolArgs args, HashSet<uint> npcs, Integrations.WorkaroundLog workarounds,
+                                                                           List<string> steps, CancellationToken ct)
+    {
+        if (await Game.Run(() => NearbyAppraiser(npcs)).ConfigureAwait(false) is { } near) return near;
+        if (!config.AllowGameNavigation) throw new ToolException("No Collectable Appraiser nearby and 'Game & navigation' is off; go to one first.");
+        var spot = await AppraiserSpot(args.UInt("npc"), npcs, workarounds, ct).ConfigureAwait(false);
+        if (spot is not null) await NavigationTools.GoToNpc(spot, steps, ct, workarounds: workarounds).ConfigureAwait(false);
+        else await AskForAppraiser(npcs, steps, ct).ConfigureAwait(false);
+        return await Game.Run(() => NearbyAppraiser(npcs)).ConfigureAwait(false) ?? throw new ToolException("Arrived, but no appraiser is in reach.");
+    }
+
+    /// <summary>
+    /// Opens the appraiser's window and trades each batch's copies. A scrip whose cap the game warns about is left for the rest of the
+    /// call (<paramref name="capped"/>, with why): its question is answered No, unless the player chose to lose the scrips past the cap and the
+    /// question names that scrip. Why each item is left goes to <paramref name="why"/>. Why it all stopped (a trade that didn't go
+    /// through), or null.
+    /// </summary>
+    private static async Task<string?> Trades((uint NpcId, ulong ObjectId) npc, IReadOnlyList<(uint ItemId, List<CollectablePay> Copies)> batches,
+                                              Dictionary<uint, OverflowChoice?> choices, Dictionary<uint, string> capped, Dictionary<uint, int> traded,
+                                              Dictionary<uint, (string Why, string Code)> why, List<string> steps, CancellationToken ct, bool afterBuying = false)
+    {
+        await OpenWindow(npc, steps, ct).ConfigureAwait(false);
+        var total = batches.Sum(b => b.Copies.Count);
+        var done = 0;
+        foreach (var (itemId, copies) in batches)
+        {
+            var itemName = Items.Name(itemId);
+            var currency = copies[0].Currency;
+            if (capped.TryGetValue(currency, out var capWhy))
+            {
+                why[itemId] = (capWhy, LeftOutCodes.PastCap);
+                continue;
+            }
+            XivMcp.Jobs.CallStatus.Set($"Turning in {itemName}", done, total > 1 ? total : null, total > 1 ? "collectables" : null, XivMcp.Jobs.Activities.Deliver);
+            var job = JobTab(itemId);
+            if (job is null)
+            {
+                steps.Add($"{itemName}: no crafting/gathering job known; skipped.");
+                why[itemId] = ("no crafting or gathering job known for it", LeftOutCodes.Refused);
+                continue;
+            }
+            await Act(() => { Fire(14, (uint)job.Value); return $"Job tab {job}."; }, ct).ConfigureAwait(false);
+            await Task.Delay(600, ct).ConfigureAwait(false);
+            var index = await Game.Run(() => ItemIndex(itemName)).ConfigureAwait(false);
+            if (index < 0)
+            {
+                steps.Add($"{itemName}: not in this appraiser's list; skipped.");
+                why[itemId] = ("not in this appraiser's list", LeftOutCodes.Refused);
+                continue;
+            }
+            await Act(() => { Fire(12, (uint)index); return $"Selected {itemName}."; }, ct).ConfigureAwait(false);
+            await Task.Delay(600, ct).ConfigureAwait(false);
+
+            var choice = choices.GetValueOrDefault(currency);
+            for (var did = 0; did < copies.Count; did++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var before = await Game.Run(() => CountCollectable(itemId)).ConfigureAwait(false);
+                if (before == 0) break;
+                await Game.Run(() => { Fire(15, 0u, updateState: true); return true; }).ConfigureAwait(false);
+                var (outcome, question) = await WaitForTrade(itemId, before, choice?.Way == OverflowWay.Lose ? currency : null, ct).ConfigureAwait(false);
+                if (outcome == TradeOutcome.Overcap)
+                {
+                    steps.Add($"The game asked: \"{question}\"; answered No.");
+                    capped[currency] = afterBuying ? "the scrips would still pass the cap after buying"
+                        : choice?.Way == OverflowWay.Lose ? $"the game asked \"{question}\", which XIV MCP doesn't know as the scrip cap question: answered No"
+                        : choice?.Way == OverflowWay.Leave ? "the scrips would pass the cap (you chose to leave it out)"
+                        : "the scrips would pass the cap";
+                    why[itemId] = (capped[currency], LeftOutCodes.PastCap);
+                    break;
+                }
+                if (outcome == TradeOutcome.NoChange)
+                {
+                    why[itemId] = ("the trade didn't go through (collectability too low for this appraiser?)", LeftOutCodes.Failed);
+                    return $"The trade of {itemName} didn't go through (collectability too low for this appraiser?).";
+                }
+                traded[itemId] = traded.GetValueOrDefault(itemId) + 1;
+                done++;
+                await Task.Delay(Random.Shared.Next(500, 800), ct).ConfigureAwait(false);
+            }
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------ inventory and data
@@ -351,8 +541,12 @@ internal static class CollectableTools
 
     private enum TradeOutcome { Traded, Overcap, NoChange }
 
-    /// <summary>After Trade: the collectable leaves the bags, or the game warns about overcapping (answered No).</summary>
-    private static async Task<TradeOutcome> WaitForTrade(uint itemId, int before, CancellationToken ct)
+    /// <summary>
+    /// After Trade: the collectable leaves the bags, or the game asks first because the scrips would pass the cap. That question is
+    /// answered Yes only when the player chose to lose the scrips past the cap and it names that scrip (<paramref name="lose"/>);
+    /// otherwise No, nothing lost. The question's text comes back with Overcap.
+    /// </summary>
+    private static async Task<(TradeOutcome Outcome, string? Question)> WaitForTrade(uint itemId, int before, uint? lose, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow.AddSeconds(6);
         while (DateTime.UtcNow < deadline)
@@ -360,20 +554,17 @@ internal static class CollectableTools
             await Task.Delay(200, ct).ConfigureAwait(false);
             var result = await Game.Run(() =>
             {
-                unsafe
+                if (GameWindows.YesNoPrompt() is { } question)
                 {
-                    var yesno = Svc.GameGui.GetAddonByName<AtkUnitBase>("SelectYesno", 1);
-                    if (yesno != null && yesno->IsVisible && yesno->IsReady)
-                    {
-                        Fire(yesno, 1); // "No": never trade into the cap
-                        return (TradeOutcome?)TradeOutcome.Overcap;
-                    }
+                    var yes = lose is { } scrip && question.Contains(Items.Name(scrip), StringComparison.OrdinalIgnoreCase);
+                    unsafe { Fire(Svc.GameGui.GetAddonByName<AtkUnitBase>("SelectYesno", 1), yes ? 0 : 1); }
+                    return yes ? ((TradeOutcome, string?)?)null : (TradeOutcome.Overcap, question);
                 }
-                return CountCollectable(itemId) < before ? TradeOutcome.Traded : null;
+                return CountCollectable(itemId) < before ? (TradeOutcome.Traded, null) : null;
             }).ConfigureAwait(false);
             if (result is { } r) return r;
         }
-        return TradeOutcome.NoChange;
+        return (TradeOutcome.NoChange, null);
     }
 
     private static async Task Act(Func<string> action, CancellationToken ct)

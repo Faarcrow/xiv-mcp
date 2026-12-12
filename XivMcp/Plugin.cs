@@ -118,7 +118,7 @@ public sealed class Plugin : IDalamudPlugin
             .Concat(VendorTools.Create(Config, compat))
             .Concat(ShopTools.ApprovalTools(Config))
             .Concat(VentureTools.Create(Config, retainers, compat))
-            .Concat(CollectableTools.Create(Config, compat))
+            .Concat(CollectableTools.Create(Config, compat, () => jobs!))
             .Concat(GrandCompanyTools.Create(Config, () => jobs!))
             .Concat(TimerTools.Create())
             .Append(VentureTools.RecallTool(Config, compat, retainers))
