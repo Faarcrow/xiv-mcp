@@ -69,6 +69,10 @@ internal static class Items
         ? Svc.Data.GetExcelSheet<Addon>().GetRowOrDefault(CompanyCreditsText)?.Text.ExtractText() ?? "Company Credits"
         : Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(itemId)?.Name.ExtractText() ?? $"Item {itemId}";
 
+    /// <summary>The name for <paramref name="count"/> of the item: the game's plural ("Storm Seals") for any count but one.</summary>
+    public static string NameFor(uint itemId, long count) =>
+        count != 1 && Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(itemId)?.Plural.ExtractText() is { Length: > 0 } plural ? plural : Name(itemId);
+
     /// <summary>Addon row "Company Credits".</summary>
     private const uint CompanyCreditsText = 4791;
 
