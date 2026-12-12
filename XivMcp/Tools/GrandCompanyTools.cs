@@ -16,6 +16,7 @@ using XivMcp.Deliveries;
 using XivMcp.Mcp;
 using XivMcp.Permissions;
 using XivMcp.Shopping;
+using XivMcp.Shops;
 using XivMcp.Ui;
 using XivMcp.Util;
 
@@ -183,7 +184,7 @@ internal static class GrandCompanyTools
                     max = projection.Max,
                     afterReady = projection.AfterReady,
                     afterAll = new { nq = projection.AfterAllNq, hq = projection.AfterAllHq },
-                    pastCapChoice = Decisions.Get(SealOverflow.Key(SealOf(gc)))?.Shown,
+                    pastCapChoice = Decisions.Get(CurrencyOverflow.Key(SealOf(gc)))?.Shown,
                 },
                 resetsAt = dayStart.AddDays(1),
                 note,
@@ -288,7 +289,7 @@ internal static class GrandCompanyTools
         }
 
         // The player picked an item for the seals past the cap: bought now, then those items go, approved in the same window.
-        SealSpend? spent = null;
+        OverflowShop.Spend? spent = null;
         if (choice is { Way: OverflowWay.Buy } && plan.PastCap.Count > 0)
             (spent, stopped) = await AfterBuying(choice.ItemId, plan.PastCap, gc, kinds, args, jobs, handed, left, stopped, steps, workarounds, ct).ConfigureAwait(false);
         if (handed.Count == 0 && stopped is not null) throw new ToolException($"Nothing was handed in: {stopped}");
@@ -361,15 +362,12 @@ internal static class GrandCompanyTools
     private static IEnumerable<GcLeftOut> PastCap(IEnumerable<GcHandIn> items, string why, string code = LeftOutCodes.PastCap) =>
         items.Select(h => new GcLeftOut(h.Tab, h.ItemId, h.Mission?.JobId ?? 0, why, code));
 
-    /// <summary>What was bought with the seals past the cap, and the seals it took (measured).</summary>
-    private sealed record SealSpend(string Item, int Quantity, long Seals);
-
     /// <summary>
     /// The player picked an item for the seals past the cap: buys as many as make room for them (<see cref="BuyWithSeals"/>), then hands
     /// in those items, found again on the list (<see cref="GrandCompanyDelivery.Again"/>); what still doesn't fit is left out. What was
     /// bought, and why the delivery stopped (or null).
     /// </summary>
-    private static async Task<(SealSpend? Spent, string? Stopped)> AfterBuying(uint item, IReadOnlyList<GcHandIn> pastCap, byte gc, HashSet<GcTab> kinds, ToolArgs args,
+    private static async Task<(OverflowShop.Spend? Spent, string? Stopped)> AfterBuying(uint item, IReadOnlyList<GcHandIn> pastCap, byte gc, HashSet<GcTab> kinds, ToolArgs args,
         Func<JobManager> jobs, List<GcHandIn> handed, List<GcLeftOut> left, string? stopped, List<string> steps, Integrations.WorkaroundLog workarounds, CancellationToken ct)
     {
         var name = await Game.Run(() => Items.Name(item)).ConfigureAwait(false);
@@ -378,8 +376,15 @@ internal static class GrandCompanyTools
             left.AddRange(PastCap(pastCap, $"not handed in: the delivery stopped before buying {name} with the seals", LeftOutCodes.NotTried));
             return (null, stopped);
         }
-        SealSpend spent;
-        try { spent = await BuyWithSeals(item, name, pastCap.Sum(h => h.Seals), gc, args, jobs, steps, ct).ConfigureAwait(false); }
+        OverflowShop.Spend spent;
+        try
+        {
+            var data = await ItemUseData.Get(ct).ConfigureAwait(false);
+            var (price, now, max) = await Game.RunLoggedIn(() => (OverflowShop.Sells(SealOf(gc), data).GetValueOrDefault(item), (long)Seals(gc), (long)MaxSeals(gc))).ConfigureAwait(false);
+            if (price == 0) throw new ToolException("the seal exchange doesn't sell it to you now");
+            var count = CurrencyOverflow.ToBuy(CurrencyOverflow.PastCap(now, pastCap.Sum(h => h.Seals), max), price);
+            spent = await OverflowShop.Buy(item, count, price, SealOf(gc), () => Seals(gc), args, jobs, steps, ct).ConfigureAwait(false);
+        }
         catch (ToolException e)
         {
             left.AddRange(PastCap(pastCap, $"the seals would pass the cap, and buying {name} with them first failed: {e.Message.TrimEnd('.')}"));
@@ -408,88 +413,8 @@ internal static class GrandCompanyTools
         }
     }
 
-    /// <summary>
-    /// Buys the item with seals, as many as make room under the cap for <paramref name="pastCapSeals"/> more, through buy_item (its
-    /// permission applies: Deny refuses) under a spending approval for exactly that, which the hand-in window gave: it answers buy_item's
-    /// Ask. What it took, measured from the seals.
-    /// </summary>
-    private static async Task<SealSpend> BuyWithSeals(uint item, string name, long pastCapSeals, byte gc, ToolArgs args, Func<JobManager> jobs, List<string> steps,
-                                                      CancellationToken ct)
-    {
-        var (price, now, max) = await Game.Run(() => (SealShop(gc).GetValueOrDefault(item), (long)Seals(gc), (long)MaxSeals(gc))).ConfigureAwait(false);
-        if (price == 0) throw new ToolException("the seal exchange doesn't sell it at your rank");
-        var count = SealOverflow.ToBuy(now + pastCapSeals - max, price);
-        if (count == 0) return new SealSpend(name, 0, 0);
-        var validFor = TimeSpan.FromHours(1);
-        var approval = Approvals.Add($"Seals past the cap: {name}", SealOf(gc), count * price, [item], validFor, args.Caller?.ApprovalOwner ?? "assistant");
-        Approvals.SetAnswer(approval.Id, Shops.ApprovalAnswer.Approved, validFor);
-        steps.Add($"Buying {count} {name} with {count * price:N0} seals, so the items past the cap fit.");
-        try
-        {
-            await jobs().CallInside("buy_item", new ToolArgs(new JsonObject
-            {
-                ["items"] = new JsonArray(new JsonObject { ["item"] = item.ToString(CultureInfo.InvariantCulture), ["quantity"] = count }),
-                ["approval"] = approval.Id,
-            }) { ApprovedIn = approval.Id }, args, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            Approvals.Revoke(approval.Id);
-        }
-        var took = now - await Game.Run(() => (long)Seals(gc)).ConfigureAwait(false);
-        steps.Add($"Bought {took / price} {name} for {took:N0} seals.");
-        return new SealSpend(name, (int)(took / price), took);
-    }
-
     /// <summary>The company's seal item: Storm, Serpent or Flame Seal.</summary>
     private static uint SealOf(byte gc) => 19u + gc;
-
-    /// <summary>What the seal exchange sells the character at their rank, with its price in seals. Framework thread.</summary>
-    private static Dictionary<uint, long> SealShop(byte gc)
-    {
-        var rank = Svc.PlayerState.GetGrandCompanyRank(Svc.PlayerState.GrandCompany.Value);
-        var categories = Svc.Data.GetExcelSheet<GCScripShopCategory>();
-        var shop = new Dictionary<uint, long>();
-        foreach (var rows in Svc.Data.GetSubrowExcelSheet<GCScripShopItem>())
-        {
-            if (categories.GetRowOrDefault(rows.RowId) is not { } category || category.GrandCompany.RowId != gc) continue;
-            foreach (var row in rows)
-                if (row.Item.RowId != 0 && row.CostGCSeals > 0 && row.RequiredGrandCompanyRank.RowId <= rank)
-                    shop[row.Item.RowId] = Math.Min(shop.GetValueOrDefault(row.Item.RowId, long.MaxValue), row.CostGCSeals);
-        }
-        return shop;
-    }
-
-    /// <summary>
-    /// The seal exchange's items offered for the seals past the cap (<see cref="SealOverflow.Options"/>), of those that fit in the bags:
-    /// items that sell priced from the past week on the home world, items that don't when the player keeps some. Also the home world, and
-    /// why no market data came (the options then hold only what can't be sold).
-    /// </summary>
-    private static async Task<(List<SealBuy> Options, string World, string? NoPrices)> OverflowOptions(byte gc, long pastCap, CancellationToken ct)
-    {
-        var (shop, world) = await Game.Run(() =>
-        {
-            var sheet = Svc.Data.GetExcelSheet<Item>();
-            var free = Items.FreeBagSlots();
-            var list = SealShop(gc)
-                .Where(kv => Items.SlotsNeeded(kv.Key, SealOverflow.ToBuy(pastCap, kv.Value)) <= free)
-                .Select(kv => sheet.GetRowOrDefault(kv.Key) is { } row
-                    ? new SealBuy(kv.Key, kv.Value, !row.IsUntradable && row.ItemSearchCategory.RowId != 0, Items.CountReceived(kv.Key), row.StackSize > 1)
-                    : null)
-                .OfType<SealBuy>().ToList();
-            return (list, Excel.Name(Svc.PlayerState.HomeWorld));
-        }).ConfigureAwait(false);
-        Dictionary<uint, (double AveragePrice, double SoldADay)> sales;
-        string? noPrices = null;
-        try { sales = await Universalis.WeekOfSales(shop.Where(s => s.Sellable).Select(s => s.ItemId).ToList(), world, ct).ConfigureAwait(false); }
-        catch (ToolException e)
-        {
-            sales = [];
-            noPrices = e.Message;
-        }
-        var priced = shop.Select(s => sales.TryGetValue(s.ItemId, out var w) ? s with { GilEach = w.AveragePrice, SoldADay = w.SoldADay } : s);
-        return (SealOverflow.Options(priced, pastCap), world, noPrices);
-    }
 
     private static HashSet<GcTab> KindsOf(ToolArgs args)
     {
@@ -506,29 +431,29 @@ internal static class GrandCompanyTools
 
     /// <summary>
     /// Asks the player in game to approve the plan. Items past the seal cap are settled in the same window: by the player's saved choice
-    /// (<see cref="Decisions"/>) when it can be followed now, else by a question (spend the seals past the cap on an item first, hand the
-    /// items in and lose them, or leave them out) with "next time?". The choice, or null when nothing passes the cap.
+    /// (<see cref="OverflowShop.Saved"/>) when it can be followed now, else by a question (spend the seals past the cap on an item first,
+    /// hand the items in and lose them, or leave them out) with "Next time?". The choice, or null when nothing passes the cap.
     /// </summary>
     private static async Task<OverflowChoice?> Approve(GcPlan plan, byte gc, List<GcLeftOut> left, ToolArgs args, List<string> steps, CancellationToken ct)
     {
         var seal = SealOf(gc);
-        var key = SealOverflow.Key(seal);
         var past = plan.SealsLost;
         OverflowChoice? saved = null;
         string? context = null;
-        List<SealBuy> options = [];
+        List<OverflowBuy> options = [];
         var world = "";
+        long savedPrice = 0;
         if (plan.PastCap.Count > 0)
         {
-            saved = OverflowChoice.Parse(Decisions.Get(key)?.Answer);
-            if (saved is { Way: OverflowWay.Buy } usual)
+            var data = await ItemUseData.Get(ct).ConfigureAwait(false);
+            saved = OverflowShop.Saved(seal);
+            if (saved is not null)
             {
-                var (why, name) = await Game.Run(() => (SealShop(gc).TryGetValue(usual.ItemId, out var price)
-                    ? Items.SlotsNeeded(usual.ItemId, SealOverflow.ToBuy(past, price)) > Items.FreeBagSlots() ? "the bags have no room for them" : null
-                    : "the seal exchange doesn't sell it at your rank", Items.Name(usual.ItemId))).ConfigureAwait(false);
+                var (why, price) = await Game.RunLoggedIn(() => (OverflowShop.WhyNot(saved, seal, past, data), OverflowShop.Sells(seal, data).GetValueOrDefault(saved.ItemId))).ConfigureAwait(false);
+                savedPrice = price;
                 if (why is not null)
                 {
-                    context = $"You chose to spend the seals past the cap on {name} every time, but {why}: pick for this time.";
+                    context = $"You chose every time to {await Game.Run(() => OverflowShop.Describe(saved, Verb)).ConfigureAwait(false)}, but {why}: pick for this time.";
                     saved = null;
                 }
             }
@@ -536,13 +461,14 @@ internal static class GrandCompanyTools
             {
                 XivMcp.Jobs.CallStatus.Set("Pricing the seal exchange's items", null, null, null, XivMcp.Jobs.Activities.Deliver);
                 string? noPrices;
-                (options, world, noPrices) = await OverflowOptions(gc, past, ct).ConfigureAwait(false);
+                (options, world, noPrices) = await OverflowShop.Options(seal, past, data, ct).ConfigureAwait(false);
                 if (noPrices is not null) context = (context is null ? "" : context + " ") + $"Market prices couldn't be read ({noPrices.TrimEnd('.')}), so only items you keep are offered.";
             }
         }
 
-        var (fits, pastTable, cant, now, max, overflowRows, savedText) = await Game.Run(() => (Table(plan.Fits, "To hand in"), Table(plan.PastCap, "Past the seal cap"), Cant(left), Seals(gc), MaxSeals(gc),
-            OverflowRows(options, past), saved is null ? null : Describe(saved, past, gc))).ConfigureAwait(false);
+        var asking = plan.PastCap.Count > 0 && saved is null;
+        var (fits, pastTable, cant, now, max, questions, savedText) = await Game.Run(() => (Table(plan.Fits, "To hand in"), Table(plan.PastCap, "Past the seal cap"), Cant(left), Seals(gc), MaxSeals(gc),
+            asking ? OverflowShop.Questions(seal, past, options, world, Verb) : [], saved is null ? null : OverflowShop.Describe(saved, Verb, past, savedPrice))).ConfigureAwait(false);
         // The items past the cap last, right above the question about them.
         var sections = new List<PromptSection>();
         if (fits is not null) sections.Add(fits);
@@ -550,7 +476,6 @@ internal static class GrandCompanyTools
         if (pastTable is not null) sections.Add(pastTable);
         var facts = new List<PromptFact> { new("Seals now", $"{PromptText.Number(now)} of {PromptText.Number(max)}"), new("Seals after", PromptText.Number(plan.SealsAfter)) };
         if (plan.PastCap.Count > 0) facts.Add(new("Past the cap", $"{PromptText.Number(past)} seals" + (savedText is null ? "" : $": {savedText} (your saved choice)")));
-        var asking = plan.PastCap.Count > 0 && saved is null;
         var prompt = new ApprovalPrompt
         {
             Title = plan.Fits.Count > 0
@@ -559,16 +484,7 @@ internal static class GrandCompanyTools
             Context = context,
             Facts = facts,
             Sections = sections,
-            Choices = !asking ? [] :
-            [
-                new PromptChoice($"What about the {PromptText.Number(past)} seals past the cap?", overflowRows.Select(r => r.Option).ToList())
-                {
-                    Columns = [new("Use them for"), new("Seals", PromptAlign.Right), new($"Sells on {world}", PromptAlign.Right), new("Sold a day", PromptAlign.Right),
-                               new("You have", PromptAlign.Right)],
-                    Rows = overflowRows.Select(r => r.Cells).ToList(),
-                },
-                new PromptChoice("Next time?", ["Ask me again", "Do the same every time"]) { Default = 0 },
-            ],
+            Choices = questions,
             IfApproved = saved is { Way: OverflowWay.Buy } || asking
                 ? "Anything bought with seals is bought after the items that fit are handed in, then the items past the cap follow."
                 : null,
@@ -582,43 +498,19 @@ internal static class GrandCompanyTools
             steps.Add("Approved in game.");
             return null;
         }
-        var choice = saved ?? (answer.Picks[0] < options.Count ? new OverflowChoice(OverflowWay.Buy, options[answer.Picks[0]].ItemId)
-                               : answer.Picks[0] == options.Count ? new OverflowChoice(OverflowWay.Lose) : new OverflowChoice(OverflowWay.Leave));
-        var text = await Game.Run(() => Describe(choice, past, gc)).ConfigureAwait(false);
+        var choice = saved ?? OverflowShop.Picked(answer.Picks[0], options);
         var keep = asking && answer.Picks[1] == 1;
-        if (keep) Decisions.Keep(key, choice.Saved, await Game.Run(() => $"{Items.Name(seal)}s past the cap: {Describe(choice, null, gc)}").ConfigureAwait(false));
+        var text = await Game.Run(() =>
+        {
+            if (keep) OverflowShop.Keep(seal, choice, Verb);
+            return OverflowShop.Describe(choice, Verb, past, saved is not null ? savedPrice : options.FirstOrDefault(o => o.ItemId == choice.ItemId)?.Price ?? 0);
+        }).ConfigureAwait(false);
         steps.Add($"Approved in game; the seals past the cap: {text}{(saved is not null ? " (your saved choice)" : keep ? " (kept for every time)" : "")}.");
         return choice;
     }
 
-    /// <summary>The overflow question's options: an item each to buy, then lose the seals, then leave the items out. Framework thread.</summary>
-    private static List<(string Option, IReadOnlyList<PromptCell> Cells)> OverflowRows(List<SealBuy> options, long past)
-    {
-        var rows = options.Select(o =>
-        {
-            var count = SealOverflow.ToBuy(past, o.Seals);
-            var name = Items.Name(o.ItemId);
-            return ($"Buy {count}x {name}", (IReadOnlyList<PromptCell>)
-            [
-                new PromptCell(name, o.ItemId, Count: count), PromptText.Number(count * o.Seals),
-                o.Sellable ? PromptText.Gil((long)Math.Round(o.GilEach ?? 0)) : "can't be sold",
-                o.Sellable ? PromptText.Number((long)Math.Round(o.SoldADay ?? 0)) : "", PromptText.Number(o.Held),
-            ]);
-        }).ToList();
-        rows.Add(($"Hand them in, lose {past} seals", ["Nothing: hand the items in, lose them", PromptText.Number(past), "", "", ""]));
-        rows.Add(("Leave them out", ["Nothing: leave those items out for now", "", "", "", ""]));
-        return rows;
-    }
-
-    /// <summary>The choice in words; with <paramref name="past"/>, how many to buy. Framework thread.</summary>
-    private static string Describe(OverflowChoice choice, long? past, byte gc) => choice.Way switch
-    {
-        OverflowWay.Buy when past is { } p && SealShop(gc).GetValueOrDefault(choice.ItemId) is > 0 and var price =>
-            $"buy {SealOverflow.ToBuy(p, price)} {Items.Name(choice.ItemId)} with them first",
-        OverflowWay.Buy => $"buy {Items.Name(choice.ItemId)} with them first",
-        OverflowWay.Lose => "hand the items in anyway and lose them",
-        _ => "leave those items out",
-    };
+    /// <summary>How the items go, in the overflow question's words.</summary>
+    private const string Verb = "hand";
 
     /// <summary>
     /// What can't be handed in, and why, for the approval window. Missions already delivered today are left out: there is nothing to
@@ -662,7 +554,7 @@ internal static class GrandCompanyTools
     private static string Job(uint jobId) => Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(jobId)?.Abbreviation.ExtractText() is { Length: > 0 } abbr ? abbr : $"job {jobId}";
 
     private static Task<object?> Result(byte gc, uint sealsBefore, List<GcHandIn> handed, List<GcLeftOut> left, List<string> closedTabs, string? nextMissions,
-                                        string? note, SealSpend? spent, List<string> steps, Integrations.WorkaroundLog workarounds) =>
+                                        string? note, OverflowShop.Spend? spent, List<string> steps, Integrations.WorkaroundLog workarounds) =>
         Game.Run<object?>(() => ToolOutcome.Of(new
         {
             handedIn = handed.Select(h => new
@@ -675,7 +567,7 @@ internal static class GrandCompanyTools
                 seals = h.Seals,
                 exp = h.Exp > 0 ? h.Exp : (long?)null,
             }).ToList(),
-            seals = new { before = sealsBefore, spent = spent is { Quantity: > 0 } s ? new { on = $"{s.Quantity}x {s.Item}", seals = s.Seals } : null, after = Seals(gc), max = MaxSeals(gc) },
+            seals = new { before = sealsBefore, spent = spent is { Quantity: > 0 } s ? new { on = $"{s.Quantity}x {s.Item}", seals = s.Spent } : null, after = Seals(gc), max = MaxSeals(gc) },
             leftOut = left.GroupBy(l => l.Why).Select(g => new
             {
                 why = g.Key,
