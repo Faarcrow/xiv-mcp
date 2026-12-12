@@ -405,7 +405,7 @@ internal static partial class MarketBoardTools
                         capApproved = true;
                         replans.Add($"You approved a new plan: {Describe(plan, here, baseWorld, uploaded, worldName)}.");
                     }
-                    else replans.Add(answer.TimedOut ? "The new plan was not answered in time; keeping to what you approved." : "The new plan was declined; keeping to what you approved.");
+                    else replans.Add($"The new plan was not approved ({PromptEnds.Words(answer.How, prompt.DeclineText)}); keeping to what you approved.");
                 }
             }
 

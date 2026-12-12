@@ -38,7 +38,7 @@ internal sealed class ConsentWindow : Window
         Consent.Asked += () => IsOpen = true;
     }
 
-    public override void OnClose() => Consent.DeclineAll();
+    public override void OnClose() => Consent.DeclineAll(PromptEnd.Closed);
 
     public override void Draw()
     {

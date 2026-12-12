@@ -55,23 +55,34 @@ public class ApprovalPromptTests
         Assert.Equal("Stay on Ragnarok:", p.DeclinedLead);
         Assert.Equal("If you approve:", Plain.ApprovedLead);
         // A "no" under any label is still a refusal, with the standard message.
-        var answer = new PromptAnswer(ApprovalDecision.Denied, [], TimedOut: false, p);
+        var answer = new PromptAnswer(ApprovalDecision.Denied, [], PromptEnd.Declined, p);
         Assert.False(answer.Approved);
-        Assert.Equal("The player declined in game; nothing was done.", Assert.Throws<ToolException>(() => answer.OrThrow()).Message);
+        Assert.Equal("The player clicked Stay on Ragnarok in game; nothing was done.", Assert.Throws<ToolException>(() => answer.OrThrow()).Message);
     }
 
     [Fact]
     public void No_answer_says_how_long_it_waited_and_what_was_left_undone()
     {
-        var answer = new PromptAnswer(ApprovalDecision.Denied, [], TimedOut: true, Plain with { Timeout = TimeSpan.FromSeconds(90) });
+        var answer = new PromptAnswer(ApprovalDecision.Denied, [], PromptEnd.TimedOut, Plain with { Timeout = TimeSpan.FromSeconds(90) });
         Assert.Equal("No answer in game within 90 s; the shop stays open. Ask the player to watch for the XIV MCP approval window. It holds 3 items.",
             Assert.Throws<ToolException>(() => answer.OrThrow("the shop stays open", "It holds 3 items.")).Message);
+    }
+
+    [Theory]
+    [InlineData(PromptEnd.Declined, "The player clicked Decline in game; nothing was bought.", "declined (clicked Decline)")]
+    [InlineData(PromptEnd.Closed, "The player closed the approval window without answering; nothing was bought.", "window closed without an answer")]
+    [InlineData(PromptEnd.Stopped, "XIV MCP stopped (reloaded or closed) before the player answered; nothing was bought. Ask again.", "XIV MCP stopped before an answer")]
+    public void A_no_says_how_it_came(PromptEnd how, string refusal, string words)
+    {
+        var answer = new PromptAnswer(ApprovalDecision.Denied, [], how, Plain);
+        Assert.Equal(refusal, Assert.Throws<ToolException>(() => answer.OrThrow("nothing was bought")).Message);
+        Assert.Equal(words, PromptEnds.Words(how));
     }
 
     [Fact]
     public void An_approval_passes_through_with_its_picks()
     {
-        var answer = new PromptAnswer(ApprovalDecision.ApprovedOnce, [1], TimedOut: false, Plain);
+        var answer = new PromptAnswer(ApprovalDecision.ApprovedOnce, [1], PromptEnd.Approved, Plain);
         Assert.Same(answer, answer.OrThrow());
         Assert.Equal([1], answer.OrThrow().Picks);
     }

@@ -48,7 +48,8 @@ public static partial class FailureCauses
     };
 
     // The approval window's own words (ApprovalPrompt.Refusal).
-    [GeneratedRegex(@"^(The player declined in game|No answer in game within)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(The player (declined in game|clicked .+ in game;|closed the approval window)|No answer in game within|XIV MCP stopped \(reloaded or closed\) before the player answered)",
+                    RegexOptions.CultureInvariant)]
     private static partial Regex Declined();
 
     // A window or list that didn't come, a wait that ran out, the character gone from the world.

@@ -227,7 +227,12 @@ internal static partial class ShopTools
                 var answered = Task.Run(async () =>
                 {
                     var answer = await Consent.Ask(prompt, CancellationToken.None).ConfigureAwait(false);
-                    Approvals.SetAnswer(approval.Id, answer.Approved ? ApprovalAnswer.Approved : answer.TimedOut ? ApprovalAnswer.Unanswered : ApprovalAnswer.Declined, validFor);
+                    Approvals.SetAnswer(approval.Id, answer.How switch
+                    {
+                        PromptEnd.Approved => ApprovalAnswer.Approved,
+                        PromptEnd.Declined => ApprovalAnswer.Declined,
+                        _ => ApprovalAnswer.Unanswered,
+                    }, validFor);
                 });
                 await Task.WhenAny(answered, Task.Delay(TimeSpan.FromSeconds(20), ct)).ConfigureAwait(false);
                 var now = Approvals.Find(approval.Id) ?? approval;

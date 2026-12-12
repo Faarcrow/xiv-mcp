@@ -150,12 +150,17 @@ public sealed record ApprovalPrompt
     }
 
     /// <summary>
-    /// What the tool says when the player declined or didn't answer: "The player declined in game; <paramref name="otherwise"/>." or
-    /// the same with no answer within the timeout. <paramref name="otherwise"/> says what was left undone, without a final period.
+    /// What the tool says when the question ended without an approval, saying how (<see cref="PromptEnd"/>): "The player clicked
+    /// Decline in game; <paramref name="otherwise"/>.", the window closed, no answer within the timeout, XIV MCP stopping.
+    /// <paramref name="otherwise"/> says what was left undone, without a final period.
     /// </summary>
-    public string Refusal(bool timedOut, string otherwise = NothingWasDone) => timedOut
-        ? $"No answer in game within {Timeout.TotalSeconds:0} s; {otherwise}. Ask the player to watch for the XIV MCP approval window."
-        : $"The player declined in game; {otherwise}.";
+    public string Refusal(PromptEnd how, string otherwise = NothingWasDone) => how switch
+    {
+        PromptEnd.TimedOut => $"No answer in game within {Timeout.TotalSeconds:0} s; {otherwise}. Ask the player to watch for the XIV MCP approval window.",
+        PromptEnd.Closed => $"The player closed the approval window without answering; {otherwise}.",
+        PromptEnd.Stopped => $"XIV MCP stopped (reloaded or closed) before the player answered; {otherwise}. Ask again.",
+        _ => $"The player clicked {DeclineText} in game; {otherwise}.",
+    };
 
     /// <summary>The whole question as plain text, for the log or for telling the assistant what the player saw: the gil symbol as "gil".</summary>
     public string Describe()
@@ -306,10 +311,38 @@ public sealed record PromptChoice(string Label, IReadOnlyList<string> Options)
     public int? Default { get; init; }
 }
 
-/// <summary>The player's answer to an <see cref="ApprovalPrompt"/>: the decision, the option picked per choice, whether time ran out.</summary>
-public sealed record PromptAnswer(ApprovalDecision Decision, IReadOnlyList<int> Picks, bool TimedOut, ApprovalPrompt Prompt)
+/// <summary>
+/// How a question in the approval window ended: approved, the decline button clicked, the window closed without an answer (its close
+/// button), no answer in time, or XIV MCP stopped (a reload) while it was open.
+/// </summary>
+public enum PromptEnd { Approved, Declined, Closed, TimedOut, Stopped }
+
+public static class PromptEnds
+{
+    /// <summary>The end in a few words, for the job's log and the assistant: "declined (clicked Decline)".</summary>
+    public static string Words(PromptEnd how, string declineText = "Decline") => how switch
+    {
+        PromptEnd.Approved => "approved",
+        PromptEnd.Declined => $"declined (clicked {declineText})",
+        PromptEnd.Closed => "window closed without an answer",
+        PromptEnd.TimedOut => "not answered in time",
+        _ => "XIV MCP stopped before an answer",
+    };
+
+    /// <summary>The end as a code: approved, declined, closed, timed_out, stopped.</summary>
+    public static string Code(PromptEnd how) => how switch
+    {
+        PromptEnd.TimedOut => "timed_out",
+        _ => how.ToString().ToLowerInvariant(),
+    };
+}
+
+/// <summary>The player's answer to an <see cref="ApprovalPrompt"/>: the decision, the option picked per choice, and how it ended.</summary>
+public sealed record PromptAnswer(ApprovalDecision Decision, IReadOnlyList<int> Picks, PromptEnd How, ApprovalPrompt Prompt)
 {
     public bool Approved => Decision != ApprovalDecision.Denied;
+
+    public bool TimedOut => How == PromptEnd.TimedOut;
 
     /// <summary>
     /// This answer when approved; otherwise throws the standard <see cref="ApprovalPrompt.Refusal"/>, saying what was left undone
@@ -317,5 +350,5 @@ public sealed record PromptAnswer(ApprovalDecision Decision, IReadOnlyList<int> 
     /// </summary>
     public PromptAnswer OrThrow(string otherwise = ApprovalPrompt.NothingWasDone, string? note = null) => Approved
         ? this
-        : throw new ToolException(Prompt.Refusal(TimedOut, otherwise) + (note is null ? "" : " " + note));
+        : throw new ToolException(Prompt.Refusal(How, otherwise) + (note is null ? "" : " " + note)) { Cause = FailureCause.Declined };
 }

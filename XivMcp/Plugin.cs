@@ -255,7 +255,7 @@ public sealed class Plugin : IDalamudPlugin
         Svc.PluginInterface.UiBuilder.OpenConfigUi -= configWindow.Toggle;
         Svc.PluginInterface.UiBuilder.OpenMainUi -= configWindow.Toggle;
         Approvals.AbandonWaiting(); // their questions close now unanswered, not declined by the player
-        Consent.DeclineAll();
+        Consent.DeclineAll(XivMcp.Permissions.PromptEnd.Stopped);
         Consent.Gate = null;
         Buyback.Stop();
         configWindow.RememberForReload();

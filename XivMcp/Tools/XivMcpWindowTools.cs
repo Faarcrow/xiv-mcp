@@ -265,19 +265,27 @@ internal static class XivMcpWindowTools
     {
         id,
         state = "answered",
-        answer = answer.TimedOut ? "no_answer" : answer.Decision switch
+        answer = answer.How switch
         {
-            ApprovalDecision.ApprovedOnce => "approved_once",
-            ApprovalDecision.ApprovedForSession => "approved_for_session",
-            ApprovalDecision.AlwaysAllow => "always_allow",
-            _ => "declined",
+            PromptEnd.Approved => answer.Decision switch
+            {
+                ApprovalDecision.ApprovedForSession => "approved_for_session",
+                ApprovalDecision.AlwaysAllow => "always_allow",
+                _ => "approved_once",
+            },
+            PromptEnd.TimedOut => "no_answer",
+            var how => PromptEnds.Code(how),
         },
-        button = answer.TimedOut ? null : answer.Decision switch
+        button = answer.How switch
         {
-            ApprovalDecision.ApprovedOnce => prompt.ApproveText,
-            ApprovalDecision.ApprovedForSession => "Approve for this session",
-            ApprovalDecision.AlwaysAllow => "Always allow",
-            _ => prompt.DeclineText + " (or the window was closed)",
+            PromptEnd.Approved => answer.Decision switch
+            {
+                ApprovalDecision.ApprovedForSession => "Approve for this session",
+                ApprovalDecision.AlwaysAllow => "Always allow",
+                _ => prompt.ApproveText,
+            },
+            PromptEnd.Declined => prompt.DeclineText,
+            _ => null,
         },
         picks = prompt.Choices.Count == 0 ? null : prompt.Choices.Select((c, i) => new
         {

@@ -36,6 +36,9 @@ internal static class Consent
         /// <summary>The picks as they were when the player answered (the window may still draw a frame after that).</summary>
         internal int[]? Picked { get; set; }
 
+        /// <summary>How a "no" came: the decline button, the window closed, XIV MCP stopping.</summary>
+        internal PromptEnd Refused { get; set; } = PromptEnd.Declined;
+
         internal TaskCompletionSource<ApprovalDecision> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -69,21 +72,26 @@ internal static class Consent
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(prompt.Timeout);
-            var timedOut = false;
             ApprovalDecision decision;
-            try { decision = await request.Answer.Task.WaitAsync(cts.Token).ConfigureAwait(false); }
+            PromptEnd how;
+            try
+            {
+                decision = await request.Answer.Task.WaitAsync(cts.Token).ConfigureAwait(false);
+                how = decision == ApprovalDecision.Denied ? request.Refused : PromptEnd.Approved;
+            }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 decision = ApprovalDecision.Denied;
-                timedOut = true;
+                how = PromptEnd.TimedOut;
             }
             var picks = request.Picked ?? request.Chosen.ToArray();
-            if (decision != ApprovalDecision.Denied && picks.Any(p => p < 0)) decision = ApprovalDecision.Denied;
+            if (decision != ApprovalDecision.Denied && picks.Any(p => p < 0)) (decision, how) = (ApprovalDecision.Denied, PromptEnd.Declined);
             if (decision != ApprovalDecision.Denied)
                 for (var i = 0; i < prompt.Choices.Count; i++)
                     Svc.Log.Information($"[MCP] Player picked for {prompt.Choices[i].Label}: {prompt.Choices[i].Options[picks[i]]}");
-            onPlayer?.End(decision != ApprovalDecision.Denied ? "approved" : timedOut ? "not answered in time (declined)" : "declined");
-            return new PromptAnswer(decision, picks, timedOut, prompt);
+            else Svc.Log.Information($"[MCP] Not approved ({PromptEnds.Words(how, prompt.DeclineText)}): {prompt.Title}");
+            onPlayer?.End(PromptEnds.Words(how, prompt.DeclineText));
+            return new PromptAnswer(decision, picks, how, prompt);
         }
         finally
         {
@@ -117,8 +125,16 @@ internal static class Consent
         request.Answer.TrySetResult(decision);
     }
 
-    public static void DeclineAll()
+    /// <summary>
+    /// Ends every open question with a "no": the player closed the window (<see cref="PromptEnd.Closed"/>), or XIV MCP is stopping
+    /// (<see cref="PromptEnd.Stopped"/>).
+    /// </summary>
+    public static void DeclineAll(PromptEnd how)
     {
-        foreach (var r in Open) r.Answer.TrySetResult(ApprovalDecision.Denied);
+        foreach (var r in Open)
+        {
+            r.Refused = how;
+            r.Answer.TrySetResult(ApprovalDecision.Denied);
+        }
     }
 }
