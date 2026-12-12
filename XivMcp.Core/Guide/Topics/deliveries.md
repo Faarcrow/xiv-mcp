@@ -27,8 +27,8 @@ Start with `get_custom_deliveries`: deliveries left this week (shared by all cli
 `get_grand_company_missions` lists today's supply and provisioning missions from anywhere, and which the bags can cover. Get the
 missing items (crafting, gathering or the market board), then `deliver_to_grand_company` walks to the Personnel Officer and hands in
 those missions (HQ first for supply) and spare gear for Expert Delivery, once the player approves the list in game; 'kinds' limits
-the tabs. Needs Items & retainers. What would pass the seal cap goes only if the player says so in that window; otherwise spend
-seals with `buy_item`, then deliver again.
+the tabs. Needs Items & retainers. That window also settles what would pass the seal cap (seals spent on an item first, lost, or
+left out), saved if the player says so.
 
 ## Collectables
 

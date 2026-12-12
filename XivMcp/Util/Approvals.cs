@@ -173,10 +173,10 @@ internal static class Approvals
 
     /// <summary>
     /// Whether this approval stands in for the in-game question of a tool set to Ask: one approved in the start window of the job whose
-    /// step is calling (<paramref name="inJob"/>), and not of another job.
+    /// step is calling, and not of another job; or in the window of the tool that makes this call inside its own (<see cref="ToolArgs.ApprovedIn"/>).
     /// </summary>
-    public static bool AnswersAsk(Approval? approval, bool inJob) =>
-        inJob && approval?.JobId is { } job && JobManager.Instance?.RunningJobId == job;
+    public static bool AnswersAsk(Approval? approval, ToolArgs args) =>
+        approval is not null && (args.ApprovedIn == approval.Id || args.InJob && approval.JobId is { } job && JobManager.Instance?.RunningJobId == job);
 
     private static Approval Clone(Approval a) => new()
     {

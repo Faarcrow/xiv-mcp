@@ -59,6 +59,29 @@ internal static class Universalis
         return result;
     }
 
+    /// <summary>
+    /// Per item, its average sale price and how many sold a day over the past week in a world, data center or region (Universalis
+    /// counts both from the sales it returns, so all of the week's are asked for, and only the two numbers come back).
+    /// </summary>
+    public static async Task<Dictionary<uint, (double AveragePrice, double SoldADay)>> WeekOfSales(IReadOnlyCollection<uint> itemIds, string scope, CancellationToken ct)
+    {
+        var result = new Dictionary<uint, (double, double)>();
+        foreach (var chunk in itemIds.Distinct().Chunk(100))
+        {
+            var prefix = chunk.Length == 1 ? "" : "items.";
+            var json = await Fetch($"{Api}/{Uri.EscapeDataString(scope)}/{string.Join(',', chunk)}?listings=0&entries=999&entriesWithin=604800" +
+                                   $"&fields={prefix}itemID,{prefix}averagePrice,{prefix}regularSaleVelocity", ct).ConfigureAwait(false);
+            if (json is null) continue;
+            var items = chunk.Length == 1 ? [json] : (json["items"] as JsonObject)?.Select(kv => kv.Value).ToList() ?? [];
+            foreach (var item in items.OfType<JsonObject>())
+            {
+                var id = (uint)(item["itemID"]?.GetValue<long>() ?? 0);
+                if (id != 0) result[id] = (Num(item["averagePrice"]) ?? 0, Num(item["regularSaleVelocity"]) ?? 0);
+            }
+        }
+        return result;
+    }
+
     /// <summary>A listing for planning a purchase: its world, id, price, quantity, the buyer's tax, and HQ.</summary>
     public sealed record TradeListing(uint ItemId, uint WorldId, ulong ListingId, uint UnitPrice, uint Quantity, uint Tax, bool Hq, ulong RetainerId);
 

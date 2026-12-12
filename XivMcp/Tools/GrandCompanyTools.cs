@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
@@ -72,7 +74,7 @@ internal static class GrandCompanyTools
     private const string TimersWindow = "ContentsInfo", TimersDetail = "ContentsInfoDetail";
     private const int TimersShowDetail = 12, MissionsPage = 1;
 
-    public static IEnumerable<McpTool> Create(Configuration config)
+    public static IEnumerable<McpTool> Create(Configuration config, Func<JobManager> jobs)
     {
         yield return new McpTool
         {
@@ -82,10 +84,12 @@ internal static class GrandCompanyTools
                           "Provisioning and Expert Delivery tabs ('kinds' limits it to some). A mission goes when one stack in the bags holds " +
                           "the whole amount, without materia, not a collectable, of an item no gear set uses; Supply takes a high-quality copy " +
                           "first (double rewards). Expert delivery takes items from the bags only (never the armoury chest or anything a gear " +
-                          "set uses) that the Grand Company takes now. Missions go before expert items under the seal cap; whatever would pass " +
-                          "the cap waits for the player's answer in the same approval window (leave it out, or hand it in and lose the seals " +
-                          "past the cap). Each item goes through the game's own windows, checked to name it; any question the game asks that " +
-                          "the approval doesn't cover stops it. Reports what went with its seals and EXP, the seals before and after, and what " +
+                          "set uses) that the Grand Company takes now. Missions go before expert items under the seal cap; for what would pass the " +
+                          "cap the same approval window asks the player: spend the seals past the cap on an item of the seal exchange first " +
+                          "(it ranks those that sell fast on the home world and those the player keeps; bought with buy_item after the items " +
+                          "that fit, then the rest is handed in), hand it in and lose them, or leave it out. Kept for every time, the answer " +
+                          "isn't asked again (/xivmcp → Jobs lists it). Each item goes through the game's own windows, checked to name it; any question the game asks that " +
+                          "the approval doesn't cover stops it. Reports what went with its seals and EXP, the seals before, spent and after, and what " +
                           "was left out and why; anything ready that wasn't handed in (past the cap, split across stacks, a stop) makes " +
                           "the outcome partial. Requires 'Items & retainers' in /xivmcp.",
             InputSchema = """
@@ -103,7 +107,7 @@ internal static class GrandCompanyTools
                 if (!config.AllowItemsRetainers)
                     throw new ToolException("Grand Company delivery is disabled. Enable \"Items & retainers\" in the XIV MCP settings window (/xivmcp) in game.");
                 if (!await Gate.WaitAsync(0, ct).ConfigureAwait(false)) throw new ToolException("Another Grand Company delivery is running.");
-                try { return await Deliver(args, ct).ConfigureAwait(false); }
+                try { return await Deliver(args, jobs, ct).ConfigureAwait(false); }
                 finally { Gate.Release(); }
             },
         };
@@ -114,7 +118,9 @@ internal static class GrandCompanyTools
             Description = "Lists today's Grand Company supply and provisioning missions and which you can hand in from your bags now.\n" +
                           "Read-only, from anywhere. Per mission: the job and its level, the item and how many, the star, seals and EXP (doubled " +
                           "for a high-quality supply item), whether it was delivered today, and whether the bags hold a copy that can go (one " +
-                          "stack with the whole amount, without materia, not a collectable, of an item no gear set uses) or why not. Read from " +
+                          "stack with the whole amount, without materia, not a collectable, of an item no gear set uses) or why not. The seals: " +
+                          "now, the cap, after the ready missions and after all of them NQ or HQ (not capped, so what would pass the cap shows), " +
+                          "and the player's saved choice for seals past the cap (pastCapChoice, null: asked at the hand-in). Read from " +
                           "the game's memory (the game gets the new ones at the 20:00 UTC reset); when it holds none yet, or with 'refresh', it " +
                           "first has the game fetch them by opening the Timers window's mission detail for a moment (not in a duty). Expert " +
                           "delivery isn't included: only the Personnel Officer's list has it.",
@@ -145,11 +151,13 @@ internal static class GrandCompanyTools
             var bags = BagStacks(missions.Select(m => m.ItemId).ToHashSet());
             var gearsets = Gearsets.ItemIds();
             var jobs = Svc.Data.GetExcelSheet<ClassJob>();
+            var stacks = missions.Select(m => m.Open ? GrandCompanyDelivery.StackFor(m, bags, gearsets) : (null, "delivered today")).ToList();
+            var projection = GrandCompanyDelivery.Project(missions.Select((m, i) => (m, stacks[i].Stack?.HighQuality)).Where(x => x.m.Open).ToList(), Seals(gc), MaxSeals(gc));
             return new
             {
-                missions = missions.Select(m =>
+                missions = missions.Select((m, i) =>
                 {
-                    var (stack, why) = m.Open ? GrandCompanyDelivery.StackFor(m, bags, gearsets) : (null, "delivered today");
+                    var (stack, why) = stacks[i];
                     var level = jobs.GetRowOrDefault(m.JobId) is { } job ? Svc.PlayerState.GetClassJobLevel(job) : 0;
                     return new
                     {
@@ -169,7 +177,14 @@ internal static class GrandCompanyTools
                         whyNot = stack is null ? (level == 0 && m.Open ? "the job isn't unlocked" : why) : null,
                     };
                 }).ToList(),
-                seals = new { now = Seals(gc), max = MaxSeals(gc) },
+                seals = new
+                {
+                    now = projection.Now,
+                    max = projection.Max,
+                    afterReady = projection.AfterReady,
+                    afterAll = new { nq = projection.AfterAllNq, hq = projection.AfterAllHq },
+                    pastCapChoice = Decisions.Get(SealOverflow.Key(SealOf(gc)))?.Shown,
+                },
                 resetsAt = dayStart.AddDays(1),
                 note,
             };
@@ -236,7 +251,7 @@ internal static class GrandCompanyTools
         if (show) agent->Show(); else agent->Hide();
     }
 
-    private static async Task<object?> Deliver(ToolArgs args, CancellationToken ct)
+    private static async Task<object?> Deliver(ToolArgs args, Func<JobManager> jobs, CancellationToken ct)
     {
         var kinds = KindsOf(args);
         var steps = new List<string>();
@@ -247,74 +262,233 @@ internal static class GrandCompanyTools
             return PlayerGrandCompany() is var g and >= 1 and <= 3 ? g : throw new ToolException("The character isn't in a Grand Company.");
         }).ConfigureAwait(false);
         var sealsBefore = await Game.Run(() => Seals(gc)).ConfigureAwait(false);
-
-        if (!await Game.Run(() => GameWindows.Ready(ListWindow) || Game.NearestTargetable(o => o.BaseId == OfficerIds[gc], 5) is not null).ConfigureAwait(false))
-        {
-            await Npcs.Warm().ConfigureAwait(false);
-            var (territory, quests) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Npcs.Snapshot())).ConfigureAwait(false);
-            var spot = await Task.Run(() => Npcs.FindNpc(Officers[gc], territory, quests: quests), ct).ConfigureAwait(false)
-                       ?? throw new ToolException($"No place for the {Officers[gc]} in the game data.");
-            await NavigationTools.GoToNpc(spot, steps, ct, workarounds: workarounds).ConfigureAwait(false);
-        }
+        await GoToOfficer(gc, steps, workarounds, ct).ConfigureAwait(false);
 
         var handed = new List<GcHandIn>();
         var left = new List<GcLeftOut>();
         var closedTabs = new List<string>();
-        string? stopped = null, nextMissions = null;
+        string? stopped, nextMissions;
+        GcPlan plan;
+        OverflowChoice? choice;
         try
         {
-            await OpenList(gc, steps, ct).ConfigureAwait(false);
-            var missions = new List<Mission>();
-            var expert = new List<ExpertEntry>();
-            foreach (var kind in Kinds.Where(k => kinds.Contains(k.Tab)))
-            {
-                if (!await OpenTab(kind.Tab, steps, ct).ConfigureAwait(false)) { closedTabs.Add(kind.Shown); continue; }
-                if (kind.Tab == GcTab.Expert) { expert = await ReadExpertSettled(ct).ConfigureAwait(false); continue; }
-                var (listed, unlisted) = await ReadMissionsSettled(kind.Tab, ct).ConfigureAwait(false);
-                missions.AddRange(listed);
-                left.AddRange(unlisted);
-                nextMissions ??= await Game.Run(NextMissionsText).ConfigureAwait(false);
-            }
-            if (closedTabs.Count == kinds.Count)
-                throw new ToolException($"{string.Join(" and ", closedTabs)} isn't open to this character yet (it needs a higher Grand Company rank).");
-
-            var ids = missions.Select(m => m.ItemId).ToHashSet();
-            var plan = await Game.Run(() => GrandCompanyDelivery.Plan(missions, BagStacks(ids), expert, Gearsets.ItemIds(), Seals(gc), MaxSeals(gc))).ConfigureAwait(false);
-            left.AddRange(plan.Left);
+            (plan, nextMissions) = await ReadPlan(gc, kinds, left, closedTabs, steps, ct).ConfigureAwait(false);
             if (plan.Fits.Count == 0 && plan.PastCap.Count == 0)
-                return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, "Nothing to hand in.", steps, workarounds).ConfigureAwait(false);
+                return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, "Nothing to hand in.", null, steps, workarounds).ConfigureAwait(false);
 
-            var anyway = await Approve(plan, gc, left, args, steps, ct).ConfigureAwait(false);
-            var queue = anyway ? plan.Fits.Concat(plan.PastCap).ToList() : plan.Fits.ToList();
-            if (!anyway)
-                left.AddRange(plan.PastCap.Select(h => new GcLeftOut(h.Tab, h.ItemId, h.Mission?.JobId ?? 0,
-                    "the seals would pass the cap: spend seals with buy_item, then deliver again", LeftOutCodes.PastCap)));
-
-            foreach (var h in queue)
-            {
-                try
-                {
-                    XivMcp.Jobs.CallStatus.Set($"Handing in {await Game.Run(() => Label(h)).ConfigureAwait(false)}", handed.Count, queue.Count,
-                                               queue.Count > 1 ? "items" : null, XivMcp.Jobs.Activities.Deliver);
-                    await HandIn(h, anyway, steps, ct).ConfigureAwait(false);
-                    handed.Add(h);
-                    steps.Add($"Handed in {await Game.Run(() => Label(h)).ConfigureAwait(false)}.");
-                }
-                catch (ToolException e)
-                {
-                    stopped = e.Message;
-                    left.AddRange(queue.Skip(handed.Count).Select(x => new GcLeftOut(x.Tab, x.ItemId, x.Mission?.JobId ?? 0, "not handed in: the delivery stopped",
-                                                                                     x == h ? LeftOutCodes.Failed : LeftOutCodes.NotTried)));
-                    break;
-                }
-            }
+            choice = await Approve(plan, gc, left, args, steps, ct).ConfigureAwait(false);
+            var anyway = choice?.Way == OverflowWay.Lose;
+            if (choice?.Way == OverflowWay.Leave)
+                left.AddRange(PastCap(plan.PastCap, "the seals would pass the cap (you chose to leave it out): spend seals with buy_item, then deliver again"));
+            stopped = await HandInAll(anyway ? [.. plan.Fits, .. plan.PastCap] : [.. plan.Fits], anyway, handed, left, steps, ct).ConfigureAwait(false);
         }
         finally
         {
             await CloseList(ct).ConfigureAwait(false);
         }
+
+        // The player picked an item for the seals past the cap: bought now, then those items go, approved in the same window.
+        SealSpend? spent = null;
+        if (choice is { Way: OverflowWay.Buy } && plan.PastCap.Count > 0)
+            (spent, stopped) = await AfterBuying(choice.ItemId, plan.PastCap, gc, kinds, args, jobs, handed, left, stopped, steps, workarounds, ct).ConfigureAwait(false);
         if (handed.Count == 0 && stopped is not null) throw new ToolException($"Nothing was handed in: {stopped}");
-        return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, stopped, steps, workarounds).ConfigureAwait(false);
+        return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, stopped, spent, steps, workarounds).ConfigureAwait(false);
+    }
+
+    private static async Task GoToOfficer(byte gc, List<string> steps, Integrations.WorkaroundLog workarounds, CancellationToken ct)
+    {
+        if (await Game.Run(() => GameWindows.Ready(ListWindow) || Game.NearestTargetable(o => o.BaseId == OfficerIds[gc], 5) is not null).ConfigureAwait(false)) return;
+        await Npcs.Warm().ConfigureAwait(false);
+        var (territory, quests) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Npcs.Snapshot())).ConfigureAwait(false);
+        var spot = await Task.Run(() => Npcs.FindNpc(Officers[gc], territory, quests: quests), ct).ConfigureAwait(false)
+                   ?? throw new ToolException($"No place for the {Officers[gc]} in the game data.");
+        await NavigationTools.GoToNpc(spot, steps, ct, workarounds: workarounds).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Opens the list, reads the tabs asked for and plans the delivery. What the tabs don't list and what the plan leaves out go to
+    /// <paramref name="left"/>, tabs not open to the character yet to <paramref name="closedTabs"/>. Also the text for when the next
+    /// missions come.
+    /// </summary>
+    private static async Task<(GcPlan Plan, string? NextMissions)> ReadPlan(byte gc, HashSet<GcTab> kinds, List<GcLeftOut> left, List<string> closedTabs,
+                                                                           List<string> steps, CancellationToken ct)
+    {
+        await OpenList(gc, steps, ct).ConfigureAwait(false);
+        var missions = new List<Mission>();
+        var expert = new List<ExpertEntry>();
+        string? next = null;
+        foreach (var kind in Kinds.Where(k => kinds.Contains(k.Tab)))
+        {
+            if (!await OpenTab(kind.Tab, steps, ct).ConfigureAwait(false)) { closedTabs.Add(kind.Shown); continue; }
+            if (kind.Tab == GcTab.Expert) { expert = await ReadExpertSettled(ct).ConfigureAwait(false); continue; }
+            var (listed, unlisted) = await ReadMissionsSettled(kind.Tab, ct).ConfigureAwait(false);
+            missions.AddRange(listed);
+            left.AddRange(unlisted);
+            next ??= await Game.Run(NextMissionsText).ConfigureAwait(false);
+        }
+        if (closedTabs.Count == kinds.Count)
+            throw new ToolException($"{string.Join(" and ", closedTabs)} isn't open to this character yet (it needs a higher Grand Company rank).");
+        var ids = missions.Select(m => m.ItemId).ToHashSet();
+        var plan = await Game.Run(() => GrandCompanyDelivery.Plan(missions, BagStacks(ids), expert, Gearsets.ItemIds(), Seals(gc), MaxSeals(gc))).ConfigureAwait(false);
+        left.AddRange(plan.Left);
+        return (plan, next);
+    }
+
+    /// <summary>Hands in the queue in order; from a failure on, the rest is left out. Why it stopped, or null.</summary>
+    private static async Task<string?> HandInAll(List<GcHandIn> queue, bool anyway, List<GcHandIn> handed, List<GcLeftOut> left, List<string> steps, CancellationToken ct)
+    {
+        for (var i = 0; i < queue.Count; i++)
+        {
+            var h = queue[i];
+            try
+            {
+                XivMcp.Jobs.CallStatus.Set($"Handing in {await Game.Run(() => Label(h)).ConfigureAwait(false)}", i, queue.Count,
+                                           queue.Count > 1 ? "items" : null, XivMcp.Jobs.Activities.Deliver);
+                await HandIn(h, anyway, steps, ct).ConfigureAwait(false);
+                handed.Add(h);
+                steps.Add($"Handed in {await Game.Run(() => Label(h)).ConfigureAwait(false)}.");
+            }
+            catch (ToolException e)
+            {
+                left.AddRange(queue.Skip(i).Select(x => new GcLeftOut(x.Tab, x.ItemId, x.Mission?.JobId ?? 0, "not handed in: the delivery stopped",
+                                                                      x == h ? LeftOutCodes.Failed : LeftOutCodes.NotTried)));
+                return e.Message;
+            }
+        }
+        return null;
+    }
+
+    private static IEnumerable<GcLeftOut> PastCap(IEnumerable<GcHandIn> items, string why, string code = LeftOutCodes.PastCap) =>
+        items.Select(h => new GcLeftOut(h.Tab, h.ItemId, h.Mission?.JobId ?? 0, why, code));
+
+    /// <summary>What was bought with the seals past the cap, and the seals it took (measured).</summary>
+    private sealed record SealSpend(string Item, int Quantity, long Seals);
+
+    /// <summary>
+    /// The player picked an item for the seals past the cap: buys as many as make room for them (<see cref="BuyWithSeals"/>), then hands
+    /// in those items, found again on the list (<see cref="GrandCompanyDelivery.Again"/>); what still doesn't fit is left out. What was
+    /// bought, and why the delivery stopped (or null).
+    /// </summary>
+    private static async Task<(SealSpend? Spent, string? Stopped)> AfterBuying(uint item, IReadOnlyList<GcHandIn> pastCap, byte gc, HashSet<GcTab> kinds, ToolArgs args,
+        Func<JobManager> jobs, List<GcHandIn> handed, List<GcLeftOut> left, string? stopped, List<string> steps, Integrations.WorkaroundLog workarounds, CancellationToken ct)
+    {
+        var name = await Game.Run(() => Items.Name(item)).ConfigureAwait(false);
+        if (stopped is not null)
+        {
+            left.AddRange(PastCap(pastCap, $"not handed in: the delivery stopped before buying {name} with the seals", LeftOutCodes.NotTried));
+            return (null, stopped);
+        }
+        SealSpend spent;
+        try { spent = await BuyWithSeals(item, name, pastCap.Sum(h => h.Seals), gc, args, jobs, steps, ct).ConfigureAwait(false); }
+        catch (ToolException e)
+        {
+            left.AddRange(PastCap(pastCap, $"the seals would pass the cap, and buying {name} with them first failed: {e.Message.TrimEnd('.')}"));
+            return (null, null);
+        }
+        try
+        {
+            await GoToOfficer(gc, steps, workarounds, ct).ConfigureAwait(false);
+            try
+            {
+                var (plan, _) = await ReadPlan(gc, kinds, [], [], steps, ct).ConfigureAwait(false);
+                var (fits, past, missing) = GrandCompanyDelivery.Again(pastCap, plan);
+                left.AddRange(PastCap(past, "the seals would still pass the cap after buying"));
+                left.AddRange(PastCap(missing, "not handed in: not on the list again after buying", LeftOutCodes.Failed));
+                return (spent, await HandInAll(fits, false, handed, left, steps, ct).ConfigureAwait(false));
+            }
+            finally
+            {
+                await CloseList(ct).ConfigureAwait(false);
+            }
+        }
+        catch (ToolException e)
+        {
+            left.AddRange(PastCap(pastCap, $"not handed in after buying: {e.Message.TrimEnd('.')}", LeftOutCodes.Failed));
+            return (spent, e.Message);
+        }
+    }
+
+    /// <summary>
+    /// Buys the item with seals, as many as make room under the cap for <paramref name="pastCapSeals"/> more, through buy_item (its
+    /// permission applies: Deny refuses) under a spending approval for exactly that, which the hand-in window gave: it answers buy_item's
+    /// Ask. What it took, measured from the seals.
+    /// </summary>
+    private static async Task<SealSpend> BuyWithSeals(uint item, string name, long pastCapSeals, byte gc, ToolArgs args, Func<JobManager> jobs, List<string> steps,
+                                                      CancellationToken ct)
+    {
+        var (price, now, max) = await Game.Run(() => (SealShop(gc).GetValueOrDefault(item), (long)Seals(gc), (long)MaxSeals(gc))).ConfigureAwait(false);
+        if (price == 0) throw new ToolException("the seal exchange doesn't sell it at your rank");
+        var count = SealOverflow.ToBuy(now + pastCapSeals - max, price);
+        if (count == 0) return new SealSpend(name, 0, 0);
+        var validFor = TimeSpan.FromHours(1);
+        var approval = Approvals.Add($"Seals past the cap: {name}", SealOf(gc), count * price, [item], validFor, args.Caller?.ApprovalOwner ?? "assistant");
+        Approvals.SetAnswer(approval.Id, Shops.ApprovalAnswer.Approved, validFor);
+        steps.Add($"Buying {count} {name} with {count * price:N0} seals, so the items past the cap fit.");
+        try
+        {
+            await jobs().CallInside("buy_item", new ToolArgs(new JsonObject
+            {
+                ["items"] = new JsonArray(new JsonObject { ["item"] = item.ToString(CultureInfo.InvariantCulture), ["quantity"] = count }),
+                ["approval"] = approval.Id,
+            }) { ApprovedIn = approval.Id }, args, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            Approvals.Revoke(approval.Id);
+        }
+        var took = now - await Game.Run(() => (long)Seals(gc)).ConfigureAwait(false);
+        steps.Add($"Bought {took / price} {name} for {took:N0} seals.");
+        return new SealSpend(name, (int)(took / price), took);
+    }
+
+    /// <summary>The company's seal item: Storm, Serpent or Flame Seal.</summary>
+    private static uint SealOf(byte gc) => 19u + gc;
+
+    /// <summary>What the seal exchange sells the character at their rank, with its price in seals. Framework thread.</summary>
+    private static Dictionary<uint, long> SealShop(byte gc)
+    {
+        var rank = Svc.PlayerState.GetGrandCompanyRank(Svc.PlayerState.GrandCompany.Value);
+        var categories = Svc.Data.GetExcelSheet<GCScripShopCategory>();
+        var shop = new Dictionary<uint, long>();
+        foreach (var rows in Svc.Data.GetSubrowExcelSheet<GCScripShopItem>())
+        {
+            if (categories.GetRowOrDefault(rows.RowId) is not { } category || category.GrandCompany.RowId != gc) continue;
+            foreach (var row in rows)
+                if (row.Item.RowId != 0 && row.CostGCSeals > 0 && row.RequiredGrandCompanyRank.RowId <= rank)
+                    shop[row.Item.RowId] = Math.Min(shop.GetValueOrDefault(row.Item.RowId, long.MaxValue), row.CostGCSeals);
+        }
+        return shop;
+    }
+
+    /// <summary>
+    /// The seal exchange's items offered for the seals past the cap (<see cref="SealOverflow.Options"/>), of those that fit in the bags:
+    /// items that sell priced from the past week on the home world, items that don't when the player keeps some. Also the home world, and
+    /// why no market data came (the options then hold only what can't be sold).
+    /// </summary>
+    private static async Task<(List<SealBuy> Options, string World, string? NoPrices)> OverflowOptions(byte gc, long pastCap, CancellationToken ct)
+    {
+        var (shop, world) = await Game.Run(() =>
+        {
+            var sheet = Svc.Data.GetExcelSheet<Item>();
+            var free = Items.FreeBagSlots();
+            var list = SealShop(gc)
+                .Where(kv => Items.SlotsNeeded(kv.Key, SealOverflow.ToBuy(pastCap, kv.Value)) <= free)
+                .Select(kv => sheet.GetRowOrDefault(kv.Key) is { } row
+                    ? new SealBuy(kv.Key, kv.Value, !row.IsUntradable && row.ItemSearchCategory.RowId != 0, Items.CountReceived(kv.Key))
+                    : null)
+                .OfType<SealBuy>().ToList();
+            return (list, Excel.Name(Svc.PlayerState.HomeWorld));
+        }).ConfigureAwait(false);
+        Dictionary<uint, (double AveragePrice, double SoldADay)> sales;
+        string? noPrices = null;
+        try { sales = await Universalis.WeekOfSales(shop.Where(s => s.Sellable).Select(s => s.ItemId).ToList(), world, ct).ConfigureAwait(false); }
+        catch (ToolException e)
+        {
+            sales = [];
+            noPrices = e.Message;
+        }
+        var priced = shop.Select(s => sales.TryGetValue(s.ItemId, out var w) ? s with { GilEach = w.AveragePrice, SoldADay = w.SoldADay } : s);
+        return (SealOverflow.Options(priced, pastCap), world, noPrices);
     }
 
     private static HashSet<GcTab> KindsOf(ToolArgs args)
@@ -331,32 +505,73 @@ internal static class GrandCompanyTools
     }
 
     /// <summary>
-    /// Asks the player in game to approve the plan; when something would pass the seal cap, the same window asks whether it goes anyway.
-    /// True when it does.
+    /// Asks the player in game to approve the plan. Items past the seal cap are settled in the same window: by the player's saved choice
+    /// (<see cref="Decisions"/>) when it can be followed now, else by a question (spend the seals past the cap on an item first, hand the
+    /// items in and lose them, or leave them out) with "next time?". The choice, or null when nothing passes the cap.
     /// </summary>
-    private static async Task<bool> Approve(GcPlan plan, byte gc, List<GcLeftOut> left, ToolArgs args, List<string> steps, CancellationToken ct)
+    private static async Task<OverflowChoice?> Approve(GcPlan plan, byte gc, List<GcLeftOut> left, ToolArgs args, List<string> steps, CancellationToken ct)
     {
-        var (fits, past, cant, now, max) = await Game.Run(() => (Table(plan.Fits, "To hand in"), Table(plan.PastCap, "Past the seal cap"), Cant(left), Seals(gc), MaxSeals(gc)))
-                                               .ConfigureAwait(false);
+        var seal = SealOf(gc);
+        var key = SealOverflow.Key(seal);
+        var past = plan.SealsLost;
+        OverflowChoice? saved = null;
+        string? context = null;
+        List<SealBuy> options = [];
+        var world = "";
+        if (plan.PastCap.Count > 0)
+        {
+            saved = OverflowChoice.Parse(Decisions.Get(key)?.Answer);
+            if (saved is { Way: OverflowWay.Buy } usual)
+            {
+                var (why, name) = await Game.Run(() => (SealShop(gc).TryGetValue(usual.ItemId, out var price)
+                    ? Items.SlotsNeeded(usual.ItemId, SealOverflow.ToBuy(past, price)) > Items.FreeBagSlots() ? "the bags have no room for them" : null
+                    : "the seal exchange doesn't sell it at your rank", Items.Name(usual.ItemId))).ConfigureAwait(false);
+                if (why is not null)
+                {
+                    context = $"You chose to spend the seals past the cap on {name} every time, but {why}: pick for this time.";
+                    saved = null;
+                }
+            }
+            if (saved is null)
+            {
+                XivMcp.Jobs.CallStatus.Set("Pricing the seal exchange's items", null, null, null, XivMcp.Jobs.Activities.Deliver);
+                string? noPrices;
+                (options, world, noPrices) = await OverflowOptions(gc, past, ct).ConfigureAwait(false);
+                if (noPrices is not null) context = (context is null ? "" : context + " ") + $"Market prices couldn't be read ({noPrices.TrimEnd('.')}), so only items you keep are offered.";
+            }
+        }
+
+        var (fits, pastTable, cant, now, max, overflowRows, savedText) = await Game.Run(() => (Table(plan.Fits, "To hand in"), Table(plan.PastCap, "Past the seal cap"), Cant(left), Seals(gc), MaxSeals(gc),
+            OverflowRows(options, past), saved is null ? null : Describe(saved, past, gc))).ConfigureAwait(false);
         // The items past the cap last, right above the question about them.
         var sections = new List<PromptSection>();
         if (fits is not null) sections.Add(fits);
         if (cant is not null) sections.Add(cant);
-        if (past is not null) sections.Add(past);
+        if (pastTable is not null) sections.Add(pastTable);
+        var facts = new List<PromptFact> { new("Seals now", $"{PromptText.Number(now)} of {PromptText.Number(max)}"), new("Seals after", PromptText.Number(plan.SealsAfter)) };
+        if (plan.PastCap.Count > 0) facts.Add(new("Past the cap", $"{PromptText.Number(past)} seals" + (savedText is null ? "" : $": {savedText} (your saved choice)")));
+        var asking = plan.PastCap.Count > 0 && saved is null;
         var prompt = new ApprovalPrompt
         {
             Title = plan.Fits.Count > 0
                 ? $"Hand in {plan.Fits.Count} item{(plan.Fits.Count == 1 ? "" : "s")} to the Grand Company?"
                 : "Hand in items past the Grand Company seal cap?",
-            // Items past the cap fill it, whatever they would give beyond it is lost: with them, the seals end at the cap.
-            Facts = [new("Seals now", $"{PromptText.Number(now)} of {PromptText.Number(max)}"),
-                     new("Seals after", PromptText.Number(plan.SealsAfter) + (plan.PastCap.Count > 0 && plan.SealsAfter < max ? $", or {PromptText.Number(max)} with the items past the cap" : ""))],
+            Context = context,
+            Facts = facts,
             Sections = sections,
-            Choices = plan.PastCap.Count == 0 ? [] :
+            Choices = !asking ? [] :
             [
-                new PromptChoice(plan.PastCap.Count == 1 ? "Hand this in too?" : "Hand these in too?",
-                    ["No, leave them out", $"Yes, and lose {PromptText.Number(plan.SealsLost)} seals"]),
+                new PromptChoice($"What about the {PromptText.Number(past)} seals past the cap?", overflowRows.Select(r => r.Option).ToList())
+                {
+                    Columns = [new("Use them for"), new("Seals", PromptAlign.Right), new($"Sells on {world}", PromptAlign.Right), new("Sold a day", PromptAlign.Right),
+                               new("You have", PromptAlign.Right)],
+                    Rows = overflowRows.Select(r => r.Cells).ToList(),
+                },
+                new PromptChoice("Next time?", ["Ask me again", "Do the same every time"]) { Default = 0 },
             ],
+            IfApproved = saved is { Way: OverflowWay.Buy } || asking
+                ? "Anything bought with seals is bought after the items that fit are handed in, then the items past the cap follow."
+                : null,
             Source = args.Caller?.Name,
             Timeout = ConsentTimeout,
         };
@@ -365,12 +580,45 @@ internal static class GrandCompanyTools
         if (plan.PastCap.Count == 0)
         {
             steps.Add("Approved in game.");
-            return false;
+            return null;
         }
-        var anyway = answer.Picks[0] == 1;
-        steps.Add(anyway ? "Approved in game, the items past the seal cap included." : "Approved in game, the items past the seal cap left out.");
-        return anyway;
+        var choice = saved ?? (answer.Picks[0] < options.Count ? new OverflowChoice(OverflowWay.Buy, options[answer.Picks[0]].ItemId)
+                               : answer.Picks[0] == options.Count ? new OverflowChoice(OverflowWay.Lose) : new OverflowChoice(OverflowWay.Leave));
+        var text = await Game.Run(() => Describe(choice, past, gc)).ConfigureAwait(false);
+        var keep = asking && answer.Picks[1] == 1;
+        if (keep) Decisions.Keep(key, choice.Saved, await Game.Run(() => $"{Items.Name(seal)}s past the cap: {Describe(choice, null, gc)}").ConfigureAwait(false));
+        steps.Add($"Approved in game; the seals past the cap: {text}{(saved is not null ? " (your saved choice)" : keep ? " (kept for every time)" : "")}.");
+        return choice;
     }
+
+    /// <summary>The overflow question's options: an item each to buy, then lose the seals, then leave the items out. Framework thread.</summary>
+    private static List<(string Option, IReadOnlyList<PromptCell> Cells)> OverflowRows(List<SealBuy> options, long past)
+    {
+        var rows = options.Select(o =>
+        {
+            var count = SealOverflow.ToBuy(past, o.Seals);
+            var name = Items.Name(o.ItemId);
+            return ($"Buy {count}x {name}", (IReadOnlyList<PromptCell>)
+            [
+                new PromptCell(name, o.ItemId, Count: count), PromptText.Number(count * o.Seals),
+                o.Sellable ? PromptText.Gil((long)Math.Round(o.GilEach ?? 0)) : "can't be sold",
+                o.Sellable ? PromptText.Number((long)Math.Round(o.SoldADay ?? 0)) : "", PromptText.Number(o.Held),
+            ]);
+        }).ToList();
+        rows.Add(($"Hand them in, lose {past} seals", ["Nothing: hand the items in, lose them", PromptText.Number(past), "", "", ""]));
+        rows.Add(("Leave them out", ["Nothing: leave those items out for now", "", "", "", ""]));
+        return rows;
+    }
+
+    /// <summary>The choice in words; with <paramref name="past"/>, how many to buy. Framework thread.</summary>
+    private static string Describe(OverflowChoice choice, long? past, byte gc) => choice.Way switch
+    {
+        OverflowWay.Buy when past is { } p && SealShop(gc).GetValueOrDefault(choice.ItemId) is > 0 and var price =>
+            $"buy {SealOverflow.ToBuy(p, price)} {Items.Name(choice.ItemId)} with them first",
+        OverflowWay.Buy => $"buy {Items.Name(choice.ItemId)} with them first",
+        OverflowWay.Lose => "hand the items in anyway and lose them",
+        _ => "leave those items out",
+    };
 
     /// <summary>
     /// What can't be handed in, and why, for the approval window. Missions already delivered today are left out: there is nothing to
@@ -414,7 +662,7 @@ internal static class GrandCompanyTools
     private static string Job(uint jobId) => Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(jobId)?.Abbreviation.ExtractText() is { Length: > 0 } abbr ? abbr : $"job {jobId}";
 
     private static Task<object?> Result(byte gc, uint sealsBefore, List<GcHandIn> handed, List<GcLeftOut> left, List<string> closedTabs, string? nextMissions,
-                                        string? note, List<string> steps, Integrations.WorkaroundLog workarounds) =>
+                                        string? note, SealSpend? spent, List<string> steps, Integrations.WorkaroundLog workarounds) =>
         Game.Run<object?>(() => ToolOutcome.Of(new
         {
             handedIn = handed.Select(h => new
@@ -427,7 +675,7 @@ internal static class GrandCompanyTools
                 seals = h.Seals,
                 exp = h.Exp > 0 ? h.Exp : (long?)null,
             }).ToList(),
-            seals = new { before = sealsBefore, after = Seals(gc), max = MaxSeals(gc) },
+            seals = new { before = sealsBefore, spent = spent is { Quantity: > 0 } s ? new { on = $"{s.Quantity}x {s.Item}", seals = s.Seals } : null, after = Seals(gc), max = MaxSeals(gc) },
             leftOut = left.GroupBy(l => l.Why).Select(g => new
             {
                 why = g.Key,

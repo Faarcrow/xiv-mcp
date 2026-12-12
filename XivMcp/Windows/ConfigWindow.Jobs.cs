@@ -166,6 +166,7 @@ internal sealed partial class ConfigWindow
         foreach (var job in active) DrawJobCard(manager, job, job == lumiJob);
 
         DrawStandingApprovals();
+        DrawSavedDecisions();
 
         if (finished.Count > 0)
         {
@@ -341,6 +342,26 @@ internal sealed partial class ConfigWindow
             ImGui.TextColored(Muted, $"{a.Purpose} · until {Locale.GameLocale.Current.When(a.ExpiresUtc)}");
             ImGui.SameLine();
             if (ImGui.SmallButton("Revoke")) Approvals.Revoke(a.Id);
+        }
+        ImGui.Spacing();
+    }
+
+    private void DrawSavedDecisions()
+    {
+        var saved = Decisions.All();
+        if (saved.Count == 0) return;
+        ImGui.Spacing();
+        Section(FontAwesomeIcon.Bookmark, "Saved decisions");
+        Tooltip("Answers you chose to keep in an approval window (\"every time\"). Forget one and you are asked again next time.");
+        ImGui.Spacing();
+        foreach (var d in saved)
+        {
+            using var did = ImRaii.PushId(d.Key);
+            ImGui.TextUnformatted(d.Shown);
+            ImGui.SameLine();
+            ImGui.TextColored(Muted, $"since {Locale.GameLocale.Current.When(d.SavedUtc)}");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Forget")) Decisions.Forget(d.Key);
         }
         ImGui.Spacing();
     }

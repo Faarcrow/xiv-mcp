@@ -163,6 +163,12 @@ public sealed class ToolArgs(JsonObject? args)
     public bool MustAsk { get; set; }
 
     /// <summary>
+    /// The spending approval the calling tool's own window approved, for a tool it calls inside its call (deliver_to_grand_company
+    /// buying what the player picked for the seals past the cap): it answers this tool's Ask. Set by code only; no argument sets it.
+    /// </summary>
+    public string? ApprovedIn { get; set; }
+
+    /// <summary>
     /// The app declared MCP tasks on this call (2026-07-28): a tool that would wait long may return a <see cref="ToolTask"/> instead
     /// of waiting, and the app polls it in the background.
     /// </summary>

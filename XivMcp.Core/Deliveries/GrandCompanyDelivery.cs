@@ -40,6 +40,19 @@ public sealed record GcLeftOut(GcTab Tab, uint ItemId, uint JobId, string Why, s
 public sealed record GcPlan(IReadOnlyList<GcHandIn> Fits, IReadOnlyList<GcHandIn> PastCap, IReadOnlyList<GcLeftOut> Left, long SealsAfter, long SealsLost);
 
 /// <summary>
+/// The seals today's open missions would bring (S79): now, after the ones ready in the bags (as they are, an HQ copy doubling Supply),
+/// and after all of them NQ or HQ. Not capped, so what would pass the cap shows.
+/// </summary>
+public sealed record SealProjection(long Now, long Max, long AfterReady, long AfterAllNq, long AfterAllHq)
+{
+    public long PastCapReady => Math.Max(0, AfterReady - Max);
+
+    public long PastCapAllNq => Math.Max(0, AfterAllNq - Max);
+
+    public long PastCapAllHq => Math.Max(0, AfterAllHq - Max);
+}
+
+/// <summary>
 /// Grand Company delivery done by XIV MCP: supply and provisioning missions and expert delivery in one visit. Missions go first (they
 /// also give EXP), then expert items, while the seals stay under the cap; whatever would pass it waits for the player's answer.
 /// </summary>
@@ -105,6 +118,13 @@ public static class GrandCompanyDelivery
     /// <summary>A high-quality item doubles a supply mission's seals and EXP.</summary>
     public static long Doubled(GcTab tab, bool highQuality, long amount) => tab == GcTab.Supply && highQuality ? amount * 2 : amount;
 
+    /// <summary>The seals the open missions would bring; per mission, whether the stack ready in the bags is HQ (null: none ready).</summary>
+    public static SealProjection Project(IReadOnlyList<(Mission Mission, bool? ReadyHq)> open, long now, long max) => new(
+        now, max,
+        now + open.Where(o => o.ReadyHq is not null).Sum(o => Doubled(o.Mission.Tab, o.ReadyHq!.Value, o.Mission.Seals)),
+        now + open.Sum(o => (long)o.Mission.Seals),
+        now + open.Sum(o => Doubled(o.Mission.Tab, true, o.Mission.Seals)));
+
     /// <summary>
     /// What to hand in, in that order: the missions (by job) whose item the bags hold, then the expert entries XIV MCP hands in
     /// (<see cref="ExpertDelivery.WhyLeft"/>), each fitting while the seals stay at or below <paramref name="maxSeals"/>; the rest of
@@ -139,6 +159,31 @@ public static class GrandCompanyDelivery
         }
         var lost = Math.Max(0, seals + pastCap.Sum(c => c.Seals) - maxSeals);
         return new GcPlan(fits, pastCap, left, seals, lost);
+    }
+
+    /// <summary>
+    /// The visit after buying with the seals past the cap (S79): the hand-ins the first window approved, found again in the new plan by
+    /// tab, item and amount; those that fit now, those still past the cap, and those not found. Whatever else the new plan holds wasn't
+    /// approved and stays out (an item just bought that the officer would take, say).
+    /// </summary>
+    public static (List<GcHandIn> Fits, List<GcHandIn> PastCap, List<GcHandIn> Missing) Again(IReadOnlyList<GcHandIn> approved, GcPlan plan)
+    {
+        var wanted = approved.ToList();
+        List<GcHandIn> Take(IEnumerable<GcHandIn> from)
+        {
+            var found = new List<GcHandIn>();
+            foreach (var h in from)
+            {
+                var i = wanted.FindIndex(w => w.Tab == h.Tab && w.ItemId == h.ItemId && w.Quantity == h.Quantity);
+                if (i < 0) continue;
+                wanted.RemoveAt(i);
+                found.Add(h);
+            }
+            return found;
+        }
+        var fits = Take(plan.Fits);
+        var pastCap = Take(plan.PastCap);
+        return (fits, pastCap, wanted);
     }
 
     /// <summary>

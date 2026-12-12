@@ -135,6 +135,8 @@ public sealed record ApprovalPrompt
                     throw new ArgumentException($"The total of the table '{t.Heading}' has {total.Count} cells for {t.Columns.Count} columns.");
             }
         if (Choices.FirstOrDefault(c => c.Options.Count == 0) is { } empty) throw new ArgumentException($"The choice '{empty.Label}' has no options.");
+        if (Choices.FirstOrDefault(c => c.Default is { } d && (d < 0 || d >= c.Options.Count)) is { } off)
+            throw new ArgumentException($"The choice '{off.Label}' picks option {off.Default} by default of {off.Options.Count}.");
         if (Choices.FirstOrDefault(c => c.Hints is { } h && h.Count != c.Options.Count) is { } hinted)
             throw new ArgumentException($"The choice '{hinted.Label}' has {hinted.Hints!.Count} hints for {hinted.Options.Count} options.");
         foreach (var c in Choices.Where(c => c.Columns is not null || c.Rows is not null))
@@ -299,6 +301,9 @@ public sealed record PromptChoice(string Label, IReadOnlyList<string> Options)
 
     /// <summary>Per option (in the same order), more about it shown when the pointer rests on it; null where there is nothing more.</summary>
     public IReadOnlyList<string?>? Hints { get; init; }
+
+    /// <summary>The option picked when the window opens (a "Next time?" question's "ask again"); none by default.</summary>
+    public int? Default { get; init; }
 }
 
 /// <summary>The player's answer to an <see cref="ApprovalPrompt"/>: the decision, the option picked per choice, whether time ran out.</summary>

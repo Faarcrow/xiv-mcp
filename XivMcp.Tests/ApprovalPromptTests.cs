@@ -103,6 +103,13 @@ public class ApprovalPromptTests
         Assert.Throws<ArgumentException>((Plain with { Choices = [new PromptChoice("How to pay?", [])] }).Check);
 
     [Fact]
+    public void A_default_pick_is_one_of_the_options()
+    {
+        (Plain with { Choices = [new PromptChoice("Next time?", ["Ask me again", "Every time"]) { Default = 0 }] }).Check();
+        Assert.Contains("option 2", Assert.Throws<ArgumentException>((Plain with { Choices = [new PromptChoice("Next time?", ["a", "b"]) { Default = 2 }] }).Check).Message);
+    }
+
+    [Fact]
     public void A_choice_table_has_a_row_per_option()
     {
         var c = new PromptChoice("Which?", ["a", "b"]) { Columns = [new("Worlds")], Rows = [["a"]] };

@@ -151,7 +151,7 @@ internal static partial class ShopTools
         // 3. How to pay is the player's decision, asked once for the whole list, before travelling.
         // The job's start-window approval answers the Ask the player set for this tool (S81): the purchases were in that window.
         var ask = rehearse || PurchaseRules.MustAsk(lines.Where(l => l.Active).Select(l => new AskedLine(l.Way!, l.Need, l.UsesApproval)).ToList(),
-                                                    choosing.Count > 0, args.MustAsk && !Approvals.AnswersAsk(approval, args.InJob), config.AskAboveGil);
+                                                    choosing.Count > 0, args.MustAsk && !Approvals.AnswersAsk(approval, args), config.AskAboveGil);
         if (ask)
         {
             string Describe(PaymentOption o, int need) => PaymentPlan.Describe(o, need, Items.Name);

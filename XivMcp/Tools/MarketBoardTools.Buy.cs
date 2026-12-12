@@ -187,7 +187,7 @@ internal static partial class MarketBoardTools
             TripOption chosen;
             var asked = false;
             // The job's start-window approval answers the Ask the player set for this tool (S81): the purchases were in that window.
-            if (setup.Approval is not null && (!args.MustAsk || Approvals.AnswersAsk(setup.Approval, args.InJob)))
+            if (setup.Approval is not null && (!args.MustAsk || Approvals.AnswersAsk(setup.Approval, args)))
             {
                 chosen = fitting[^1];
                 steps.Add($"Standing approval {setup.Approval.Id}: {Describe(chosen, here, setup.Base.Id, uploaded, WorldName)}.");

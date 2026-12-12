@@ -597,6 +597,14 @@ internal sealed class JobManager : IDisposable, ICache
         catch (Exception ex) { Svc.Log.Warning($"[MCP] Resuming jobs after the login failed: {ex.Message}"); }
     }
 
+    /// <summary>
+    /// A tool calling another inside its own call (deliver_to_grand_company buying what its window approved): through the permission
+    /// gate like any call (audited; Deny refuses it), as the same caller, its status a level of the calling tool's.
+    /// </summary>
+    public Task<object?> CallInside(string tool, ToolArgs args, ToolArgs outer, CancellationToken ct) =>
+        tools.TryGet(tool, out var found) ? gate.InvokeAsync(found, args, ct, outer.InJob, outer.Caller)
+                                          : throw new ToolException($"The tool '{tool}' isn't there (its module may be off).");
+
     /// <summary>The job whose step runs now, or null.</summary>
     public string? RunningJobId
     {

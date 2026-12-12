@@ -159,4 +159,85 @@ public class GrandCompanyDeliveryTests
         Assert.Equal(-1, GrandCompanyDelivery.RowOf([(1001, 2)], Carpenter));
         Assert.Equal(-1, GrandCompanyDelivery.RowOf([(1001, 1), (1001, 1)], Carpenter));
     }
+
+    [Fact]
+    public void After_buying_only_the_approved_items_past_the_cap_go_again()
+    {
+        var second = Hatchet with { Slot = 2 };
+        var first = GrandCompanyDelivery.Plan([Carpenter], [Stack(1001, 1, hq: true)], [Hatchet, second], NoGearsets, 88_500, 90_000);
+        Assert.Equal(2, first.PastCap.Count);
+        // The carpenter went (89,500), then 3,600 seals spent: both hatchets fit now (85,900 + 3,858); a ring just bought is on the
+        // expert tab too and wasn't approved.
+        var ring = new ExpertEntry(4549, 0, 7, true, 600);
+        var again = GrandCompanyDelivery.Plan([], [], [Hatchet, second, ring], NoGearsets, 85_900, 90_000);
+        var (fits, past, missing) = GrandCompanyDelivery.Again(first.PastCap, again);
+        Assert.Equal([39834u, 39834u], fits.Select(h => h.ItemId));
+        Assert.Empty(past);
+        Assert.Empty(missing);
+
+        // Still past the cap (fewer seals spent), and one gone from the list.
+        var short_ = GrandCompanyDelivery.Again(first.PastCap, GrandCompanyDelivery.Plan([], [], [Hatchet], NoGearsets, 88_500, 90_000));
+        Assert.Empty(short_.Fits);
+        Assert.Single(short_.PastCap);
+        Assert.Single(short_.Missing);
+    }
+
+    [Fact]
+    public void The_projection_counts_ready_missions_as_they_are_and_all_of_them_nq_or_hq()
+    {
+        // 80,785 seals (the 2026-12-11 run): the carpenter ready in HQ (1,000), the alchemist not ready, the miner ready (300; no HQ doubling).
+        var p = GrandCompanyDelivery.Project([(Carpenter, true), (Alchemist, null), (Miner, false)], 80_785, 90_000);
+        Assert.Equal(80_785 + 1000 + 300, p.AfterReady);
+        Assert.Equal(80_785 + 500 + 600 + 300, p.AfterAllNq);
+        Assert.Equal(80_785 + 1000 + 1200 + 300, p.AfterAllHq);
+        Assert.Equal(0, p.PastCapReady);
+        var near = GrandCompanyDelivery.Project([(Carpenter, true), (Alchemist, null)], 89_500, 90_000);
+        Assert.Equal(500, near.PastCapReady);
+        Assert.Equal(1_700, near.PastCapAllHq);
+    }
+
+    [Theory]
+    [InlineData("buy:21069", OverflowWay.Buy, 21069u)]
+    [InlineData("lose", OverflowWay.Lose, 0u)]
+    [InlineData("leave", OverflowWay.Leave, 0u)]
+    public void An_overflow_choice_reads_back_as_saved(string saved, OverflowWay way, uint item)
+    {
+        var choice = OverflowChoice.Parse(saved);
+        Assert.Equal(new OverflowChoice(way, item), choice);
+        Assert.Equal(saved, choice!.Saved);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("buy:")]
+    [InlineData("buy:0")]
+    [InlineData("always")]
+    public void An_unknown_overflow_choice_is_asked_again(string? saved) => Assert.Null(OverflowChoice.Parse(saved));
+
+    [Fact]
+    public void Enough_is_bought_to_make_room_for_the_seals_past_the_cap()
+    {
+        Assert.Equal(8, SealOverflow.ToBuy(1_600, 200));
+        Assert.Equal(9, SealOverflow.ToBuy(1_601, 200));
+        Assert.Equal(0, SealOverflow.ToBuy(0, 200));
+    }
+
+    [Fact]
+    public void Overflow_options_are_items_that_sell_within_a_day_by_gil_per_seal_then_items_the_player_keeps()
+    {
+        SealBuy[] shop =
+        [
+            new(21800, 200, true, 12, GilEach: 145, SoldADay: 4_902), // Glamour Prism: 0.73 gil a seal, 8 sell in a day
+            new(6141, 500, true, 0, GilEach: 330, SoldADay: 92),      // Cordial: 0.66 gil a seal
+            new(6662, 1100, true, 0, GilEach: 3_000, SoldADay: 1),    // Eorzean Map: 2.7 gil a seal, but 2 wouldn't sell in a day
+            new(5598, 230, true, 0, GilEach: 9, SoldADay: 14),        // Grade 5 Dark Matter: 0.04 gil a seal
+            new(1619, 1060, true, 0),                                 // no sales on the home world
+            new(21069, 200, false, 40),                               // aetheryte tickets: kept
+            new(21072, 200, false, 3_000),                            // ventures: kept
+            new(6017, 200, false, 0),                                 // a chocobo issuance: none kept
+            new(4567, 1710, false, 2),
+        ];
+        var options = SealOverflow.Options(shop, 1_600, sellable: 3);
+        Assert.Equal([21800u, 6141u, 5598u, 21069u, 21072u, 4567u], options.Select(o => o.ItemId));
+    }
 }

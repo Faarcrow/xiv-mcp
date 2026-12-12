@@ -28,7 +28,7 @@ internal static class Consent
         public DateTime Deadline { get; } = DateTime.UtcNow + prompt.Timeout;
 
         /// <summary>The option picked per choice, -1 while none is.</summary>
-        public int[] Chosen { get; } = prompt.Choices.Select(_ => -1).ToArray();
+        public int[] Chosen { get; } = prompt.Choices.Select(c => c.Default ?? -1).ToArray();
 
         /// <summary>Every choice has an answer (or there are none).</summary>
         public bool AllChosen => Chosen.All(c => c >= 0);
