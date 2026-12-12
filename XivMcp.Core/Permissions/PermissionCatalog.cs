@@ -86,7 +86,8 @@ public static class PermissionCatalog
         ["plugin_management"] = ["list_plugin_config_files", "get_plugin_config", "list_plugin_collections", "set_plugin_enabled", "reload_plugin", "update_plugins", "set_plugin_config", "set_plugin_collection_enabled"],
         ["screen"] = ["take_screenshot"],
         ["trading"] = ["get_trade", "trade_with_player", "cancel_trade"],
-        ["jobs"] = ["list_jobs", "get_job", "wait_for_job", "start_job", "update_job", "pause_job", "resume_job", "cancel_job", "wait", "wait_until_arrived"],
+        // obtain_items only adds steps to its job; each step is checked against its own module when it runs.
+        ["jobs"] = ["list_jobs", "get_job", "wait_for_job", "start_job", "update_job", "pause_job", "resume_job", "cancel_job", "wait", "wait_until_arrived", "obtain_items"],
     });
 
     private static Dictionary<string, string> Map(Dictionary<string, string[]> byGroup) =>

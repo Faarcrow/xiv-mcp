@@ -2,24 +2,23 @@
 id: crafting
 title: Crafting and gathering
 when: craft an item or a list, what a recipe needs, gather or fetch the missing materials, craft collectables up to the scrip cap
-tools: plan_craft, craft_item, prepare_craft_plan, gather_until
+tools: plan_craft, obtain_items, prepare_craft_plan, gather_until
 ---
 Start with `plan_craft` (it changes nothing): it shows the crafts in order, the stock in the bags and cached retainer inventories,
 what is missing and where to get it, and batches when the bags are too small. Its warnings name crafts that can't be done yet
 (a recipe whose crafting log page the job hasn't opened, master recipe book, specialist) and `craftByHand` steps: an equipment ingredient Artisan can't select, so the player
 crafts those. Quantity "fill" plans as many as fit, for collectables also under the scrip cap.
 
-- A few crafts of one item: `craft_item`. A direct call answers within about 40 seconds (done=false while Artisan goes on),
-  so more crafts go in a job step.
+- A few crafts of one item: `craft_item` (direct: about 40 s, then done=false while Artisan goes on).
 - A project: `prepare_craft_plan` writes the Artisan list and builds Raphael solutions with the stats Artisan will use, then
   `run_crafting_list` in a job crafts it and reports per recipe. Prefer it to `crafting_control` start_list, which doesn't
   follow the list.
 - Lists by hand: `get_crafting_lists`, `set_crafting_list`, `delete_crafting_list`; `crafting_control` pauses, resumes or stops.
 
-Materials: retainer stock comes out with `transfer_retainer_items` at a bell (`refresh_retainer_inventories` first if that
-cache is old). Missing ones: `gather_until` (Gather & Chill gathers until the bags hold the amount; a job step, it can take
-hours), `buy_item`, `buy_from_market_board`, `assign_venture`, `farm_monster_drops`. One job can gather, prepare, craft and
-`turn_in_collectables`.
+Getting everything: `obtain_items` plans by the player's rules (as `plan_craft`'s decisions show: 'preset', 'max_unit_price')
+and adds the steps to its job: retainers, vendors, market board, gathering, fishing, crafts; then plans again for what is
+still missing. Ask the player for their rules (cap, what to keep) first. By hand: `transfer_retainer_items`, `gather_until`,
+`buy_item`, `buy_from_market_board`, `farm_monster_drops`.
 
 Jobs and gear: Artisan changes to each recipe's job through that job's first gear set, so a crafter needs one. Fix a weak or
 outdated first set with `update_gearset` (see `list_gearsets`). `switch_gearset` changes job by hand.

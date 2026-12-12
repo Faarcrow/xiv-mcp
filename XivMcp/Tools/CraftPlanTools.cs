@@ -37,14 +37,22 @@ internal static class CraftPlanTools
                           "'Online lookups' also exchanges, drops and more). Simulates bag space through the project and splits it into " +
                           "batches when it wouldn't fit. With Artisan loaded it also shows per recipe the stats it will craft with (gear " +
                           "set, food, potion) and whether a solver solution is cached for exactly those. Recipes with an equipment " +
-                          "ingredient are flagged craftByHand: Artisan can't select those, so they're crafted by hand.",
-            InputSchema = $$"""{ "type": "object", "properties": { {{ItemsSchema}} }, "required": ["items"] }""",
+                          "ingredient are flagged craftByHand: Artisan can't select those, so they're crafted by hand. 'decisions': where " +
+                          "each item comes from by your rules ('preset', 'max_unit_price', 'keep', 'pins'; market prices region-wide), with " +
+                          "gil and the sources considered and why; obtain_items carries out the same plan.",
+            InputSchema = $$"""{ "type": "object", "properties": { {{ItemsSchema}}, {{ObtainTools.PolicySchema}} }, "required": ["items"] }""",
             Handler = async (args, ct) =>
             {
                 var (targets, options) = await ParseArgs(args, retainers).ConfigureAwait(false);
                 var plan = await Game.RunLoggedIn(() => CraftPlanner.Build(targets, options, retainers)).ConfigureAwait(false);
                 var sources = await MaterialSources(plan.Materials.Where(m => m.Missing > 0).Select(m => m.ItemId).ToList(), config, ct).ConfigureAwait(false);
-                return await Game.Run(() => Describe(plan, sources, raphael: CraftGatherTools.ArtisanLoaded)).ConfigureAwait(false);
+                var described = await Game.Run(() => Describe(plan, sources, raphael: CraftGatherTools.ArtisanLoaded)).ConfigureAwait(false);
+                // The source decisions: these quantities are crafted on top of what the bags hold, unless count_existing.
+                var policy = await ObtainTools.Policy(args).ConfigureAwait(false) with { UseRetainers = options.UseRetainers, CraftIntermediates = options.CraftIntermediates };
+                var (facts, marketNote) = await XivMcp.Util.PlanFacts.Read(targets.Select(t => t.ItemId).ToList(), config, retainers, ct).ConfigureAwait(false);
+                var wanted = targets.Select(t => (t.ItemId, t.Quantity + (options.CountExistingTargets ? 0 : facts.TryGetValue(t.ItemId, out var f) ? f.InBags : 0))).ToList();
+                var decisions = ObtainTools.Describe(XivMcp.Planning.SourcePlanner.Plan(wanted, facts, policy));
+                return new { plan = described, decisions, marketNote };
             },
         };
 
@@ -361,7 +369,8 @@ internal static class CraftPlanTools
         })).ConfigureAwait(false);
     }
 
-    private static readonly Lazy<Dictionary<uint, (string Job, int Level)>> Gatherable = new(() =>
+    /// <summary>Items a gathering node gives, with the job and the lowest level of a node that has them.</summary>
+    internal static readonly Lazy<Dictionary<uint, (string Job, int Level)>> Gatherable = new(() =>
     {
         var gatheringItems = Svc.Data.GetExcelSheet<GatheringItem>();
         var result = new Dictionary<uint, (string, int)>();
@@ -378,10 +387,10 @@ internal static class CraftPlanTools
         return result;
     });
 
-    private static readonly Lazy<HashSet<uint>> Fish = new(() =>
+    internal static readonly Lazy<HashSet<uint>> Fish = new(() =>
         Svc.Data.GetExcelSheet<FishParameter>().Select(f => f.Item.RowId).Concat(Svc.Data.GetExcelSheet<SpearfishingItem>().Select(s => s.Item.RowId)).Where(i => i != 0).ToHashSet());
 
-    private static readonly Lazy<HashSet<uint>> GilShopItems = new(() =>
+    internal static readonly Lazy<HashSet<uint>> GilShopItems = new(() =>
         Svc.Data.GetSubrowExcelSheet<GilShopItem>().SelectMany(rows => rows).Select(r => r.Item.RowId).Where(i => i != 0).ToHashSet());
 
     private static readonly Lazy<HashSet<uint>> Ventured = new(() =>

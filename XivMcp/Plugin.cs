@@ -141,6 +141,7 @@ public sealed class Plugin : IDalamudPlugin
             .Concat(FashionTools.Create(Config, retainers, glamour, () => jobs!, CallingClient))
             .Concat(SaucyTools.Create(Config, () => jobs!, CallingClient))
             .Concat(FeeshTools.Create(() => jobs!, CallingClient))
+            .Concat(ObtainTools.Create(Config, retainers, () => jobs!, CallingClient))
             .Concat(QuestionableTools.Create(() => jobs!, CallingClient))
             .Concat(OceanFishingTools.Create(() => jobs!, CallingClient))
             .Concat(CustomDeliveryTools.Create(Config, () => jobs!, CallingClient))

@@ -43,7 +43,7 @@ public static class ToolNeeds
         "reload_plugin", "update_plugins", "set_plugin_collection_enabled", "set_plugin_config", "stop_questing", "set_triad_deck",
         "build_triad_deck", "stop_saucy", "rehearse_buy_item", "request_spending_approval", "revoke_approval", "recall_submersible",
         "repair_submersible", "collect_submersible", "deploy_submersible", "cancel_trade", "sell_to_vendor", "set_waymark_preset",
-        "place_waymark_preset", "show_xivmcp_window", "press_xivmcp_control", "close_retainer",
+        "place_waymark_preset", "show_xivmcp_window", "press_xivmcp_control", "close_retainer", "obtain_items",
     ];
 
     /// <summary>Tools that need the character free and off the mount: crafting (the game refuses it mounted, seen in game).</summary>
