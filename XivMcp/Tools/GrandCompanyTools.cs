@@ -488,6 +488,7 @@ internal static class GrandCompanyTools
             IfApproved = saved is { Way: OverflowWay.Buy } || asking
                 ? "Anything bought with seals is bought after the items that fit are handed in, then the items past the cap follow."
                 : null,
+            ApproveLabel = "Hand in",
             Source = args.Caller?.Name,
             Timeout = ConsentTimeout,
         };

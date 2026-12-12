@@ -215,6 +215,8 @@ internal static class ObtainTools
                     IfApproved = (buys.Count > 0 ? "These purchases go ahead without asking again during this job; buying more, or other items, still asks. " : "") +
                                  (questions.Count > 0 ? "A \"no\" above plans the items again without it, in a new window." : ""),
                     IfDeclined = "Nothing is bought or taken, and the job waits for your assistant.",
+                    // Not "Approve once": the questions above may say "every time", or "no" (then it plans again).
+                    ApproveLabel = "Continue",
                     Source = caller?.Name,
                     Timeout = TimeSpan.FromMinutes(3),
                 };

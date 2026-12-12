@@ -250,6 +250,7 @@ internal static class CollectableTools
             Sections = [table],
             Choices = questions,
             IfApproved = buys ? "Anything bought with scrips is bought after the collectables that fit are turned in, then the rest follow." : null,
+            ApproveLabel = "Turn in",
             Source = args.Caller?.Name,
             Timeout = ConsentTimeout,
         };
