@@ -186,7 +186,8 @@ internal static partial class MarketBoardTools
             // 4. Which plan: the player's choice (always when the player set this tool to Ask), or the best a standing approval covers.
             TripOption chosen;
             var asked = false;
-            if (setup.Approval is not null && !args.MustAsk)
+            // The job's start-window approval answers the Ask the player set for this tool (S81): the purchases were in that window.
+            if (setup.Approval is not null && (!args.MustAsk || Approvals.AnswersAsk(setup.Approval, args.InJob)))
             {
                 chosen = fitting[^1];
                 steps.Add($"Standing approval {setup.Approval.Id}: {Describe(chosen, here, setup.Base.Id, uploaded, WorldName)}.");

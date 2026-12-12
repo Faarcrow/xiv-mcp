@@ -38,6 +38,13 @@ internal static class Approvals
         /// <summary>The player's answer; a request starts out waiting (older approvals have none and count as approved).</summary>
         public ApprovalAnswer Answer { get; set; }
 
+        /// <summary>
+        /// The job it was approved for in that job's start window (S81), or null for a standing approval. It ends with the job, and the
+        /// job's steps spend within it without asking again, also when the player set the buying tools to Ask: the purchases were in
+        /// the window they approved.
+        /// </summary>
+        public string? JobId { get; set; }
+
         public long Remaining => Math.Max(0, MaxAmount - Spent);
         public ApprovalStatus Status => ApprovalState.Of(Answer, Revoked, ExpiresUtc, Remaining, DateTime.UtcNow);
         public bool Active => Status == ApprovalStatus.Active;
@@ -72,12 +79,13 @@ internal static class Approvals
     }
 
     /// <summary>Adds an approval request, waiting for the player's answer (<see cref="SetAnswer"/>).</summary>
-    public static Approval Add(string purpose, uint currency, long max, List<uint> items, TimeSpan validFor, string owner = "assistant")
+    /// <param name="jobId">The job whose start window asks it (<see cref="Approval.JobId"/>).</param>
+    public static Approval Add(string purpose, uint currency, long max, List<uint> items, TimeSpan validFor, string owner = "assistant", string? jobId = null)
     {
         var a = new Approval
         {
             Id = Convert.ToHexString(Guid.NewGuid().ToByteArray())[..8].ToLowerInvariant(), Purpose = purpose, CurrencyId = currency, MaxAmount = max,
-            Items = items, ExpiresUtc = DateTime.UtcNow + validFor, Owner = owner, Answer = ApprovalAnswer.Waiting,
+            Items = items, ExpiresUtc = DateTime.UtcNow + validFor, Owner = owner, Answer = ApprovalAnswer.Waiting, JobId = jobId,
         };
         lock (Sync) { Load().Add(a); Save(); }
         return Clone(a);
@@ -152,10 +160,28 @@ internal static class Approvals
         }
     }
 
+    /// <summary>A job ended: the approvals of its start window end with it.</summary>
+    public static void EndJob(string jobId)
+    {
+        lock (Sync)
+        {
+            var ended = Load().Where(a => a.JobId == jobId && !a.Revoked).ToList();
+            foreach (var a in ended) a.Revoked = true;
+            if (ended.Count > 0) Save();
+        }
+    }
+
+    /// <summary>
+    /// Whether this approval stands in for the in-game question of a tool set to Ask: one approved in the start window of the job whose
+    /// step is calling (<paramref name="inJob"/>), and not of another job.
+    /// </summary>
+    public static bool AnswersAsk(Approval? approval, bool inJob) =>
+        inJob && approval?.JobId is { } job && JobManager.Instance?.RunningJobId == job;
+
     private static Approval Clone(Approval a) => new()
     {
         Id = a.Id, Purpose = a.Purpose, CurrencyId = a.CurrencyId, MaxAmount = a.MaxAmount, Spent = a.Spent, Items = [.. a.Items],
-        ExpiresUtc = a.ExpiresUtc, CreatedUtc = a.CreatedUtc, Revoked = a.Revoked, Owner = a.Owner, Answer = a.Answer,
+        ExpiresUtc = a.ExpiresUtc, CreatedUtc = a.CreatedUtc, Revoked = a.Revoked, Owner = a.Owner, Answer = a.Answer, JobId = a.JobId,
     };
 
     public static object Describe(Approval a) => new
@@ -168,6 +194,7 @@ internal static class Approvals
         remaining = a.Remaining,
         items = a.Items.Count == 0 ? null : a.Items.Select(Items.Name).ToList(),
         expires = a.ExpiresUtc,
+        job = a.JobId,
         state = ApprovalState.Name(a.Status),
     };
 }

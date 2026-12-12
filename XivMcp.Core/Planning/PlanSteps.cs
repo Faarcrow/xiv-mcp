@@ -27,7 +27,9 @@ public static class PlanSteps
     /// <param name="facts">The facts the plan was made from (bag counts, retainer stock).</param>
     /// <param name="listName">The Artisan list the crafts go to.</param>
     /// <param name="again">The planning step's arguments for the next pass (null: no next pass).</param>
-    public static List<PlannedStep> For(SourcePlan plan, IReadOnlyDictionary<uint, ItemFacts> facts, long? cap, string listName, JsonObject? again)
+    /// <param name="approval">The job's spending approval (S81): the purchase steps spend within it without asking again.</param>
+    public static List<PlannedStep> For(SourcePlan plan, IReadOnlyDictionary<uint, ItemFacts> facts, long? cap, string listName, JsonObject? again,
+                                        string? approval = null)
     {
         var steps = new List<PlannedStep>();
         var portions = plan.Decisions.SelectMany(d => d.From.Select(p => (Decision: d, Portion: p))).ToList();
@@ -54,23 +56,22 @@ public static class PlanSteps
 
         var vendor = portions.Where(x => x.Portion.Source == ItemSource.Vendor).ToList();
         if (vendor.Count > 0)
-            steps.Add(new PlannedStep("vendor", "buy_item", new JsonObject
+            steps.Add(new PlannedStep("vendor", "buy_item", WithApproval(new JsonObject
             {
                 ["items"] = new JsonArray(vendor.Select(x => (JsonNode)new JsonObject { ["item"] = Id(x.Decision.ItemId), ["own"] = expected[x.Decision.ItemId] += x.Portion.Quantity }).ToArray()),
-            }, $"Buy {Count(vendor.Count)} from vendors"));
+            }, approval), $"Buy {Count(vendor.Count)} from vendors"));
 
         var market = portions.Where(x => x.Portion.Source == ItemSource.Market).ToList();
         if (market.Count > 0)
-            steps.Add(new PlannedStep("market", "buy_from_market_board", new JsonObject
+            steps.Add(new PlannedStep("market", "buy_from_market_board", WithApproval(new JsonObject
             {
                 ["items"] = new JsonArray(market.Select(x => (JsonNode)new JsonObject
                 {
                     ["item"] = Id(x.Decision.ItemId),
                     ["own"] = expected[x.Decision.ItemId] += x.Portion.Quantity,
-                    // The cap per unit wanted, or with none, a quarter over what the plan counted (prices move).
-                    ["max_unit_price"] = cap ?? (long)Math.Ceiling(x.Portion.Gil / SourcePlanner.Tax / Math.Max(1, x.Portion.Quantity) * 1.25),
+                    ["max_unit_price"] = MaxUnitPrice(x.Portion, cap),
                 }).ToArray()),
-            }, $"Buy {Count(market.Count)} on the market board"));
+            }, approval), $"Buy {Count(market.Count)} on the market board"));
 
         var gather = portions.Where(x => x.Portion.Source == ItemSource.Gather).ToList();
         if (gather.Count > 0)
@@ -99,6 +100,27 @@ public static class PlanSteps
 
         if (again is not null) steps.Add(new PlannedStep("check", "obtain_items", again, "Check what is still missing", BestEffort: false));
         return steps;
+    }
+
+    /// <summary>The most a market step may pay per unit wanted: the cap, or with none, a quarter over what the plan counted (prices move).</summary>
+    public static long MaxUnitPrice(Portion p, long? cap) => cap ?? (long)Math.Ceiling(p.Gil / SourcePlanner.Tax / Math.Max(1, p.Quantity) * 1.25);
+
+    /// <summary>
+    /// The most the plan's purchase steps may spend, in gil: each vendor line at its price, each market line at the most it may pay per
+    /// unit with tax. What the player approves in the start window (S81): the steps can't pay more than their limits anyway.
+    /// </summary>
+    public static long Budget(SourcePlan plan, long? cap) =>
+        plan.Decisions.SelectMany(d => d.From).Sum(p => p.Source switch
+        {
+            ItemSource.Vendor => p.Gil,
+            ItemSource.Market => (long)Math.Ceiling(MaxUnitPrice(p, cap) * p.Quantity * SourcePlanner.Tax),
+            _ => 0,
+        });
+
+    private static JsonObject WithApproval(JsonObject args, string? approval)
+    {
+        if (approval is not null) args["approval"] = approval;
+        return args;
     }
 
     /// <summary>

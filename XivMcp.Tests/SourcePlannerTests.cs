@@ -178,4 +178,18 @@ public class SourcePlannerTests
         Assert.DoesNotContain(ItemSource.Market, PlanPolicy.Preset("no_gil").Order);
         Assert.Contains("buy_first", Assert.Throws<ArgumentException>(() => PlanPolicy.Preset("fastest")).Message);
     }
+
+    [Fact]
+    public void The_budget_is_the_most_the_purchase_steps_may_pay_and_they_carry_the_approval()
+    {
+        var facts = RodTree();
+        var policy = PlanPolicy.Preset("grand_company");
+        var plan = SourcePlanner.Plan([(Rod, 1)], facts, policy);
+        // 2 lumber and 1 ingot on the market at most 1,000 a unit, with tax.
+        Assert.Equal((long)Math.Ceiling(1000 * 2 * 1.05) + (long)Math.Ceiling(1000 * 1 * 1.05), PlanSteps.Budget(plan, policy.MaxUnitPrice));
+        Assert.True(PlanSteps.Budget(plan, policy.MaxUnitPrice) >= plan.Gil);
+        var steps = PlanSteps.For(plan, facts, policy.MaxUnitPrice, "list", null, approval: "ab12cd34");
+        Assert.Equal("ab12cd34", steps.Single(s => s.Tool == "buy_from_market_board").Args["approval"]!.GetValue<string>());
+        Assert.Null(steps.Single(s => s.Tool == "run_crafting_list").Args["approval"]);
+    }
 }

@@ -597,6 +597,12 @@ internal sealed class JobManager : IDisposable, ICache
         catch (Exception ex) { Svc.Log.Warning($"[MCP] Resuming jobs after the login failed: {ex.Message}"); }
     }
 
+    /// <summary>The job whose step runs now, or null.</summary>
+    public string? RunningJobId
+    {
+        get { lock (sync) return runningJobId; }
+    }
+
     public string? RunningJobName
     {
         get { lock (sync) return runningJobId is { } id ? jobs.FirstOrDefault(j => j.Id == id)?.Name : null; }
@@ -726,6 +732,7 @@ internal sealed class JobManager : IDisposable, ICache
             {
                 job.State = JobState.Cancelled;
                 job.Reason = "Cancelled.";
+                Approvals.EndJob(job.Id);
                 AddLog(job, "Cancelled.");
                 if (runningJobId == job.Id) stepCts?.Cancel();
                 else leaveBell.Enqueue(job);
@@ -1175,6 +1182,7 @@ internal sealed class JobManager : IDisposable, ICache
 
     private void Complete(Job job)
     {
+        Approvals.EndJob(job.Id);
         if (job.Cancelling)
         {
             job.State = JobState.Cancelled;
@@ -1248,6 +1256,7 @@ internal sealed class JobManager : IDisposable, ICache
         {
             var left = job.Steps.Where(s => s.Finally && s.State is StepState.Queued).Select(s => s.Shown).ToList();
             job.State = JobState.Cancelled;
+            Approvals.EndJob(job.Id);
             job.Reason = $"Cancelled: nobody touched it for {KeptFor.TotalDays:0} days." +
                          (left.Count > 0 ? $" Its finally steps were not run: {string.Join("; ", left)}." : "");
             AddLog(job, job.Reason);

@@ -59,4 +59,8 @@ For jobs that buy repeatedly, a **standing approval** asks once: "spend up to th
 - It stops when the approved amount is used up.
 - It stops if a purchase turns out to be paid with another currency.
 
+### A job's start window
+
+`obtain_items` asks once, before its job buys anything: one window lists every purchase it plans (item, from a vendor or the market board, gil) and the most it may spend, which is what its purchase steps are allowed to pay at most. Approved, it becomes an approval for that job only: the job's purchases of those items within that total go ahead without asking again, also when you set `buy_item` or `buy_from_market_board` to *Ask*, because they were in the window you approved. More gil, or other items, still ask. It ends when the job ends (done or cancelled).
+
 Active approvals are listed in `/xivmcp` → **Jobs**, with what has been spent and what is left, and a **Revoke** button. Your assistant can also list them (`list_approvals`) and revoke them (`revoke_approval`).

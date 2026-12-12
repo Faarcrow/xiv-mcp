@@ -38,7 +38,8 @@ internal static class ObtainTools
                           "its job: take from retainers, buy at vendors, buy on the market board under the cap, gather, fish, prepare and run " +
                           "the crafts. Then it plans again from your bags: what is still missing is sent another way (a market buy that left " +
                           "an item out: crafted, or from a vendor), up to 3 passes; then it falls short naming what it couldn't get and why. " +
-                          "Purchases ask in game as usual. Called directly it starts a job; as a job step it adds its steps after itself. " +
+                          "Before buying, one window in game shows every purchase and the most it may spend; approved, the job's purchases " +
+                          "within it don't ask again. Called directly it starts a job; as a job step it adds its steps after itself. " +
                           "Watch it with wait_for_job. Needs each step's module in /xivmcp.",
             InputSchema = $$"""
                 {
@@ -52,6 +53,7 @@ internal static class ObtainTools
                     "use_retainers": { "type": "boolean", "description": "Take from your retainers (cached inventories, default true)." },
                     "craft_intermediates": { "type": "boolean", "description": "Craft intermediate materials instead of only getting them (default true)." },
                     "pass": { "type": "integer", "minimum": 1, "description": "Set by the tool for its own next pass." },
+                    "approval": { "type": "string", "description": "Set by the tool for its own next pass: the job's spending approval from its start window." },
                     "tried": { "type": "array", "description": "Set by the tool for its own next pass: sources already tried per item." }
                   },
                   "required": ["items"]
@@ -85,11 +87,19 @@ internal static class ObtainTools
                     return ToolOutcome.Of(new { done = false, pass, items = have, plan = Describe(plan), marketNote }, missing,
                                           () => $"Couldn't get everything after {pass} pass(es): {ToolOutcome.List(missing)}.");
 
+                // One window for the whole job's purchases (S81): approved, the purchase steps spend within it without asking again.
+                // A later pass keeps the approval; its new purchases draw from what is left.
+                var approval = args.String("approval") is { } kept && Approvals.Find(kept) is { Active: true } still ? still.Id : null;
+                var budget = PlanSteps.Budget(plan, policy.MaxUnitPrice);
+                if (budget > 0 && approval is null)
+                    approval = await AskStart(plan, facts, policy, budget, targets, args.Caller, ct).ConfigureAwait(false);
+
                 var again = (JsonObject)args.Raw.DeepClone();
                 again["pass"] = pass + 1;
                 again["tried"] = PlanSteps.TriedJson(PlanSteps.Tried(plan, tried));
+                if (approval is not null) again["approval"] = approval;
                 var listName = $"MCP: obtain {Items.Name(targets[0].ItemId)}";
-                var planned = PlanSteps.For(plan, facts, policy.MaxUnitPrice, listName, again);
+                var planned = PlanSteps.For(plan, facts, policy.MaxUnitPrice, listName, again, approval);
                 var steps = planned.Select(s => new JobManager.Step { Id = s.Id, Tool = s.Tool, Args = s.Args, Note = s.Note, BestEffort = s.BestEffort }).ToList();
                 if (JobManager.Instance?.InsertAfterCurrent(Tool, steps) != true)
                     throw new ToolException("obtain_items adds its steps to the job it runs in, and no job step of it is running.");
@@ -101,6 +111,43 @@ internal static class ObtainTools
                 };
             },
         };
+    }
+
+    /// <summary>
+    /// The job's start window: every purchase the plan makes and the most the steps may spend; approved, a spending approval bound to
+    /// this job, covering the items of the recipe tree (a later pass may buy another of them instead). Declined, nothing is bought.
+    /// </summary>
+    private static async Task<string> AskStart(SourcePlan plan, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy, long budget,
+                                               IReadOnlyList<(uint ItemId, int Quantity)> targets, Permissions.Caller? caller, CancellationToken ct)
+    {
+        var buys = plan.Decisions.SelectMany(d => d.From.Where(p => p.Source is ItemSource.Vendor or ItemSource.Market).Select(p => (d, p))).ToList();
+        var what = string.Join(", ", targets.Select(t => Items.Name(t.ItemId)).Take(3)) + (targets.Count > 3 ? $" and {targets.Count - 3} more" : "");
+        var prompt = new Permissions.ApprovalPrompt
+        {
+            Title = Permissions.PromptParagraph.Of("Buy what ", what, " needs, up to ", Permissions.PromptText.Gil(budget), "?"),
+            Facts =
+            [
+                new("Planned", Permissions.PromptText.Gil(plan.Gil)),
+                new("At most", $"{Permissions.PromptText.Gil(budget)} ({(policy.MaxUnitPrice is { } cap ? $"{Permissions.PromptText.Gil(cap)} a unit" : "a quarter over today's prices")})"),
+                new("Then", plan.Crafts > 0 ? $"{Permissions.PromptText.Number(plan.Crafts)} crafts" : "no crafts"),
+            ],
+            Sections =
+            [
+                new Permissions.PromptTable([new("Item"), new("From"), new("Gil", Permissions.PromptAlign.Right)],
+                    buys.Select(x => (IReadOnlyList<Permissions.PromptCell>)
+                        [new(x.d.Name, x.d.ItemId, Count: x.p.Quantity), x.p.Source == ItemSource.Vendor ? "a vendor" : "the market board", Permissions.PromptText.Gil(x.p.Gil)]).ToList(),
+                    "To buy"),
+            ],
+            IfApproved = "Purchases of these items within that total go ahead without asking again during this job; more gil, or other items, still ask.",
+            IfDeclined = "Nothing is bought, and the job waits for your assistant.",
+            Source = caller?.Name,
+            Timeout = TimeSpan.FromMinutes(3),
+        };
+        (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow("nothing was bought");
+        var validFor = TimeSpan.FromHours(24);
+        var approval = Approvals.Add($"Job: {what}", 1, budget, facts.Keys.ToList(), validFor, caller?.ApprovalOwner ?? "assistant", JobManager.Instance?.RunningJobId);
+        Approvals.SetAnswer(approval.Id, Shops.ApprovalAnswer.Approved, validFor);
+        return approval.Id;
     }
 
     /// <summary>What the plan can't cover (with why, from the sources it considered), and targets still short of what is wanted.</summary>
