@@ -5,8 +5,8 @@ using XivMcp.Shops;
 
 namespace XivMcp.Planning;
 
-/// <summary>Where an item comes from.</summary>
-public enum ItemSource { Bags, Retainers, Vendor, Market, Craft, Gather, Fish }
+/// <summary>Where an item comes from. <see cref="Currency"/>: an exchange that takes a currency (seals, tomestones, scrips).</summary>
+public enum ItemSource { Bags, Retainers, Vendor, Currency, Market, Craft, Gather, Fish }
 
 /// <summary>How an item is crafted: the recipe, its job, what one craft makes and takes; <paramref name="Blocked"/> when the character can't.</summary>
 public sealed record RecipeFacts(uint RecipeId, string Job, int Yield, IReadOnlyList<(uint Item, int Amount)> Ingredients, string? Blocked = null);
@@ -14,50 +14,61 @@ public sealed record RecipeFacts(uint RecipeId, string Job, int Yield, IReadOnly
 /// <summary>Gathering or fishing an item: the job and level it takes; <paramref name="Blocked"/> when the character can't (level, reach, plugin).</summary>
 public sealed record GatherFacts(string Job, int Level, string? Blocked = null);
 
+/// <summary>An exchange selling the item for a currency alone: the currency, its price per unit, how much the player holds, the shop.</summary>
+public sealed record CurrencyFacts(uint Currency, string Name, long Price, long Held, string Shop);
+
 /// <summary>A market board listing as planning sees it (Universalis, region-wide).</summary>
 public sealed record ListingFacts(long Quantity, long UnitPrice, string? World);
 
 /// <summary>
-/// What the game and the market say about one item, for planning. <paramref name="Vendor"/>: the gil price at a gil shop (null: no gil
-/// shop sells it). <paramref name="Market"/>: null when the market can't be used for it (untradable, online lookups off), with
-/// <paramref name="MarketBlocked"/> saying why.
+/// What the game and the market say about one item, for planning. <paramref name="Vendor"/>: the gil price at a gil shop open to the
+/// character (null: none), <paramref name="VendorBlocked"/> why the gil shops that sell it aren't (a quest). <paramref name="Exchanges"/>:
+/// the exchanges open to the character that sell it for a currency alone. <paramref name="Market"/>: null when the market can't be used
+/// for it (untradable, online lookups off), with <paramref name="MarketBlocked"/> saying why.
 /// </summary>
 public sealed record ItemFacts(
     uint ItemId, string Name, int InBags = 0, IReadOnlyList<(string Retainer, int Quantity)>? OnRetainers = null,
     long? Vendor = null, IReadOnlyList<ListingFacts>? Market = null, string? MarketBlocked = null,
-    RecipeFacts? Recipe = null, GatherFacts? Gather = null, GatherFacts? Fish = null, bool Crystal = false);
+    RecipeFacts? Recipe = null, GatherFacts? Gather = null, GatherFacts? Fish = null, bool Crystal = false,
+    IReadOnlyList<CurrencyFacts>? Exchanges = null, string? VendorBlocked = null);
 
 /// <summary>
 /// The player's rules for a plan (S75: decide by rules, not by time). <paramref name="Order"/>: the sources tried after the bags and
 /// retainers, first allowed first; with <paramref name="Cheapest"/> the vendor, the market and crafting are ranked by gil instead.
 /// <paramref name="MaxUnitPrice"/>: most gil per unit wanted, vendor and market alike (null: no cap). <paramref name="Excluded"/>: sources
-/// not to use again for an item (an earlier pass tried them and the item is still missing).
+/// not to use again for an item (an earlier pass tried them and the item is still missing). <paramref name="Declined"/>: currencies the
+/// player said not to spend.
 /// </summary>
 public sealed record PlanPolicy(
     IReadOnlyList<ItemSource> Order, long? MaxUnitPrice = null, bool Cheapest = false, bool UseRetainers = true, bool CraftIntermediates = true,
     IReadOnlySet<uint>? Reserved = null, IReadOnlyDictionary<uint, ItemSource>? Pins = null,
-    IReadOnlyDictionary<uint, IReadOnlySet<ItemSource>>? Excluded = null)
+    IReadOnlyDictionary<uint, IReadOnlySet<ItemSource>>? Excluded = null, IReadOnlySet<uint>? Declined = null)
 {
     /// <summary>The presets, so a call doesn't need a dozen arguments.</summary>
     public static readonly IReadOnlyList<string> Presets = ["buy_first", "cheapest", "no_gil", "grand_company"];
 
     /// <summary>
-    /// A preset: buy_first (vendor, then the market under the cap, then craft, gather, fish: fewest steps), cheapest (the least gil
-    /// among vendor, market and crafting; then gather and fish), no_gil (craft, gather and fish; vendors last, no market), grand_company
-    /// (buy_first with a 1,000 gil cap per unit unless given). Throws on an unknown name.
+    /// A preset: buy_first (a gil vendor, a currency exchange, then the market under the cap, then craft, gather, fish: fewest steps),
+    /// cheapest (the least gil among vendor, market and crafting, a currency exchange right after the gil vendor; then gather and fish),
+    /// no_gil (craft, gather and fish; then a currency exchange, gil vendors last, no market), grand_company (buy_first with a 1,000 gil
+    /// cap per unit unless given). Throws on an unknown name.
     /// </summary>
     public static PlanPolicy Preset(string name, long? cap = null) => name switch
     {
-        "buy_first" => new([ItemSource.Vendor, ItemSource.Market, ItemSource.Craft, ItemSource.Gather, ItemSource.Fish], cap),
-        "cheapest" => new([ItemSource.Vendor, ItemSource.Market, ItemSource.Craft, ItemSource.Gather, ItemSource.Fish], cap, Cheapest: true),
-        "no_gil" => new([ItemSource.Craft, ItemSource.Gather, ItemSource.Fish, ItemSource.Vendor], cap),
-        "grand_company" => new([ItemSource.Vendor, ItemSource.Market, ItemSource.Craft, ItemSource.Gather, ItemSource.Fish], cap ?? 1000),
+        "buy_first" => new([ItemSource.Vendor, ItemSource.Currency, ItemSource.Market, ItemSource.Craft, ItemSource.Gather, ItemSource.Fish], cap),
+        "cheapest" => new([ItemSource.Vendor, ItemSource.Currency, ItemSource.Market, ItemSource.Craft, ItemSource.Gather, ItemSource.Fish], cap, Cheapest: true),
+        "no_gil" => new([ItemSource.Craft, ItemSource.Gather, ItemSource.Fish, ItemSource.Currency, ItemSource.Vendor], cap),
+        "grand_company" => new([ItemSource.Vendor, ItemSource.Currency, ItemSource.Market, ItemSource.Craft, ItemSource.Gather, ItemSource.Fish], cap ?? 1000),
         _ => throw new ArgumentException($"Unknown preset '{name}': {string.Join(", ", Presets)}."),
     };
 }
 
-/// <summary>Part of an item's demand covered by one source: how many, the gil (market tax included), and for crafts how many crafts.</summary>
-public sealed record Portion(ItemSource Source, int Quantity, long Gil = 0, int Crafts = 0, IReadOnlyList<(string Retainer, int Quantity)>? Retainers = null);
+/// <summary>
+/// Part of an item's demand covered by one source: how many, the gil (market tax included), for crafts how many crafts, and for an
+/// exchange the currency and how much of it.
+/// </summary>
+public sealed record Portion(ItemSource Source, int Quantity, long Gil = 0, int Crafts = 0, IReadOnlyList<(string Retainer, int Quantity)>? Retainers = null,
+                             uint Currency = 0, long Spend = 0);
 
 /// <summary>A source considered for an item and not (or only partly) used, with why: the plan's alternatives.</summary>
 public sealed record Considered(ItemSource Source, string Why, long? Gil = null);
@@ -82,6 +93,10 @@ public sealed record SourcePlan(IReadOnlyList<Decision> Decisions)
     public int Crafts => Decisions.SelectMany(d => d.From).Where(p => p.Source == ItemSource.Craft).Sum(p => p.Crafts);
 
     public int Units(ItemSource source) => Decisions.SelectMany(d => d.From).Where(p => p.Source == source).Sum(p => p.Quantity);
+
+    /// <summary>Per currency, how much the plan spends at exchanges.</summary>
+    public IReadOnlyDictionary<uint, long> Spends => Decisions.SelectMany(d => d.From).Where(p => p.Source == ItemSource.Currency)
+        .GroupBy(p => p.Currency).ToDictionary(g => g.Key, g => g.Sum(p => p.Spend));
 }
 
 /// <summary>
@@ -109,6 +124,9 @@ public static class SourcePlanner
             demand[item] = demand.GetValueOrDefault(item) + Math.Max(0, quantity - (facts.TryGetValue(item, out var f) ? f.InBags : 0));
 
         var decisions = new List<Decision>();
+        // What each currency still pays for: shared by every item bought with it.
+        var purse = new Dictionary<uint, long>();
+        foreach (var e in facts.Values.SelectMany(f => f.Exchanges ?? [])) purse[e.Currency] = Math.Max(purse.GetValueOrDefault(e.Currency), e.Held);
         foreach (var item in depth.OrderBy(kv => kv.Value).ThenBy(kv => kv.Key).Select(kv => kv.Key))
         {
             var need = demand.GetValueOrDefault(item);
@@ -124,7 +142,7 @@ public static class SourcePlanner
                 decisions.Add(new Decision(item, $"item {item}", need, [], need, [new Considered(ItemSource.Bags, "nothing is known about this item")], isTarget, depth[item]));
                 continue;
             }
-            var (from, considered, left) = Decide(facts_, need, isTarget, facts, policy, obtainable);
+            var (from, considered, left) = Decide(facts_, need, isTarget, facts, policy, obtainable, purse);
             foreach (var p in from.Where(p => p.Source == ItemSource.Craft))
                 foreach (var (ing, amount) in facts_.Recipe!.Ingredients)
                     demand[ing] = demand.GetValueOrDefault(ing) + amount * p.Crafts;
@@ -134,7 +152,8 @@ public static class SourcePlanner
     }
 
     private static (List<Portion> From, List<Considered> Considered, int Left) Decide(
-        ItemFacts f, int need, bool isTarget, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy, Dictionary<uint, string?> obtainable)
+        ItemFacts f, int need, bool isTarget, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy, Dictionary<uint, string?> obtainable,
+        Dictionary<uint, long> purse)
     {
         var from = new List<Portion>();
         var considered = new List<Considered>();
@@ -187,7 +206,7 @@ public static class SourcePlanner
             switch (source)
             {
                 case ItemSource.Vendor:
-                    if (f.Vendor is not { } price) { considered.Add(new Considered(source, "no gil vendor sells it")); break; }
+                    if (f.Vendor is not { } price) { considered.Add(new Considered(source, f.VendorBlocked ?? "no gil vendor sells it")); break; }
                     if (policy.MaxUnitPrice is { } cap && price > cap)
                     {
                         considered.Add(new Considered(source, $"{price:N0} gil each, over your cap of {cap:N0}", price * left));
@@ -195,6 +214,21 @@ public static class SourcePlanner
                     }
                     from.Add(new Portion(source, left, price * left));
                     left = 0;
+                    break;
+
+                case ItemSource.Currency:
+                    if (f.Exchanges is not { Count: > 0 } exchanges) break; // nothing to say: most items have none
+                    foreach (var e in exchanges.OrderByDescending(e => purse.GetValueOrDefault(e.Currency) / Math.Max(1, e.Price)).ThenBy(e => e.Currency))
+                    {
+                        if (left <= 0) break;
+                        if (policy.Declined?.Contains(e.Currency) == true) { considered.Add(new Considered(source, $"you said no to spending {e.Name}")); continue; }
+                        var have = purse.GetValueOrDefault(e.Currency);
+                        var afford = (int)Math.Min(left, have / Math.Max(1, e.Price));
+                        if (afford <= 0) { considered.Add(new Considered(source, $"{e.Shop}: {e.Price:N0} {e.Name} each, you have {have:N0} left for it")); continue; }
+                        from.Add(new Portion(source, afford, Currency: e.Currency, Spend: afford * e.Price));
+                        purse[e.Currency] = have - afford * e.Price;
+                        left -= afford;
+                    }
                     break;
 
                 case ItemSource.Market:
@@ -233,14 +267,20 @@ public static class SourcePlanner
         return (from, considered, left);
     }
 
-    /// <summary>The sources to try for what stock doesn't cover: the policy's order, or for "cheapest" vendor, market and crafting by gil.</summary>
+    /// <summary>
+    /// The sources to try for what stock doesn't cover: the policy's order, or for "cheapest" vendor, market and crafting by gil, a
+    /// currency exchange right after the gil vendor (gil vendors come before currencies), first when no gil vendor
+    /// can give it (it costs no gil).
+    /// </summary>
     private static IEnumerable<ItemSource> Order(ItemFacts f, int left, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy)
     {
         if (!policy.Cheapest) return policy.Order;
         var priced = new[] { ItemSource.Vendor, ItemSource.Market, ItemSource.Craft }.Where(policy.Order.Contains)
-            .Select(s => (Source: s, Gil: Gil(f, s, left, facts, policy, [])))
-            .OrderBy(x => x.Gil ?? long.MaxValue).Select(x => x.Source);
-        return priced.Concat(policy.Order.Where(s => s is not (ItemSource.Vendor or ItemSource.Market or ItemSource.Craft)));
+            .Select(s => (Source: s, Gil: Gil(f, s, left, facts, policy, []))).OrderBy(x => x.Gil ?? long.MaxValue).ToList();
+        var order = priced.Select(x => x.Source).ToList();
+        if (policy.Order.Contains(ItemSource.Currency))
+            order.Insert(priced.FindIndex(x => x.Source == ItemSource.Vendor && x.Gil is not null) is var v and >= 0 ? v + 1 : 0, ItemSource.Currency);
+        return order.Concat(policy.Order.Where(s => s is not (ItemSource.Vendor or ItemSource.Currency or ItemSource.Market or ItemSource.Craft)));
     }
 
     /// <summary>
@@ -299,6 +339,7 @@ public static class SourcePlanner
             var ok = source switch
             {
                 ItemSource.Vendor => f.Vendor is { } v && (policy.MaxUnitPrice is not { } cap || v <= cap),
+                ItemSource.Currency => f.Exchanges?.Any(e => policy.Declined?.Contains(e.Currency) != true && e.Held >= e.Price) == true,
                 ItemSource.Market => f.Market?.Any(l => l.Quantity > 0 && (policy.MaxUnitPrice is not { } m || l.UnitPrice <= m)) == true,
                 ItemSource.Gather => f.Gather is { Blocked: null },
                 ItemSource.Fish => f.Fish is { Blocked: null },
@@ -361,6 +402,7 @@ public static class SourcePlanner
         ItemSource.Bags => "your bags",
         ItemSource.Retainers => "your retainers",
         ItemSource.Vendor => "a gil vendor",
+        ItemSource.Currency => "a currency exchange",
         ItemSource.Market => "the market board",
         ItemSource.Craft => "crafting",
         ItemSource.Gather => "gathering",

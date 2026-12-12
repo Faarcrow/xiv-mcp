@@ -48,7 +48,7 @@ internal static class CraftPlanTools
                 var sources = await MaterialSources(plan.Materials.Where(m => m.Missing > 0).Select(m => m.ItemId).ToList(), config, ct).ConfigureAwait(false);
                 var described = await Game.Run(() => Describe(plan, sources, raphael: CraftGatherTools.ArtisanLoaded)).ConfigureAwait(false);
                 // The source decisions: these quantities are crafted on top of what the bags hold, unless count_existing.
-                var policy = await ObtainTools.Policy(args).ConfigureAwait(false) with { UseRetainers = options.UseRetainers, CraftIntermediates = options.CraftIntermediates };
+                var policy = await ObtainTools.Policy(args).ConfigureAwait(false) with { UseRetainers = options.UseRetainers, CraftIntermediates = options.CraftIntermediates, Declined = SpendDecisions.Never() };
                 var (facts, marketNote) = await XivMcp.Util.PlanFacts.Read(targets.Select(t => t.ItemId).ToList(), config, retainers, ct).ConfigureAwait(false);
                 var wanted = targets.Select(t => (t.ItemId, t.Quantity + (options.CountExistingTargets ? 0 : facts.TryGetValue(t.ItemId, out var f) ? f.InBags : 0))).ToList();
                 var decisions = ObtainTools.Describe(XivMcp.Planning.SourcePlanner.Plan(wanted, facts, policy));

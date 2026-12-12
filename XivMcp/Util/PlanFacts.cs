@@ -10,8 +10,9 @@ namespace XivMcp.Util;
 
 /// <summary>
 /// The facts the crafting planner decides from (<see cref="SourcePlanner"/>), read now: for every item of the targets' recipe trees, the
-/// bags (live) and retainers (cached), the gil vendor price, the recipe the character would use and what blocks it, gathering and
-/// fishing with what blocks them, and the market board's listings region-wide (Universalis, with 'Online lookups').
+/// bags (live) and retainers (cached), the shops open to the character (<see cref="Shopping.ShopOffers"/>: a gil vendor's price, or why
+/// none is open; the exchanges selling it for a currency alone, with what the player holds), the recipe the character would use and what
+/// blocks it, gathering and fishing with what blocks them, and the market board's listings region-wide (Universalis, with 'Online lookups').
 /// </summary>
 internal static class PlanFacts
 {
@@ -21,7 +22,8 @@ internal static class PlanFacts
     public static async Task<(Dictionary<uint, ItemFacts> Facts, string? MarketNote)> Read(IReadOnlyCollection<uint> targets, Configuration config, RetainerTracker retainers,
                                                                                          CancellationToken ct)
     {
-        var (facts, marketable) = await Game.RunLoggedIn(() => FromGame(targets, retainers, config.AllowOnlineData)).ConfigureAwait(false);
+        var shops = await ItemUseData.Get(ct).ConfigureAwait(false);
+        var (facts, marketable) = await Game.RunLoggedIn(() => FromGame(targets, retainers, config.AllowOnlineData, shops)).ConfigureAwait(false);
         if (!config.AllowOnlineData || marketable.Count == 0) return (facts, config.AllowOnlineData ? null : "Market prices need 'Online lookups' in /xivmcp; the market board was left out.");
         var region = await Game.Run(() => Universalis.HomeScopes().Region).ConfigureAwait(false);
         Dictionary<uint, Universalis.ItemMarket> market;
@@ -38,7 +40,7 @@ internal static class PlanFacts
         return (facts, null);
     }
 
-    private static (Dictionary<uint, ItemFacts>, List<uint>) FromGame(IReadOnlyCollection<uint> targets, RetainerTracker retainers, bool online)
+    private static (Dictionary<uint, ItemFacts>, List<uint>) FromGame(IReadOnlyCollection<uint> targets, RetainerTracker retainers, bool online, ItemUseData.Data shops)
     {
         var recipes = Svc.Data.GetExcelSheet<Recipe>();
         var byItem = recipes.Where(r => r.ItemResult.RowId != 0).GroupBy(r => r.ItemResult.RowId).ToDictionary(g => g.Key, g => g.ToList());
@@ -70,13 +72,34 @@ internal static class PlanFacts
             }
             var tradable = !item.IsUntradable && item.ItemSearchCategory.RowId > 0;
             if (tradable && online) marketable.Add(id);
+            var (vendor, vendorBlocked, exchanges) = Shops(id, shops);
             facts[id] = new ItemFacts(
                 id, Items.Name(id), Items.CountInBags(id), stock.GetValueOrDefault(id),
-                Vendor: Tools.CraftPlanTools.GilShopItems.Value.Contains(id) && item.PriceMid > 0 ? item.PriceMid : null,
+                Vendor: vendor, VendorBlocked: vendorBlocked, Exchanges: exchanges,
                 MarketBlocked: tradable ? null : "it can't be sold on the market board",
                 Recipe: recipe, Gather: GatherFacts(id), Fish: FishFacts(id), Crystal: Items.IsCrystal(id));
         }
         return (facts, marketable);
+    }
+
+    /// <summary>
+    /// The shops that sell the item to the character now: the gil price at an open gil shop (or why the gil shops that sell it aren't
+    /// open), and the exchanges that take a currency alone (seals, tomestones, scrips; not items traded in), with what the player holds.
+    /// A shop is open when no quest, achievement or rank is missing and an NPC the story has put up runs it. Framework thread.
+    /// </summary>
+    private static (long? Vendor, string? VendorBlocked, List<CurrencyFacts>? Exchanges) Shops(uint id, ItemUseData.Data data)
+    {
+        var ways = Shopping.ShopOffers.For(id, data);
+        var gil = ways.Where(w => w.Kind == XivMcp.Shops.ShopKind.Gil && w.Costs.Count == 1).ToList();
+        var open = gil.Where(w => w.Locked is null && w.Npcs.Count > 0).Select(w => (long)Math.Ceiling(w.Costs[0].Amount / (double)Math.Max(1u, w.Units))).ToList();
+        var blocked = open.Count == 0 && gil.Count > 0
+            ? gil.Select(w => w.Locked ?? w.Absent?.FirstOrDefault().Why).FirstOrDefault(w => w is not null) is { } why ? $"its gil vendors aren't open to you: {why}" : "its gil vendors aren't open to you"
+            : null;
+        var exchanges = ways.Where(w => w.Kind != XivMcp.Shops.ShopKind.Gil && w.Locked is null && w.Npcs.Count > 0 && w.Costs.Count == 1 &&
+                                        w.Costs[0].ItemId != XivMcp.Shops.PaymentOption.Gil && Items.IsCurrency(w.Costs[0].ItemId))
+            .Select(w => new CurrencyFacts(w.Costs[0].ItemId, Items.Name(w.Costs[0].ItemId), (long)Math.Ceiling(w.Costs[0].Amount / (double)Math.Max(1u, w.Units)), w.Costs[0].Held, w.Shop))
+            .GroupBy(e => e.Currency).Select(g => g.OrderBy(e => e.Price).First()).ToList();
+        return (open.Count > 0 ? open.Min() : null, blocked, exchanges.Count > 0 ? exchanges : null);
     }
 
     /// <summary>Gathering it with Gather &amp; Chill: the job and level it takes, and what blocks it now. Framework thread.</summary>

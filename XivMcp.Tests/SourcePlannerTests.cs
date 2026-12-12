@@ -188,7 +188,7 @@ public class SourcePlannerTests
         // 2 lumber and 1 ingot on the market at most 1,000 a unit, with tax.
         Assert.Equal((long)Math.Ceiling(1000 * 2 * 1.05) + (long)Math.Ceiling(1000 * 1 * 1.05), PlanSteps.Budget(plan, policy.MaxUnitPrice));
         Assert.True(PlanSteps.Budget(plan, policy.MaxUnitPrice) >= plan.Gil);
-        var steps = PlanSteps.For(plan, facts, policy.MaxUnitPrice, "list", null, approval: "ab12cd34");
+        var steps = PlanSteps.For(plan, facts, policy.MaxUnitPrice, "list", null, new Dictionary<uint, string> { [1] = "ab12cd34" });
         Assert.Equal("ab12cd34", steps.Single(s => s.Tool == "buy_from_market_board").Args["approval"]!.GetValue<string>());
         Assert.Null(steps.Single(s => s.Tool == "run_crafting_list").Args["approval"]);
     }
@@ -205,5 +205,70 @@ public class SourcePlannerTests
         Assert.Equal([("1", 1), ("2", 2)], exact);
         Assert.Null(prepare.Args["craft_intermediates"]);
         Assert.Equal("1", prepare.Args["items"]!.AsArray().Single()!["item"]!.GetValue<string>());
+    }
+
+    private const uint Seal = 20, Poetics = 28, Ticket = 50, Potion = 51;
+
+    [Fact]
+    public void A_gil_vendor_comes_before_a_currency_exchange_and_the_exchange_before_the_market()
+    {
+        var both = new Dictionary<uint, ItemFacts>
+        {
+            [Potion] = new(Potion, "Potion", Vendor: 300, Market: [L(99, 10)], Exchanges: [new(Seal, "Storm Seal", 200, 5_000, "Storm Quartermaster")]),
+        };
+        Assert.Equal(ItemSource.Vendor, For(SourcePlanner.Plan([(Potion, 2)], both, PlanPolicy.Preset("buy_first")), Potion).From.Single().Source);
+
+        // No gil vendor open: the exchange, before the cheaper market (spending a currency is asked in game, not ranked by gil).
+        var noVendor = new Dictionary<uint, ItemFacts> { [Potion] = both[Potion] with { Vendor = null, VendorBlocked = "its gil vendors aren't open to you: needs the quest \"X\"" } };
+        var plan = SourcePlanner.Plan([(Potion, 2)], noVendor, PlanPolicy.Preset("buy_first"));
+        var from = For(plan, Potion).From.Single();
+        Assert.Equal((ItemSource.Currency, 2, Seal, 400L), (from.Source, from.Quantity, from.Currency, from.Spend));
+        Assert.Equal(400, plan.Spends[Seal]);
+        Assert.Contains(For(plan, Potion).Considered, c => c.Source == ItemSource.Vendor && c.Why.Contains("needs the quest"));
+
+        // Cheapest: right after the gil vendor, first when no gil vendor can give it (it costs no gil).
+        Assert.Equal(ItemSource.Currency, For(SourcePlanner.Plan([(Potion, 2)], noVendor, PlanPolicy.Preset("cheapest")), Potion).From.Single().Source);
+    }
+
+    [Fact]
+    public void A_currency_pays_only_what_is_held_shared_across_items_and_a_declined_one_is_planned_around()
+    {
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            [Potion] = new(Potion, "Potion", Market: [L(99, 10)], Exchanges: [new(Seal, "Storm Seal", 200, 1_000, "Storm Quartermaster")]),
+            [Ticket] = new(Ticket, "Aetheryte Ticket", Exchanges: [new(Seal, "Storm Seal", 200, 1_000, "Storm Quartermaster")]),
+        };
+        // 1,000 seals: 3 potions (600), then 2 tickets (400); the potions' rest comes from the market.
+        var plan = SourcePlanner.Plan([(Potion, 5), (Ticket, 2)], facts, PlanPolicy.Preset("buy_first"));
+        Assert.Equal(1_000, plan.Spends[Seal]);
+        Assert.Equal(0, For(plan, Ticket).Missing);
+        Assert.Equal(5, For(plan, Potion).From.Sum(p => p.Quantity));
+
+        var declined = SourcePlanner.Plan([(Potion, 5), (Ticket, 2)], facts, PlanPolicy.Preset("buy_first") with { Declined = new HashSet<uint> { Seal } });
+        Assert.Empty(declined.Spends);
+        Assert.Equal(ItemSource.Market, For(declined, Potion).From.Single().Source);
+        Assert.Equal(2, For(declined, Ticket).Missing);
+        Assert.Contains(For(declined, Ticket).Considered, c => c.Why == "you said no to spending Storm Seal");
+    }
+
+    [Fact]
+    public void Each_currency_gets_its_own_buy_step_paying_with_it_under_its_own_approval()
+    {
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            [Potion] = new(Potion, "Potion", Vendor: 300),
+            [Ticket] = new(Ticket, "Aetheryte Ticket", Exchanges: [new(Seal, "Storm Seal", 2_000, 5_000, "Storm Quartermaster")]),
+            [Rod] = new(Rod, "Rod", Exchanges: [new(Poetics, "Allagan Tomestone of Poetics", 100, 500, "Auriana")]),
+        };
+        var plan = SourcePlanner.Plan([(Potion, 1), (Ticket, 1), (Rod, 2)], facts, PlanPolicy.Preset("buy_first"));
+        var steps = PlanSteps.For(plan, facts, null, "list", null, new Dictionary<uint, string> { [1] = "gil", [Seal] = "seals", [Poetics] = "tomes" });
+        Assert.Equal("vendor", steps[0].Id);
+        Assert.Equal(["exchange20", "exchange28"], steps.Skip(1).Select(s => s.Id).Order());
+        var seals = steps.Single(s => s.Id == "exchange20");
+        Assert.Equal("seals", seals.Args["approval"]!.GetValue<string>());
+        Assert.Equal("20", seals.Args["items"]![0]!["pay_with"]!.GetValue<string>());
+        Assert.Equal("Buy 1 item with Storm Seal", seals.Note);
+        Assert.Equal("gil", steps.Single(s => s.Id == "vendor").Args["approval"]!.GetValue<string>());
+        Assert.Equal(0, PlanSteps.Budget(plan, null) - 300);
     }
 }

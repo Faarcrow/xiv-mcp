@@ -27,10 +27,13 @@ public static class PlanSteps
     /// <param name="facts">The facts the plan was made from (bag counts, retainer stock).</param>
     /// <param name="listName">The Artisan list the crafts go to.</param>
     /// <param name="again">The planning step's arguments for the next pass (null: no next pass).</param>
-    /// <param name="approval">The job's spending approval (S81): the purchase steps spend within it without asking again.</param>
+    /// <param name="approvals">
+    /// The job's spending approvals (S81) per currency, gil being 1: the purchase steps spend within them without asking again.
+    /// </param>
     public static List<PlannedStep> For(SourcePlan plan, IReadOnlyDictionary<uint, ItemFacts> facts, long? cap, string listName, JsonObject? again,
-                                        string? approval = null)
+                                        IReadOnlyDictionary<uint, string>? approvals = null)
     {
+        string? approval = approvals?.GetValueOrDefault(Gil);
         var steps = new List<PlannedStep>();
         var portions = plan.Decisions.SelectMany(d => d.From.Select(p => (Decision: d, Portion: p))).ToList();
         string Id(uint item) => item.ToString(CultureInfo.InvariantCulture);
@@ -60,6 +63,16 @@ public static class PlanSteps
             {
                 ["items"] = new JsonArray(vendor.Select(x => (JsonNode)new JsonObject { ["item"] = Id(x.Decision.ItemId), ["own"] = expected[x.Decision.ItemId] += x.Portion.Quantity }).ToArray()),
             }, approval), $"Buy {Count(vendor.Count)} from vendors"));
+
+        // An exchange step per currency, each under its own approval; the currency is named, so buy_item pays with it.
+        foreach (var byCurrency in portions.Where(x => x.Portion.Source == ItemSource.Currency).GroupBy(x => x.Portion.Currency))
+            steps.Add(new PlannedStep($"exchange{byCurrency.Key}", "buy_item", WithApproval(new JsonObject
+            {
+                ["items"] = new JsonArray(byCurrency.Select(x => (JsonNode)new JsonObject
+                {
+                    ["item"] = Id(x.Decision.ItemId), ["own"] = expected[x.Decision.ItemId] += x.Portion.Quantity, ["pay_with"] = Id(byCurrency.Key),
+                }).ToArray()),
+            }, approvals?.GetValueOrDefault(byCurrency.Key)), $"Buy {Count(byCurrency.Count())} with {CurrencyName(byCurrency.Key, facts)}"));
 
         var market = portions.Where(x => x.Portion.Source == ItemSource.Market).ToList();
         if (market.Count > 0)
@@ -117,6 +130,11 @@ public static class PlanSteps
             ItemSource.Market => (long)Math.Ceiling(MaxUnitPrice(p, cap) * p.Quantity * SourcePlanner.Tax),
             _ => 0,
         });
+
+    private const uint Gil = 1;
+
+    private static string CurrencyName(uint currency, IReadOnlyDictionary<uint, ItemFacts> facts) =>
+        facts.Values.SelectMany(f => f.Exchanges ?? []).FirstOrDefault(e => e.Currency == currency)?.Name ?? $"currency {currency}";
 
     private static JsonObject WithApproval(JsonObject args, string? approval)
     {

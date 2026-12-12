@@ -57,3 +57,21 @@ public static class CurrencyOverflow
         return [.. selling, .. kept];
     }
 }
+
+/// <summary>
+/// Spending a currency (seals, tomestones, scrips) is the player's decision: asked with four answers, kept for every
+/// time when the player says so.
+/// </summary>
+public static class SpendChoice
+{
+    public static readonly IReadOnlyList<string> Options = ["Yes, this time", "Yes, every time", "No, not this time", "No, never"];
+
+    /// <summary>The answer to <see cref="Options"/>: whether to spend, and whether it is kept for every time.</summary>
+    public static (bool Yes, bool Always) Read(int pick) => (pick is 0 or 1, pick is 1 or 3);
+
+    /// <summary>The saved decision's key for a currency.</summary>
+    public static string Key(uint currency) => $"spend:{currency}";
+
+    /// <summary>The saved answers as text: "always" or "never".</summary>
+    public static string Saved(bool yes) => yes ? "always" : "never";
+}

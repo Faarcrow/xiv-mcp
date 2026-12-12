@@ -16,8 +16,8 @@ crafts those. Quantity "fill" plans as many as fit, for collectables also under 
 - Lists by hand: `get_crafting_lists`, `set_crafting_list`, `delete_crafting_list`; `crafting_control` pauses, resumes or stops.
 
 Getting everything: `obtain_items` plans by the player's rules (as `plan_craft`'s decisions show: 'preset', 'max_unit_price')
-and adds the steps to its job: retainers, vendors, market board, gathering, fishing, crafts; then plans again for what is
-still missing. Ask the player for their rules (cap, what to keep) first. By hand: `transfer_retainer_items`, `gather_until`,
+and adds the steps to its job: retainers, vendors, currency exchanges, market board, gathering, fishing, crafts; then plans
+again for what is still missing. Spending a currency is asked in its start window. Ask the player for their rules (cap, what to keep) first. By hand: `transfer_retainer_items`, `gather_until`,
 `buy_item`, `buy_from_market_board`, `farm_monster_drops`.
 
 Jobs and gear: Artisan changes to each recipe's job through that job's first gear set, so a crafter needs one. Fix a weak or

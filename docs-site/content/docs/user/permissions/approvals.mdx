@@ -61,7 +61,7 @@ For jobs that buy repeatedly, a **standing approval** asks once: "spend up to th
 
 ### A job's start window
 
-`obtain_items` asks once, before its job buys anything: one window lists every purchase it plans (item, from a vendor or the market board, gil) and the most it may spend, which is what its purchase steps are allowed to pay at most. Approved, it becomes an approval for that job only: the job's purchases of those items within that total go ahead without asking again, also when you set `buy_item` or `buy_from_market_board` to *Ask*, because they were in the window you approved. More gil, or other items, still ask. It ends when the job ends (done or cancelled).
+`obtain_items` asks once, before its job buys anything: one window lists every purchase it plans (item, from a vendor, a currency exchange or the market board, and the cost) and the most it may spend in gil, which is what its purchase steps are allowed to pay at most. For each currency it would spend (seals, tomestones, scrips and the like) the same window asks: *Yes, this time*, *Yes, every time*, *No, not this time* or *No, never*. A no plans the items again without that currency and shows you the new plan; "every time" and "never" are kept as saved decisions, and a currency you said "every time" to is only listed, not asked. Approved, it becomes an approval for that job only: the job's purchases of those items within that total go ahead without asking again, also when you set `buy_item` or `buy_from_market_board` to *Ask*, because they were in the window you approved. More gil, or other items, still ask. It ends when the job ends (done or cancelled).
 
 Active approvals are listed in `/xivmcp` → **Jobs**, with what has been spent and what is left, and a **Revoke** button. Your assistant can also list them (`list_approvals`) and revoke them (`revoke_approval`).
 
@@ -69,6 +69,6 @@ Active approvals are listed in `/xivmcp` → **Jobs**, with what has been spent 
 
 Some windows ask a question with a **Next time?** choice under it: *Ask me again* (picked to start with) or *Do the same every time*. Pick the second and the answer is kept: the next time the same question comes up, it isn't asked; the window shows the saved answer instead, so you still see what will happen before you approve. Nothing is decided for you before you have answered once.
 
-So far this is what to do with a currency past its cap: Grand Company seals (`deliver_to_grand_company`) and scrips (`turn_in_collectables`), each currency on its own. A saved answer that can't be followed at the time (the item isn't sold at your rank any more, or your bags have no room) is asked again for that time.
+So far: what to do with a currency past its cap, Grand Company seals (`deliver_to_grand_company`) and scrips (`turn_in_collectables`), each currency on its own; and whether `obtain_items` may spend a currency (asked with "this time" or "every time", see above). A saved answer that can't be followed at the time (the item isn't sold at your rank any more, or your bags have no room) is asked again for that time.
 
 Saved decisions are listed in `/xivmcp` → **Jobs**, each with a **Forget** button; forget one and you are asked again next time.
