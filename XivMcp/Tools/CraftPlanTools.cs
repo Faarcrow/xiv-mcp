@@ -76,7 +76,8 @@ internal static class CraftPlanTools
                     "batch": { "type": "integer", "description": "Which batch to prepare when the plan is split for bag space (default 1)." },
                     "list_name": { "type": "string", "description": "Name of the Artisan list (default \"MCP: <first item>\"). An existing list with this name is replaced." },
                     "raphael": { "type": "boolean", "description": "Build Raphael solutions (default true)." },
-                    "timeout_seconds": { "type": "integer", "description": "How long to wait for Raphael in total (default 240); unfinished ones keep building in Artisan." }
+                    "timeout_seconds": { "type": "integer", "description": "How long to wait for Raphael in total (default 240); unfinished ones keep building in Artisan." },
+                    "exact_crafts": { "type": "array", "items": { "type": "object", "properties": { "item": { "type": "string" }, "crafts": { "type": "integer", "minimum": 1 } }, "required": ["item", "crafts"] }, "description": "Set by obtain_items: exactly these crafts (item, number of crafts) for its plan, whatever the bags hold; an intermediate not listed isn't crafted." }
                   },
                   "required": ["items"]
                 }
@@ -208,6 +209,13 @@ internal static class CraftPlanTools
         var raw = (args.Array("items") ?? []).OfType<JsonObject>().ToList();
         if (raw.Count == 0) throw new ToolException("'items' needs at least one { item, quantity }.");
         var options = new CraftPlanner.Options(args.Bool("craft_intermediates", true), args.Bool("use_retainers", true), args.Bool("count_existing", false));
+        if (args.Array("exact_crafts") is { Count: > 0 } exact)
+            options = options with
+            {
+                Exact = await Game.Run(() => exact.OfType<JsonObject>().Select(o => new ToolArgs(o))
+                    .Select(a => (Items.Resolve(a.String("item") ?? throw new ToolException("Each exact craft needs 'item'.")).RowId, a.Int("crafts", 1, 1, 99999)))
+                    .GroupBy(x => x.RowId).ToDictionary(g => g.Key, g => g.Sum(x => x.Item2))).ConfigureAwait(false),
+            };
         var respectCap = args.Bool("respect_scrip_cap", true);
         var targets = await Game.Run(() =>
         {

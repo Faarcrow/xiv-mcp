@@ -83,15 +83,16 @@ public static class PlanSteps
         foreach (var (d, p) in portions.Where(x => x.Portion.Source == ItemSource.Fish))
             steps.Add(new PlannedStep($"fish{d.ItemId}", "fish_until", new JsonObject { ["fish"] = Id(d.ItemId), ["quantity"] = p.Quantity }, $"Fish {p.Quantity} {d.Name}"));
 
-        // The crafts: the targets to craft; intermediates the plan crafts are made by the list too (whatever is already in the bags,
-        // bought or fetched, is used first).
+        // The crafts: exactly the plan's, intermediates included (deepest first in the list); an intermediate the plan buys or takes
+        // from stock isn't crafted, even when a purchase fell short (the next pass decides again).
         var crafted = plan.Decisions.Where(d => d.Target && d.From.Any(p => p.Source == ItemSource.Craft)).ToList();
         if (crafted.Count > 0)
         {
             steps.Add(new PlannedStep("prepare", "prepare_craft_plan", new JsonObject
             {
                 ["items"] = new JsonArray(crafted.Select(d => (JsonNode)new JsonObject { ["item"] = Id(d.ItemId), ["quantity"] = d.From.Where(p => p.Source == ItemSource.Craft).Sum(p => p.Quantity) }).ToArray()),
-                ["craft_intermediates"] = true,
+                ["exact_crafts"] = new JsonArray(plan.Decisions.Where(d => d.From.Any(p => p.Source == ItemSource.Craft))
+                    .Select(d => (JsonNode)new JsonObject { ["item"] = Id(d.ItemId), ["crafts"] = d.From.Where(p => p.Source == ItemSource.Craft).Sum(p => p.Crafts) }).ToArray()),
                 ["use_retainers"] = false,
                 ["list_name"] = listName,
             }, "Prepare the crafts"));

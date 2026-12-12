@@ -17,7 +17,12 @@ internal static class CraftPlanner
 {
     public sealed record Target(uint ItemId, int Quantity);
 
-    public sealed record Options(bool CraftIntermediates = true, bool UseRetainers = true, bool CountExistingTargets = false, int? FreeSlotsOverride = null);
+    /// <param name="Exact">
+    /// Crafts decided elsewhere (obtain_items' plan): per item, how many crafts, whatever the bags hold. Only these are crafted, and
+    /// their ingredients are materials as they are; the project isn't split into batches.
+    /// </param>
+    public sealed record Options(bool CraftIntermediates = true, bool UseRetainers = true, bool CountExistingTargets = false, int? FreeSlotsOverride = null,
+                                 IReadOnlyDictionary<uint, int>? Exact = null);
 
     public sealed record Step(uint RecipeId, uint ItemId, string Item, string Job, int JobLevelNeeded, int PlayerJobLevel, int Crafts, int Yield,
                               int Produces, int Depth, bool IsTarget, List<(uint ItemId, int Amount)> Ingredients, string? Problem)
@@ -51,7 +56,7 @@ internal static class CraftPlanner
             if (depth.TryGetValue(item, out var known) && known >= d) return;
             if (!path.Add(item)) return; // cycles don't exist in FFXIV recipes, but be safe
             depth[item] = d;
-            var craft = targetIds.Contains(item) || options.CraftIntermediates;
+            var craft = options.Exact is { } exact ? exact.ContainsKey(item) : targetIds.Contains(item) || options.CraftIntermediates;
             if (craft && ChooseRecipe(item, recipesByItem) is { } recipe)
             {
                 chosen[item] = recipe;
@@ -91,6 +96,16 @@ internal static class CraftPlanner
         foreach (var item in depth.OrderBy(kv => kv.Value).Select(kv => kv.Key))
         {
             var need = demand.GetValueOrDefault(item);
+            if (options.Exact is { } decided)
+            {
+                if (decided.GetValueOrDefault(item) is > 0 and var n && chosen.TryGetValue(item, out var r))
+                {
+                    crafts[item] = n;
+                    foreach (var (ing, amount) in Ingredients(r)) demand[ing] = demand.GetValueOrDefault(ing) + amount * n;
+                }
+                else if (need > 0) fromBags[item] = Math.Min(need, bagStock[item]);
+                continue;
+            }
             if (need <= 0) continue;
             var useStock = !targetIds.Contains(item) || options.CountExistingTargets;
             var bag = useStock ? Math.Min(need, bagStock[item]) : 0;
@@ -151,7 +166,11 @@ internal static class CraftPlanner
         var free = options.FreeSlotsOverride ?? Items.FreeBagSlots();
         var peak = PeakSlots(steps, materials, targets, fromBags, fromRetainers, bagStock);
         var batches = new List<Batch>();
-        if (peak <= free) batches.Add(new Batch(1, targets.ToList(), peak));
+        if (peak <= free || options.Exact is not null)
+        {
+            batches.Add(new Batch(1, targets.ToList(), peak));
+            if (peak > free) warnings.Add($"The crafts need about {peak} more bag slots at their peak but only {free} are free; free up space first.");
+        }
         else
         {
             var split = 2;

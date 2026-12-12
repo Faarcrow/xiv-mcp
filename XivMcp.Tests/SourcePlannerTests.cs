@@ -192,4 +192,18 @@ public class SourcePlannerTests
         Assert.Equal("ab12cd34", steps.Single(s => s.Tool == "buy_from_market_board").Args["approval"]!.GetValue<string>());
         Assert.Null(steps.Single(s => s.Tool == "run_crafting_list").Args["approval"]);
     }
+
+    [Fact]
+    public void The_craft_list_is_exactly_the_plans_crafts_intermediates_included()
+    {
+        // Cheapest crafts the lumber (2 crafts) and the rod (1); the ingot is bought. Artisan gets those three crafts and nothing it
+        // would decide again from the bags (an ingot short after a purchase is not crafted instead).
+        var facts = RodTree();
+        var plan = SourcePlanner.Plan([(Rod, 1)], facts, PlanPolicy.Preset("cheapest"));
+        var prepare = PlanSteps.For(plan, facts, null, "list", null).Single(s => s.Tool == "prepare_craft_plan");
+        var exact = prepare.Args["exact_crafts"]!.AsArray().Select(n => (n!["item"]!.GetValue<string>(), n["crafts"]!.GetValue<int>())).OrderBy(x => x.Item1).ToList();
+        Assert.Equal([("1", 1), ("2", 2)], exact);
+        Assert.Null(prepare.Args["craft_intermediates"]);
+        Assert.Equal("1", prepare.Args["items"]!.AsArray().Single()!["item"]!.GetValue<string>());
+    }
 }
