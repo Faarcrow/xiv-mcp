@@ -320,4 +320,34 @@ public class SourcePlannerTests
         Assert.Equal([ItemSource.Retainers, ItemSource.Market], For(no, Ore).From.Select(p => p.Source));
         Assert.Contains(For(no, Ore).Considered, c => c.Source == ItemSource.FcChest);
     }
+
+    private const uint Hide = 70, Fang = 71;
+
+    [Fact]
+    public void Monster_drops_come_after_gathering_and_a_duty_last_with_a_limit_on_runs()
+    {
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            // Sold nowhere: hunted (WahTools), the duty only as the last resort.
+            [Hide] = new(Hide, "Dhalmel Hide", Hunt: new("Dhalmel", 0), Duty: new("Sastasha", 0)),
+            // Only a duty drops it.
+            [Fang] = new(Fang, "Coeurl Fang", Duty: new("Sastasha", 0)),
+        };
+        var plan = SourcePlanner.Plan([(Hide, 3), (Fang, 1)], facts, PlanPolicy.Preset("buy_first"));
+        Assert.Equal(ItemSource.Hunt, For(plan, Hide).From.Single().Source);
+        Assert.Equal(ItemSource.Duty, For(plan, Fang).From.Single().Source);
+        var steps = PlanSteps.For(plan, facts, null, "list", null);
+        Assert.Equal(["farm_monster_drops", "farm_duty_item"], steps.Select(s => s.Tool));
+        Assert.Equal(PlanSteps.DutyRuns, steps[1].Args["max_runs"]!.GetValue<int>());
+
+        // WahTools missing: the hide waits for the duty too, and says why the hunt can't.
+        facts[Hide] = facts[Hide] with { Hunt = new("Dhalmel", 0, "WahTools isn't loaded") };
+        var noHunt = SourcePlanner.Plan([(Hide, 3)], facts, PlanPolicy.Preset("buy_first"));
+        Assert.Equal(ItemSource.Duty, For(noHunt, Hide).From.Single().Source);
+        Assert.Contains(For(noHunt, Hide).Considered, c => c.Source == ItemSource.Hunt && c.Why == "WahTools isn't loaded");
+
+        // A later pass doesn't send it to the same duty again.
+        var tried = PlanSteps.Tried(plan, null);
+        Assert.Contains(ItemSource.Duty, tried[Fang]);
+    }
 }

@@ -24,7 +24,7 @@ internal static class ObtainTools
         "preset": { "type": "string", "enum": ["buy_first", "cheapest", "no_gil", "grand_company"], "description": "How to choose sources (default buy_first): buy_first = a gil vendor, a currency exchange, then the market board under the cap, then craft, gather, fish (fewest steps); cheapest = the least gil among vendor, market and crafting (an exchange right after the gil vendor), then gather and fish; no_gil = craft, gather and fish, then exchanges, gil vendors last, no market board; grand_company = buy_first with a 1,000 gil cap. Spending a currency is the player's decision, asked in game." },
         "max_unit_price": { "type": "integer", "minimum": 1, "description": "Most gil per unit wanted, vendor and market board alike (overrides the preset's cap)." },
         "keep": { "type": "array", "items": { "type": "string" }, "description": "Items never to use up from what you own: bags, armoury chest, saddlebag, retainers (e.g. relic materials)." },
-        "pins": { "type": "array", "items": { "type": "object", "properties": { "item": { "type": "string" }, "source": { "type": "string", "enum": ["vendor", "currency", "market", "craft", "gather", "fish"] } }, "required": ["item", "source"] }, "description": "Per item, the only source to use for it (currency: an exchange that takes seals, tomestones, scrips and the like)." }
+        "pins": { "type": "array", "items": { "type": "object", "properties": { "item": { "type": "string" }, "source": { "type": "string", "enum": ["vendor", "currency", "market", "craft", "gather", "fish", "hunt", "duty"] } }, "required": ["item", "source"] }, "description": "Per item, the only source to use for it (currency: an exchange that takes seals, tomestones, scrips and the like; hunt: monsters that drop it, with WahTools; duty: a duty's chests, with AutoDuty)." }
         """;
 
     public static IEnumerable<McpTool> Create(Configuration config, RetainerTracker retainers, Func<JobManager> jobs, Func<string?> client)
@@ -34,16 +34,15 @@ internal static class ObtainTools
             Name = "obtain_items",
             Description = "Gets items into your bags by your rules: from what you own, vendors, the market board, gathering, fishing, crafting.\n" +
                           "'items': [{ item, quantity }], quantity = how many to have in your bags. Plans where each item of the recipe tree " +
-                          "comes from (as plan_craft shows: 'preset', 'max_unit_price', 'keep', 'pins'), then adds the steps after itself in " +
-                          "its job: take from the armoury chest, saddlebag, retainers and company chest, buy at vendors and exchanges, buy on the " +
-                          "market board under the cap, gather, " +
-                          "fish, prepare and run " +
-                          "the crafts. Then it plans again from your bags: what is still missing is sent another way (a market buy that left " +
-                          "an item out: crafted, or from a vendor), up to 3 passes; then it falls short naming what it couldn't get and why. " +
-                          "Before buying, one window in game shows every purchase and the most it may spend, and asks about each currency it " +
-                          "would spend and for the company chest (this time or every time; a no plans again without it); approved, the job's purchases within it don't " +
-                          "ask again. Called directly it starts a job; as a job step it adds its steps after itself. " +
-                          "Watch it with wait_for_job. Needs each step's module in /xivmcp.",
+                          "comes from (as plan_craft shows: 'preset', 'max_unit_price', 'keep', 'pins'), then adds the steps after itself in its " +
+                          "job: take from the armoury chest, saddlebag, retainers and company chest, buy at vendors and exchanges, buy on the " +
+                          "market board under the cap, gather, fish, hunt, run a duty (the last resort, 10 runs), prepare and run the crafts. " +
+                          "Then it plans again from your bags: what is still missing is sent another way (a market buy that left an item out: " +
+                          "crafted, or from a vendor), up to 3 passes; then it falls short naming what it couldn't get and why. Before buying, " +
+                          "one window in game shows every purchase and the most it may spend, and asks about each currency it would spend and " +
+                          "about the company chest (this time or every time; a no plans again without it); approved, the job's purchases within " +
+                          "it don't ask again. Called directly it starts a job; as a job step it adds its steps after itself. Watch it with " +
+                          "wait_for_job. Needs each step's module in /xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -281,7 +280,7 @@ internal static class ObtainTools
         {
             var item = Items.Resolve(o.String("item") ?? throw new ToolException("Each pin needs 'item'.")).RowId;
             pins[item] = PlanSteps.FromCode(o.String("source")) is { } s && s is not (ItemSource.Bags or ItemSource.Armoury or ItemSource.Saddlebag or ItemSource.Retainers)
-                ? s : throw new ToolException($"Pin source must be vendor, market, craft, gather or fish, not '{o.String("source")}'.");
+                ? s : throw new ToolException($"Pin source must be vendor, currency, market, craft, gather, fish, hunt or duty, not '{o.String("source")}'.");
         }
         return policy with
         {
@@ -302,6 +301,8 @@ internal static class ObtainTools
         spends = plan.Spends.Count > 0 ? plan.Spends.Select(kv => new { currency = Items.Name(kv.Key), amount = kv.Value }).ToList() : null,
         gathered = plan.Units(ItemSource.Gather) is var g && g > 0 ? g : (int?)null,
         fished = plan.Units(ItemSource.Fish) is var f && f > 0 ? f : (int?)null,
+        hunted = plan.Units(ItemSource.Hunt) is var h && h > 0 ? h : (int?)null,
+        fromDuties = plan.Units(ItemSource.Duty) is var u && u > 0 ? u : (int?)null,
         items = plan.Decisions.Where(d => d.Needed > 0).Select(d => new
         {
             item = d.Name,

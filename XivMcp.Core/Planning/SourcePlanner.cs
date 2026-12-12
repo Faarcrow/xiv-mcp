@@ -7,14 +7,19 @@ namespace XivMcp.Planning;
 
 /// <summary>
 /// Where an item comes from: what the player owns (bags, armoury chest, saddlebag, retainers, the free company's chest), then what is
-/// bought or made. <see cref="Currency"/>: an exchange that takes a currency (seals, tomestones, scrips).
+/// bought or made. <see cref="Currency"/>: an exchange that takes a currency (seals, tomestones, scrips). <see cref="Hunt"/>: monsters
+/// that drop it (reliable effort, after gathering and fishing); <see cref="Duty"/>: a duty's chests (random, the last resort, with a
+/// limit on runs).
 /// </summary>
-public enum ItemSource { Bags, Armoury, Saddlebag, Retainers, FcChest, Vendor, Currency, Market, Craft, Gather, Fish }
+public enum ItemSource { Bags, Armoury, Saddlebag, Retainers, FcChest, Vendor, Currency, Market, Craft, Gather, Fish, Hunt, Duty }
 
 /// <summary>How an item is crafted: the recipe, its job, what one craft makes and takes; <paramref name="Blocked"/> when the character can't.</summary>
 public sealed record RecipeFacts(uint RecipeId, string Job, int Yield, IReadOnlyList<(uint Item, int Amount)> Ingredients, string? Blocked = null);
 
-/// <summary>Gathering or fishing an item: the job and level it takes; <paramref name="Blocked"/> when the character can't (level, reach, plugin).</summary>
+/// <summary>
+/// Gathering, fishing, hunting or a duty for an item: the job and level it takes (for hunting and duties, the monster or duty), and
+/// <paramref name="Blocked"/> when the character can't (level, reach, plugin).
+/// </summary>
 public sealed record GatherFacts(string Job, int Level, string? Blocked = null);
 
 /// <summary>An exchange selling the item for a currency alone: the currency, its price per unit, how much the player holds, the shop.</summary>
@@ -36,7 +41,7 @@ public sealed record ItemFacts(
     RecipeFacts? Recipe = null, GatherFacts? Gather = null, GatherFacts? Fish = null, bool Crystal = false,
     IReadOnlyList<CurrencyFacts>? Exchanges = null, string? VendorBlocked = null,
     IReadOnlyList<(string Container, int Quantity)>? InArmoury = null, IReadOnlyList<(string Container, int Quantity)>? InSaddlebag = null,
-    IReadOnlyList<(string Container, int Quantity)>? InFcChest = null)
+    IReadOnlyList<(string Container, int Quantity)>? InFcChest = null, GatherFacts? Hunt = null, GatherFacts? Duty = null)
 {
     /// <summary>What the player owns outside the bags that a plan may take: armoury chest, saddlebag, retainers and FC chest as the policy allows.</summary>
     public int Stored(PlanPolicy policy) => (InArmoury?.Sum(s => s.Quantity) ?? 0) + (InSaddlebag?.Sum(s => s.Quantity) ?? 0) +
@@ -56,21 +61,24 @@ public sealed record PlanPolicy(
     IReadOnlySet<uint>? Reserved = null, IReadOnlyDictionary<uint, ItemSource>? Pins = null,
     IReadOnlyDictionary<uint, IReadOnlySet<ItemSource>>? Excluded = null, IReadOnlySet<uint>? Declined = null, bool UseFcChest = true)
 {
+    /// <summary>The sources at a fixed price now, in the order buy_first tries them.</summary>
+    private static readonly ItemSource[] Fixed = [ItemSource.Vendor, ItemSource.Currency, ItemSource.Market, ItemSource.Craft];
+
     /// <summary>The presets, so a call doesn't need a dozen arguments.</summary>
     public static readonly IReadOnlyList<string> Presets = ["buy_first", "cheapest", "no_gil", "grand_company"];
 
     /// <summary>
-    /// A preset: buy_first (a gil vendor, a currency exchange, then the market under the cap, then craft, gather, fish: fewest steps),
-    /// cheapest (the least gil among vendor, market and crafting, a currency exchange right after the gil vendor; then gather and fish),
-    /// no_gil (craft, gather and fish; then a currency exchange, gil vendors last, no market), grand_company (buy_first with a 1,000 gil
-    /// cap per unit unless given). Throws on an unknown name.
+    /// A preset: buy_first (a gil vendor, a currency exchange, then the market under the cap, then craft, gather, fish, hunt: fewest
+    /// steps), cheapest (the least gil among vendor, market and crafting, a currency exchange right after the gil vendor; then gather,
+    /// fish, hunt), no_gil (craft, gather, fish, hunt; then a currency exchange, gil vendors, no market), grand_company (buy_first with a
+    /// 1,000 gil cap per unit unless given). A duty's chests come last in every preset. Throws on an unknown name.
     /// </summary>
     public static PlanPolicy Preset(string name, long? cap = null) => name switch
     {
-        "buy_first" => new([ItemSource.Vendor, ItemSource.Currency, ItemSource.Market, ItemSource.Craft, ItemSource.Gather, ItemSource.Fish], cap),
-        "cheapest" => new([ItemSource.Vendor, ItemSource.Currency, ItemSource.Market, ItemSource.Craft, ItemSource.Gather, ItemSource.Fish], cap, Cheapest: true),
-        "no_gil" => new([ItemSource.Craft, ItemSource.Gather, ItemSource.Fish, ItemSource.Currency, ItemSource.Vendor], cap),
-        "grand_company" => new([ItemSource.Vendor, ItemSource.Currency, ItemSource.Market, ItemSource.Craft, ItemSource.Gather, ItemSource.Fish], cap ?? 1000),
+        "buy_first" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Duty], cap),
+        "cheapest" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Duty], cap, Cheapest: true),
+        "no_gil" => new([ItemSource.Craft, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Currency, ItemSource.Vendor, ItemSource.Duty], cap),
+        "grand_company" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Duty], cap ?? 1000),
         _ => throw new ArgumentException($"Unknown preset '{name}': {string.Join(", ", Presets)}."),
     };
 }
@@ -302,9 +310,14 @@ public static class SourcePlanner
                     left = 0;
                     break;
 
-                case ItemSource.Gather or ItemSource.Fish:
-                    var g = source == ItemSource.Gather ? f.Gather : f.Fish;
-                    if (g is null) { considered.Add(new Considered(source, source == ItemSource.Gather ? "not gathered" : "not fished")); break; }
+                case ItemSource.Gather or ItemSource.Fish or ItemSource.Hunt or ItemSource.Duty:
+                    var g = source switch { ItemSource.Gather => f.Gather, ItemSource.Fish => f.Fish, ItemSource.Hunt => f.Hunt, _ => f.Duty };
+                    if (g is null)
+                    {
+                        // Most items drop from nothing: only gathering and fishing are worth saying no to.
+                        if (source is ItemSource.Gather or ItemSource.Fish) considered.Add(new Considered(source, source == ItemSource.Gather ? "not gathered" : "not fished"));
+                        break;
+                    }
                     if (g.Blocked is { } no) { considered.Add(new Considered(source, no)); break; }
                     from.Add(new Portion(source, left));
                     left = 0;
@@ -367,7 +380,7 @@ public static class SourcePlanner
     private static long? Cheapest(ItemFacts i, int quantity, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy, HashSet<uint> path)
     {
         var rest = Math.Max(0, quantity - i.InBags - i.Stored(policy));
-        if (rest == 0 || i.Gather is { Blocked: null } || i.Fish is { Blocked: null }) return 0;
+        if (rest == 0 || i.Gather is { Blocked: null } || i.Fish is { Blocked: null } || i.Hunt is { Blocked: null }) return 0;
         return new[] { ItemSource.Vendor, ItemSource.Market, ItemSource.Craft }.Select(s => Gil(i, s, rest, facts, policy, path)).Where(x => x is not null).Min();
     }
 
@@ -390,6 +403,8 @@ public static class SourcePlanner
                 ItemSource.Market => f.Market?.Any(l => l.Quantity > 0 && (policy.MaxUnitPrice is not { } m || l.UnitPrice <= m)) == true,
                 ItemSource.Gather => f.Gather is { Blocked: null },
                 ItemSource.Fish => f.Fish is { Blocked: null },
+                ItemSource.Hunt => f.Hunt is { Blocked: null },
+                ItemSource.Duty => f.Duty is { Blocked: null },
                 ItemSource.Craft => policy.CraftIntermediates && f.Recipe is { Blocked: null } r &&
                                     r.Ingredients.All(i => Obtainable(i.Item, facts, policy, known, path) is null),
                 _ => false,
@@ -456,6 +471,8 @@ public static class SourcePlanner
         ItemSource.Market => "the market board",
         ItemSource.Craft => "crafting",
         ItemSource.Gather => "gathering",
-        _ => "fishing",
+        ItemSource.Fish => "fishing",
+        ItemSource.Hunt => "hunting",
+        _ => "a duty",
     };
 }

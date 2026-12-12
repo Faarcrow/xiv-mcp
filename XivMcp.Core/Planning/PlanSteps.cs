@@ -25,6 +25,9 @@ public static class PlanSteps
     /// <summary>Planning passes before the step says what it couldn't get (the first plan, then two more tries).</summary>
     public const int MaxPasses = 3;
 
+    /// <summary>Runs of a duty for a random drop before the next pass looks again (random sources last, with a limit).</summary>
+    public const int DutyRuns = 10;
+
     /// <param name="facts">The facts the plan was made from (bag counts, retainer stock).</param>
     /// <param name="listName">The Artisan list the crafts go to.</param>
     /// <param name="again">The planning step's arguments for the next pass (null: no next pass).</param>
@@ -131,6 +134,17 @@ public static class PlanSteps
         foreach (var (d, p) in portions.Where(x => x.Portion.Source == ItemSource.Fish))
             steps.Add(new PlannedStep($"fish{d.ItemId}", "fish_until", new JsonObject { ["fish"] = Id(d.ItemId), ["quantity"] = p.Quantity }, $"Fish {p.Quantity} {d.Name}"));
 
+        foreach (var (d, p) in portions.Where(x => x.Portion.Source == ItemSource.Hunt))
+            steps.Add(new PlannedStep($"hunt{d.ItemId}", "farm_monster_drops", new JsonObject { ["item"] = Id(d.ItemId), ["quantity"] = expected[d.ItemId] += p.Quantity },
+                                      $"Hunt {p.Quantity} {d.Name}"));
+
+        // A duty's chests are random: a limit on runs, then the next pass says what is still missing.
+        foreach (var (d, p) in portions.Where(x => x.Portion.Source == ItemSource.Duty))
+            steps.Add(new PlannedStep($"duty{d.ItemId}", "farm_duty_item", new JsonObject
+            {
+                ["item"] = Id(d.ItemId), ["quantity"] = expected[d.ItemId] += p.Quantity, ["max_runs"] = DutyRuns,
+            }, $"Run a duty for {p.Quantity} {d.Name}"));
+
         // The crafts: exactly the plan's, intermediates included (deepest first in the list); an intermediate the plan buys or takes
         // from stock isn't crafted, even when a purchase fell short (the next pass decides again).
         var crafted = plan.Decisions.Where(d => d.Target && d.From.Any(p => p.Source == ItemSource.Craft)).ToList();
@@ -178,14 +192,16 @@ public static class PlanSteps
     }
 
     /// <summary>
-    /// The next pass's exclusions: per item, the sources this pass tries that get things (vendor, market, gathering, fishing), added to
+    /// The next pass's exclusions: per item, the sources this pass tries that get things (vendor, exchange, market, gathering, fishing,
+    /// hunting, a duty), added to
     /// the ones tried before. An item still missing next time is not sent the same way again; crafting is kept (its materials may come).
     /// </summary>
     public static Dictionary<uint, HashSet<ItemSource>> Tried(SourcePlan plan, IReadOnlyDictionary<uint, IReadOnlySet<ItemSource>>? before)
     {
         var tried = (before ?? new Dictionary<uint, IReadOnlySet<ItemSource>>()).ToDictionary(kv => kv.Key, kv => kv.Value.ToHashSet());
         foreach (var d in plan.Decisions)
-            foreach (var p in d.From.Where(p => p.Source is ItemSource.Vendor or ItemSource.Market or ItemSource.Gather or ItemSource.Fish))
+            foreach (var p in d.From.Where(p => p.Source is ItemSource.Vendor or ItemSource.Currency or ItemSource.Market or ItemSource.Gather or ItemSource.Fish
+                                                or ItemSource.Hunt or ItemSource.Duty))
             {
                 if (!tried.TryGetValue(d.ItemId, out var set)) tried[d.ItemId] = set = [];
                 set.Add(p.Source);

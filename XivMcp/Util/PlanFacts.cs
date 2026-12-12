@@ -24,20 +24,60 @@ internal static class PlanFacts
     {
         var shops = await ItemUseData.Get(ct).ConfigureAwait(false);
         var (facts, marketable) = await Game.RunLoggedIn(() => FromGame(targets, retainers, config.AllowOnlineData, shops)).ConfigureAwait(false);
-        if (!config.AllowOnlineData || marketable.Count == 0) return (facts, config.AllowOnlineData ? null : "Market prices need 'Online lookups' in /xivmcp; the market board was left out.");
+        if (!config.AllowOnlineData) return (facts, "Market prices and drops need 'Online lookups' in /xivmcp; the market board, hunting and duties were left out.");
+        var dropsNote = await Drops(facts, ct).ConfigureAwait(false);
+        if (marketable.Count == 0) return (facts, dropsNote);
         var region = await Game.Run(() => Universalis.HomeScopes().Region).ConfigureAwait(false);
         Dictionary<uint, Universalis.ItemMarket> market;
         try { market = await Universalis.Get(marketable, region, 50, 0, ct).ConfigureAwait(false); }
         catch (Mcp.ToolException ex)
         {
             foreach (var id in marketable) facts[id] = facts[id] with { MarketBlocked = $"no prices: {ex.Message}" };
-            return (facts, $"Universalis didn't answer ({ex.Message}); the market board was left out.");
+            return (facts, $"Universalis didn't answer ({ex.Message}); the market board was left out." + (dropsNote is null ? "" : " " + dropsNote));
         }
         foreach (var id in marketable)
             facts[id] = market.TryGetValue(id, out var m)
                 ? facts[id] with { Market = m.Listings.Select(l => new ListingFacts(l.Quantity, l.PricePerUnit, l.World)).ToList() }
                 : facts[id] with { MarketBlocked = "nobody sells it on the market board in your region" };
-        return (facts, null);
+        return (facts, dropsNote);
+    }
+
+    /// <summary>
+    /// Monsters and duties that drop each item, from Teamcraft's data: hunting with WahTools, a duty's chests with AutoDuty, each with
+    /// what blocks it. Why the data couldn't be read, or null.
+    /// </summary>
+    private static async Task<string?> Drops(Dictionary<uint, ItemFacts> facts, CancellationToken ct)
+    {
+        var found = new Dictionary<uint, (List<uint> Monsters, List<uint> Duties)>();
+        try
+        {
+            foreach (var id in facts.Keys.Where(id => !facts[id].Crystal))
+            {
+                var sources = (await Teamcraft.Sources(id, ct).ConfigureAwait(false) ?? []).OfType<System.Text.Json.Nodes.JsonObject>().ToList();
+                List<uint> Of(Teamcraft.SourceType type) => sources.Where(s => Mcp.JsonNumber.Int(s["type"]) == (int)type)
+                    .SelectMany(s => s["data"] as System.Text.Json.Nodes.JsonArray ?? [])
+                    .Select(n => n is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<uint>(out var x) ? x : (uint)(Mcp.JsonNumber.Int(n?["id"]) ?? 0))
+                    .Where(x => x != 0).Distinct().ToList();
+                var (monsters, duties) = (Of(Teamcraft.SourceType.Drops), Of(Teamcraft.SourceType.Instances));
+                if (monsters.Count > 0 || duties.Count > 0) found[id] = (monsters, duties);
+            }
+        }
+        catch (Mcp.ToolException ex)
+        {
+            return $"Teamcraft's data couldn't be read ({ex.Message}); hunting and duties were left out.";
+        }
+        await Game.Run(() =>
+        {
+            foreach (var (id, (monsters, duties)) in found)
+                facts[id] = facts[id] with
+                {
+                    Hunt = monsters.Count == 0 ? null : new GatherFacts(Excel.NameOf<BNpcName>(monsters[0]) is { Length: > 0 } m ? Game.TitleCase(m) : "a monster", 0,
+                                                                        WahToolsBridge.Loaded ? null : "WahTools isn't loaded"),
+                    Duty = duties.Count == 0 ? null : new GatherFacts(DutyName(duties[0]), 0, AutoDutyBridge.Loaded ? null : "AutoDuty isn't loaded"),
+                };
+            return true;
+        }).ConfigureAwait(false);
+        return null;
     }
 
     private static (Dictionary<uint, ItemFacts>, List<uint>) FromGame(IReadOnlyCollection<uint> targets, RetainerTracker retainers, bool online, ItemUseData.Data shops)
@@ -133,6 +173,11 @@ internal static class PlanFacts
             .GroupBy(e => e.Currency).Select(g => g.OrderBy(e => e.Price).First()).ToList();
         return (open.Count > 0 ? open.Min() : null, blocked, exchanges.Count > 0 ? exchanges : null);
     }
+
+    /// <summary>A duty by its InstanceContent row (as Teamcraft names duties). Framework thread.</summary>
+    private static string DutyName(uint instanceContent) =>
+        Svc.Data.GetExcelSheet<ContentFinderCondition>().FirstOrDefault(c => c.ContentLinkType == 1 && c.Content.RowId == instanceContent) is { RowId: not 0 } cfc
+            ? Game.TitleCase(cfc.Name.ExtractText()) : "a duty";
 
     /// <summary>Gathering it with Gather &amp; Chill: the job and level it takes, and what blocks it now. Framework thread.</summary>
     private static GatherFacts? GatherFacts(uint id)
