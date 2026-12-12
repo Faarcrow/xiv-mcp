@@ -40,7 +40,10 @@ public class ApprovalPromptTests
     public void Defaults_say_who_asks_and_name_the_buttons()
     {
         Assert.Equal("your AI assistant", Plain.Asker);
-        Assert.Equal("Approve once", Plain.ApproveText);
+        Assert.Equal("Approve", Plain.ApproveText);
+        // "Once" only beside the buttons that approve for longer.
+        Assert.Equal("Approve once", (Plain with { OfferSession = true }).ApproveText);
+        Assert.Equal("Approve once", (Plain with { OfferAlways = true }).ApproveText);
         Assert.Equal("Decline", Plain.DeclineText);
         Assert.Equal(TimeSpan.FromMinutes(2), Plain.Timeout);
     }

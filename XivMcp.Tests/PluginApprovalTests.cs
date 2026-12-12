@@ -42,7 +42,7 @@ public class PluginApprovalTests
         var e = Assert.Throws<ToolException>(() => PluginApproval.Parse("""{ "capability": "spend_gil", "title": "Buy?", "approveLabel": "Cancel" }"""));
         Assert.Contains("Unknown key 'approveLabel'", e.Message);
         var (_, prompt) = PluginApproval.Parse("""{ "capability": "spend_gil", "title": "Buy?" }""");
-        Assert.Equal("Approve once", prompt.ApproveText);
+        Assert.Equal("Approve", prompt.ApproveText);
         Assert.Equal("Decline", prompt.DeclineText);
         Assert.Empty(prompt.Choices);
     }

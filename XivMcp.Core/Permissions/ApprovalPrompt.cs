@@ -54,7 +54,7 @@ public sealed record ApprovalPrompt
     /// <summary>Things listed under the <see cref="IfDeclined"/> line, one per bullet (what won't be bought, say).</summary>
     public IReadOnlyList<PromptCell> IfDeclinedItems { get; init; } = [];
 
-    /// <summary>The approve button's label instead of "Approve once". XIV MCP's own tools only.</summary>
+    /// <summary>The approve button's label instead of the default (<see cref="ApproveText"/>). XIV MCP's own tools only.</summary>
     public string? ApproveLabel { get; init; }
 
     /// <summary>The decline button's label instead of "Decline". It stays the decline button: same place, and what no answer does.</summary>
@@ -82,7 +82,11 @@ public sealed record ApprovalPrompt
 
     public string Asker => string.IsNullOrWhiteSpace(Source) ? Assistant : Source;
 
-    public string ApproveText => string.IsNullOrWhiteSpace(ApproveLabel) ? "Approve once" : ApproveLabel;
+    /// <summary>
+    /// The approve button's label: its own, else "Approve once" beside "Approve for this session" or "Always allow", and "Approve"
+    /// without them ("once" against nothing, beside a question answered "every time", read wrong).
+    /// </summary>
+    public string ApproveText => !string.IsNullOrWhiteSpace(ApproveLabel) ? ApproveLabel : OfferSession || OfferAlways ? "Approve once" : "Approve";
 
     public string DeclineText => string.IsNullOrWhiteSpace(DeclineLabel) ? "Decline" : DeclineLabel;
 
