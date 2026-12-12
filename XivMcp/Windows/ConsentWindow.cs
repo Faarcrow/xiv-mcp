@@ -157,11 +157,19 @@ internal sealed class ConsentWindow : Window
             ImGui.TableNextColumn();
         }
         Row();
-        ImGui.TextColored(Accent, choice.Label);
+        // A long question wraps, and the hint goes on its own line when it doesn't fit beside it (squeezed, it broke after every word).
+        using (ImRaii.PushColor(ImGuiCol.Text, Accent))
+        {
+            ImGui.PushTextWrapPos(0);
+            ImGui.TextUnformatted(choice.Label);
+            ImGui.PopTextWrapPos();
+        }
         if (request.Chosen[q] < 0)
         {
+            const string PickHint = "pick one to approve";
             ImGui.SameLine();
-            ImGui.TextColored(Muted, "pick one to approve");
+            if (ImGui.GetContentRegionAvail().X < ImGui.CalcTextSize(PickHint).X) ImGui.NewLine();
+            ImGui.TextColored(Muted, PickHint);
         }
         if (choice is { Columns: { } columns, Rows: { } rows })
         {

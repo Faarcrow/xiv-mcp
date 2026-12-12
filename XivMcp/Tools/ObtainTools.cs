@@ -168,7 +168,9 @@ internal static class ObtainTools
             // Only what is the player's decision: what is bought (gil or a currency) and what the company chest gives. What the player
             // owns (bags, armoury chest, saddlebag, retainers) is moved without asking.
             var buys = plan.Decisions.SelectMany(d => d.From.Where(p => p.Source is ItemSource.Vendor or ItemSource.Market or ItemSource.Currency).Select(p => (d, p))).ToList();
-            var fromChest = plan.Decisions.SelectMany(d => d.From.Where(p => p.Source == ItemSource.FcChest).Select(p => (d, p))).ToList();
+            // The chest gives whole stacks: what leaves it is every stack taken, not only what the plan needs of it.
+            var fromChest = plan.Decisions.SelectMany(d => d.From.Where(p => p.Source == ItemSource.FcChest)
+                .Select(p => (d, p: p with { Quantity = p.Places?.Sum(s => s.Quantity) ?? p.Quantity }))).ToList();
             string From(Decision d, Portion p) => p.Source switch
             {
                 ItemSource.Vendor => "a vendor",
@@ -188,8 +190,9 @@ internal static class ObtainTools
                 if (fromChest.Count > 0 && buys.Count > 0)
                     sections.Add(new Permissions.PromptList(fromChest.Select(x => new Permissions.PromptCell(x.d.Name, x.d.ItemId, Count: x.p.Quantity)).ToList(), "From the company chest"));
                 var questions = asked.Select(kv => new Permissions.PromptChoice($"Spend {Permissions.PromptText.Number(kv.Value)} {Items.NameFor(kv.Key, kv.Value)}?", SpendDecisions.Options)).ToList();
+                // With nothing to buy the title asks it already: the question is only the answer.
                 if (askChest)
-                    questions.Add(new Permissions.PromptChoice("Take them from the company chest? It is shared with your free company.", SpendDecisions.Options));
+                    questions.Add(new Permissions.PromptChoice(buys.Count > 0 ? "Take those from the company chest too?" : "Your answer", SpendDecisions.Options));
                 var facts_ = new List<Permissions.PromptFact>();
                 if (budget > 0)
                 {
@@ -207,19 +210,20 @@ internal static class ObtainTools
                 return new Permissions.ApprovalPrompt
                 {
                     Title = title,
+                    Context = fromChest.Count > 0 ? "The company chest is shared with your free company." : null,
                     Facts = facts_,
                     Sections = buys.Count == 0 && fromChest.Count > 1
                         ? [new Permissions.PromptList(fromChest.Select(x => new Permissions.PromptCell(x.d.Name, x.d.ItemId, Count: x.p.Quantity)).ToList())]
                         : sections,
                     Choices = questions,
                     IfApproved = (buys.Count > 0 ? "These purchases go ahead without asking again during this job; buying more, or other items, still asks. " : "") +
-                                 (questions.Count > 0 ? "A \"no\" above plans the items again without it, in a new window." : ""),
+                                 (questions.Count > 0 ? "Answering no plans the items again without it, and shows you the new plan." : ""),
                     IfDeclined = "Nothing is bought or taken, and the job waits for your assistant.",
                     Source = caller?.Name,
                     Timeout = TimeSpan.FromMinutes(3),
                 };
             }).ConfigureAwait(false);
-            answers = [.. (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow("nothing was bought").Picks];
+            answers = [.. (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow("nothing was bought or taken").Picks];
         }
 
         var no = new List<uint>();
