@@ -39,8 +39,9 @@ internal static class ObtainTools
                           "market board under the cap, gather, fish, hunt, run a duty (the last resort, 10 runs), prepare and run the crafts. " +
                           "Then it plans again from your bags: what is still missing is sent another way (a market buy that left an item out: " +
                           "crafted, or from a vendor), up to 3 passes; then it falls short naming what it couldn't get and why. Before buying, " +
-                          "one window in game shows every purchase and the most it may spend, and asks about each currency it would spend and " +
-                          "about the company chest (this time or every time; a no plans again without it); approved, the job's purchases within " +
+                          "one window in game shows every purchase and the most it may spend, and asks about each currency it would spend (or " +
+                          "jobs may spend it without asking, the player's saved answer) and about the company chest (every time: it is shared); " +
+                          "a no plans again without it; approved, the job's purchases within " +
                           "it don't ask again. Called directly it starts a job; as a job step it adds its steps after itself. Watch it with " +
                           "wait_for_job. Needs each step's module in /xivmcp.",
             InputSchema = $$"""
@@ -79,12 +80,12 @@ internal static class ObtainTools
                 var tried = PlanSteps.ParseTried(args.Node("tried"));
                 var declined = (args.Array("declined") ?? []).Select(SpendDecisions.Number).OfType<uint>().ToHashSet();
                 declined.UnionWith(SpendDecisions.Never());
-                // The company chest: the player's answer this job, else never when they said so.
+                // The company chest: asked every time it is needed (shared with the company, no saved answer); "no" for this job.
                 var chest = args.String("fc_chest");
                 var policy = await Policy(args, tried).ConfigureAwait(false) with
                 {
                     Declined = declined,
-                    UseFcChest = chest != "no" && !SpendDecisions.Never(SpendDecisions.FcChest),
+                    UseFcChest = chest != "no",
                 };
                 var (facts, marketNote) = await PlanFacts.Read(targets.Select(t => t.ItemId).ToList(), config, retainers, ct).ConfigureAwait(false);
                 var plan = SourcePlanner.Plan(targets.Select(t => (t.ItemId, t.Quantity)).ToList(), facts, policy);
@@ -144,9 +145,9 @@ internal static class ObtainTools
     }
 
     /// <summary>
-    /// The job's start window (S81): every purchase the plan makes, the most the steps may spend in gil, and a question (yes or no, this
-    /// time or every time) per currency it would spend and for taking from the company chest, unless the player said "every time" (or
-    /// "yes" earlier in this job). Approved with every answer a yes, a spending approval per currency bound to this job (gil, and each
+    /// The job's start window (S81): every purchase the plan makes, the most the steps may spend in gil, a question per currency it would
+    /// spend unless the player lets jobs spend it without asking (<see cref="SpendChoice"/>), and the company chest, asked every time it is
+    /// needed unless said yes earlier in this job (only the chest: its buttons are the answer). Approved with every answer a yes, a spending approval per currency bound to this job (gil, and each
     /// currency for what the plan spends of it), covering the items of the recipe tree. A no comes back to plan without it. No window when
     /// there is nothing to ask. Declined, nothing is bought.
     /// </summary>
@@ -159,7 +160,9 @@ internal static class ObtainTools
         var spends = plan.Spends.Where(kv => !approvals.ContainsKey(kv.Key)).ToList();
         var asked = spends.Where(kv => !SpendDecisions.Always(kv.Key)).ToList();
         var chestUnits = plan.Units(ItemSource.FcChest);
-        var askChest = chestUnits > 0 && !chestYes && !SpendDecisions.Always(SpendDecisions.FcChest);
+        var askChest = chestUnits > 0 && !chestYes;
+        // Only the chest to ask about: its window's buttons are the answer ("Don't take them" plans without it), no question.
+        var chestOnly = askChest && asked.Count == 0 && !(budget > 0 && !approvals.ContainsKey(1));
         var what = string.Join(", ", targets.Select(t => Items.Name(t.ItemId)).Take(3)) + (targets.Count > 3 ? $" and {targets.Count - 3} more" : "");
         var gilNeeded = budget > 0 && !approvals.ContainsKey(1);
         var answers = new List<int>();
@@ -189,10 +192,9 @@ internal static class ObtainTools
                         ]).ToList(), buys.Count > 1 ? "To buy" : null));
                 if (fromChest.Count > 0 && buys.Count > 0)
                     sections.Add(new Permissions.PromptList(fromChest.Select(x => new Permissions.PromptCell(x.d.Name, x.d.ItemId, Count: x.p.Quantity)).ToList(), "From the company chest"));
-                var questions = asked.Select(kv => new Permissions.PromptChoice($"Spend {Permissions.PromptText.Number(kv.Value)} {Items.NameFor(kv.Key, kv.Value)}?", SpendDecisions.Options)).ToList();
-                // With nothing to buy the title asks it already: the question is only the answer.
-                if (askChest)
-                    questions.Add(new Permissions.PromptChoice(buys.Count > 0 ? "Take those from the company chest too?" : "Your answer", SpendDecisions.Options));
+                var questions = asked.Select(kv => new Permissions.PromptChoice($"Spend {Permissions.PromptText.Number(kv.Value)} {Items.NameFor(kv.Key, kv.Value)}?", SpendDecisions.Options(kv.Key))).ToList();
+                if (askChest && !chestOnly)
+                    questions.Add(new Permissions.PromptChoice("Take those from the company chest too?", ["Yes", "No, plan them without the chest"]));
                 var facts_ = new List<Permissions.PromptFact>();
                 if (budget > 0)
                 {
@@ -201,7 +203,7 @@ internal static class ObtainTools
                 }
                 foreach (var (currency, amount) in spends.Where(kv => SpendDecisions.Always(kv.Key)))
                     facts_.Add(new(Items.NameFor(currency, 2), $"{Permissions.PromptText.Number(amount)} (you said every time)"));
-                if (fromChest.Count > 0 && !askChest) facts_.Add(new("Company chest", chestYes ? "you said yes" : "you said every time"));
+                if (fromChest.Count > 0 && !askChest) facts_.Add(new("Company chest", "you said yes earlier in this job"));
                 // "Buy [icon] 1x Maelstrom Aetheryte Ticket?", "Buy 3 items?", or with nothing to buy the chest's items.
                 var title = buys.Count == 1 ? Permissions.PromptParagraph.Of("Buy ", new Permissions.PromptCell(buys[0].d.Name, buys[0].d.ItemId, Count: buys[0].p.Quantity), "?")
                           : buys.Count > 1 ? (Permissions.PromptParagraph)$"Buy {buys.Count} items?"
@@ -218,12 +220,18 @@ internal static class ObtainTools
                     Choices = questions,
                     IfApproved = (buys.Count > 0 ? "These purchases go ahead without asking again during this job; buying more, or other items, still asks. " : "") +
                                  (questions.Count > 0 ? "Answering no plans the items again without it, and shows you the new plan." : ""),
-                    IfDeclined = "Nothing is bought or taken, and the job waits for your assistant.",
+                    IfDeclined = chestOnly ? "The items are planned again without the company chest, and you see the new plan."
+                                           : "Nothing is bought or taken, and the job waits for your assistant.",
+                    ApproveLabel = chestOnly ? "Take them" : null,
+                    DeclineLabel = chestOnly ? "Don't take them" : null,
                     Source = caller?.Name,
                     Timeout = TimeSpan.FromMinutes(3),
                 };
             }).ConfigureAwait(false);
-            answers = [.. (await Consent.Ask(prompt, ct).ConfigureAwait(false)).OrThrow("nothing was bought or taken").Picks];
+            var answer = await Consent.Ask(prompt, ct).ConfigureAwait(false);
+            // With only the chest asked, its decline button is the "no": plan without it. Closed or unanswered still stops.
+            if (chestOnly && answer.How == Permissions.PromptEnd.Declined) return (approvals, [], true);
+            answers = [.. answer.OrThrow("nothing was bought or taken").Picks];
         }
 
         var no = new List<uint>();
@@ -234,13 +242,7 @@ internal static class ObtainTools
             await Game.Run(() => { if (always) SpendDecisions.Keep(currency, yes); return true; }).ConfigureAwait(false);
             if (!yes) no.Add(currency);
         }
-        var chestNo = false;
-        if (askChest)
-        {
-            var (yes, always) = SpendDecisions.Read(answers[asked.Count]);
-            await Game.Run(() => { if (always) SpendDecisions.Keep(SpendDecisions.FcChest, yes, "Taking from the company chest for what a job needs"); return true; }).ConfigureAwait(false);
-            chestNo = !yes;
-        }
+        var chestNo = askChest && !chestOnly && answers[asked.Count] == 1;
         if (no.Count > 0 || chestNo) return (approvals, no, chestNo);
 
         var validFor = TimeSpan.FromHours(24);

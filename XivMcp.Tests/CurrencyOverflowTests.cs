@@ -57,4 +57,15 @@ public class CurrencyOverflowTests
         Assert.Equal(400, CurrencyOverflow.PastCap(3_900, 500, 4_000));
         Assert.Equal(0, CurrencyOverflow.PastCap(3_000, 500, 4_000));
     }
+
+    [Fact]
+    public void Spending_answers_name_the_currency_so_a_lasting_one_reads_as_about_it_not_the_item()
+    {
+        Assert.Equal(["Yes, this time", "Yes, and let jobs spend Storm Seals without asking", "No, plan it without Storm Seals",
+                      "No, and never let jobs spend Storm Seals"], SpendChoice.Options("Storm Seals"));
+        Assert.Equal((true, false), SpendChoice.Read(0));
+        Assert.Equal((true, true), SpendChoice.Read(1));
+        Assert.Equal((false, false), SpendChoice.Read(2));
+        Assert.Equal((false, true), SpendChoice.Read(3));
+    }
 }

@@ -59,12 +59,14 @@ public static class CurrencyOverflow
 }
 
 /// <summary>
-/// Spending a currency (seals, tomestones, scrips) is the player's decision: asked with four answers, kept for every
-/// time when the player says so.
+/// Spending a currency (seals, tomestones, scrips) on what a job needs is the player's decision: asked with four
+/// answers, the lasting ones about the currency itself, said so ("every time" read as this item at this shop forever).
 /// </summary>
 public static class SpendChoice
 {
-    public static readonly IReadOnlyList<string> Options = ["Yes, this time", "Yes, every time", "No, not this time", "No, never"];
+    /// <summary>The answers, naming the currency (its plural: "Storm Seals").</summary>
+    public static IReadOnlyList<string> Options(string currency) =>
+        ["Yes, this time", $"Yes, and let jobs spend {currency} without asking", $"No, plan it without {currency}", $"No, and never let jobs spend {currency}"];
 
     /// <summary>The answer to <see cref="Options"/>: whether to spend, and whether it is kept for every time.</summary>
     public static (bool Yes, bool Always) Read(int pick) => (pick is 0 or 1, pick is 1 or 3);
