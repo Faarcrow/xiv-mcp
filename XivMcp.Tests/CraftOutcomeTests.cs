@@ -52,4 +52,27 @@ public class CraftOutcomeTests
         Assert.Equal(2, outcome.Tier);
         Assert.Equal("tier 2 of 2 (collectability 700)", outcome.Describe());
     }
+
+    [Fact]
+    public void Hq_is_certain_only_at_max_quality_in_the_worst_case()
+    {
+        var sure = new CraftOutcome(true, 9_000, []) { QualityMax = 9_000 };
+        Assert.Null(sure.NotSureHq);
+        Assert.Equal("its solution reaches quality 7800 of 9000", (sure with { Quality = 7_800 }).NotSureHq);
+        Assert.Equal("the recipe can't be HQ", (sure with { CanHq = false }).NotSureHq);
+        Assert.Equal("the macro doesn't finish the craft with these stats", (sure with { Finishes = false }).NotSureHq);
+        // The simulation is the worst case only for a normal recipe, with actions that can't fail and Artisan's food and potion at hand.
+        Assert.Contains("expert recipe", (sure with { Expert = true }).NotSureHq);
+        Assert.Equal("the solution uses HastyTouch, which can fail", (sure with { Risky = ["HastyTouch"] }).NotSureHq);
+        Assert.Equal("HQ Tsai tou Vounou isn't in the bags, and Artisan's stats count it", (sure with { ConsumablesMissing = ["HQ Tsai tou Vounou"] }).NotSureHq);
+    }
+
+    [Fact]
+    public void A_collectable_counts_only_the_collectability_it_is_certain_to_reach()
+    {
+        var c = new CraftOutcome(true, 8_200, [5_500, 6_500, 8_000]) { QualityMax = 11_000, CanHq = false };
+        Assert.Equal(820, c.SureCollectability);
+        Assert.Equal(0, (c with { Risky = ["RapidSynthesis"] }).SureCollectability);
+        Assert.Equal(0, (new CraftOutcome(true, 8_200, []) { QualityMax = 8_200 }).SureCollectability);
+    }
 }

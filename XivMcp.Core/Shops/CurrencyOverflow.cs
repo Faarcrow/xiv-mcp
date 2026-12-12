@@ -77,3 +77,20 @@ public static class SpendChoice
     /// <summary>The saved answers as text: "always" or "never".</summary>
     public static string Saved(bool yes) => yes ? "always" : "never";
 }
+
+/// <summary>
+/// What a hand-in later in a job would bring in one currency (S79): its name ("deliver_to_grand_company"), the currency held now, its
+/// cap, and the gains.
+/// </summary>
+public sealed record HandInGain(string HandIn, uint Currency, long Now, long Max, long Gains);
+
+public static class HandInGains
+{
+    /// <summary>
+    /// Per currency, how much would pass its cap once every later hand-in is done: the gains of all of them together over the cap
+    /// (two hand-ins paying the same currency add up).
+    /// </summary>
+    public static Dictionary<uint, long> PastCap(IEnumerable<HandInGain> gains) =>
+        gains.GroupBy(g => g.Currency).Select(g => (g.Key, Past: CurrencyOverflow.PastCap(g.First().Now, g.Sum(x => x.Gains), g.First().Max)))
+            .Where(x => x.Past > 0).ToDictionary(x => x.Key, x => x.Past);
+}

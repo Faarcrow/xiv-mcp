@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using XivMcp.Mcp;
 using XivMcp.Planning;
+using XivMcp.Shops;
 using XivMcp.Util;
 
 namespace XivMcp.Tools;
@@ -41,7 +42,7 @@ internal static class ObtainTools
                           "crafted, or from a vendor), up to 3 passes; then it falls short naming what it couldn't get and why. Before buying, " +
                           "one window in game shows every purchase and the most it may spend, and asks about each currency it would spend (or " +
                           "jobs may spend it without asking, the player's saved answer) and about the company chest (every time: it is shared); " +
-                          "a no plans again without it; approved, the job's purchases within " +
+                          "a no plans again without it; a currency a later hand-in in the job would take past its cap is spent first. Approved, the job's purchases within " +
                           "it don't ask again. Called directly it starts a job; as a job step it adds its steps after itself. Watch it with " +
                           "wait_for_job. Needs each step's module in /xivmcp.",
             InputSchema = $$"""
@@ -89,6 +90,13 @@ internal static class ObtainTools
                 };
                 var (facts, marketNote) = await PlanFacts.Read(targets.Select(t => t.ItemId).ToList(), config, retainers, ct).ConfigureAwait(false);
                 var plan = SourcePlanner.Plan(targets.Select(t => (t.ItemId, t.Quantity)).ToList(), facts, policy);
+                // A hand-in later in this job that would pass a currency's cap: that part is spent first, and the plan made again.
+                var (handIns, certainty) = await LaterHandIns(plan, facts, targets, ct).ConfigureAwait(false);
+                if (HandInGains.PastCap(handIns) is { Count: > 0 } overflow)
+                {
+                    policy = policy with { Overflow = overflow };
+                    plan = SourcePlanner.Plan(targets.Select(t => (t.ItemId, t.Quantity)).ToList(), facts, policy);
+                }
                 var have = targets.Select(t => new { item = Items.Name(t.ItemId), wanted = t.Quantity, inBags = facts.TryGetValue(t.ItemId, out var f) ? f.InBags : 0 }).ToList();
 
                 if (targets.All(t => facts.TryGetValue(t.ItemId, out var f) && f.InBags >= t.Quantity))
@@ -106,7 +114,7 @@ internal static class ObtainTools
                 var approvals = SpendDecisions.Kept(args.Array("approvals"));
                 while (true)
                 {
-                    var (said, no, chestNo) = await AskStart(plan, facts, policy, targets, approvals, chest == "yes", args.Caller, ct).ConfigureAwait(false);
+                    var (said, no, chestNo) = await AskStart(plan, facts, policy, targets, approvals, chest == "yes", handIns, args.Caller, ct).ConfigureAwait(false);
                     if (no.Count == 0 && !chestNo)
                     {
                         approvals = said;
@@ -137,6 +145,8 @@ internal static class ObtainTools
                 return new
                 {
                     pass, items = have, plan = Describe(plan), marketNote,
+                    laterHandIns = handIns.Count > 0 ? HandInsText(handIns) : null,
+                    certainty = certainty.Count > 0 ? certainty : null,
                     added = planned.Select(s => s.Note).ToList(),
                     next = "Its steps run next in this job, then it checks what is still missing.",
                 };
@@ -153,7 +163,8 @@ internal static class ObtainTools
     /// </summary>
     /// <returns>The approvals per currency (gil is 1), the currencies the player said no to, and whether they said no to the chest.</returns>
     private static async Task<(Dictionary<uint, string> Approvals, List<uint> No, bool ChestNo)> AskStart(SourcePlan plan, IReadOnlyDictionary<uint, ItemFacts> facts,
-        PlanPolicy policy, IReadOnlyList<(uint ItemId, int Quantity)> targets, Dictionary<uint, string> kept, bool chestYes, Permissions.Caller? caller, CancellationToken ct)
+        PlanPolicy policy, IReadOnlyList<(uint ItemId, int Quantity)> targets, Dictionary<uint, string> kept, bool chestYes, List<HandInGain> handIns,
+        Permissions.Caller? caller, CancellationToken ct)
     {
         var approvals = new Dictionary<uint, string>(kept);
         var budget = PlanSteps.Budget(plan, policy.MaxUnitPrice);
@@ -192,7 +203,11 @@ internal static class ObtainTools
                         ]).ToList(), buys.Count > 1 ? "To buy" : null));
                 if (fromChest.Count > 0 && buys.Count > 0)
                     sections.Add(new Permissions.PromptList(fromChest.Select(x => new Permissions.PromptCell(x.d.Name, x.d.ItemId, Count: x.p.Quantity)).ToList(), "From the company chest"));
-                var questions = asked.Select(kv => new Permissions.PromptChoice($"Spend {Permissions.PromptText.Number(kv.Value)} {Items.NameFor(kv.Key, kv.Value)}?", SpendDecisions.Options(kv.Key))).ToList();
+                // A currency spent because it would pass its cap says so: it is the reason to spend it before gil.
+                var past = plan.OverflowSpends;
+                var questions = asked.Select(kv => new Permissions.PromptChoice($"Spend {Permissions.PromptText.Number(kv.Value)} {Items.NameFor(kv.Key, kv.Value)}?" +
+                    (past.GetValueOrDefault(kv.Key) > 0 ? $" Otherwise {Permissions.PromptText.Number(Math.Min(kv.Value, HandInGains.PastCap(handIns).GetValueOrDefault(kv.Key)))} of them would pass the cap at the hand-in later in this job." : ""),
+                    SpendDecisions.Options(kv.Key))).ToList();
                 if (askChest && !chestOnly)
                     questions.Add(new Permissions.PromptChoice("Take those from the company chest too?", ["Yes", "No, plan them without the chest"]));
                 var facts_ = new List<Permissions.PromptFact>();
@@ -201,6 +216,9 @@ internal static class ObtainTools
                     facts_.Add(new("Gil planned", Permissions.PromptText.Gil(plan.Gil)));
                     facts_.Add(new("Gil at most", $"{Permissions.PromptText.Gil(budget)} ({(policy.MaxUnitPrice is { } cap ? $"{Permissions.PromptText.Gil(cap)} a unit" : "a quarter over today's prices")})"));
                 }
+                foreach (var g in handIns.GroupBy(h => h.Currency).Where(g => plan.Spends.ContainsKey(g.Key)))
+                    facts_.Add(new(Items.NameFor(g.Key, 2), $"{Permissions.PromptText.Number(g.First().Now)} of {Permissions.PromptText.Number(g.First().Max)}, " +
+                                                              $"{Permissions.PromptText.Number(g.First().Now + g.Sum(h => h.Gains))} after the hand-in"));
                 foreach (var (currency, amount) in spends.Where(kv => SpendDecisions.Always(kv.Key)))
                     facts_.Add(new(Items.NameFor(currency, 2), $"{Permissions.PromptText.Number(amount)} (you said every time)"));
                 if (fromChest.Count > 0 && !askChest) facts_.Add(new("Company chest", "you said yes earlier in this job"));
@@ -257,6 +275,125 @@ internal static class ObtainTools
         foreach (var (currency, amount) in spends) Approve(currency, amount);
         return (approvals, no, false);
     }
+
+    /// <summary>
+    /// What the hand-ins later in this job would bring (S79), only those: deliver_to_grand_company the seals of today's missions the bags
+    /// will hold, turn_in_collectables the scrips of the collectables. A crafted item counts at what its Raphael solution is certain to
+    /// reach (HQ doubling a supply mission's seals, a collectable's tier), the solution built when none is cached; otherwise as NQ, or
+    /// not at all for a collectable (undercounting is safe: the hand-in's own window settles the rest). Also why each crafted item
+    /// counts as it does.
+    /// </summary>
+    private static async Task<(List<HandInGain> Gains, List<string> Certainty)> LaterHandIns(SourcePlan plan, IReadOnlyDictionary<uint, ItemFacts> facts,
+                                                                                         IReadOnlyList<(uint ItemId, int Quantity)> targets, CancellationToken ct)
+    {
+        var later = JobManager.Instance?.StepsAfter(Tool) ?? [];
+        var deliver = later.Where(s => s.Tool == "deliver_to_grand_company").ToList();
+        var turnIn = later.Where(s => s.Tool == "turn_in_collectables").ToList();
+        var gains = new List<HandInGain>();
+        var certainty = new List<string>();
+        if (deliver.Count == 0 && turnIn.Count == 0) return (gains, certainty);
+
+        // What the crafts make: per target, how many and the recipe; each checked once, when a hand-in takes it.
+        var crafted = plan.Decisions.Where(d => d.Target).Select(d => (d.ItemId, Units: d.From.Where(p => p.Source == ItemSource.Craft).Sum(p => p.Quantity)))
+            .Where(c => c.Units > 0 && facts.TryGetValue(c.ItemId, out var f) && f.Recipe is not null).ToDictionary(c => c.ItemId, c => c.Units);
+        var outcomes = new Dictionary<uint, Crafting.CraftOutcome?>();
+        async Task<Crafting.CraftOutcome?> Outcome(uint item)
+        {
+            if (!outcomes.TryGetValue(item, out var o))
+                outcomes[item] = o = await Certain(facts[item].Recipe!.RecipeId, Items.Name(item), certainty, ct).ConfigureAwait(false);
+            return o;
+        }
+
+        var wanted = targets.ToDictionary(t => t.ItemId, t => t.Quantity);
+        if (deliver.Count > 0)
+        {
+            var kinds = await Game.Run(() => deliver.SelectMany(s => GrandCompanyTools.KindsOf(new ToolArgs(s.Args))).ToHashSet()).ConfigureAwait(false);
+            // Supply missions double for HQ: a crafted one counts as HQ only when its solution is certain to reach it.
+            var hq = new Dictionary<uint, int>();
+            var supply = (await GrandCompanyTools.OpenMissions(kinds, ct).ConfigureAwait(false) ?? []).Where(m => m.Tab == Deliveries.GcTab.Supply)
+                .Select(m => m.ItemId).ToHashSet();
+            foreach (var (item, units) in crafted.Where(c => supply.Contains(c.Key)))
+                if (await Outcome(item).ConfigureAwait(false) is { } o)
+                {
+                    if (o.NotSureHq is { } why) certainty.Add($"{Items.Name(item)}: counted NQ, {why}.");
+                    else
+                    {
+                        hq[item] = units;
+                        certainty.Add($"{Items.Name(item)}: HQ for certain (its solution reaches quality {o.Quality:N0} of {o.QualityMax:N0} at worst).");
+                    }
+                }
+            (int, int) After(uint item) =>
+                (Math.Max(Items.CountInBags(item), wanted.GetValueOrDefault(item)), Items.CountHqInBags(item) + hq.GetValueOrDefault(item));
+            if (await GrandCompanyTools.PlannedSeals(kinds, After, ct).ConfigureAwait(false) is { } seals)
+                gains.Add(new HandInGain("deliver_to_grand_company", seals.Seal, seals.Now, seals.Max, seals.Gains));
+        }
+        if (turnIn.Count > 0)
+        {
+            var only = await Game.Run(() => turnIn.Any(s => new ToolArgs(s.Args).StringList("items").Count == 0) ? null
+                : turnIn.SelectMany(s => new ToolArgs(s.Args).StringList("items")).Select(i => Items.Resolve(i).RowId).ToHashSet()).ConfigureAwait(false);
+            var collectables = new List<(uint, int, int)>();
+            foreach (var (item, units) in crafted)
+            {
+                if (!await Game.Run(() => Collectables.RewardFor(item) is not null).ConfigureAwait(false) || await Outcome(item).ConfigureAwait(false) is not { } o) continue;
+                if (o.SureCollectability > 0)
+                {
+                    collectables.Add((item, units, o.SureCollectability));
+                    certainty.Add($"{Items.Name(item)}: collectability {o.SureCollectability} for certain.");
+                }
+                else certainty.Add($"{Items.Name(item)}: not counted, {o.Uncertain ?? "its solution reaches no collectable tier"}.");
+            }
+            foreach (var (currency, (now, max, add)) in await Game.Run(() => CollectableTools.PlannedScrips(collectables, only)).ConfigureAwait(false))
+                gains.Add(new HandInGain("turn_in_collectables", currency, now, max, add));
+        }
+        return (gains, certainty);
+    }
+
+    /// <summary>
+    /// What a craft is certain to reach: the cached Raphael solution simulated (<see cref="ArtisanBridge.Simulate"/>), built first when
+    /// none is cached (up to 90 s). Null, with why in <paramref name="notes"/>, when it can't be known.
+    /// </summary>
+    private static async Task<Crafting.CraftOutcome?> Certain(uint recipeId, string name, List<string> notes, CancellationToken ct)
+    {
+        if (!CraftGatherTools.ArtisanLoaded)
+        {
+            notes.Add($"{name}: counted NQ, Artisan isn't loaded.");
+            return null;
+        }
+        try
+        {
+            if (!await Game.Run(ArtisanBridge.CliAvailable).ConfigureAwait(false))
+            {
+                notes.Add($"{name}: counted NQ, Artisan's Raphael solver (raphael-cli) is missing.");
+                return null;
+            }
+            var p = await Game.Run(() => ArtisanBridge.Predict(recipeId)).ConfigureAwait(false);
+            if (!p.HasSolution)
+            {
+                XivMcp.Jobs.CallStatus.Set($"Solving {name} to see if it comes out HQ", null, null, null, XivMcp.Jobs.Activities.Wait);
+                if (!p.InProgress) await Game.Run(() => { ArtisanBridge.Build(recipeId); return true; }).ConfigureAwait(false);
+                for (var until = DateTime.UtcNow.AddSeconds(90); DateTime.UtcNow < until && !p.HasSolution;)
+                {
+                    await Task.Delay(500, ct).ConfigureAwait(false);
+                    p = await Game.Run(() => ArtisanBridge.Predict(recipeId)).ConfigureAwait(false);
+                    if (!p.InProgress && !p.HasSolution) break;
+                }
+                if (!p.HasSolution)
+                {
+                    notes.Add($"{name}: counted NQ, no Raphael solution {(p.InProgress ? "within 90 s" : "came")}.");
+                    return null;
+                }
+            }
+            return await Game.Run(() => ArtisanBridge.Simulate(recipeId)).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            notes.Add($"{name}: counted NQ, Artisan couldn't simulate it ({ex.Message.TrimEnd('.')}).");
+            return null;
+        }
+    }
+
+    private static List<string> HandInsText(List<HandInGain> gains) => gains.Select(g =>
+        $"{g.HandIn}: +{g.Gains:N0} {Items.NameFor(g.Currency, g.Gains)} ({g.Now:N0} now, cap {g.Max:N0})").ToList();
 
     /// <summary>What the plan can't cover (with why, from the sources it considered), and targets still short of what is wanted.</summary>
     private static List<LeftOut> Missing(SourcePlan plan, IReadOnlyList<(uint ItemId, int Quantity)> targets, IReadOnlyDictionary<uint, ItemFacts> facts)
@@ -331,6 +468,7 @@ internal static class ObtainTools
                 gil = p.Gil > 0 ? p.Gil : (long?)null,
                 crafts = p.Crafts > 0 ? p.Crafts : (int?)null,
                 pays = p.Spend > 0 ? $"{p.Spend:N0} {Items.Name(p.Currency)}" : null,
+                pastCap = p.Overflow ? true : (bool?)null,
                 places = p.Places?.Select(r => $"{r.Place}: {r.Quantity}").ToList(),
             }).ToList(),
             missing = d.Missing > 0 ? d.Missing : (int?)null,

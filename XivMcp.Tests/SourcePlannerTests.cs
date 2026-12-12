@@ -350,4 +350,36 @@ public class SourcePlannerTests
         var tried = PlanSteps.Tried(plan, null);
         Assert.Contains(ItemSource.Duty, tried[Fang]);
     }
+
+    [Fact]
+    public void Seals_that_would_pass_the_cap_at_a_later_hand_in_are_spent_before_a_gil_vendor()
+    {
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            // Sold for gil and for seals: gil vendors come first, unless seals would be lost.
+            [Potion] = new(Potion, "Potion", Vendor: 300, Exchanges: [new(Seal, "Storm Seal", 200, 88_000, "Storm Quartermaster")]),
+            [Ticket] = new(Ticket, "Aetheryte Ticket", Vendor: 500, Exchanges: [new(Seal, "Storm Seal", 2_000, 88_000, "Storm Quartermaster")]),
+        };
+        var plain = SourcePlanner.Plan([(Potion, 10), (Ticket, 1)], facts, PlanPolicy.Preset("buy_first"));
+        Assert.All(plain.Decisions, d => Assert.Equal(ItemSource.Vendor, d.From.Single().Source));
+
+        // 710 seals would pass the cap: 4 potions (800) use them up; the rest still comes from the gil vendor, the ticket too.
+        var plan = SourcePlanner.Plan([(Potion, 10), (Ticket, 1)], facts, PlanPolicy.Preset("buy_first") with { Overflow = new Dictionary<uint, long> { [Seal] = 710 } });
+        Assert.Equal([(ItemSource.Currency, 4, true), (ItemSource.Vendor, 6, false)], For(plan, Potion).From.Select(p => (p.Source, p.Quantity, p.Overflow)));
+        Assert.Equal(ItemSource.Vendor, For(plan, Ticket).From.Single().Source);
+        Assert.Equal(800, plan.OverflowSpends[Seal]);
+
+        // One ticket for 1,360 seals past the cap: it's lost otherwise.
+        var big = SourcePlanner.Plan([(Ticket, 1)], facts, PlanPolicy.Preset("buy_first") with { Overflow = new Dictionary<uint, long> { [Seal] = 1_360 } });
+        Assert.True(For(big, Ticket).From.Single() is { Source: ItemSource.Currency, Overflow: true, Spend: 2_000 });
+
+        // Never more than held, and not when the player said no to it, or pinned the item elsewhere.
+        var poor = facts[Potion] with { Exchanges = [new(Seal, "Storm Seal", 200, 300, "Storm Quartermaster")] };
+        Assert.Equal(1, For(SourcePlanner.Plan([(Potion, 10)], new Dictionary<uint, ItemFacts> { [Potion] = poor }, PlanPolicy.Preset("buy_first") with
+            { Overflow = new Dictionary<uint, long> { [Seal] = 710 } }), Potion).From.First().Quantity);
+        var no = PlanPolicy.Preset("buy_first") with { Overflow = new Dictionary<uint, long> { [Seal] = 710 }, Declined = new HashSet<uint> { Seal } };
+        Assert.Empty(SourcePlanner.Plan([(Potion, 10)], facts, no).OverflowSpends);
+        var pinned = PlanPolicy.Preset("buy_first") with { Overflow = new Dictionary<uint, long> { [Seal] = 710 }, Pins = new Dictionary<uint, ItemSource> { [Potion] = ItemSource.Vendor } };
+        Assert.Empty(SourcePlanner.Plan([(Potion, 10)], facts, pinned).OverflowSpends);
+    }
 }

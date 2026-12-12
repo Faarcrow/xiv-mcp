@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using XivMcp.Mcp;
@@ -75,14 +76,20 @@ internal static class ArtisanBridge
             IsRaphaelSelected(api, recipeId), steps, key, food, potion);
     }
 
+    /// <summary>Actions Artisan's simulator gives less than a 100 % chance (Simulator.GetSuccessRate).</summary>
+    private static readonly HashSet<string> RiskyActions = ["RapidSynthesis", "HastyTouch", "DaringTouch"];
+
     /// <summary>
     /// Runs the cached Raphael solution for a recipe through Artisan's own simulator, with the stats Artisan will craft with and normal
-    /// conditions throughout: whether it finishes and the quality it reaches. Null when no solution is cached. Framework thread.
+    /// conditions throughout: whether it finishes, the quality it reaches, and what decides whether that is certain (the recipe's
+    /// highest quality, HQ possible, expert, actions that can fail, the food and potion Artisan counts that the bags lack). Null when
+    /// no solution is cached. Framework thread.
     /// </summary>
     public static XivMcp.Crafting.CraftOutcome? Simulate(uint recipeId)
     {
         var api = Resolve();
-        var (craft, raphConfig, _, _) = BuildCraft(api, recipeId);
+        var (craft, raphConfig, food, potion) = BuildCraft(api, recipeId);
+        var (foodHq, potionHq) = ConsumablesHq(api, recipeId);
         var cache = api.T("Artisan.CraftingLogic.Solvers.RaphaelCache");
         var args = new object?[] { craft, raphConfig, null };
         if (cache.GetMethods(All).First(m => m.Name == "HasSolution" && m.GetParameters().Length == 3).Invoke(null, args) is not true || args[2] is not { } macro)
@@ -93,9 +100,11 @@ internal static class ArtisanBridge
         var touchCombo = Enum.Parse(skills, "TouchCombo");
         var touchComboRefined = Enum.Parse(skills, "TouchComboRefined");
         var step = Invoke(sim, "CreateInitial", craft, 0)!;
+        var risky = new List<string>();
         foreach (var macroStep in (IEnumerable)Field(macro, "Steps")!)
         {
             var action = Field(macroStep, "Action")!;
+            if (RiskyActions.Contains(action.ToString()!) && !risky.Contains(action.ToString()!)) risky.Add(action.ToString()!);
             if (action.Equals(touchCombo)) action = Invoke(sim, "NextTouchCombo", step, craft)!;
             else if (action.Equals(touchComboRefined)) action = Invoke(sim, "NextTouchComboRefined", step, craft)!;
             // Success roll 0 = every action succeeds; condition roll 1 = the condition stays normal.
@@ -105,7 +114,25 @@ internal static class ArtisanBridge
         }
         var finishes = (int)Field(step, "Progress")! >= (int)Field(craft, "CraftProgress")!;
         int[] tiers = [(int)Field(craft, "CraftQualityMin1")!, (int)Field(craft, "CraftQualityMin2")!, (int)Field(craft, "CraftQualityMin3")!];
-        return new XivMcp.Crafting.CraftOutcome(finishes, (int)Field(step, "Quality")!, (bool)Field(craft, "CraftCollectible")! ? tiers : []);
+        var missing = new List<string>();
+        if (food != 0 && (foodHq ? Items.CountHqInBags(food) : Items.CountInBags(food)) == 0) missing.Add((foodHq ? "HQ " : "") + Items.Name(food));
+        if (potion != 0 && (potionHq ? Items.CountHqInBags(potion) : Items.CountInBags(potion)) == 0) missing.Add((potionHq ? "HQ " : "") + Items.Name(potion));
+        return new XivMcp.Crafting.CraftOutcome(finishes, (int)Field(step, "Quality")!, (bool)Field(craft, "CraftCollectible")! ? tiers : [])
+        {
+            QualityMax = (int)Field(craft, "CraftQualityMax")!,
+            CanHq = (bool)Field(craft, "CraftHQ")!,
+            Expert = (bool)Field(craft, "CraftExpert")! || Field(craft, "IshgardExpert") is true || Field(craft, "IsCosmic") is true,
+            Risky = risky,
+            ConsumablesMissing = missing,
+        };
+    }
+
+    /// <summary>Whether the food and potion Artisan uses for the recipe are its HQ versions.</summary>
+    private static (bool Food, bool Potion) ConsumablesHq(Api api, uint recipeId)
+    {
+        var configs = (IDictionary)Field(api.Config, "RecipeConfigs")!;
+        var rc = configs.Contains(recipeId) ? configs[recipeId]! : Activator.CreateInstance(api.T("Artisan.CraftingLogic.RecipeConfig"))!;
+        return ((bool)Prop(rc, "RequiredFoodHQ")!, (bool)Prop(rc, "RequiredPotionHQ")!);
     }
 
     /// <summary>

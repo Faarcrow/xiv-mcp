@@ -177,6 +177,24 @@ internal static class CollectableTools
         return ToolOutcome.Of(result, left, () => $"Turned in {traded.Values.Sum()}; not turned in: {ToolOutcome.List(left)}.");
     }
 
+    /// <summary>
+    /// The scrips a turn-in later in a job would bring (S79), per scrip: now, the cap, and the gains from the collectables in the bags
+    /// (each copy's tier) and those <paramref name="crafted"/> adds (item, copies, the collectability each is certain to reach).
+    /// <paramref name="only"/>: the turn-in's 'items' (null: every collectable an appraiser takes). Framework thread.
+    /// </summary>
+    internal static Dictionary<uint, (long Now, long Max, long Gains)> PlannedScrips(IEnumerable<(uint ItemId, int Copies, int Collectability)> crafted,
+                                                                                   IReadOnlySet<uint>? only)
+    {
+        var copies = CollectablesInBags().Concat(crafted.Where(c => c.Collectability > 0)
+                .SelectMany(c => Enumerable.Repeat(new Collectable(c.ItemId, c.Collectability), Math.Max(0, c.Copies))))
+            .Where(c => only is null || only.Contains(c.ItemId));
+        return copies.Select(Pays).Where(p => p.Currency != 0 && p.Scrips > 0).GroupBy(p => p.Currency).ToDictionary(g => g.Key, g =>
+        {
+            var (have, max, _) = Collectables.CurrencyRoom(g.Key);
+            return (have, max, g.Sum(p => (long)p.Scrips));
+        });
+    }
+
     /// <summary>What each copy pays: the scrip and the reward of the tier its collectability reaches. Framework thread.</summary>
     private static CollectablePay Pays(Collectable c) => Collectables.RewardFor(c.ItemId) is { } r
         ? new CollectablePay(c.ItemId, c.Collectability, r.CurrencyItemId,

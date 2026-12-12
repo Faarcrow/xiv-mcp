@@ -192,6 +192,45 @@ internal static class GrandCompanyTools
         }).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The seals a delivery later in a job would bring (S79): today's open supply and provisioning missions of <paramref name="kinds"/>
+    /// that the bags will hold after the steps before it (<paramref name="after"/>: per item, how many, and how many of them HQ),
+    /// counted as <see cref="GrandCompanyDelivery.Project"/> does; an item a gear set uses never goes. The company's seal, the seals
+    /// now, the cap and the gains; null outside a Grand Company or when today's missions can't be read (nothing is counted then: the
+    /// hand-in's own window still settles the cap).
+    /// </summary>
+    internal static async Task<(uint Seal, long Now, long Max, long Gains)?> PlannedSeals(IReadOnlySet<GcTab> kinds, Func<uint, (int Count, int Hq)> after,
+                                                                                         CancellationToken ct)
+    {
+        if (await OpenMissions(kinds, ct).ConfigureAwait(false) is null) return null;
+        var gc = await Game.Run(PlayerGrandCompany).ConfigureAwait(false);
+        return await Game.Run(() =>
+        {
+            var gearsets = Gearsets.ItemIds();
+            var open = MemoryMissions().Where(m => m.Open && kinds.Contains(m.Tab) && !gearsets.Contains(m.ItemId))
+                .Select(m =>
+                {
+                    var (count, hq) = after(m.ItemId);
+                    return (m, count >= m.Quantity ? hq >= m.Quantity : (bool?)null);
+                }).ToList();
+            if (open.Count == 0) return ((uint, long, long, long)?)null;
+            var p = GrandCompanyDelivery.Project(open, Seals(gc), MaxSeals(gc));
+            return (SealOf(gc), p.Now, p.Max, p.AfterReady - p.Now);
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Today's open missions of <paramref name="kinds"/> (the game fetches them first when it holds none); null outside a Grand Company
+    /// or when they can't be read.
+    /// </summary>
+    internal static async Task<List<Mission>?> OpenMissions(IReadOnlySet<GcTab> kinds, CancellationToken ct)
+    {
+        var (gc, held) = await Game.RunLoggedIn(() => (PlayerGrandCompany(), MemoryMissions().Count)).ConfigureAwait(false);
+        if (gc is < 1 or > 3) return null;
+        if (held == 0 && await FetchMissions(ct).ConfigureAwait(false) is not null) return null;
+        return await Game.Run(() => MemoryMissions().Where(m => m.Open && kinds.Contains(m.Tab)).ToList()).ConfigureAwait(false);
+    }
+
     /// <summary>For get_timers: today's missions still open, and how many the game holds. Framework thread.</summary>
     internal static (int Open, int Total) MissionState()
     {
@@ -416,7 +455,7 @@ internal static class GrandCompanyTools
     /// <summary>The company's seal item: Storm, Serpent or Flame Seal.</summary>
     private static uint SealOf(byte gc) => 19u + gc;
 
-    private static HashSet<GcTab> KindsOf(ToolArgs args)
+    internal static HashSet<GcTab> KindsOf(ToolArgs args)
     {
         if (args.Array("kinds") is not { Count: > 0 } given) return Kinds.Select(k => k.Tab).ToHashSet();
         var tabs = new HashSet<GcTab>();

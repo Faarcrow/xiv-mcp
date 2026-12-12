@@ -55,11 +55,14 @@ public sealed record ItemFacts(
 /// <paramref name="MaxUnitPrice"/>: most gil per unit wanted, vendor and market alike (null: no cap). <paramref name="Excluded"/>: sources
 /// not to use again for an item (an earlier pass tried them and the item is still missing). <paramref name="Declined"/>: currencies the
 /// player said not to spend. <paramref name="UseFcChest"/>: taking from the free company's chest (the player's decision, asked).
+/// <paramref name="Overflow"/>: per currency, how much would pass its cap at a hand-in later in the job (S79): that part is spent on
+/// what is needed before any gil vendor, since it would be lost.
 /// </summary>
 public sealed record PlanPolicy(
     IReadOnlyList<ItemSource> Order, long? MaxUnitPrice = null, bool Cheapest = false, bool UseRetainers = true, bool CraftIntermediates = true,
     IReadOnlySet<uint>? Reserved = null, IReadOnlyDictionary<uint, ItemSource>? Pins = null,
-    IReadOnlyDictionary<uint, IReadOnlySet<ItemSource>>? Excluded = null, IReadOnlySet<uint>? Declined = null, bool UseFcChest = true)
+    IReadOnlyDictionary<uint, IReadOnlySet<ItemSource>>? Excluded = null, IReadOnlySet<uint>? Declined = null, bool UseFcChest = true,
+    IReadOnlyDictionary<uint, long>? Overflow = null)
 {
     /// <summary>The sources at a fixed price now, in the order buy_first tries them.</summary>
     private static readonly ItemSource[] Fixed = [ItemSource.Vendor, ItemSource.Currency, ItemSource.Market, ItemSource.Craft];
@@ -86,10 +89,10 @@ public sealed record PlanPolicy(
 /// <summary>
 /// Part of an item's demand covered by one source: how many, the gil (market tax included), for crafts how many crafts, for stock
 /// outside the bags where it is taken from (a retainer, an armoury or saddlebag container: whole stacks), and for an exchange the
-/// currency and how much of it.
+/// currency and how much of it, and whether it is spent because it would pass the cap (<see cref="PlanPolicy.Overflow"/>).
 /// </summary>
 public sealed record Portion(ItemSource Source, int Quantity, long Gil = 0, int Crafts = 0, IReadOnlyList<(string Place, int Quantity)>? Places = null,
-                             uint Currency = 0, long Spend = 0);
+                             uint Currency = 0, long Spend = 0, bool Overflow = false);
 
 /// <summary>A source considered for an item and not (or only partly) used, with why: the plan's alternatives.</summary>
 public sealed record Considered(ItemSource Source, string Why, long? Gil = null);
@@ -117,6 +120,10 @@ public sealed record SourcePlan(IReadOnlyList<Decision> Decisions)
 
     /// <summary>Per currency, how much the plan spends at exchanges.</summary>
     public IReadOnlyDictionary<uint, long> Spends => Decisions.SelectMany(d => d.From).Where(p => p.Source == ItemSource.Currency)
+        .GroupBy(p => p.Currency).ToDictionary(g => g.Key, g => g.Sum(p => p.Spend));
+
+    /// <summary>Per currency, how much of what the plan spends it spends because it would pass the cap.</summary>
+    public IReadOnlyDictionary<uint, long> OverflowSpends => Decisions.SelectMany(d => d.From).Where(p => p.Source == ItemSource.Currency && p.Overflow)
         .GroupBy(p => p.Currency).ToDictionary(g => g.Key, g => g.Sum(p => p.Spend));
 }
 
@@ -148,6 +155,8 @@ public static class SourcePlanner
         // What each currency still pays for: shared by every item bought with it.
         var purse = new Dictionary<uint, long>();
         foreach (var e in facts.Values.SelectMany(f => f.Exchanges ?? [])) purse[e.Currency] = Math.Max(purse.GetValueOrDefault(e.Currency), e.Held);
+        // What would pass a cap, still to spend: shared by every item bought with it.
+        var overflow = policy.Overflow?.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key, kv => kv.Value) ?? [];
         foreach (var item in depth.OrderBy(kv => kv.Value).ThenBy(kv => kv.Key).Select(kv => kv.Key))
         {
             var need = demand.GetValueOrDefault(item);
@@ -163,18 +172,55 @@ public static class SourcePlanner
                 decisions.Add(new Decision(item, $"item {item}", need, [], need, [new Considered(ItemSource.Bags, "nothing is known about this item")], isTarget, depth[item]));
                 continue;
             }
-            var (from, considered, left) = Decide(facts_, need, isTarget, facts, policy, obtainable, purse);
+            var (from, considered, left) = Decide(facts_, need, isTarget, facts, policy, obtainable, purse, overflow);
             foreach (var p in from.Where(p => p.Source == ItemSource.Craft))
                 foreach (var (ing, amount) in facts_.Recipe!.Ingredients)
                     demand[ing] = demand.GetValueOrDefault(ing) + amount * p.Crafts;
             decisions.Add(new Decision(item, facts_.Name, need, from, left, considered, isTarget, depth[item]));
         }
+        UseUpOverflow(decisions, facts, policy, purse, overflow);
         return new SourcePlan(decisions);
+    }
+
+    /// <summary>A currency the item's exchange takes may be spent on it: exchanges allowed, not tried already, not pinned elsewhere, not declined.</summary>
+    private static bool ExchangeAllowed(ItemFacts f, uint currency, PlanPolicy policy) =>
+        policy.Order.Contains(ItemSource.Currency) && policy.Declined?.Contains(currency) != true &&
+        !(policy.Excluded?.TryGetValue(f.ItemId, out var tried) == true && tried.Contains(ItemSource.Currency)) &&
+        !(policy.Pins?.TryGetValue(f.ItemId, out var only) == true && only != ItemSource.Currency);
+
+    /// <summary>
+    /// What is left of an overflow after the whole units that fit: smaller than any price, it would still be lost. One unit of the
+    /// cheapest item that takes the currency and comes from a gil vendor comes from its exchange instead (one ticket for 1,360 seals
+    /// past the cap), while the currency held pays for it.
+    /// </summary>
+    private static void UseUpOverflow(List<Decision> decisions, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy,
+                                      Dictionary<uint, long> purse, Dictionary<uint, long> overflow)
+    {
+        foreach (var currency in overflow.Where(kv => kv.Value > 0).Select(kv => kv.Key).ToList())
+        {
+            var best = decisions.Select((d, i) => (d, i, f: facts.GetValueOrDefault(d.ItemId)))
+                .Select(x => (x.d, x.i, x.f, e: x.f?.Exchanges?.Where(e => e.Currency == currency).MinBy(e => e.Price)))
+                .Where(x => x.e is not null && x.f is not null && ExchangeAllowed(x.f, currency, policy) && purse.GetValueOrDefault(currency) >= x.e.Price &&
+                            x.d.From.Any(p => p.Source == ItemSource.Vendor && p.Quantity > 0))
+                .OrderBy(x => x.e!.Price).ThenBy(x => x.d.ItemId).FirstOrDefault();
+            if (best.e is not { } exchange) continue;
+            var from = best.d.From.ToList();
+            var vendor = from.First(p => p.Source == ItemSource.Vendor && p.Quantity > 0);
+            var at = from.IndexOf(vendor);
+            if (vendor.Quantity == 1) from.RemoveAt(at);
+            else from[at] = vendor with { Quantity = vendor.Quantity - 1, Gil = vendor.Gil - vendor.Gil / vendor.Quantity };
+            var mine = from.FindIndex(p => p.Source == ItemSource.Currency && p.Overflow && p.Currency == currency);
+            if (mine >= 0) from[mine] = from[mine] with { Quantity = from[mine].Quantity + 1, Spend = from[mine].Spend + exchange.Price };
+            else from.Insert(0, new Portion(ItemSource.Currency, 1, Currency: currency, Spend: exchange.Price, Overflow: true));
+            decisions[best.i] = best.d with { From = from };
+            purse[currency] -= exchange.Price;
+            overflow[currency] = Math.Max(0, overflow[currency] - exchange.Price);
+        }
     }
 
     private static (List<Portion> From, List<Considered> Considered, int Left) Decide(
         ItemFacts f, int need, bool isTarget, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy, Dictionary<uint, string?> obtainable,
-        Dictionary<uint, long> purse)
+        Dictionary<uint, long> purse, Dictionary<uint, long> overflow)
     {
         var from = new List<Portion>();
         var considered = new List<Considered>();
@@ -243,6 +289,21 @@ public static class SourcePlanner
                 left -= Math.Min(units, left);
             }
         }
+
+        // What would pass a cap at a later hand-in goes first, before any gil vendor: it would be lost. Whole units that fit in it,
+        // within what is needed and held; a rest smaller than any price is used up at the end of the plan (UseUpOverflow).
+        if (left > 0 && overflow.Count > 0 && f.Exchanges is { Count: > 0 })
+            foreach (var e in f.Exchanges.Where(e => overflow.GetValueOrDefault(e.Currency) > 0 && ExchangeAllowed(f, e.Currency, policy))
+                         .OrderByDescending(e => overflow[e.Currency]).ThenBy(e => e.Currency))
+            {
+                if (left <= 0) break;
+                var units = (int)Math.Min(left, Math.Min(overflow[e.Currency], purse.GetValueOrDefault(e.Currency)) / Math.Max(1, e.Price));
+                if (units <= 0) continue;
+                from.Add(new Portion(ItemSource.Currency, units, Currency: e.Currency, Spend: units * e.Price, Overflow: true));
+                purse[e.Currency] -= units * e.Price;
+                overflow[e.Currency] = Math.Max(0, overflow[e.Currency] - units * e.Price);
+                left -= units;
+            }
 
         foreach (var source in Order(f, left, facts, policy))
         {

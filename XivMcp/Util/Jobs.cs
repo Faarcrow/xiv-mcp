@@ -388,6 +388,20 @@ internal sealed class JobManager : IDisposable, ICache
         }
     }
 
+    /// <summary>
+    /// The steps still to come after the running step of <paramref name="tool"/>, in order: their tool and arguments (a copy). Empty when
+    /// no step of that tool runs.
+    /// </summary>
+    public List<(string Tool, JsonObject Args)> StepsAfter(string tool)
+    {
+        lock (sync)
+        {
+            if (runningJobId is not { } id || jobs.FirstOrDefault(j => j.Id == id) is not { } job || job.Current is not { } step || step.Tool != tool) return [];
+            return job.Steps.SkipWhile(s => s != step).Skip(1).Where(s => s.State == StepState.Queued)
+                .Select(s => (s.Tool, (JsonObject)s.Args.DeepClone())).ToList();
+        }
+    }
+
     /// <summary>A wait of the running step on the player (<see cref="WaitOnPlayer"/>); ending it says how it ended in the job's log.</summary>
     public sealed class PlayerWait(JobManager manager, Job job, DateTime since)
     {

@@ -68,4 +68,18 @@ public class CurrencyOverflowTests
         Assert.Equal((false, false), SpendChoice.Read(2));
         Assert.Equal((false, true), SpendChoice.Read(3));
     }
+
+    [Fact]
+    public void Two_hand_ins_paying_the_same_currency_add_up_against_its_cap()
+    {
+        HandInGain[] gains =
+        [
+            new("deliver_to_grand_company", 20, 88_000, 90_000, 1_500),
+            new("deliver_to_grand_company", 20, 88_000, 90_000, 1_210),
+            new("turn_in_collectables", 33913, 3_000, 4_000, 600),
+        ];
+        var past = HandInGains.PastCap(gains);
+        Assert.Equal(710, past[20]);
+        Assert.False(past.ContainsKey(33913));
+    }
 }
