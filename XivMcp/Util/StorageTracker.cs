@@ -12,12 +12,20 @@ namespace XivMcp.Util;
 
 /// <summary>
 /// Storages the game only sends after they were opened: the chocobo saddlebag (once per session) and the free company chest.
-/// Snapshotted whenever loaded (by the player or a plugin such as FCCH), persisted per character.
+/// Snapshotted whenever loaded (by the player or a plugin such as FCCH), persisted per character; an empty read counts only while
+/// the storage's window is open (<see cref="Transfers.StorageRead"/>).
 /// </summary>
 internal sealed class StorageTracker : IDisposable, ICache
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan NewVisitGap = TimeSpan.FromMinutes(2);
+
+    /// <summary>The window each storage shows in: open, an empty read of it is real.</summary>
+    private static readonly Dictionary<string, string[]> Windows = new()
+    {
+        ["saddlebag"] = ["InventoryBuddy", "InventoryBuddy2"],
+        ["fc_chest"] = ["FreeCompanyChest"],
+    };
 
     public static readonly Dictionary<string, (string Title, GameInventoryType[] Containers, string Hint)> Groups = new()
     {
@@ -81,11 +89,16 @@ internal sealed class StorageTracker : IDisposable, ICache
         lock (sync) return data.GetValueOrDefault(Svc.PlayerState.ContentId)?.Groups.GetValueOrDefault(group);
     }
 
-    /// <summary>Whether the game currently holds the group's data (its first container is loaded).</summary>
+    /// <summary>
+    /// Whether the game currently holds the group's data: its first container is loaded, and it holds something or its window is open
+    /// (loaded and empty is how it looks before the game sent it).
+    /// </summary>
     public static unsafe bool IsLoaded(string group)
     {
         var c = InventoryManager.Instance()->GetInventoryContainer((InventoryType)Groups[group].Containers[0]);
-        return c != null && c->IsLoaded;
+        if (c == null || !c->IsLoaded) return false;
+        var stacks = Groups[group].Containers.Sum(container => Svc.Inventory.GetInventoryItems(container).ToArray().Count(i => !i.IsEmpty));
+        return Transfers.StorageRead.Counts(stacks, group == "fc_chest" ? InventoryManager.Instance()->GetFreeCompanyGil() : 0, Windows[group].Any(GameWindows.Ready));
     }
 
     private void OnUpdate(IFramework framework)
