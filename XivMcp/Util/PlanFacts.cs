@@ -10,7 +10,7 @@ namespace XivMcp.Util;
 
 /// <summary>
 /// The facts the crafting planner decides from (<see cref="SourcePlanner"/>), read now: for every item of the targets' recipe trees, the
-/// bags (live) and retainers (cached), the shops open to the character (<see cref="Shopping.ShopOffers"/>: a gil vendor's price, or why
+/// bags, the armoury chest (gear no gear set uses) and the saddlebag (as last seen) and retainers (cached), the shops open to the character (<see cref="Shopping.ShopOffers"/>: a gil vendor's price, or why
 /// none is open; the exchanges selling it for a currency alone, with what the player holds), the recipe the character would use and what
 /// blocks it, gathering and fishing with what blocks them, and the market board's listings region-wide (Universalis, with 'Online lookups').
 /// </summary>
@@ -55,6 +55,10 @@ internal static class PlanFacts
                     list.Add((r.Name, g.Sum(i => i.Quantity)));
                 }
 
+        var armoury = Armoury();
+        var saddlebag = StorageTracker.Instance?.Get("saddlebag")?.Items.Where(i => !i.Container.Contains("Crystal", StringComparison.Ordinal))
+                            .GroupBy(i => i.ItemId).ToDictionary(g => g.Key, g => g.Select(i => (i.Container, i.Quantity)).ToList()) ?? [];
+
         var facts = new Dictionary<uint, ItemFacts>();
         var marketable = new List<uint>();
         var queue = new Queue<uint>(targets);
@@ -77,9 +81,32 @@ internal static class PlanFacts
                 id, Items.Name(id), Items.CountInBags(id), stock.GetValueOrDefault(id),
                 Vendor: vendor, VendorBlocked: vendorBlocked, Exchanges: exchanges,
                 MarketBlocked: tradable ? null : "it can't be sold on the market board",
-                Recipe: recipe, Gather: GatherFacts(id), Fish: FishFacts(id), Crystal: Items.IsCrystal(id));
+                Recipe: recipe, Gather: GatherFacts(id), Fish: FishFacts(id), Crystal: Items.IsCrystal(id),
+                InArmoury: armoury.GetValueOrDefault(id), InSaddlebag: saddlebag.GetValueOrDefault(id));
         }
         return (facts, marketable);
+    }
+
+    /// <summary>The armoury chest's pieces no gear set uses, per item: each piece's container. Framework thread.</summary>
+    private static unsafe Dictionary<uint, List<(string Container, int Quantity)>> Armoury()
+    {
+        var gearsets = Gearsets.ItemIds();
+        var found = new Dictionary<uint, List<(string, int)>>();
+        var im = FFXIVClientStructs.FFXIV.Client.Game.InventoryManager.Instance();
+        if (im == null) return found;
+        foreach (var box in Items.Armoury)
+        {
+            var c = im->GetInventoryContainer(box);
+            if (c == null || !c->IsLoaded) continue;
+            for (var i = 0; i < c->Size; i++)
+            {
+                var slot = c->GetInventorySlot(i);
+                if (slot == null || slot->ItemId == 0 || gearsets.Contains(slot->ItemId)) continue;
+                if (!found.TryGetValue(slot->ItemId, out var list)) found[slot->ItemId] = list = [];
+                list.Add((((Dalamud.Game.Inventory.GameInventoryType)box).ToString(), (int)slot->Quantity));
+            }
+        }
+        return found;
     }
 
     /// <summary>

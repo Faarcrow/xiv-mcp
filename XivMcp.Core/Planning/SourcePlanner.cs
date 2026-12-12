@@ -5,8 +5,11 @@ using XivMcp.Shops;
 
 namespace XivMcp.Planning;
 
-/// <summary>Where an item comes from. <see cref="Currency"/>: an exchange that takes a currency (seals, tomestones, scrips).</summary>
-public enum ItemSource { Bags, Retainers, Vendor, Currency, Market, Craft, Gather, Fish }
+/// <summary>
+/// Where an item comes from: what the player owns (bags, armoury chest, saddlebag, retainers), then what is bought or made.
+/// <see cref="Currency"/>: an exchange that takes a currency (seals, tomestones, scrips).
+/// </summary>
+public enum ItemSource { Bags, Armoury, Saddlebag, Retainers, Vendor, Currency, Market, Craft, Gather, Fish }
 
 /// <summary>How an item is crafted: the recipe, its job, what one craft makes and takes; <paramref name="Blocked"/> when the character can't.</summary>
 public sealed record RecipeFacts(uint RecipeId, string Job, int Yield, IReadOnlyList<(uint Item, int Amount)> Ingredients, string? Blocked = null);
@@ -21,7 +24,8 @@ public sealed record CurrencyFacts(uint Currency, string Name, long Price, long 
 public sealed record ListingFacts(long Quantity, long UnitPrice, string? World);
 
 /// <summary>
-/// What the game and the market say about one item, for planning. <paramref name="Vendor"/>: the gil price at a gil shop open to the
+/// What the game and the market say about one item, for planning. <paramref name="InArmoury"/> (gear no gear set uses) and
+/// <paramref name="InSaddlebag"/> (as last seen): per stack, its container and quantity. <paramref name="Vendor"/>: the gil price at a gil shop open to the
 /// character (null: none), <paramref name="VendorBlocked"/> why the gil shops that sell it aren't (a quest). <paramref name="Exchanges"/>:
 /// the exchanges open to the character that sell it for a currency alone. <paramref name="Market"/>: null when the market can't be used
 /// for it (untradable, online lookups off), with <paramref name="MarketBlocked"/> saying why.
@@ -30,7 +34,13 @@ public sealed record ItemFacts(
     uint ItemId, string Name, int InBags = 0, IReadOnlyList<(string Retainer, int Quantity)>? OnRetainers = null,
     long? Vendor = null, IReadOnlyList<ListingFacts>? Market = null, string? MarketBlocked = null,
     RecipeFacts? Recipe = null, GatherFacts? Gather = null, GatherFacts? Fish = null, bool Crystal = false,
-    IReadOnlyList<CurrencyFacts>? Exchanges = null, string? VendorBlocked = null);
+    IReadOnlyList<CurrencyFacts>? Exchanges = null, string? VendorBlocked = null,
+    IReadOnlyList<(string Container, int Quantity)>? InArmoury = null, IReadOnlyList<(string Container, int Quantity)>? InSaddlebag = null)
+{
+    /// <summary>What the player owns outside the bags that a plan may take: armoury chest, saddlebag, and with retainers counted, the retainers.</summary>
+    public int Stored(bool retainers) => (InArmoury?.Sum(s => s.Quantity) ?? 0) + (InSaddlebag?.Sum(s => s.Quantity) ?? 0) +
+                                         (retainers ? OnRetainers?.Sum(r => r.Quantity) ?? 0 : 0);
+}
 
 /// <summary>
 /// The player's rules for a plan (S75: decide by rules, not by time). <paramref name="Order"/>: the sources tried after the bags and
@@ -64,10 +74,11 @@ public sealed record PlanPolicy(
 }
 
 /// <summary>
-/// Part of an item's demand covered by one source: how many, the gil (market tax included), for crafts how many crafts, and for an
-/// exchange the currency and how much of it.
+/// Part of an item's demand covered by one source: how many, the gil (market tax included), for crafts how many crafts, for stock
+/// outside the bags where it is taken from (a retainer, an armoury or saddlebag container: whole stacks), and for an exchange the
+/// currency and how much of it.
 /// </summary>
-public sealed record Portion(ItemSource Source, int Quantity, long Gil = 0, int Crafts = 0, IReadOnlyList<(string Retainer, int Quantity)>? Retainers = null,
+public sealed record Portion(ItemSource Source, int Quantity, long Gil = 0, int Crafts = 0, IReadOnlyList<(string Place, int Quantity)>? Places = null,
                              uint Currency = 0, long Spend = 0);
 
 /// <summary>A source considered for an item and not (or only partly) used, with why: the plan's alternatives.</summary>
@@ -160,7 +171,8 @@ public static class SourcePlanner
         var left = need;
         var reserved = policy.Reserved?.Contains(f.ItemId) == true;
 
-        // Stock first: the bags (a target's count in the bags is already netted), then the retainers.
+        // Stock first: the bags (a target's count in the bags is already netted), the armoury chest and the saddlebag (whole stacks,
+        // the ones that cover the most first), then the retainers.
         if (!isTarget && f.InBags > 0)
         {
             if (reserved) considered.Add(new Considered(ItemSource.Bags, "kept: you keep this item for something else"));
@@ -170,6 +182,21 @@ public static class SourcePlanner
                 from.Add(new Portion(ItemSource.Bags, take));
                 left -= take;
             }
+        }
+        foreach (var (source, stacks) in new[] { (ItemSource.Armoury, f.InArmoury), (ItemSource.Saddlebag, f.InSaddlebag) })
+        {
+            if (left <= 0 || stacks is not { Count: > 0 }) continue;
+            if (reserved) { considered.Add(new Considered(source, "kept: you keep this item for something else")); continue; }
+            var taken = new List<(string, int)>();
+            var units = 0;
+            foreach (var (container, quantity) in stacks.OrderByDescending(s => s.Quantity))
+            {
+                if (units >= left) break;
+                taken.Add((container, quantity));
+                units += quantity;
+            }
+            from.Add(new Portion(source, Math.Min(units, left), Places: taken));
+            left -= Math.Min(units, left);
         }
         if (left > 0 && f.OnRetainers is { Count: > 0 } stock)
         {
@@ -185,7 +212,7 @@ public static class SourcePlanner
                     taken.Add((retainer, take));
                     left -= take;
                 }
-                from.Add(new Portion(ItemSource.Retainers, taken.Sum(t => t.Item2), Retainers: taken));
+                from.Add(new Portion(ItemSource.Retainers, taken.Sum(t => t.Item2), Places: taken));
             }
         }
 
@@ -319,7 +346,7 @@ public static class SourcePlanner
     /// <summary>The least gil for <paramref name="quantity"/> of an ingredient: what is held or gathered costs none, else the cheapest source.</summary>
     private static long? Cheapest(ItemFacts i, int quantity, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy, HashSet<uint> path)
     {
-        var rest = Math.Max(0, quantity - i.InBags - (policy.UseRetainers ? i.OnRetainers?.Sum(r => r.Quantity) ?? 0 : 0));
+        var rest = Math.Max(0, quantity - i.InBags - i.Stored(policy.UseRetainers));
         if (rest == 0 || i.Gather is { Blocked: null } || i.Fish is { Blocked: null }) return 0;
         return new[] { ItemSource.Vendor, ItemSource.Market, ItemSource.Craft }.Select(s => Gil(i, s, rest, facts, policy, path)).Where(x => x is not null).Min();
     }
@@ -329,7 +356,7 @@ public static class SourcePlanner
     {
         if (known.TryGetValue(item, out var why)) return why;
         if (!facts.TryGetValue(item, out var f)) return known[item] = "nothing is known about it";
-        if (f.InBags > 0 || policy.UseRetainers && f.OnRetainers?.Any(r => r.Quantity > 0) == true) return known[item] = null;
+        if (f.InBags > 0 || f.Stored(policy.UseRetainers) > 0) return known[item] = null;
         if (!path.Add(item)) return "it takes itself";
         var reasons = new List<string>();
         foreach (var source in policy.Order)
@@ -400,6 +427,8 @@ public static class SourcePlanner
     public static string Words(ItemSource s) => s switch
     {
         ItemSource.Bags => "your bags",
+        ItemSource.Armoury => "your armoury chest",
+        ItemSource.Saddlebag => "your saddlebag",
         ItemSource.Retainers => "your retainers",
         ItemSource.Vendor => "a gil vendor",
         ItemSource.Currency => "a currency exchange",

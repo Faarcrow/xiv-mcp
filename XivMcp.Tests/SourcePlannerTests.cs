@@ -52,7 +52,7 @@ public class SourcePlannerTests
         Assert.Equal(ItemSource.Craft, glue.From.Single().Source);
         Assert.Contains(glue.Considered, c => c.Source == ItemSource.Market && c.Why.Contains("over your cap of 1,000"));
         Assert.Equal(ItemSource.Retainers, For(plan, Vine).From.Single().Source);
-        Assert.Equal(("Ada", 2), For(plan, Vine).From.Single().Retainers!.Single());
+        Assert.Equal(("Ada", 2), For(plan, Vine).From.Single().Places!.Single());
         // The two single listings (499 and 869; the stack of 99 would be 565 each for 99), with tax: as bought that day (1,435).
         Assert.Equal((long)Math.Ceiling((499 + 869) * 1.05), For(plan, Sap).Gil);
     }
@@ -270,5 +270,35 @@ public class SourcePlannerTests
         Assert.Equal("Buy 1 item with Storm Seal", seals.Note);
         Assert.Equal("gil", steps.Single(s => s.Id == "vendor").Args["approval"]!.GetValue<string>());
         Assert.Equal(0, PlanSteps.Budget(plan, null) - 300);
+    }
+
+    private const uint Kilij = 60, Ore = 61;
+
+    [Fact]
+    public void What_the_player_owns_comes_first_armoury_and_saddlebag_before_retainers_in_whole_stacks()
+    {
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            // A mission's sword sits in the armoury chest (no gear set uses it).
+            [Kilij] = new(Kilij, "Titanbronze Kilij", Market: [L(1, 900)], InArmoury: [("ArmoryMainHand", 1)]),
+            // 30 ore: 12 in the bags, stacks of 10 and 5 in the saddlebag, 20 on a retainer.
+            [Ore] = new(Ore, "Iron Ore", InBags: 12, InSaddlebag: [("SaddleBag1", 5), ("SaddleBag2", 10)], OnRetainers: [("Ada", 20)], Market: [L(99, 5)]),
+        };
+        var plan = SourcePlanner.Plan([(Kilij, 1), (Ore, 30)], facts, PlanPolicy.Preset("buy_first"));
+        Assert.Equal(ItemSource.Armoury, For(plan, Kilij).From.Single().Source);
+        // The target's 12 in the bags are netted: 18 more, the 10 and 5 stacks, then 3 from the retainer.
+        Assert.Equal([(ItemSource.Saddlebag, 15), (ItemSource.Retainers, 3)], For(plan, Ore).From.Select(p => (p.Source, p.Quantity)));
+        Assert.Equal(0, plan.Gil);
+
+        var steps = PlanSteps.For(plan, facts, null, "list", null);
+        Assert.Equal(["open_window", "move_items", "transfer_retainer_items"], steps.Select(s => s.Tool));
+        var moves = steps[1].Args["moves"]!.AsArray();
+        Assert.Equal(3, moves.Count);
+        Assert.All(moves, m => Assert.Equal("bags", m!["to_container"]!.GetValue<string>()));
+        Assert.Equal("Take 2 items from the armoury chest and the saddlebag", steps[1].Note);
+
+        // Kept items stay where they are.
+        var kept = SourcePlanner.Plan([(Kilij, 1)], facts, PlanPolicy.Preset("buy_first") with { Reserved = new HashSet<uint> { Kilij } });
+        Assert.Equal(ItemSource.Market, For(kept, Kilij).From.Single().Source);
     }
 }

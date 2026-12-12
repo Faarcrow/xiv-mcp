@@ -48,7 +48,7 @@ public static class ToolSummaries
         ["wait_for_cache_refresh"] = "Waits up to 10 minutes for you to open a retainer or chest, so XIV MCP sees it again.",
         ["run_self_test"] = "Checks that XIV MCP and its connected plugins work. Changes nothing.",
         ["plan_craft"] = "Checks what a crafting project needs: crafting order, missing materials and where to get them.",
-        ["obtain_items"] = "Gets items into your bags by your rules: retainers, vendors, the market, gathering and crafting.",
+        ["obtain_items"] = "Gets items into your bags by your rules: what you own, vendors, the market, gathering, crafting.",
         ["list_plugins"] = "Lists your installed Dalamud plugins.",
 
         // Game & navigation

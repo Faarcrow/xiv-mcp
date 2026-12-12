@@ -171,7 +171,7 @@ internal static class InventoryActionTools
                           "quantity": { "type": "integer", "minimum": 1, "description": "Move only this many of the stack (default: the whole stack). Crystals: between your crystals and a retainer's." },
                           "hq": { "type": "boolean", "description": "With item_id: only HQ (true) or only NQ (false) stacks." },
                           "if_at_least": { "type": "integer", "minimum": 1, "description": "Only move when the source stack holds at least this many; otherwise the move is skipped (not failed). E.g. crystals near the cap, as a job step." },
-                          "to_container": { "type": "string" },
+                          "to_container": { "type": "string", "description": "A container, or \"bags\": the first bag page with an empty slot." },
                           "to_slot": { "type": "integer", "description": "0-based target slot; omit for the first empty slot." }
                         },
                         "required": ["to_container"]
@@ -382,14 +382,18 @@ internal static class InventoryActionTools
     /// <summary>A move whose 'if_at_least' isn't met: reported as skipped, not as a failure.</summary>
     private sealed class SkipMove(string message) : Exception(message);
 
-    internal sealed record MoveRequest(int Index, GameInventoryType? From, int? FromSlot, uint? ItemId, bool? Hq, GameInventoryType To, int? ToSlot, int? Quantity = null, int? IfAtLeast = null)
+    /// <param name="AnyBag">to_container "bags": the first bag page with an empty slot when the move runs (<see cref="Target"/>).</param>
+    internal sealed record MoveRequest(int Index, GameInventoryType? From, int? FromSlot, uint? ItemId, bool? Hq, GameInventoryType To, int? ToSlot, int? Quantity = null, int? IfAtLeast = null,
+                                       bool AnyBag = false)
     {
         public static MoveRequest Parse(JsonObject? m, int index)
         {
             if (m is null) throw new ToolException($"Move #{index}: must be an object.");
             var a = new ToolArgs(m);
             var from = a.String("from_container") is { } f ? ParseContainer(f, index) : (GameInventoryType?)null;
-            var to = ParseContainer(a.String("to_container") ?? throw new ToolException($"Move #{index}: 'to_container' is required."), index);
+            var toName = a.String("to_container") ?? throw new ToolException($"Move #{index}: 'to_container' is required.");
+            var anyBag = toName.Equals("bags", StringComparison.OrdinalIgnoreCase);
+            var to = anyBag ? GameInventoryType.Inventory1 : ParseContainer(toName, index);
             var fromSlot = m.ContainsKey("from_slot") ? a.Int("from_slot", -1) : (int?)null;
             var itemId = a.UInt("item_id");
             if (itemId is null && (from is null || fromSlot is null))
@@ -398,7 +402,8 @@ internal static class InventoryActionTools
             var toSlot = m.ContainsKey("to_slot") ? a.Int("to_slot", -1) : (int?)null;
             var quantity = m.ContainsKey("quantity") ? a.Int("quantity", 1, 1, 999_999) : (int?)null;
             var ifAtLeast = m.ContainsKey("if_at_least") ? a.Int("if_at_least", 1, 1, 999_999) : (int?)null;
-            return new MoveRequest(index, from, fromSlot, itemId, hq, to, toSlot, quantity, ifAtLeast);
+            if (anyBag && toSlot is not null) throw new ToolException($"Move #{index}: 'to_slot' needs a container, not \"bags\".");
+            return new MoveRequest(index, from, fromSlot, itemId, hq, to, toSlot, quantity, ifAtLeast, anyBag);
         }
     }
 
@@ -465,7 +470,7 @@ internal static class InventoryActionTools
             {
                 EnsureNotBusy();
                 var (from, fromSlot) = ResolveSource(req);
-                var to = req.To;
+                var to = Target(req);
                 EnsureContainerUsable(from);
                 EnsureContainerUsable(to);
 
@@ -621,7 +626,7 @@ internal static class InventoryActionTools
             return (req.From.Value, req.FromSlot!.Value);
         }
 
-        IEnumerable<GameInventoryType> containers = req.From is { } only ? [only] : MovableContainers().Where(c => c != req.To);
+        IEnumerable<GameInventoryType> containers = req.From is { } only ? [only] : MovableContainers().Where(c => req.AnyBag ? !BagPages.Contains(c) : c != req.To);
         foreach (var container in containers)
         {
             foreach (var item in Svc.Inventory.GetInventoryItems(container))
@@ -639,6 +644,15 @@ internal static class InventoryActionTools
     {
         var items = Svc.Inventory.GetInventoryItems(container);
         return slot >= 0 && slot < items.Length ? items[slot] : default;
+    }
+
+    /// <summary>Where the move goes: its container, or for "bags" the first bag page with an empty slot. Framework thread.</summary>
+    private static GameInventoryType Target(MoveRequest req)
+    {
+        if (!req.AnyBag) return req.To;
+        foreach (var page in BagPages)
+            if (FirstEmptySlot(Svc.Inventory.GetInventoryItems(page)) is not null) return page;
+        throw new ToolException("The bags have no empty slot.");
     }
 
     internal static int? FirstEmptySlot(ReadOnlySpan<GameInventoryItem> items)
@@ -686,9 +700,10 @@ internal static class InventoryActionTools
             if (req.Quantity >= src.Quantity) return ((List<(GameInventoryType Container, int Slot)> empty, uint ItemId)?)null;
             if (IsCrystalContainer(from)) throw new ToolException("Crystals only move between crystal containers (Crystals, RetainerCrystals, FreeCompanyCrystals).");
             // Check the target first, so a failed move does not leave a split stack behind.
-            EnsureContainerUsable(req.To);
-            if (req.ToSlot is null && FirstEmptySlot(Svc.Inventory.GetInventoryItems(req.To)) is null)
-                throw new ToolException($"{req.To} has no empty slot.");
+            var to = Target(req);
+            EnsureContainerUsable(to);
+            if (req.ToSlot is null && FirstEmptySlot(Svc.Inventory.GetInventoryItems(to)) is null)
+                throw new ToolException($"{to} has no empty slot.");
             // The split stack goes to an empty slot of the same inventory: for the bags, any of the four pages.
             var pages = BagPages.Contains(from) ? BagPages : [from];
             var empty = new List<(GameInventoryType Container, int Slot)>();

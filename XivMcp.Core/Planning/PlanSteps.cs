@@ -14,7 +14,8 @@ public sealed record PlannedStep(string Id, string Tool, JsonObject Args, string
 
 /// <summary>
 /// The job steps that carry out a <see cref="SourcePlan"/>, worked out when the plan runs (S80: steps from the live state, not a list
-/// written earlier): take from the retainers, buy at vendors, buy on the market board under the cap, gather, fish, then prepare and run
+/// written earlier): take from the armoury chest and the saddlebag, take from the retainers, buy at vendors and currency exchanges, buy
+/// on the market board under the cap, gather, fish, then prepare and run
 /// the crafts, and last the planning step again (<see cref="Again"/>). Each step that only gets things may fall short without stopping
 /// the job: the next pass sees what is still missing and tries another way. Counts are "how many to have in the bags" where the tool
 /// takes that ('own', gather_until's quantity), so a step run again doesn't get the same things twice.
@@ -42,12 +43,30 @@ public static class PlanSteps
         // stacks withdrawn, plus each source before it).
         var expected = plan.Decisions.ToDictionary(d => d.ItemId, d => facts.TryGetValue(d.ItemId, out var f) ? f.InBags : 0);
 
+        // The armoury chest and the saddlebag (whole stacks, into any bag page with room); the saddlebag's window opens first.
+        var unpack = portions.Where(x => x.Portion.Source is ItemSource.Armoury or ItemSource.Saddlebag).ToList();
+        if (unpack.Any(x => x.Portion.Source == ItemSource.Saddlebag))
+            steps.Add(new PlannedStep("saddlebag", "open_window", new JsonObject { ["window"] = "Chocobo Saddlebag" }, "Open the saddlebag"));
+        if (unpack.Count > 0)
+        {
+            var moves = new JsonArray();
+            foreach (var (d, p) in unpack)
+                foreach (var (container, quantity) in p.Places ?? [])
+                {
+                    moves.Add(new JsonObject { ["item_id"] = d.ItemId, ["from_container"] = container, ["to_container"] = "bags" });
+                    expected[d.ItemId] += quantity;
+                }
+            var where = unpack.Select(x => x.Portion.Source).Distinct().Select(s => s == ItemSource.Armoury ? "the armoury chest" : "the saddlebag");
+            steps.Add(new PlannedStep("unpack", "move_items", new JsonObject { ["moves"] = moves, ["continue_on_error"] = true },
+                                      $"Take {Count(unpack.Count)} from {string.Join(" and ", where)}"));
+        }
+
         var fetch = portions.Where(x => x.Portion.Source == ItemSource.Retainers).ToList();
         if (fetch.Count > 0)
         {
             var transfers = new JsonArray();
             foreach (var (d, p) in fetch)
-                foreach (var (retainer, _) in p.Retainers ?? [])
+                foreach (var (retainer, _) in p.Places ?? [])
                 {
                     transfers.Add(new JsonObject { ["item_id"] = d.ItemId, ["from"] = retainer, ["to"] = "player" });
                     // Whole stacks come back: all that retainer holds of it.

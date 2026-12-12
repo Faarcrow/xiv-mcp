@@ -23,7 +23,7 @@ internal static class ObtainTools
     internal const string PolicySchema = """
         "preset": { "type": "string", "enum": ["buy_first", "cheapest", "no_gil", "grand_company"], "description": "How to choose sources (default buy_first): buy_first = a gil vendor, a currency exchange, then the market board under the cap, then craft, gather, fish (fewest steps); cheapest = the least gil among vendor, market and crafting (an exchange right after the gil vendor), then gather and fish; no_gil = craft, gather and fish, then exchanges, gil vendors last, no market board; grand_company = buy_first with a 1,000 gil cap. Spending a currency is the player's decision, asked in game." },
         "max_unit_price": { "type": "integer", "minimum": 1, "description": "Most gil per unit wanted, vendor and market board alike (overrides the preset's cap)." },
-        "keep": { "type": "array", "items": { "type": "string" }, "description": "Items never to use up from your bags or retainers (e.g. relic materials)." },
+        "keep": { "type": "array", "items": { "type": "string" }, "description": "Items never to use up from what you own: bags, armoury chest, saddlebag, retainers (e.g. relic materials)." },
         "pins": { "type": "array", "items": { "type": "object", "properties": { "item": { "type": "string" }, "source": { "type": "string", "enum": ["vendor", "currency", "market", "craft", "gather", "fish"] } }, "required": ["item", "source"] }, "description": "Per item, the only source to use for it (currency: an exchange that takes seals, tomestones, scrips and the like)." }
         """;
 
@@ -32,10 +32,11 @@ internal static class ObtainTools
         yield return new McpTool
         {
             Name = "obtain_items",
-            Description = "Gets items into your bags by your rules: from retainers, gil vendors, the market board, gathering, fishing and crafting.\n" +
+            Description = "Gets items into your bags by your rules: from what you own, vendors, the market board, gathering, fishing, crafting.\n" +
                           "'items': [{ item, quantity }], quantity = how many to have in your bags. Plans where each item of the recipe tree " +
                           "comes from (as plan_craft shows: 'preset', 'max_unit_price', 'keep', 'pins'), then adds the steps after itself in " +
-                          "its job: take from retainers, buy at vendors and currency exchanges, buy on the market board under the cap, gather, " +
+                          "its job: take from the armoury chest, saddlebag and retainers, buy at vendors and currency exchanges, buy on the " +
+                          "market board under the cap, gather, " +
                           "fish, prepare and run " +
                           "the crafts. Then it plans again from your bags: what is still missing is sent another way (a market buy that left " +
                           "an item out: crafted, or from a vendor), up to 3 passes; then it falls short naming what it couldn't get and why. " +
@@ -252,7 +253,7 @@ internal static class ObtainTools
         foreach (var o in (args.Array("pins") ?? []).OfType<JsonObject>().Select(o => new ToolArgs(o)))
         {
             var item = Items.Resolve(o.String("item") ?? throw new ToolException("Each pin needs 'item'.")).RowId;
-            pins[item] = PlanSteps.FromCode(o.String("source")) is { } s && s is not (ItemSource.Bags or ItemSource.Retainers)
+            pins[item] = PlanSteps.FromCode(o.String("source")) is { } s && s is not (ItemSource.Bags or ItemSource.Armoury or ItemSource.Saddlebag or ItemSource.Retainers)
                 ? s : throw new ToolException($"Pin source must be vendor, market, craft, gather or fish, not '{o.String("source")}'.");
         }
         return policy with
@@ -285,7 +286,7 @@ internal static class ObtainTools
                 gil = p.Gil > 0 ? p.Gil : (long?)null,
                 crafts = p.Crafts > 0 ? p.Crafts : (int?)null,
                 pays = p.Spend > 0 ? $"{p.Spend:N0} {Items.Name(p.Currency)}" : null,
-                retainers = p.Retainers?.Select(r => $"{r.Retainer}: {r.Quantity}").ToList(),
+                places = p.Places?.Select(r => $"{r.Place}: {r.Quantity}").ToList(),
             }).ToList(),
             missing = d.Missing > 0 ? d.Missing : (int?)null,
             considered = d.Considered.Count > 0 ? d.Considered.Select(c => new { source = PlanSteps.Code(c.Source), why = c.Why, gil = c.Gil }).ToList() : null,
