@@ -301,4 +301,23 @@ public class SourcePlannerTests
         var kept = SourcePlanner.Plan([(Kilij, 1)], facts, PlanPolicy.Preset("buy_first") with { Reserved = new HashSet<uint> { Kilij } });
         Assert.Equal(ItemSource.Market, For(kept, Kilij).From.Single().Source);
     }
+
+    [Fact]
+    public void The_company_chest_comes_after_the_retainers_only_when_allowed_and_its_stacks_come_from_a_chest()
+    {
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            [Ore] = new(Ore, "Iron Ore", OnRetainers: [("Ada", 5)], InFcChest: [("FreeCompanyPage2", 99)], Market: [L(99, 5)]),
+        };
+        var plan = SourcePlanner.Plan([(Ore, 20)], facts, PlanPolicy.Preset("buy_first"));
+        Assert.Equal([(ItemSource.Retainers, 5), (ItemSource.FcChest, 15)], For(plan, Ore).From.Select(p => (p.Source, p.Quantity)));
+        var steps = PlanSteps.For(plan, facts, null, "list", null);
+        Assert.Equal(["navigate_to", "interact_with_object", "move_items", "transfer_retainer_items"], steps.Select(s => s.Tool));
+        Assert.Equal("FreeCompanyPage2", steps[2].Args["moves"]![0]!["from_container"]!.GetValue<string>());
+
+        // Said no: the market instead, and the plan says why.
+        var no = SourcePlanner.Plan([(Ore, 20)], facts, PlanPolicy.Preset("buy_first") with { UseFcChest = false });
+        Assert.Equal([ItemSource.Retainers, ItemSource.Market], For(no, Ore).From.Select(p => p.Source));
+        Assert.Contains(For(no, Ore).Considered, c => c.Source == ItemSource.FcChest);
+    }
 }

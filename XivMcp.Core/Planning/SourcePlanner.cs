@@ -6,10 +6,10 @@ using XivMcp.Shops;
 namespace XivMcp.Planning;
 
 /// <summary>
-/// Where an item comes from: what the player owns (bags, armoury chest, saddlebag, retainers), then what is bought or made.
-/// <see cref="Currency"/>: an exchange that takes a currency (seals, tomestones, scrips).
+/// Where an item comes from: what the player owns (bags, armoury chest, saddlebag, retainers, the free company's chest), then what is
+/// bought or made. <see cref="Currency"/>: an exchange that takes a currency (seals, tomestones, scrips).
 /// </summary>
-public enum ItemSource { Bags, Armoury, Saddlebag, Retainers, Vendor, Currency, Market, Craft, Gather, Fish }
+public enum ItemSource { Bags, Armoury, Saddlebag, Retainers, FcChest, Vendor, Currency, Market, Craft, Gather, Fish }
 
 /// <summary>How an item is crafted: the recipe, its job, what one craft makes and takes; <paramref name="Blocked"/> when the character can't.</summary>
 public sealed record RecipeFacts(uint RecipeId, string Job, int Yield, IReadOnlyList<(uint Item, int Amount)> Ingredients, string? Blocked = null);
@@ -24,8 +24,8 @@ public sealed record CurrencyFacts(uint Currency, string Name, long Price, long 
 public sealed record ListingFacts(long Quantity, long UnitPrice, string? World);
 
 /// <summary>
-/// What the game and the market say about one item, for planning. <paramref name="InArmoury"/> (gear no gear set uses) and
-/// <paramref name="InSaddlebag"/> (as last seen): per stack, its container and quantity. <paramref name="Vendor"/>: the gil price at a gil shop open to the
+/// What the game and the market say about one item, for planning. <paramref name="InArmoury"/> (gear no gear set uses),
+/// <paramref name="InSaddlebag"/> and <paramref name="InFcChest"/> (as last seen): per stack, its container and quantity. <paramref name="Vendor"/>: the gil price at a gil shop open to the
 /// character (null: none), <paramref name="VendorBlocked"/> why the gil shops that sell it aren't (a quest). <paramref name="Exchanges"/>:
 /// the exchanges open to the character that sell it for a currency alone. <paramref name="Market"/>: null when the market can't be used
 /// for it (untradable, online lookups off), with <paramref name="MarketBlocked"/> saying why.
@@ -35,11 +35,13 @@ public sealed record ItemFacts(
     long? Vendor = null, IReadOnlyList<ListingFacts>? Market = null, string? MarketBlocked = null,
     RecipeFacts? Recipe = null, GatherFacts? Gather = null, GatherFacts? Fish = null, bool Crystal = false,
     IReadOnlyList<CurrencyFacts>? Exchanges = null, string? VendorBlocked = null,
-    IReadOnlyList<(string Container, int Quantity)>? InArmoury = null, IReadOnlyList<(string Container, int Quantity)>? InSaddlebag = null)
+    IReadOnlyList<(string Container, int Quantity)>? InArmoury = null, IReadOnlyList<(string Container, int Quantity)>? InSaddlebag = null,
+    IReadOnlyList<(string Container, int Quantity)>? InFcChest = null)
 {
-    /// <summary>What the player owns outside the bags that a plan may take: armoury chest, saddlebag, and with retainers counted, the retainers.</summary>
-    public int Stored(bool retainers) => (InArmoury?.Sum(s => s.Quantity) ?? 0) + (InSaddlebag?.Sum(s => s.Quantity) ?? 0) +
-                                         (retainers ? OnRetainers?.Sum(r => r.Quantity) ?? 0 : 0);
+    /// <summary>What the player owns outside the bags that a plan may take: armoury chest, saddlebag, retainers and FC chest as the policy allows.</summary>
+    public int Stored(PlanPolicy policy) => (InArmoury?.Sum(s => s.Quantity) ?? 0) + (InSaddlebag?.Sum(s => s.Quantity) ?? 0) +
+                                            (policy.UseRetainers ? OnRetainers?.Sum(r => r.Quantity) ?? 0 : 0) +
+                                            (policy.UseFcChest ? InFcChest?.Sum(s => s.Quantity) ?? 0 : 0);
 }
 
 /// <summary>
@@ -47,12 +49,12 @@ public sealed record ItemFacts(
 /// retainers, first allowed first; with <paramref name="Cheapest"/> the vendor, the market and crafting are ranked by gil instead.
 /// <paramref name="MaxUnitPrice"/>: most gil per unit wanted, vendor and market alike (null: no cap). <paramref name="Excluded"/>: sources
 /// not to use again for an item (an earlier pass tried them and the item is still missing). <paramref name="Declined"/>: currencies the
-/// player said not to spend.
+/// player said not to spend. <paramref name="UseFcChest"/>: taking from the free company's chest (the player's decision, asked).
 /// </summary>
 public sealed record PlanPolicy(
     IReadOnlyList<ItemSource> Order, long? MaxUnitPrice = null, bool Cheapest = false, bool UseRetainers = true, bool CraftIntermediates = true,
     IReadOnlySet<uint>? Reserved = null, IReadOnlyDictionary<uint, ItemSource>? Pins = null,
-    IReadOnlyDictionary<uint, IReadOnlySet<ItemSource>>? Excluded = null, IReadOnlySet<uint>? Declined = null)
+    IReadOnlyDictionary<uint, IReadOnlySet<ItemSource>>? Excluded = null, IReadOnlySet<uint>? Declined = null, bool UseFcChest = true)
 {
     /// <summary>The presets, so a call doesn't need a dozen arguments.</summary>
     public static readonly IReadOnlyList<string> Presets = ["buy_first", "cheapest", "no_gil", "grand_company"];
@@ -215,6 +217,24 @@ public static class SourcePlanner
                 from.Add(new Portion(ItemSource.Retainers, taken.Sum(t => t.Item2), Places: taken));
             }
         }
+        if (left > 0 && f.InFcChest is { Count: > 0 } chest)
+        {
+            if (!policy.UseFcChest) considered.Add(new Considered(ItemSource.FcChest, "not taking from the company chest this time"));
+            else if (reserved) considered.Add(new Considered(ItemSource.FcChest, "kept: you keep this item for something else"));
+            else
+            {
+                var taken = new List<(string, int)>();
+                var units = 0;
+                foreach (var (container, quantity) in chest.OrderByDescending(s => s.Quantity))
+                {
+                    if (units >= left) break;
+                    taken.Add((container, quantity));
+                    units += quantity;
+                }
+                from.Add(new Portion(ItemSource.FcChest, Math.Min(units, left), Places: taken));
+                left -= Math.Min(units, left);
+            }
+        }
 
         foreach (var source in Order(f, left, facts, policy))
         {
@@ -346,7 +366,7 @@ public static class SourcePlanner
     /// <summary>The least gil for <paramref name="quantity"/> of an ingredient: what is held or gathered costs none, else the cheapest source.</summary>
     private static long? Cheapest(ItemFacts i, int quantity, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy, HashSet<uint> path)
     {
-        var rest = Math.Max(0, quantity - i.InBags - i.Stored(policy.UseRetainers));
+        var rest = Math.Max(0, quantity - i.InBags - i.Stored(policy));
         if (rest == 0 || i.Gather is { Blocked: null } || i.Fish is { Blocked: null }) return 0;
         return new[] { ItemSource.Vendor, ItemSource.Market, ItemSource.Craft }.Select(s => Gil(i, s, rest, facts, policy, path)).Where(x => x is not null).Min();
     }
@@ -356,7 +376,7 @@ public static class SourcePlanner
     {
         if (known.TryGetValue(item, out var why)) return why;
         if (!facts.TryGetValue(item, out var f)) return known[item] = "nothing is known about it";
-        if (f.InBags > 0 || f.Stored(policy.UseRetainers) > 0) return known[item] = null;
+        if (f.InBags > 0 || f.Stored(policy) > 0) return known[item] = null;
         if (!path.Add(item)) return "it takes itself";
         var reasons = new List<string>();
         foreach (var source in policy.Order)
@@ -429,6 +449,7 @@ public static class SourcePlanner
         ItemSource.Bags => "your bags",
         ItemSource.Armoury => "your armoury chest",
         ItemSource.Saddlebag => "your saddlebag",
+        ItemSource.FcChest => "the company chest",
         ItemSource.Retainers => "your retainers",
         ItemSource.Vendor => "a gil vendor",
         ItemSource.Currency => "a currency exchange",

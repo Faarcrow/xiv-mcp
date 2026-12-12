@@ -10,7 +10,7 @@ namespace XivMcp.Util;
 
 /// <summary>
 /// The facts the crafting planner decides from (<see cref="SourcePlanner"/>), read now: for every item of the targets' recipe trees, the
-/// bags, the armoury chest (gear no gear set uses) and the saddlebag (as last seen) and retainers (cached), the shops open to the character (<see cref="Shopping.ShopOffers"/>: a gil vendor's price, or why
+/// bags, the armoury chest (gear no gear set uses), the saddlebag and the company chest (as last seen) and retainers (cached), the shops open to the character (<see cref="Shopping.ShopOffers"/>: a gil vendor's price, or why
 /// none is open; the exchanges selling it for a currency alone, with what the player holds), the recipe the character would use and what
 /// blocks it, gathering and fishing with what blocks them, and the market board's listings region-wide (Universalis, with 'Online lookups').
 /// </summary>
@@ -56,8 +56,8 @@ internal static class PlanFacts
                 }
 
         var armoury = Armoury();
-        var saddlebag = StorageTracker.Instance?.Get("saddlebag")?.Items.Where(i => !i.Container.Contains("Crystal", StringComparison.Ordinal))
-                            .GroupBy(i => i.ItemId).ToDictionary(g => g.Key, g => g.Select(i => (i.Container, i.Quantity)).ToList()) ?? [];
+        var saddlebag = Stored("saddlebag");
+        var chest = Stored("fc_chest");
 
         var facts = new Dictionary<uint, ItemFacts>();
         var marketable = new List<uint>();
@@ -82,10 +82,15 @@ internal static class PlanFacts
                 Vendor: vendor, VendorBlocked: vendorBlocked, Exchanges: exchanges,
                 MarketBlocked: tradable ? null : "it can't be sold on the market board",
                 Recipe: recipe, Gather: GatherFacts(id), Fish: FishFacts(id), Crystal: Items.IsCrystal(id),
-                InArmoury: armoury.GetValueOrDefault(id), InSaddlebag: saddlebag.GetValueOrDefault(id));
+                InArmoury: armoury.GetValueOrDefault(id), InSaddlebag: saddlebag.GetValueOrDefault(id), InFcChest: chest.GetValueOrDefault(id));
         }
         return (facts, marketable);
     }
+
+    /// <summary>A storage as last seen (saddlebag, FC chest; crystals left out), per item: each stack's container and quantity.</summary>
+    private static Dictionary<uint, List<(string Container, int Quantity)>> Stored(string group) =>
+        StorageTracker.Instance?.Get(group)?.Items.Where(i => !i.Container.Contains("Crystal", StringComparison.Ordinal))
+            .GroupBy(i => i.ItemId).ToDictionary(g => g.Key, g => g.Select(i => (i.Container, i.Quantity)).ToList()) ?? [];
 
     /// <summary>The armoury chest's pieces no gear set uses, per item: each piece's container. Framework thread.</summary>
     private static unsafe Dictionary<uint, List<(string Container, int Quantity)>> Armoury()

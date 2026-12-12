@@ -6,17 +6,24 @@ using XivMcp.Shops;
 namespace XivMcp.Util;
 
 /// <summary>
-/// The player's saved answers about spending a currency on what a job needs (<see cref="SpendChoice"/>), and the job's spending
-/// approvals per currency as obtain_items carries them from one pass to the next.
+/// The player's saved answers about what a job may use (<see cref="SpendChoice"/>): spending a currency, taking from the company chest;
+/// and the job's spending approvals per currency as obtain_items carries them from one pass to the next.
 /// </summary>
 internal static class SpendDecisions
 {
+    /// <summary>The saved decision's key for taking from the free company chest (shared with the company).</summary>
+    public const string FcChest = "fcchest";
+
     public static IReadOnlyList<string> Options => SpendChoice.Options;
 
     public static (bool Yes, bool Always) Read(int pick) => SpendChoice.Read(pick);
 
     /// <summary>The player said every time to spending it.</summary>
-    public static bool Always(uint currency) => Decisions.Get(SpendChoice.Key(currency))?.Answer == SpendChoice.Saved(true);
+    public static bool Always(uint currency) => Always(SpendChoice.Key(currency));
+
+    public static bool Always(string key) => Decisions.Get(key)?.Answer == SpendChoice.Saved(true);
+
+    public static bool Never(string key) => Decisions.Get(key)?.Answer == SpendChoice.Saved(false);
 
     /// <summary>The currencies the player said never to spend.</summary>
     public static HashSet<uint> Never() =>
@@ -24,8 +31,9 @@ internal static class SpendDecisions
             .Select(d => uint.Parse(d.Key[6..])).ToHashSet();
 
     /// <summary>Keeps the answer for every time (listed in /xivmcp → Jobs). Framework thread.</summary>
-    public static void Keep(uint currency, bool yes) =>
-        Decisions.Keep(SpendChoice.Key(currency), SpendChoice.Saved(yes), $"Spending {Items.Name(currency)} on what a job needs: {(yes ? "yes, every time" : "never")}");
+    public static void Keep(uint currency, bool yes) => Keep(SpendChoice.Key(currency), yes, $"Spending {Items.Name(currency)} on what a job needs");
+
+    public static void Keep(string key, bool yes, string what) => Decisions.Keep(key, SpendChoice.Saved(yes), $"{what}: {(yes ? "yes, every time" : "never")}");
 
     /// <summary>The approvals an earlier pass made, those still active: [{ "currency": id, "id": approval }].</summary>
     public static Dictionary<uint, string> Kept(JsonArray? node)

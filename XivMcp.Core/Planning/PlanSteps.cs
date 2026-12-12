@@ -62,6 +62,22 @@ public static class PlanSteps
         }
 
         var fetch = portions.Where(x => x.Portion.Source == ItemSource.Retainers).ToList();
+        // The company chest: the nearest one (any company chest opens the company's), its window open, whole stacks out.
+        var chest = portions.Where(x => x.Portion.Source == ItemSource.FcChest).ToList();
+        if (chest.Count > 0)
+        {
+            steps.Add(new PlannedStep("chest-go", "navigate_to", new JsonObject { ["destination"] = "company_chest" }, "Go to a company chest"));
+            steps.Add(new PlannedStep("chest-open", "interact_with_object", new JsonObject { ["name"] = "Company Chest" }, "Open the company chest"));
+            var moves = new JsonArray();
+            foreach (var (d, p) in chest)
+                foreach (var (container, quantity) in p.Places ?? [])
+                {
+                    moves.Add(new JsonObject { ["item_id"] = d.ItemId, ["from_container"] = container, ["to_container"] = "bags" });
+                    expected[d.ItemId] += quantity;
+                }
+            steps.Add(new PlannedStep("chest", "move_items", new JsonObject { ["moves"] = moves, ["continue_on_error"] = true }, $"Take {Count(chest.Count)} from the company chest"));
+        }
+
         if (fetch.Count > 0)
         {
             var transfers = new JsonArray();
