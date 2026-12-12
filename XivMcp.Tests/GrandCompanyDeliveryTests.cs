@@ -236,6 +236,7 @@ public class GrandCompanyDeliveryTests
             new(21072, 200, false, 3_000),                            // ventures: kept
             new(6017, 200, false, 0),                                 // a chocobo issuance: none kept
             new(4567, 1710, false, 2),
+            new(4374, 5000, false, 1, Stacks: false),                 // spectacles worn: gear, not used up
         ];
         var options = SealOverflow.Options(shop, 1_600, sellable: 3);
         Assert.Equal([21800u, 6141u, 5598u, 21069u, 21072u, 4567u], options.Select(o => o.ItemId));

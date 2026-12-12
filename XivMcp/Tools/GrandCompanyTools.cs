@@ -474,7 +474,7 @@ internal static class GrandCompanyTools
             var list = SealShop(gc)
                 .Where(kv => Items.SlotsNeeded(kv.Key, SealOverflow.ToBuy(pastCap, kv.Value)) <= free)
                 .Select(kv => sheet.GetRowOrDefault(kv.Key) is { } row
-                    ? new SealBuy(kv.Key, kv.Value, !row.IsUntradable && row.ItemSearchCategory.RowId != 0, Items.CountReceived(kv.Key))
+                    ? new SealBuy(kv.Key, kv.Value, !row.IsUntradable && row.ItemSearchCategory.RowId != 0, Items.CountReceived(kv.Key), row.StackSize > 1)
                     : null)
                 .OfType<SealBuy>().ToList();
             return (list, Excel.Name(Svc.PlayerState.HomeWorld));
