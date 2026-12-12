@@ -1,0 +1,369 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using XivMcp.Shops;
+
+namespace XivMcp.Planning;
+
+/// <summary>Where an item comes from.</summary>
+public enum ItemSource { Bags, Retainers, Vendor, Market, Craft, Gather, Fish }
+
+/// <summary>How an item is crafted: the recipe, its job, what one craft makes and takes; <paramref name="Blocked"/> when the character can't.</summary>
+public sealed record RecipeFacts(uint RecipeId, string Job, int Yield, IReadOnlyList<(uint Item, int Amount)> Ingredients, string? Blocked = null);
+
+/// <summary>Gathering or fishing an item: the job and level it takes; <paramref name="Blocked"/> when the character can't (level, reach, plugin).</summary>
+public sealed record GatherFacts(string Job, int Level, string? Blocked = null);
+
+/// <summary>A market board listing as planning sees it (Universalis, region-wide).</summary>
+public sealed record ListingFacts(long Quantity, long UnitPrice, string? World);
+
+/// <summary>
+/// What the game and the market say about one item, for planning. <paramref name="Vendor"/>: the gil price at a gil shop (null: no gil
+/// shop sells it). <paramref name="Market"/>: null when the market can't be used for it (untradable, online lookups off), with
+/// <paramref name="MarketBlocked"/> saying why.
+/// </summary>
+public sealed record ItemFacts(
+    uint ItemId, string Name, int InBags = 0, IReadOnlyList<(string Retainer, int Quantity)>? OnRetainers = null,
+    long? Vendor = null, IReadOnlyList<ListingFacts>? Market = null, string? MarketBlocked = null,
+    RecipeFacts? Recipe = null, GatherFacts? Gather = null, GatherFacts? Fish = null, bool Crystal = false);
+
+/// <summary>
+/// The player's rules for a plan (S75: decide by rules, not by time). <paramref name="Order"/>: the sources tried after the bags and
+/// retainers, first allowed first; with <paramref name="Cheapest"/> the vendor, the market and crafting are ranked by gil instead.
+/// <paramref name="MaxUnitPrice"/>: most gil per unit wanted, vendor and market alike (null: no cap). <paramref name="Excluded"/>: sources
+/// not to use again for an item (an earlier pass tried them and the item is still missing).
+/// </summary>
+public sealed record PlanPolicy(
+    IReadOnlyList<ItemSource> Order, long? MaxUnitPrice = null, bool Cheapest = false, bool UseRetainers = true, bool CraftIntermediates = true,
+    IReadOnlySet<uint>? Reserved = null, IReadOnlyDictionary<uint, ItemSource>? Pins = null,
+    IReadOnlyDictionary<uint, IReadOnlySet<ItemSource>>? Excluded = null)
+{
+    /// <summary>The presets, so a call doesn't need a dozen arguments.</summary>
+    public static readonly IReadOnlyList<string> Presets = ["buy_first", "cheapest", "no_gil", "grand_company"];
+
+    /// <summary>
+    /// A preset: buy_first (vendor, then the market under the cap, then craft, gather, fish: fewest steps), cheapest (the least gil
+    /// among vendor, market and crafting; then gather and fish), no_gil (craft, gather and fish; vendors last, no market), grand_company
+    /// (buy_first with a 1,000 gil cap per unit unless given). Throws on an unknown name.
+    /// </summary>
+    public static PlanPolicy Preset(string name, long? cap = null) => name switch
+    {
+        "buy_first" => new([ItemSource.Vendor, ItemSource.Market, ItemSource.Craft, ItemSource.Gather, ItemSource.Fish], cap),
+        "cheapest" => new([ItemSource.Vendor, ItemSource.Market, ItemSource.Craft, ItemSource.Gather, ItemSource.Fish], cap, Cheapest: true),
+        "no_gil" => new([ItemSource.Craft, ItemSource.Gather, ItemSource.Fish, ItemSource.Vendor], cap),
+        "grand_company" => new([ItemSource.Vendor, ItemSource.Market, ItemSource.Craft, ItemSource.Gather, ItemSource.Fish], cap ?? 1000),
+        _ => throw new ArgumentException($"Unknown preset '{name}': {string.Join(", ", Presets)}."),
+    };
+}
+
+/// <summary>Part of an item's demand covered by one source: how many, the gil (market tax included), and for crafts how many crafts.</summary>
+public sealed record Portion(ItemSource Source, int Quantity, long Gil = 0, int Crafts = 0, IReadOnlyList<(string Retainer, int Quantity)>? Retainers = null);
+
+/// <summary>A source considered for an item and not (or only partly) used, with why: the plan's alternatives.</summary>
+public sealed record Considered(ItemSource Source, string Why, long? Gil = null);
+
+/// <summary>
+/// One item of the plan: how many are needed, where they come from, what is still missing, and the sources considered with why (so the
+/// assistant or the player can override it with a pin).
+/// </summary>
+public sealed record Decision(uint ItemId, string Name, int Needed, IReadOnlyList<Portion> From, int Missing, IReadOnlyList<Considered> Considered,
+                              bool Target, int Depth)
+{
+    public long Gil => From.Sum(p => p.Gil);
+}
+
+/// <summary>A whole plan: one decision per item of the tree that is needed, deepest first for crafts.</summary>
+public sealed record SourcePlan(IReadOnlyList<Decision> Decisions)
+{
+    public long Gil => Decisions.Sum(d => d.Gil);
+
+    public IReadOnlyList<Decision> Missing => Decisions.Where(d => d.Missing > 0).ToList();
+
+    public int Crafts => Decisions.SelectMany(d => d.From).Where(p => p.Source == ItemSource.Craft).Sum(p => p.Crafts);
+
+    public int Units(ItemSource source) => Decisions.SelectMany(d => d.From).Where(p => p.Source == source).Sum(p => p.Quantity);
+}
+
+/// <summary>
+/// Decides where every item of a crafting tree comes from, by the player's rules (<see cref="PlanPolicy"/>): stock first (bags, then
+/// retainers), then the sources in the policy's order, each only while it is allowed: the vendor and the market under the gil cap per
+/// unit (the market by whole listings, stack-aware, <see cref="StackCover"/>; tax counted), crafting when the job can and the
+/// ingredients can be had, gathering and fishing when the job's level and the place allow. An item's whole demand is known before it is
+/// decided (items are walked from the targets down, deepest last), so shared ingredients and batch yields add up. Game-free: the
+/// plugin gathers the <see cref="ItemFacts"/>.
+/// </summary>
+public static class SourcePlanner
+{
+    /// <summary>The market tax a buyer pays on top of the listing (5%).</summary>
+    public const double Tax = 1.05;
+
+    /// <param name="targets">Items and how many to have in the bags.</param>
+    /// <param name="facts">Facts for every item of the tree (targets, ingredients, their ingredients); an item without facts can't be had.</param>
+    public static SourcePlan Plan(IReadOnlyList<(uint ItemId, int Quantity)> targets, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy)
+    {
+        var depth = Depths(targets.Select(t => t.ItemId), facts);
+        var obtainable = new Dictionary<uint, string?>();
+        var demand = new Dictionary<uint, int>();
+        var targetIds = targets.Select(t => t.ItemId).ToHashSet();
+        foreach (var (item, quantity) in targets)
+            demand[item] = demand.GetValueOrDefault(item) + Math.Max(0, quantity - (facts.TryGetValue(item, out var f) ? f.InBags : 0));
+
+        var decisions = new List<Decision>();
+        foreach (var item in depth.OrderBy(kv => kv.Value).ThenBy(kv => kv.Key).Select(kv => kv.Key))
+        {
+            var need = demand.GetValueOrDefault(item);
+            var isTarget = targetIds.Contains(item);
+            if (need <= 0)
+            {
+                // A target already in the bags: nothing to do, still reported.
+                if (isTarget) decisions.Add(new Decision(item, Name(item, facts), 0, [], 0, [], true, depth[item]));
+                continue;
+            }
+            if (!facts.TryGetValue(item, out var facts_))
+            {
+                decisions.Add(new Decision(item, $"item {item}", need, [], need, [new Considered(ItemSource.Bags, "nothing is known about this item")], isTarget, depth[item]));
+                continue;
+            }
+            var (from, considered, left) = Decide(facts_, need, isTarget, facts, policy, obtainable);
+            foreach (var p in from.Where(p => p.Source == ItemSource.Craft))
+                foreach (var (ing, amount) in facts_.Recipe!.Ingredients)
+                    demand[ing] = demand.GetValueOrDefault(ing) + amount * p.Crafts;
+            decisions.Add(new Decision(item, facts_.Name, need, from, left, considered, isTarget, depth[item]));
+        }
+        return new SourcePlan(decisions);
+    }
+
+    private static (List<Portion> From, List<Considered> Considered, int Left) Decide(
+        ItemFacts f, int need, bool isTarget, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy, Dictionary<uint, string?> obtainable)
+    {
+        var from = new List<Portion>();
+        var considered = new List<Considered>();
+        var left = need;
+        var reserved = policy.Reserved?.Contains(f.ItemId) == true;
+
+        // Stock first: the bags (a target's count in the bags is already netted), then the retainers.
+        if (!isTarget && f.InBags > 0)
+        {
+            if (reserved) considered.Add(new Considered(ItemSource.Bags, "kept: you keep this item for something else"));
+            else
+            {
+                var take = Math.Min(left, f.InBags);
+                from.Add(new Portion(ItemSource.Bags, take));
+                left -= take;
+            }
+        }
+        if (left > 0 && f.OnRetainers is { Count: > 0 } stock)
+        {
+            if (!policy.UseRetainers) considered.Add(new Considered(ItemSource.Retainers, "retainers are not counted (use_retainers off)"));
+            else if (reserved) considered.Add(new Considered(ItemSource.Retainers, "kept: you keep this item for something else"));
+            else
+            {
+                var taken = new List<(string, int)>();
+                foreach (var (retainer, quantity) in stock.OrderByDescending(s => s.Quantity))
+                {
+                    if (left <= 0) break;
+                    var take = Math.Min(left, quantity);
+                    taken.Add((retainer, take));
+                    left -= take;
+                }
+                from.Add(new Portion(ItemSource.Retainers, taken.Sum(t => t.Item2), Retainers: taken));
+            }
+        }
+
+        foreach (var source in Order(f, left, facts, policy))
+        {
+            if (left <= 0) break;
+            var excluded = policy.Excluded?.TryGetValue(f.ItemId, out var ex) == true && ex.Contains(source);
+            if (policy.Pins?.TryGetValue(f.ItemId, out var pin) == true && pin != source)
+            {
+                considered.Add(new Considered(source, $"pinned to {Words(pin)}"));
+                continue;
+            }
+            if (excluded)
+            {
+                considered.Add(new Considered(source, "tried already and the item is still missing"));
+                continue;
+            }
+            switch (source)
+            {
+                case ItemSource.Vendor:
+                    if (f.Vendor is not { } price) { considered.Add(new Considered(source, "no gil vendor sells it")); break; }
+                    if (policy.MaxUnitPrice is { } cap && price > cap)
+                    {
+                        considered.Add(new Considered(source, $"{price:N0} gil each, over your cap of {cap:N0}", price * left));
+                        break;
+                    }
+                    from.Add(new Portion(source, left, price * left));
+                    left = 0;
+                    break;
+
+                case ItemSource.Market:
+                    if (f.Market is not { } listings) { considered.Add(new Considered(source, f.MarketBlocked ?? "not on the market board")); break; }
+                    var (units, gil, why) = Cover(listings, left, policy.MaxUnitPrice);
+                    if (units == 0) { considered.Add(new Considered(source, why, gil > 0 ? gil : null)); break; }
+                    from.Add(new Portion(source, units, gil));
+                    if (units < left) considered.Add(new Considered(source, $"only {units} of {left} {why}"));
+                    left -= units;
+                    break;
+
+                case ItemSource.Craft:
+                    if (f.Recipe is not { } recipe) { considered.Add(new Considered(source, "no recipe makes it")); break; }
+                    if (!isTarget && !policy.CraftIntermediates) { considered.Add(new Considered(source, "crafting intermediates is off")); break; }
+                    if (recipe.Blocked is { } blocked) { considered.Add(new Considered(source, blocked)); break; }
+                    if (recipe.Ingredients.Select(i => (i.Item, Why: Obtainable(i.Item, facts, policy, obtainable, []))).FirstOrDefault(x => x.Why is not null) is
+                        { Item: not 0 } lacking)
+                    {
+                        considered.Add(new Considered(source, $"{Name(lacking.Item, facts)} can't be had: {lacking.Why}"));
+                        break;
+                    }
+                    var crafts = (left + recipe.Yield - 1) / Math.Max(1, recipe.Yield);
+                    from.Add(new Portion(source, left, Crafts: crafts));
+                    left = 0;
+                    break;
+
+                case ItemSource.Gather or ItemSource.Fish:
+                    var g = source == ItemSource.Gather ? f.Gather : f.Fish;
+                    if (g is null) { considered.Add(new Considered(source, source == ItemSource.Gather ? "not gathered" : "not fished")); break; }
+                    if (g.Blocked is { } no) { considered.Add(new Considered(source, no)); break; }
+                    from.Add(new Portion(source, left));
+                    left = 0;
+                    break;
+            }
+        }
+        return (from, considered, left);
+    }
+
+    /// <summary>The sources to try for what stock doesn't cover: the policy's order, or for "cheapest" vendor, market and crafting by gil.</summary>
+    private static IEnumerable<ItemSource> Order(ItemFacts f, int left, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy)
+    {
+        if (!policy.Cheapest) return policy.Order;
+        var priced = new[] { ItemSource.Vendor, ItemSource.Market, ItemSource.Craft }.Where(policy.Order.Contains)
+            .Select(s => (Source: s, Gil: Gil(f, s, left, facts, policy, [])))
+            .OrderBy(x => x.Gil ?? long.MaxValue).Select(x => x.Source);
+        return priced.Concat(policy.Order.Where(s => s is not (ItemSource.Vendor or ItemSource.Market or ItemSource.Craft)));
+    }
+
+    /// <summary>
+    /// What <paramref name="quantity"/> units cost in gil from a source, for ranking: the vendor's price, the whole listings that cover
+    /// them with tax (a stack of 99 for 8 costs the stack), or a craft's ingredients for that many crafts at their cheapest (held or
+    /// gathered ones count as no gil). Null when the source can't give them all.
+    /// </summary>
+    private static long? Gil(ItemFacts f, ItemSource source, int quantity, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy, HashSet<uint> path)
+    {
+        if (quantity <= 0) return 0;
+        switch (source)
+        {
+            case ItemSource.Vendor:
+                return f.Vendor is { } v && (policy.MaxUnitPrice is not { } cap || v <= cap) ? v * quantity : null;
+            case ItemSource.Market:
+                if (f.Market is not { } listings) return null;
+                var (units, gil, _) = Cover(listings, quantity, policy.MaxUnitPrice);
+                return units >= quantity ? gil : null;
+            case ItemSource.Craft:
+                if (f.Recipe is not { Blocked: null } r || !path.Add(f.ItemId)) return null;
+                var crafts = (quantity + r.Yield - 1) / Math.Max(1, r.Yield);
+                long total = 0;
+                foreach (var (ing, amount) in r.Ingredients)
+                {
+                    var cost = facts.TryGetValue(ing, out var i) ? Cheapest(i, amount * crafts, facts, policy, path) : null;
+                    if (cost is null) { path.Remove(f.ItemId); return null; }
+                    total += cost.Value;
+                }
+                path.Remove(f.ItemId);
+                return total;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>The least gil for <paramref name="quantity"/> of an ingredient: what is held or gathered costs none, else the cheapest source.</summary>
+    private static long? Cheapest(ItemFacts i, int quantity, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy, HashSet<uint> path)
+    {
+        var rest = Math.Max(0, quantity - i.InBags - (policy.UseRetainers ? i.OnRetainers?.Sum(r => r.Quantity) ?? 0 : 0));
+        if (rest == 0 || i.Gather is { Blocked: null } || i.Fish is { Blocked: null }) return 0;
+        return new[] { ItemSource.Vendor, ItemSource.Market, ItemSource.Craft }.Select(s => Gil(i, s, rest, facts, policy, path)).Where(x => x is not null).Min();
+    }
+
+    /// <summary>Why an item can't be had at all (no allowed source), or null when it can; for checking a craft's ingredients first.</summary>
+    private static string? Obtainable(uint item, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy, Dictionary<uint, string?> known, HashSet<uint> path)
+    {
+        if (known.TryGetValue(item, out var why)) return why;
+        if (!facts.TryGetValue(item, out var f)) return known[item] = "nothing is known about it";
+        if (f.InBags > 0 || policy.UseRetainers && f.OnRetainers?.Any(r => r.Quantity > 0) == true) return known[item] = null;
+        if (!path.Add(item)) return "it takes itself";
+        var reasons = new List<string>();
+        foreach (var source in policy.Order)
+        {
+            if (policy.Excluded?.TryGetValue(item, out var ex) == true && ex.Contains(source)) continue;
+            if (policy.Pins?.TryGetValue(item, out var pin) == true && pin != source) continue;
+            var ok = source switch
+            {
+                ItemSource.Vendor => f.Vendor is { } v && (policy.MaxUnitPrice is not { } cap || v <= cap),
+                ItemSource.Market => f.Market?.Any(l => l.Quantity > 0 && (policy.MaxUnitPrice is not { } m || l.UnitPrice <= m)) == true,
+                ItemSource.Gather => f.Gather is { Blocked: null },
+                ItemSource.Fish => f.Fish is { Blocked: null },
+                ItemSource.Craft => policy.CraftIntermediates && f.Recipe is { Blocked: null } r &&
+                                    r.Ingredients.All(i => Obtainable(i.Item, facts, policy, known, path) is null),
+                _ => false,
+            };
+            if (ok) { path.Remove(item); return known[item] = null; }
+            if (source == ItemSource.Gather && f.Gather?.Blocked is { } g) reasons.Add(g);
+            if (source == ItemSource.Craft && f.Recipe?.Blocked is { } b) reasons.Add(b);
+            if (source == ItemSource.Market && f.Market is { Count: > 0 } && policy.MaxUnitPrice is { } over) reasons.Add($"no listing under {over:N0} gil");
+        }
+        path.Remove(item);
+        return known[item] = reasons.Count > 0 ? string.Join("; ", reasons.Distinct()) : "no allowed source";
+    }
+
+    /// <summary>
+    /// The cheapest whole listings for <paramref name="wanted"/> units with no more than <paramref name="cap"/> gil per unit wanted (a
+    /// big stack for a few is refused, as the market buy does without 'extras'); gil with tax. Why it fell short, for the plan.
+    /// </summary>
+    public static (int Units, long Gil, string Why) Cover(IReadOnlyList<ListingFacts> listings, int wanted, long? cap)
+    {
+        var usable = listings.Where(l => l.Quantity > 0 && l.UnitPrice > 0).ToList();
+        if (usable.Count == 0) return (0, 0, "nobody sells it on the market board");
+        long work = 0;
+        var pick = StackCover.Solve(usable.Select(l => (l.Quantity, l.Quantity * l.UnitPrice)).ToList(), wanted,
+                                    (units, gil) => cap is not { } c || gil <= c * units, ref work);
+        if (pick.Units == 0)
+        {
+            var cheapest = usable.OrderBy(l => l.UnitPrice).First();
+            var stack = cheapest.Quantity > wanted ? $" as a stack of {cheapest.Quantity}" : "";
+            return (0, 0, $"cheapest is {cheapest.UnitPrice:N0} gil each{stack}, over your cap of {cap:N0}");
+        }
+        var why = pick.Units < wanted ? (cap is { } c2 ? $"are listed under your cap of {c2:N0}" : "are listed") : "";
+        return (pick.Units, (long)Math.Ceiling(pick.Gil * Tax), why);
+    }
+
+    /// <summary>Longest path from a target to each item through recipes: crafts are ordered deepest first, demand walks shallowest first.</summary>
+    private static Dictionary<uint, int> Depths(IEnumerable<uint> targets, IReadOnlyDictionary<uint, ItemFacts> facts)
+    {
+        var depth = new Dictionary<uint, int>();
+        void Visit(uint item, int d, HashSet<uint> path)
+        {
+            if (depth.TryGetValue(item, out var known) && known >= d) return;
+            if (!path.Add(item)) return;
+            depth[item] = d;
+            if (facts.TryGetValue(item, out var f) && f.Recipe is { } r)
+                foreach (var (ing, _) in r.Ingredients) Visit(ing, d + 1, path);
+            path.Remove(item);
+        }
+        foreach (var t in targets) Visit(t, 0, []);
+        return depth;
+    }
+
+    private static string Name(uint item, IReadOnlyDictionary<uint, ItemFacts> facts) => facts.TryGetValue(item, out var f) ? f.Name : $"item {item}";
+
+    /// <summary>A source in words: "the market board", "a vendor".</summary>
+    public static string Words(ItemSource s) => s switch
+    {
+        ItemSource.Bags => "your bags",
+        ItemSource.Retainers => "your retainers",
+        ItemSource.Vendor => "a gil vendor",
+        ItemSource.Market => "the market board",
+        ItemSource.Craft => "crafting",
+        ItemSource.Gather => "gathering",
+        _ => "fishing",
+    };
+}

@@ -1,0 +1,181 @@
+using System.Text.Json.Nodes;
+using XivMcp.Planning;
+
+namespace XivMcp.Tests;
+
+/// <summary>The crafting planner's source decisions (S75), on trees from the Grand Company run of 2026-12-11.</summary>
+public class SourcePlannerTests
+{
+    private const uint Rod = 1, Lumber = 2, Log = 3, Ingot = 4, Thighboots = 10, Rubber = 11, Latex = 12, Shard = 13, Glue = 20, Vine = 21, Sap = 22,
+                       Whetstone = 30, Chloroschist = 31, Zircon = 40;
+
+    private static ListingFacts L(long qty, long price, string world = "Odin") => new(qty, price, world);
+
+    /// <summary>The rod: 2 lumber (4 logs each, or about 830 a lumber on the market) and an ingot (market, 599).</summary>
+    private static Dictionary<uint, ItemFacts> RodTree() => new()
+    {
+        [Rod] = new(Rod, "Sandteak Fishing Rod", Recipe: new(100, "CRP", 1, [(Lumber, 2), (Ingot, 1)])),
+        [Lumber] = new(Lumber, "Sandteak Lumber", Market: [L(1, 821), L(1, 840)], Recipe: new(101, "CRP", 1, [(Log, 4)])),
+        [Log] = new(Log, "Sandteak Log", Market: [L(4, 162), L(4, 165), L(99, 150)], Gather: new("BTN", 76, Blocked: "not gathered in this test")),
+        [Ingot] = new(Ingot, "Titanbronze Ingot", Market: [L(1, 599)]),
+    };
+
+    private static Decision For(SourcePlan plan, uint item) => plan.Decisions.Single(d => d.ItemId == item);
+
+    [Fact]
+    public void Buy_first_buys_an_intermediate_under_the_cap_and_cheapest_crafts_it_from_cheaper_logs()
+    {
+        var gc = SourcePlanner.Plan([(Rod, 1)], RodTree(), PlanPolicy.Preset("grand_company"));
+        Assert.Equal(ItemSource.Craft, For(gc, Rod).From.Single().Source);
+        Assert.Equal(ItemSource.Market, For(gc, Lumber).From.Single().Source);
+        Assert.DoesNotContain(gc.Decisions, d => d.ItemId == Log);
+
+        // 4 logs at 162 (+tax) per lumber is less than 821 (+tax): cheapest crafts the lumber, and the logs are bought.
+        var cheapest = SourcePlanner.Plan([(Rod, 1)], RodTree(), PlanPolicy.Preset("cheapest"));
+        Assert.Equal(ItemSource.Craft, For(cheapest, Lumber).From.Single().Source);
+        Assert.Equal(8, For(cheapest, Log).Needed);
+        Assert.True(cheapest.Gil < gc.Gil);
+    }
+
+    [Fact]
+    public void Over_the_cap_it_crafts_and_says_why_it_did_not_buy()
+    {
+        // Starch Glue: 6,998 on the market, over 1,000; crafted from Vampire Cup Vine (on a retainer) and Vampire Vine Sap (500).
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            [Glue] = new(Glue, "Starch Glue", Market: [L(3, 6998)], Recipe: new(200, "ALC", 1, [(Vine, 2), (Sap, 2)])),
+            [Vine] = new(Vine, "Vampire Cup Vine", OnRetainers: [("Ada", 2)]),
+            [Sap] = new(Sap, "Vampire Vine Sap", Market: [L(1, 499, "Moogle"), L(1, 869, "Spriggan"), L(99, 565)]),
+        };
+        var plan = SourcePlanner.Plan([(Glue, 1)], facts, PlanPolicy.Preset("grand_company"));
+        var glue = For(plan, Glue);
+        Assert.Equal(ItemSource.Craft, glue.From.Single().Source);
+        Assert.Contains(glue.Considered, c => c.Source == ItemSource.Market && c.Why.Contains("over your cap of 1,000"));
+        Assert.Equal(ItemSource.Retainers, For(plan, Vine).From.Single().Source);
+        Assert.Equal(("Ada", 2), For(plan, Vine).From.Single().Retainers!.Single());
+        // The two single listings (499 and 869; the stack of 99 would be 565 each for 99), with tax: as bought that day (1,435).
+        Assert.Equal((long)Math.Ceiling((499 + 869) * 1.05), For(plan, Sap).Gil);
+    }
+
+    [Fact]
+    public void A_big_stack_for_a_few_is_over_the_cap()
+    {
+        // 2026-12-05, the Kappa: a stack of 2 at 1,999 each, 1 wanted, under a 2,500 cap: 3,998 for one is over it.
+        var (units, _, why) = SourcePlanner.Cover([L(2, 1999)], 1, 2500);
+        Assert.Equal(0, units);
+        Assert.Contains("as a stack of 2", why);
+        Assert.Equal(1, SourcePlanner.Cover([L(2, 1999), L(1, 2400)], 1, 2500).Units);
+    }
+
+    [Fact]
+    public void A_recipe_the_job_cannot_open_yet_is_bought_or_named()
+    {
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            [Whetstone] = new(Whetstone, "Chloroschist Whetstone", Market: [L(5, 1800)],
+                              Recipe: new(300, "GSM", 1, [(Chloroschist, 3)], Blocked: "GSM is level 76: the crafting log page 81-85 opens at level 78.")),
+            [Chloroschist] = new(Chloroschist, "Chloroschist", Market: [L(10, 165)]),
+        };
+        var plan = SourcePlanner.Plan([(Whetstone, 1)], facts, PlanPolicy.Preset("grand_company"));
+        var whetstone = For(plan, Whetstone);
+        Assert.Equal(1, whetstone.Missing);
+        Assert.Contains(whetstone.Considered, c => c.Source == ItemSource.Craft && c.Why.Contains("opens at level 78"));
+        Assert.Contains(whetstone.Considered, c => c.Source == ItemSource.Market && c.Why.Contains("over your cap"));
+        Assert.Single(plan.Missing);
+    }
+
+    [Fact]
+    public void The_rubber_a_market_buy_left_out_is_crafted_from_vendor_latex_next_pass()
+    {
+        // 2026-12-11: Rubber (99 on Zodiark) was in no picked plan, and the Thighboots were lost. The next pass sends it another way.
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            [Thighboots] = new(Thighboots, "Gliderskin Thighboots of Fending", Recipe: new(400, "LTW", 1, [(Rubber, 1)])),
+            [Rubber] = new(Rubber, "Rubber", Market: [L(1, 95, "Zodiark")], Recipe: new(401, "ALC", 1, [(Latex, 1), (Shard, 1)])),
+            [Latex] = new(Latex, "Latex", Vendor: 7),
+            [Shard] = new(Shard, "Water Shard", InBags: 500, Crystal: true),
+        };
+        var policy = PlanPolicy.Preset("grand_company");
+        var first = SourcePlanner.Plan([(Thighboots, 1)], facts, policy);
+        Assert.Equal(ItemSource.Market, For(first, Rubber).From.Single().Source);
+
+        var tried = PlanSteps.Tried(first, null);
+        var again = PlanSteps.ParseTried(PlanSteps.TriedJson(tried));
+        var second = SourcePlanner.Plan([(Thighboots, 1)], facts, policy with { Excluded = again });
+        var rubber = For(second, Rubber);
+        Assert.Equal(ItemSource.Craft, rubber.From.Single().Source);
+        Assert.Contains(rubber.Considered, c => c.Source == ItemSource.Market && c.Why.StartsWith("tried already"));
+        Assert.Equal(7, For(second, Latex).Gil);
+        Assert.Equal(1, For(second, Shard).From.Single(p => p.Source == ItemSource.Bags).Quantity);
+    }
+
+    [Fact]
+    public void Stock_goes_first_and_kept_items_are_left_alone()
+    {
+        var facts = RodTree();
+        facts[Ingot] = facts[Ingot] with { InBags = 1 };
+        facts[Lumber] = facts[Lumber] with { OnRetainers = [("Ada", 1)] };
+        var plan = SourcePlanner.Plan([(Rod, 1)], facts, PlanPolicy.Preset("grand_company"));
+        Assert.Equal(ItemSource.Bags, For(plan, Ingot).From.Single().Source);
+        Assert.Equal([ItemSource.Retainers, ItemSource.Market], For(plan, Lumber).From.Select(p => p.Source));
+
+        var kept = SourcePlanner.Plan([(Rod, 1)], facts, PlanPolicy.Preset("grand_company") with { Reserved = new HashSet<uint> { Ingot } });
+        Assert.Equal(ItemSource.Market, For(kept, Ingot).From.Single().Source);
+        Assert.Contains(For(kept, Ingot).Considered, c => c.Why.StartsWith("kept"));
+    }
+
+    [Fact]
+    public void A_target_counts_the_bags_and_gathering_stands_in_when_no_gil_is_wanted()
+    {
+        var facts = new Dictionary<uint, ItemFacts> { [Zircon] = new(Zircon, "Raw Blue Zircon", InBags: 8, Market: [L(28, 3)], Gather: new("MIN", 85)) };
+        var plan = SourcePlanner.Plan([(Zircon, 20)], facts, PlanPolicy.Preset("no_gil"));
+        var zircon = For(plan, Zircon);
+        Assert.Equal(12, zircon.Needed);
+        Assert.Equal(ItemSource.Gather, zircon.From.Single().Source);
+        Assert.Empty(SourcePlanner.Plan([(Zircon, 8)], facts, PlanPolicy.Preset("no_gil")).Missing);
+    }
+
+    [Fact]
+    public void A_craft_whose_ingredient_cannot_be_had_is_not_chosen()
+    {
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            [Rod] = new(Rod, "Sandteak Fishing Rod", Market: [L(1, 900)], Recipe: new(100, "CRP", 1, [(Lumber, 2)])),
+            [Lumber] = new(Lumber, "Sandteak Lumber", Gather: new("BTN", 76, Blocked: "BTN is level 70, the node needs 76")),
+        };
+        var plan = SourcePlanner.Plan([(Rod, 1)], facts, new PlanPolicy([ItemSource.Craft, ItemSource.Market, ItemSource.Gather], 1000));
+        var rod = For(plan, Rod);
+        Assert.Equal(ItemSource.Market, rod.From.Single().Source);
+        Assert.Contains(rod.Considered, c => c.Source == ItemSource.Craft && c.Why.Contains("BTN is level 70"));
+    }
+
+    [Fact]
+    public void The_steps_get_things_first_then_craft_then_check_again()
+    {
+        var facts = RodTree();
+        facts[Ingot] = facts[Ingot] with { OnRetainers = [("Ada", 3)] };
+        var policy = PlanPolicy.Preset("grand_company");
+        var plan = SourcePlanner.Plan([(Rod, 1)], facts, policy);
+        var again = new JsonObject { ["pass"] = 2 };
+        var steps = PlanSteps.For(plan, facts, policy.MaxUnitPrice, "MCP: obtain Sandteak Fishing Rod", again);
+        Assert.Equal(["transfer_retainer_items", "buy_from_market_board", "prepare_craft_plan", "run_crafting_list", "obtain_items"], steps.Select(s => s.Tool));
+        var market = steps[1].Args["items"]!.AsArray().Single()!;
+        Assert.Equal("2", market["item"]!.GetValue<string>());
+        Assert.Equal(2, market["own"]!.GetValue<int>());
+        // The ingot comes from Ada: no market buy for it.
+        Assert.Equal(4u, steps[0].Args["transfers"]![0]!["item_id"]!.GetValue<uint>());
+        Assert.Equal(1000, market["max_unit_price"]!.GetValue<long>());
+        Assert.Equal(1, steps[2].Args["items"]![0]!["quantity"]!.GetValue<int>());
+        Assert.True(steps.Take(4).All(s => s.BestEffort));
+        Assert.False(steps[4].BestEffort);
+    }
+
+    [Fact]
+    public void Presets_are_named_and_an_unknown_one_says_which_exist()
+    {
+        Assert.Equal(1000, PlanPolicy.Preset("grand_company").MaxUnitPrice);
+        Assert.Equal(500, PlanPolicy.Preset("grand_company", 500).MaxUnitPrice);
+        Assert.DoesNotContain(ItemSource.Market, PlanPolicy.Preset("no_gil").Order);
+        Assert.Contains("buy_first", Assert.Throws<ArgumentException>(() => PlanPolicy.Preset("fastest")).Message);
+    }
+}

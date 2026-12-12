@@ -1,0 +1,147 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json.Nodes;
+
+namespace XivMcp.Planning;
+
+/// <summary>
+/// A job step a plan adds: its id, tool, arguments and title. <paramref name="BestEffort"/>: the job goes on whatever it does (the next
+/// pass sees what is still missing).
+/// </summary>
+public sealed record PlannedStep(string Id, string Tool, JsonObject Args, string Note, bool BestEffort = true);
+
+/// <summary>
+/// The job steps that carry out a <see cref="SourcePlan"/>, worked out when the plan runs (S80: steps from the live state, not a list
+/// written earlier): take from the retainers, buy at vendors, buy on the market board under the cap, gather, fish, then prepare and run
+/// the crafts, and last the planning step again (<see cref="Again"/>). Each step that only gets things may fall short without stopping
+/// the job: the next pass sees what is still missing and tries another way. Counts are "how many to have in the bags" where the tool
+/// takes that ('own', gather_until's quantity), so a step run again doesn't get the same things twice.
+/// </summary>
+public static class PlanSteps
+{
+    /// <summary>Planning passes before the step says what it couldn't get (the first plan, then two more tries).</summary>
+    public const int MaxPasses = 3;
+
+    /// <param name="facts">The facts the plan was made from (bag counts, retainer stock).</param>
+    /// <param name="listName">The Artisan list the crafts go to.</param>
+    /// <param name="again">The planning step's arguments for the next pass (null: no next pass).</param>
+    public static List<PlannedStep> For(SourcePlan plan, IReadOnlyDictionary<uint, ItemFacts> facts, long? cap, string listName, JsonObject? again)
+    {
+        var steps = new List<PlannedStep>();
+        var portions = plan.Decisions.SelectMany(d => d.From.Select(p => (Decision: d, Portion: p))).ToList();
+        string Id(uint item) => item.ToString(CultureInfo.InvariantCulture);
+
+        // What each item's bags will hold before each kind of step, so its count is "until you have" (bags now, plus whole retainer
+        // stacks withdrawn, plus each source before it).
+        var expected = plan.Decisions.ToDictionary(d => d.ItemId, d => facts.TryGetValue(d.ItemId, out var f) ? f.InBags : 0);
+
+        var fetch = portions.Where(x => x.Portion.Source == ItemSource.Retainers).ToList();
+        if (fetch.Count > 0)
+        {
+            var transfers = new JsonArray();
+            foreach (var (d, p) in fetch)
+                foreach (var (retainer, _) in p.Retainers ?? [])
+                {
+                    transfers.Add(new JsonObject { ["item_id"] = d.ItemId, ["from"] = retainer, ["to"] = "player" });
+                    // Whole stacks come back: all that retainer holds of it.
+                    expected[d.ItemId] += facts[d.ItemId].OnRetainers?.Where(r => r.Retainer == retainer).Sum(r => r.Quantity) ?? 0;
+                }
+            steps.Add(new PlannedStep("fetch", "transfer_retainer_items", new JsonObject { ["transfers"] = transfers },
+                                      $"Take {Count(fetch.Count)} from the retainers"));
+        }
+
+        var vendor = portions.Where(x => x.Portion.Source == ItemSource.Vendor).ToList();
+        if (vendor.Count > 0)
+            steps.Add(new PlannedStep("vendor", "buy_item", new JsonObject
+            {
+                ["items"] = new JsonArray(vendor.Select(x => (JsonNode)new JsonObject { ["item"] = Id(x.Decision.ItemId), ["own"] = expected[x.Decision.ItemId] += x.Portion.Quantity }).ToArray()),
+            }, $"Buy {Count(vendor.Count)} from vendors"));
+
+        var market = portions.Where(x => x.Portion.Source == ItemSource.Market).ToList();
+        if (market.Count > 0)
+            steps.Add(new PlannedStep("market", "buy_from_market_board", new JsonObject
+            {
+                ["items"] = new JsonArray(market.Select(x => (JsonNode)new JsonObject
+                {
+                    ["item"] = Id(x.Decision.ItemId),
+                    ["own"] = expected[x.Decision.ItemId] += x.Portion.Quantity,
+                    // The cap per unit wanted, or with none, a quarter over what the plan counted (prices move).
+                    ["max_unit_price"] = cap ?? (long)Math.Ceiling(x.Portion.Gil / SourcePlanner.Tax / Math.Max(1, x.Portion.Quantity) * 1.25),
+                }).ToArray()),
+            }, $"Buy {Count(market.Count)} on the market board"));
+
+        var gather = portions.Where(x => x.Portion.Source == ItemSource.Gather).ToList();
+        if (gather.Count > 0)
+            steps.Add(new PlannedStep("gather", "gather_until", new JsonObject
+            {
+                ["items"] = new JsonArray(gather.Select(x => (JsonNode)new JsonObject { ["item"] = Id(x.Decision.ItemId), ["quantity"] = expected[x.Decision.ItemId] += x.Portion.Quantity }).ToArray()),
+            }, $"Gather {Count(gather.Count)}"));
+
+        foreach (var (d, p) in portions.Where(x => x.Portion.Source == ItemSource.Fish))
+            steps.Add(new PlannedStep($"fish{d.ItemId}", "fish_until", new JsonObject { ["fish"] = Id(d.ItemId), ["quantity"] = p.Quantity }, $"Fish {p.Quantity} {d.Name}"));
+
+        // The crafts: the targets to craft; intermediates the plan crafts are made by the list too (whatever is already in the bags,
+        // bought or fetched, is used first).
+        var crafted = plan.Decisions.Where(d => d.Target && d.From.Any(p => p.Source == ItemSource.Craft)).ToList();
+        if (crafted.Count > 0)
+        {
+            steps.Add(new PlannedStep("prepare", "prepare_craft_plan", new JsonObject
+            {
+                ["items"] = new JsonArray(crafted.Select(d => (JsonNode)new JsonObject { ["item"] = Id(d.ItemId), ["quantity"] = d.From.Where(p => p.Source == ItemSource.Craft).Sum(p => p.Quantity) }).ToArray()),
+                ["craft_intermediates"] = true,
+                ["use_retainers"] = false,
+                ["list_name"] = listName,
+            }, "Prepare the crafts"));
+            steps.Add(new PlannedStep("craft", "run_crafting_list", new JsonObject { ["list"] = listName }, "Craft"));
+        }
+
+        if (again is not null) steps.Add(new PlannedStep("check", "obtain_items", again, "Check what is still missing", BestEffort: false));
+        return steps;
+    }
+
+    /// <summary>
+    /// The next pass's exclusions: per item, the sources this pass tries that get things (vendor, market, gathering, fishing), added to
+    /// the ones tried before. An item still missing next time is not sent the same way again; crafting is kept (its materials may come).
+    /// </summary>
+    public static Dictionary<uint, HashSet<ItemSource>> Tried(SourcePlan plan, IReadOnlyDictionary<uint, IReadOnlySet<ItemSource>>? before)
+    {
+        var tried = (before ?? new Dictionary<uint, IReadOnlySet<ItemSource>>()).ToDictionary(kv => kv.Key, kv => kv.Value.ToHashSet());
+        foreach (var d in plan.Decisions)
+            foreach (var p in d.From.Where(p => p.Source is ItemSource.Vendor or ItemSource.Market or ItemSource.Gather or ItemSource.Fish))
+            {
+                if (!tried.TryGetValue(d.ItemId, out var set)) tried[d.ItemId] = set = [];
+                set.Add(p.Source);
+            }
+        return tried;
+    }
+
+    /// <summary>The exclusions as the planning step's argument: [{ "item": id, "sources": ["market", ...] }].</summary>
+    public static JsonArray TriedJson(Dictionary<uint, HashSet<ItemSource>> tried) =>
+        new(tried.Where(kv => kv.Value.Count > 0).Select(kv => (JsonNode)new JsonObject
+        {
+            ["item"] = kv.Key,
+            ["sources"] = new JsonArray(kv.Value.Select(s => (JsonNode)Code(s)).ToArray()),
+        }).ToArray());
+
+    /// <summary>Reads <see cref="TriedJson"/> back; unknown entries are skipped.</summary>
+    public static Dictionary<uint, IReadOnlySet<ItemSource>> ParseTried(JsonNode? node)
+    {
+        var result = new Dictionary<uint, IReadOnlySet<ItemSource>>();
+        foreach (var o in (node as JsonArray ?? []).OfType<JsonObject>())
+        {
+            // A number as written (from a uint, a long or parsed JSON alike), or a string of one.
+            if (!uint.TryParse(o["item"]?.ToJsonString().Trim('"'), NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id == 0) continue;
+            var sources = (o["sources"] as JsonArray ?? []).Select(s => FromCode(s?.ToString())).OfType<ItemSource>().ToHashSet();
+            if (sources.Count > 0) result[id] = sources;
+        }
+        return result;
+    }
+
+    public static string Code(ItemSource s) => s.ToString().ToLowerInvariant();
+
+    public static ItemSource? FromCode(string? code) => Enum.TryParse<ItemSource>(code, ignoreCase: true, out var s) ? s : null;
+
+    private static string Count(int n) => n == 1 ? "1 item" : $"{n} items";
+}
