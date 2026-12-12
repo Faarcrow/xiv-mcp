@@ -255,6 +255,24 @@ internal static class CraftPlanner
             .Select(i => Items.Name(i.Item)).ToList();
     }
 
+    /// <summary>
+    /// Why the character can't craft this recipe with Artisan now, or null: the crafting log page not open (S66), a master recipe book
+    /// or a crafter's soul missing, no gear set for its job (Artisan changes jobs by gear set), an equipment ingredient Artisan can't
+    /// select. Framework thread.
+    /// </summary>
+    public static string? Blocked(Recipe r)
+    {
+        var job = Svc.Data.GetExcelSheet<ClassJob>().GetRow(r.CraftType.RowId + 8);
+        var abbr = job.Abbreviation.ExtractText();
+        var (opening, page) = RecipePages.Of(r);
+        return XivMcp.Crafting.CraftLevel.Problem(abbr, Svc.PlayerState.GetClassJobLevel(job), r.RecipeLevelTable.ValueNullable?.ClassJobLevel ?? 0, opening, page)
+               ?? (r.SecretRecipeBook.RowId != 0 && !BookUnlocked(r.SecretRecipeBook.RowId) ? $"Needs the master recipe book {Excel.Name(r.SecretRecipeBook.Value.Item)}." : null)
+               ?? (r.IsSpecializationRequired && !IsSpecialist(job.RowId) ? "Needs a crafter's soul (specialist) for this job." : null)
+               ?? (job.RowId != (Svc.Objects.LocalPlayer?.ClassJob.RowId ?? 0) && !Tools.CraftPlanTools.HasGearset(job.RowId)
+                   ? $"no gear set for {abbr}: Artisan switches jobs by gear set" : null)
+               ?? XivMcp.Crafting.GearIngredients.Note(GearIngredientNames(r));
+    }
+
     private static unsafe bool BookUnlocked(uint book) => PlayerState.Instance()->IsSecretRecipeBookUnlocked(book);
 
     private static unsafe bool IsSpecialist(uint classJob)

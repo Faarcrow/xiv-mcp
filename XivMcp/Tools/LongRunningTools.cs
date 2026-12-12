@@ -330,19 +330,12 @@ internal static class LongRunningTools
     private static CoveragePlan Coverage(List<RecipeCount> remaining, bool skipIfEnough, bool skipLiteral)
     {
         var recipes = Svc.Data.GetExcelSheet<Recipe>();
-        var jobs = Svc.Data.GetExcelSheet<ClassJob>();
-        var currentJob = Svc.Objects.LocalPlayer?.ClassJob.RowId ?? 0;
         var entries = new List<CoverageEntry>();
         var watched = new HashSet<uint>();
         foreach (var r in remaining)
         {
             if (recipes.GetRowOrDefault(r.RecipeId) is not { } rec || rec.ItemResult.RowId == 0) continue;
-            var job = jobs.GetRow(rec.CraftType.RowId + 8);
-            var abbr = job.Abbreviation.ExtractText();
-            var (opening, page) = RecipePages.Of(rec);
-            var blocked = CraftLevel.Problem(abbr, Svc.PlayerState.GetClassJobLevel(job), rec.RecipeLevelTable.ValueNullable?.ClassJobLevel ?? 0, opening, page)
-                          ?? (job.RowId != currentJob && !CraftPlanTools.HasGearset(job.RowId) ? $"no gear set for {abbr}: Artisan switches jobs by gear set" : null)
-                          ?? (GearIngredients.Note(CraftPlanner.GearIngredientNames(rec)) is { } byHand ? byHand : null);
+            var blocked = CraftPlanner.Blocked(rec);
             var ingredients = CraftPlanner.Ingredients(rec).ToList();
             entries.Add(new CoverageEntry(rec.RowId, Items.Name(rec.ItemResult.RowId), rec.ItemResult.RowId, r.Crafts, Math.Max(1, (int)rec.AmountResult),
                                           ingredients, blocked));
