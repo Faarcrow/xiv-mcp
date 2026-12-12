@@ -165,19 +165,30 @@ internal static class ObtainTools
         var answers = new List<int>();
         if (gilNeeded || asked.Count > 0 || askChest)
         {
-            var buys = plan.Decisions.SelectMany(d => d.From.Where(p => p.Source is ItemSource.Vendor or ItemSource.Market or ItemSource.Currency).Select(p => (d, p))).ToList();
-            string From(Portion p) => p.Source switch
+            // Every way the plan gets something, what the player owns included, so the window says what will happen.
+            var ways = plan.Decisions.SelectMany(d => d.From.Where(p => p.Source != ItemSource.Bags).Select(p => (d, p))).ToList();
+            string From(Decision d, Portion p) => p.Source switch
             {
+                ItemSource.Armoury => "your armoury chest",
+                ItemSource.Saddlebag => "your saddlebag",
+                ItemSource.Retainers => $"your retainer{(p.Places?.Count > 1 ? "s" : "")} {string.Join(", ", p.Places?.Select(r => r.Place) ?? [])}",
+                ItemSource.FcChest => "the company chest",
                 ItemSource.Vendor => "a vendor",
                 ItemSource.Market => "the market board",
-                _ => facts.TryGetValue(buys.First(x => x.p == p).d.ItemId, out var f) && f.Exchanges?.FirstOrDefault(e => e.Currency == p.Currency) is { } e ? e.Shop : "an exchange",
+                ItemSource.Currency => facts.TryGetValue(d.ItemId, out var f) && f.Exchanges?.FirstOrDefault(e => e.Currency == p.Currency) is { } e ? e.Shop : "an exchange",
+                ItemSource.Craft => $"crafting ({Permissions.PromptText.Number(p.Crafts)} craft{(p.Crafts == 1 ? "" : "s")})",
+                ItemSource.Gather => "gathering",
+                ItemSource.Fish => "fishing",
+                ItemSource.Hunt => facts.TryGetValue(d.ItemId, out var h) && h.Hunt is { } hunt ? $"hunting {hunt.Job}" : "hunting",
+                _ => facts.TryGetValue(d.ItemId, out var u) && u.Duty is { } duty ? $"{duty.Job}, up to {PlanSteps.DutyRuns} runs" : "a duty",
             };
-            var (rows, questions, facts_) = await Game.Run(() =>
+            var (rows, questions, facts_, title) = await Game.Run(() =>
             {
-                var rows = buys.Select(x => (IReadOnlyList<Permissions.PromptCell>)
+                var rows = ways.Select(x => (IReadOnlyList<Permissions.PromptCell>)
                 [
-                    new(x.d.Name, x.d.ItemId, Count: x.p.Quantity), From(x.p),
-                    x.p.Source == ItemSource.Currency ? new Permissions.PromptCell(Items.Name(x.p.Currency), x.p.Currency, Count: x.p.Spend) : Permissions.PromptText.Gil(x.p.Gil),
+                    new(x.d.Name, x.d.ItemId, Count: x.p.Quantity), From(x.d, x.p),
+                    x.p.Source == ItemSource.Currency ? new Permissions.PromptCell(Items.Name(x.p.Currency), x.p.Currency, Count: x.p.Spend)
+                    : x.p.Gil > 0 ? Permissions.PromptText.Gil(x.p.Gil) : "",
                 ]).ToList();
                 var questions = asked.Select(kv => new Permissions.PromptChoice($"Spend {Permissions.PromptText.Number(kv.Value)} {Items.Name(kv.Key)}?", SpendDecisions.Options)).ToList();
                 if (askChest)
@@ -185,25 +196,32 @@ internal static class ObtainTools
                 var facts_ = new List<Permissions.PromptFact>();
                 if (budget > 0)
                 {
-                    facts_.Add(new("Planned", Permissions.PromptText.Gil(plan.Gil)));
-                    facts_.Add(new("At most", $"{Permissions.PromptText.Gil(budget)} ({(policy.MaxUnitPrice is { } cap ? $"{Permissions.PromptText.Gil(cap)} a unit" : "a quarter over today's prices")})"));
+                    facts_.Add(new("Gil planned", Permissions.PromptText.Gil(plan.Gil)));
+                    facts_.Add(new("Gil at most", $"{Permissions.PromptText.Gil(budget)} ({(policy.MaxUnitPrice is { } cap ? $"{Permissions.PromptText.Gil(cap)} a unit" : "a quarter over today's prices")})"));
                 }
                 foreach (var (currency, amount) in spends.Where(kv => SpendDecisions.Always(kv.Key)))
                     facts_.Add(new(Items.Name(currency), $"{Permissions.PromptText.Number(amount)} (you said every time)"));
                 if (chestUnits > 0 && !askChest) facts_.Add(new("Company chest", $"{Permissions.PromptText.Number(chestUnits)} items ({(chestYes ? "you said yes" : "you said every time")})"));
-                facts_.Add(new("Then", plan.Crafts > 0 ? $"{Permissions.PromptText.Number(plan.Crafts)} crafts" : "no crafts"));
-                return (rows, questions, facts_);
+                // "Get [icon] A, [icon] B and [icon] C?": the targets, the first three by name.
+                var named = targets.Take(3).Select(t => new Permissions.PromptCell(Items.Name(t.ItemId), t.ItemId)).ToList();
+                var runs = new List<Permissions.PromptCell> { "Get " };
+                for (var i = 0; i < named.Count; i++)
+                {
+                    if (i > 0) runs.Add(i == named.Count - 1 && targets.Count <= 3 ? " and " : ", ");
+                    runs.Add(named[i]);
+                }
+                if (targets.Count > 3) runs.Add($" and {targets.Count - 3} more");
+                runs.Add("?");
+                return (rows, questions, facts_, Permissions.PromptParagraph.Of([.. runs]));
             }).ConfigureAwait(false);
             var prompt = new Permissions.ApprovalPrompt
             {
-                Title = budget > 0 ? Permissions.PromptParagraph.Of("Buy what ", what, " needs, up to ", Permissions.PromptText.Gil(budget), "?")
-                      : rows.Count > 0 ? Permissions.PromptParagraph.Of("Buy what ", what, " needs?")
-                      : Permissions.PromptParagraph.Of("Get what ", what, " needs?"),
+                Title = title,
                 Facts = facts_,
-                Sections = rows.Count > 0 ? [new Permissions.PromptTable([new("Item"), new("From"), new("Cost", Permissions.PromptAlign.Right)], rows, "To buy")] : [],
+                Sections = [new Permissions.PromptTable([new("Item"), new("From"), new("Cost", Permissions.PromptAlign.Right)], rows, "Where they come from")],
                 Choices = questions,
-                IfApproved = "Purchases of these items within those totals go ahead without asking again during this job; more, or other items, still ask. " +
-                             "A currency or the company chest you say no to is planned around, and you see the new plan.",
+                IfApproved = "The job does all of this without asking again; buying more than this, or other items, still asks. " +
+                             "Say no to a currency or the company chest and the items are planned without it, in a new window.",
                 IfDeclined = "Nothing is bought, and the job waits for your assistant.",
                 Source = caller?.Name,
                 Timeout = TimeSpan.FromMinutes(3),
