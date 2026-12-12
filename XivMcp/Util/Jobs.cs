@@ -783,6 +783,7 @@ internal sealed class JobManager : IDisposable, ICache
                 case "retry":
                     if (current is null) throw new ToolException("No step to retry.");
                     current.State = StepState.Queued; current.Error = null; current.Cause = null; current.Short = false;
+                    job.Reason = null; // the failure it said is dealt with
                     AddLog(job, $"Step {current.Id} ({current.Tool}) will be retried.");
                     break;
                 case "accept":
@@ -790,11 +791,13 @@ internal sealed class JobManager : IDisposable, ICache
                         throw new ToolException("accept takes a step that fell short as it is; the current step " +
                                                 (current is null ? "doesn't exist." : current.State == StepState.Failed ? "failed: retry or skip it." : "didn't fall short."));
                     current.State = StepState.Done; current.Error = null;
+                    job.Reason = null;
                     AddLog(job, $"Step {current.Id} ({current.Tool}) accepted as it is.");
                     break;
                 case "skip":
                     if (current is null) throw new ToolException("No step to skip.");
                     current.State = StepState.Skipped; current.FinishedUtc = DateTime.UtcNow;
+                    job.Reason = null;
                     AddLog(job, $"Skipped step {current.Id} ({current.Tool}).");
                     break;
                 case "append":
