@@ -50,6 +50,18 @@ public class ActionLaneTests
     }
 
     [Fact]
+    public async Task A_call_a_tool_makes_inside_its_own_runs_in_its_turn()
+    {
+        // deliver_to_grand_company buying with seals: buy_item waited for the lane its caller held (2026-12-12, job 9539e404).
+        var buy = Tool("buy_item");
+        var deliver = Tool("deliver_to_grand_company", body: () => gate.InvokeAsync(buy, new ToolArgs(new JsonObject()) { InsideCall = true }, default, inJob: true));
+        var call = gate.InvokeAsync(deliver, Args(), default, inJob: true);
+        Assert.Same(call, await Task.WhenAny(call, Task.Delay(5000)));
+        Assert.Equal("ran", await call);
+        Assert.Null(gate.Lane.Running);
+    }
+
+    [Fact]
     public async Task Reading_works_while_a_change_runs()
     {
         var release = new TaskCompletionSource();

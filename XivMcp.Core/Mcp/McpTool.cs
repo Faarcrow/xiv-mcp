@@ -169,6 +169,12 @@ public sealed class ToolArgs(JsonObject? args)
     public string? ApprovedIn { get; set; }
 
     /// <summary>
+    /// Called by a tool inside its own call (deliver_to_grand_company's buy_item): it runs in that call's turn of the action lane, which
+    /// the caller holds until this returns, instead of waiting for the lane (forever). Set by code only; no argument sets it.
+    /// </summary>
+    public bool InsideCall { get; set; }
+
+    /// <summary>
     /// The app declared MCP tasks on this call (2026-07-28): a tool that would wait long may return a <see cref="ToolTask"/> instead
     /// of waiting, and the app polls it in the background.
     /// </summary>

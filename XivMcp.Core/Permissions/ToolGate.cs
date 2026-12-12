@@ -435,7 +435,8 @@ public sealed class ToolGate(IPolicyStore store, IApprovalGate gate, IGameProbe 
     {
         // What the call writes for the assistant reads the same on every machine; the caller's culture is back when this returns.
         XivMcp.Locale.ResultText.Use();
-        if (!ActionLane.Needs(tool, args)) return await tool.Handler(args, ct).ConfigureAwait(false);
+        // A call made by another tool inside its own runs in that tool's turn.
+        if (!ActionLane.Needs(tool, args) || args.InsideCall && Lane.Running is not null) return await tool.Handler(args, ct).ConfigureAwait(false);
         IDisposable turn;
         if (Lane.Running is { } holder && inJob)
             using (XivMcp.Jobs.CallStatus.Push($"Waiting for {holder} to finish", XivMcp.Jobs.Activities.Wait))
