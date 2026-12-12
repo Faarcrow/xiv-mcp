@@ -96,7 +96,7 @@ internal static class PlanFacts
             ? gil.Select(w => w.Locked ?? w.Absent?.FirstOrDefault().Why).FirstOrDefault(w => w is not null) is { } why ? $"its gil vendors aren't open to you: {why}" : "its gil vendors aren't open to you"
             : null;
         var exchanges = ways.Where(w => w.Kind != XivMcp.Shops.ShopKind.Gil && w.Locked is null && w.Npcs.Count > 0 && w.Costs.Count == 1 &&
-                                        w.Costs[0].ItemId != XivMcp.Shops.PaymentOption.Gil && Items.IsCurrency(w.Costs[0].ItemId))
+                                        w.Costs[0].ItemId != XivMcp.Shops.PaymentOption.Gil && Items.IsCurrency(w.Costs[0].ItemId) && !Items.IsCrystal(w.Costs[0].ItemId))
             .Select(w => new CurrencyFacts(w.Costs[0].ItemId, Items.Name(w.Costs[0].ItemId), (long)Math.Ceiling(w.Costs[0].Amount / (double)Math.Max(1u, w.Units)), w.Costs[0].Held, w.Shop))
             .GroupBy(e => e.Currency).Select(g => g.OrderBy(e => e.Price).First()).ToList();
         return (open.Count > 0 ? open.Min() : null, blocked, exchanges.Count > 0 ? exchanges : null);
