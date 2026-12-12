@@ -51,6 +51,13 @@ internal sealed class JobManager : IDisposable, ICache
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public bool AcceptPartial { get; set; }
 
+        /// <summary>
+        /// The job goes on whatever this step does: falling short counts as done, a failure is logged and the step skipped (a later step
+        /// checks the outcome, as obtain_items' next pass does). Being stopped (a pause, a logout) still stops the job.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool BestEffort { get; set; }
+
         public DateTime? StartedUtc { get; set; }
         public DateTime? FinishedUtc { get; set; }
         public int Attempts { get; set; }
@@ -1021,22 +1028,34 @@ internal sealed class JobManager : IDisposable, ICache
                     AddLog(job, $"Step {step.Id} failed ({error}); trying again by itself (attempt {step.Attempts + 1}).");
                     job.State = JobState.Queued;
                 }
-                else if (error is not null)
+                else if (error is not null && !step.BestEffort)
                 {
                     Fail(job, step, error, cause, details);
                 }
-                else if (partial is not null && !step.AcceptPartial)
+                else if (partial is not null && !step.AcceptPartial && !step.BestEffort)
                 {
                     FallShort(job, step, partial);
                 }
                 else
                 {
-                    step.State = StepState.Done;
-                    step.Error = null;
-                    step.Cause = null;
-                    step.Short = partial is not null;
-                    step.Result = ToNode(result);
-                    AddLog(job, partial is null ? $"Step {step.Id}: {step.Tool} done." : $"Step {step.Id}: {step.Tool} done, short as the step allows: {partial.Summary}");
+                    if (error is not null)
+                    {
+                        // Best effort: the failure is kept on the step, which is skipped, and the job goes on.
+                        step.State = StepState.Skipped;
+                        step.Error = PlainText.Of(error);
+                        step.Cause = FailureCauses.Code(cause == FailureCause.Unknown ? FailureCauses.Classify(error) : cause);
+                        step.Result = details is null ? null : ToNode(details);
+                        AddLog(job, $"Step {step.Id} failed, and the job goes on (best effort): {step.Error}");
+                    }
+                    else
+                    {
+                        step.State = StepState.Done;
+                        step.Error = null;
+                        step.Cause = null;
+                        step.Short = partial is not null;
+                        step.Result = ToNode(result);
+                        AddLog(job, partial is null ? $"Step {step.Id}: {step.Tool} done." : $"Step {step.Id}: {step.Tool} done, short as the step allows: {partial.Summary}");
+                    }
                     // The last step: the job completes once the bell its steps left open is closed. Until then it still counts as a
                     // running step: other acting calls and update_job wait, and pause or cancel stop the leaving.
                     if (job.Current is null && job.BellStamp != 0)

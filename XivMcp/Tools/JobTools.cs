@@ -14,14 +14,15 @@ internal static class JobTools
     private const string StepsSchema = """
         "steps": {
           "type": "array",
-          "description": "Tool calls in order: [{ \"id\": optional step id, \"tool\": tool name, \"args\": { ... }, \"note\": optional, \"finally\": optional, \"accept_partial\": optional }]. A string argument \"{{stepId.path}}\" is replaced by that value from the result of an earlier step (e.g. \"{{plan.list.id}}\").",
+          "description": "Tool calls in order: [{ \"id\": optional step id, \"tool\": tool name, \"args\": { ... }, \"note\": optional, \"finally\": optional, \"accept_partial\": optional, \"best_effort\": optional }]. A string argument \"{{stepId.path}}\" is replaced by that value from the result of an earlier step (e.g. \"{{plan.list.id}}\").",
           "items": {
             "type": "object",
             "properties": {
               "id": { "type": "string" }, "tool": { "type": "string" }, "args": { "type": "object" },
               "note": { "type": "string", "description": "The step's title for the player, a few words (e.g. \"Buy the crystals\"). Optional: without it the step is titled from its tool and arguments." },
               "finally": { "type": "boolean", "description": "Run it after the other steps, and also when the job is cancelled, like a finally block: to put back what the job changed (default false)." },
-              "accept_partial": { "type": "boolean", "description": "Falling short is fine for this step: when it does only part of its work (outcome partial), the job goes on instead of waiting (default false)." }
+              "accept_partial": { "type": "boolean", "description": "Falling short is fine for this step: when it does only part of its work (outcome partial), the job goes on instead of waiting (default false)." },
+              "best_effort": { "type": "boolean", "description": "The job goes on whatever this step does: short counts as done, a failure is logged and skipped, for a later step that checks the outcome (default false)." }
             },
             "required": ["tool"]
           }
@@ -107,6 +108,7 @@ internal static class JobTools
                             outcome = s.Short ? "partial" : null,
                             cause = s.Cause,
                             acceptPartial = s.AcceptPartial ? true : (bool?)null,
+                            bestEffort = s.BestEffort ? true : (bool?)null,
                             started = s.StartedUtc,
                             finished = s.FinishedUtc,
                             attempts = s.Attempts,
@@ -327,6 +329,7 @@ internal static class JobTools
             Note = s["note"]?.ToString(),
             Finally = Finally(s),
             AcceptPartial = Flag(s, "accept_partial"),
+            BestEffort = Flag(s, "best_effort"),
         }).ToList();
     }
 
