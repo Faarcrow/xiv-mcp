@@ -120,8 +120,12 @@ internal static class Npcs
     /// </summary>
     public static Task Warm() => Stories.IsValueCreated ? Task.CompletedTask : Task.Run(Load);
 
-    /// <summary>Reads the stories on this thread, if not done yet. Not on the framework thread.</summary>
-    public static void Load() => _ = Stories.Value;
+    /// <summary>Reads the stories and where NPCs stand on this thread, if not done yet. Not on the framework thread.</summary>
+    public static void Load()
+    {
+        _ = Stories.Value;
+        _ = Places.Value;
+    }
 
     /// <summary>The player's quests, read live from the game. Framework thread.</summary>
     public static IQuestProgress Quests { get; } = new LiveQuests();
