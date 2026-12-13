@@ -383,6 +383,22 @@ public class SourcePlannerTests
         Assert.Empty(SourcePlanner.Plan([(Potion, 10)], facts, pinned).OverflowSpends);
     }
 
+    [Fact]
+    public void An_item_with_two_portions_of_one_kind_is_one_entry_of_its_step()
+    {
+        // Found in review 2026-12-13: seals past the cap buy 3, more seals the other 7; buy_item refuses an item listed twice.
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            [Potion] = new(Potion, "Potion", Exchanges: [new(Seal, "Storm Seal", 200, 88_000, "Storm Quartermaster")]),
+        };
+        var plan = SourcePlanner.Plan([(Potion, 10)], facts, PlanPolicy.Preset("buy_first") with { Overflow = new Dictionary<uint, long> { [Seal] = 510 } });
+        Assert.Equal(2, For(plan, Potion).From.Count(p => p.Source == ItemSource.Currency));
+        var exchange = PlanSteps.For(plan, facts, null, "list", null).Single(s => s.Tool == "buy_item");
+        var entry = Assert.Single(exchange.Args["items"]!.AsArray())!;
+        Assert.Equal(10, entry["own"]!.GetValue<int>());
+        Assert.Equal(Seal.ToString(), entry["pay_with"]!.ToString());
+    }
+
     private const uint Lure = 80, OldSword = 81, OldShield = 82;
 
     [Fact]

@@ -103,40 +103,45 @@ public static class PlanSteps
             steps.Add(new PlannedStep($"venture-{Slug(v.Retainer)}", "assign_venture", new JsonObject { ["retainer"] = v.Retainer, ["venture_id"] = v.VentureId },
                                       $"Send {v.Retainer} for {d.Name}"));
 
-        var vendor = portions.Where(x => x.Portion.Source == ItemSource.Vendor).ToList();
+        // A list names each item once (the tools refuse an item listed twice): an item with two portions of one kind, such as seals that
+        // would pass the cap and then seals for the rest, is one entry for both.
+        var vendor = OnePerItem(portions.Where(x => x.Portion.Source == ItemSource.Vendor));
         if (vendor.Count > 0)
             steps.Add(new PlannedStep("vendor", "buy_item", WithApproval(new JsonObject
             {
-                ["items"] = new JsonArray(vendor.Select(x => (JsonNode)new JsonObject { ["item"] = Id(x.Decision.ItemId), ["own"] = expected[x.Decision.ItemId] += x.Portion.Quantity }).ToArray()),
+                ["items"] = new JsonArray(vendor.Select(g => (JsonNode)new JsonObject { ["item"] = Id(g.Key), ["own"] = expected[g.Key] += g.Sum(x => x.Portion.Quantity) }).ToArray()),
             }, approval), $"Buy {Count(vendor.Count)} from vendors"));
 
         // An exchange step per currency, each under its own approval; the currency is named, so buy_item pays with it.
         foreach (var byCurrency in portions.Where(x => x.Portion.Source == ItemSource.Currency).GroupBy(x => x.Portion.Currency))
+        {
+            var items = OnePerItem(byCurrency);
             steps.Add(new PlannedStep($"exchange{byCurrency.Key}", "buy_item", WithApproval(new JsonObject
             {
-                ["items"] = new JsonArray(byCurrency.Select(x => (JsonNode)new JsonObject
+                ["items"] = new JsonArray(items.Select(g => (JsonNode)new JsonObject
                 {
-                    ["item"] = Id(x.Decision.ItemId), ["own"] = expected[x.Decision.ItemId] += x.Portion.Quantity, ["pay_with"] = Id(byCurrency.Key),
+                    ["item"] = Id(g.Key), ["own"] = expected[g.Key] += g.Sum(x => x.Portion.Quantity), ["pay_with"] = Id(byCurrency.Key),
                 }).ToArray()),
-            }, approvals?.GetValueOrDefault(byCurrency.Key)), $"Buy {Count(byCurrency.Count())} with {CurrencyName(byCurrency.Key, facts)}"));
+            }, approvals?.GetValueOrDefault(byCurrency.Key)), $"Buy {Count(items.Count)} with {CurrencyName(byCurrency.Key, facts)}"));
+        }
 
-        var market = portions.Where(x => x.Portion.Source == ItemSource.Market).ToList();
+        var market = OnePerItem(portions.Where(x => x.Portion.Source == ItemSource.Market));
         if (market.Count > 0)
             steps.Add(new PlannedStep("market", "buy_from_market_board", WithApproval(new JsonObject
             {
-                ["items"] = new JsonArray(market.Select(x => (JsonNode)new JsonObject
+                ["items"] = new JsonArray(market.Select(g => (JsonNode)new JsonObject
                 {
-                    ["item"] = Id(x.Decision.ItemId),
-                    ["own"] = expected[x.Decision.ItemId] += x.Portion.Quantity,
-                    ["max_unit_price"] = MaxUnitPrice(x.Portion, cap),
+                    ["item"] = Id(g.Key),
+                    ["own"] = expected[g.Key] += g.Sum(x => x.Portion.Quantity),
+                    ["max_unit_price"] = g.Max(x => MaxUnitPrice(x.Portion, cap)),
                 }).ToArray()),
             }, approval), $"Buy {Count(market.Count)} on the market board"));
 
-        var gather = portions.Where(x => x.Portion.Source == ItemSource.Gather).ToList();
+        var gather = OnePerItem(portions.Where(x => x.Portion.Source == ItemSource.Gather));
         if (gather.Count > 0)
             steps.Add(new PlannedStep("gather", "gather_until", new JsonObject
             {
-                ["items"] = new JsonArray(gather.Select(x => (JsonNode)new JsonObject { ["item"] = Id(x.Decision.ItemId), ["quantity"] = expected[x.Decision.ItemId] += x.Portion.Quantity }).ToArray()),
+                ["items"] = new JsonArray(gather.Select(g => (JsonNode)new JsonObject { ["item"] = Id(g.Key), ["quantity"] = expected[g.Key] += g.Sum(x => x.Portion.Quantity) }).ToArray()),
             }, $"Gather {Count(gather.Count)}"));
 
         foreach (var (d, p) in portions.Where(x => x.Portion.Source == ItemSource.Fish))
@@ -199,6 +204,10 @@ public static class PlanSteps
     }
 
     /// <summary>The most a market step may pay per unit wanted: the cap, or with none, a quarter over what the plan counted (prices move).</summary>
+    /// <summary>The portions by item, in the order the items first come.</summary>
+    private static List<IGrouping<uint, (Decision Decision, Portion Portion)>> OnePerItem(IEnumerable<(Decision Decision, Portion Portion)> portions) =>
+        [.. portions.GroupBy(x => x.Decision.ItemId)];
+
     public static long MaxUnitPrice(Portion p, long? cap) => cap ?? (long)Math.Ceiling(p.Gil / SourcePlanner.Tax / Math.Max(1, p.Quantity) * 1.25);
 
     /// <summary>
