@@ -103,7 +103,7 @@ internal sealed class CharacterState(Configuration config, PluginCompat compat)
     {
         // The idle camera's WatchingCutscene is no cutscene; it ends now, like on a key press.
         IdleCamera.Leave();
-        var chest = RetainerUi.Ready("FreeCompanyChest");
+        var chest = GameWindows.Ready("FreeCompanyChest");
         // The game's "at the bell" state is set at the company chest too: there it is a window to close, not a bell.
         var atBell = RetainerUi.AtBellAtAll && !chest;
         return new CharacterSituation(
@@ -114,7 +114,7 @@ internal sealed class CharacterState(Configuration config, PluginCompat compat)
             AtBell: atBell,
             Held: !atBell && Recovery.Occupied,
             HeldBy: Recovery.HeldBy,
-            SystemMenu: RetainerUi.Ready("SystemMenu"),
+            SystemMenu: GameWindows.Ready("SystemMenu"),
             BellInReach: RetainerUi.BellWithinReach(),
             CanTravel: config.AllowGameNavigation,
             Mounted: Mounted());

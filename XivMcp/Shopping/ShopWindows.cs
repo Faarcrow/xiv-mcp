@@ -11,6 +11,7 @@ using XivMcp.Shops;
 using XivMcp.Tools;
 using XivMcp.Util;
 using static XivMcp.Shopping.ShopUi;
+using static XivMcp.Util.GameWindows;
 
 namespace XivMcp.Shopping;
 
@@ -191,7 +192,7 @@ internal sealed class ScripExchangeWindow : IShopWindow
             }
             var subPages = await Game.Run(() => ExchangePages.SubPages(PageText)).ConfigureAwait(false);
             if (ExchangePages.SubPageOf(subPages, names) is not { } sub) continue;
-            await Game.Run(() => { unsafe { FireMixed(Addon(Name), 13, (uint)sub); } return true; }).ConfigureAwait(false);
+            await Game.Run(() => { unsafe { Fire(Addon(Name), false, 13, (uint)sub); } return true; }).ConfigureAwait(false);
             await Task.Delay(700, ct).ConfigureAwait(false);
             if (await Game.Run(() => Row(itemId) >= 0).ConfigureAwait(false))
             {
@@ -214,7 +215,7 @@ internal sealed class ScripExchangeWindow : IShopWindow
             if (node != null && (int)node->Type == 1015 && node->NodeId == 7 && node->GetAsAtkComponentNode()->Component != null)
                 ((AtkComponentDropDownList*)node->GetAsAtkComponentNode()->Component)->SelectItem(page);
         }
-        FireMixed(a, 12, (uint)page);
+        Fire(a, false, 12, (uint)page);
     }
 
     /// <summary>Names of the shops (SpecialShop) and of the exchange categories that lead to them.</summary>
@@ -240,7 +241,7 @@ internal sealed class ScripExchangeWindow : IShopWindow
         if (!Visible(Name)) return "The exchange window closed.";
         var index = Row(itemId);
         if (index < 0) return "The item is not on the exchange page that is shown.";
-        FireMixed(Addon(Name), 14, (uint)index, (uint)quantity);
+        Fire(Addon(Name), false, 14, (uint)index, (uint)quantity);
         return null;
     }
 
@@ -313,21 +314,9 @@ internal sealed class SealExchangeWindow : IShopWindow
         if (rank < row.RankNeeded) return $"Your Grand Company rank ({rank}) is too low for this item (needs rank {row.RankNeeded}).";
         // As AutoRetainer buys: 0, row, amount, then (zero, can buy, opens the currency dialog, zero, zero, zero). A row that opens the
         // quantity window (Ventures) asks for 1 and names the item, its icon and price; the amount goes into that window.
-        var atk = stackalloc AtkValue[9];
-        for (var i = 0; i < 9; i++) atk[i] = default;
-        atk[0].Type = AtkValueType.Int; atk[0].Int = 0;
-        atk[1].Type = AtkValueType.Int; atk[1].Int = row.Index;
-        atk[2].Type = AtkValueType.Int; atk[2].Int = row.Stackable && !row.CurrencyDialog ? quantity : 1;
-        atk[4].Type = AtkValueType.Bool; atk[4].Byte = 1;
-        atk[5].Type = AtkValueType.Bool; atk[5].Byte = (byte)(row.CurrencyDialog ? 1 : 0);
-        if (row.CurrencyDialog)
-        {
-            atk[6].Type = AtkValueType.UInt; atk[6].UInt = itemId;
-            atk[7].Type = AtkValueType.UInt; atk[7].UInt = row.IconId;
-            atk[8].Type = AtkValueType.UInt; atk[8].UInt = row.Seals;
-            pending = new Pending(quantity, false, false);
-        }
-        gcx->FireCallback(9, atk, true);
+        if (row.CurrencyDialog) pending = new Pending(quantity, false, false);
+        Fire(gcx, true, 0, row.Index, row.Stackable && !row.CurrencyDialog ? quantity : 1, null, true, row.CurrencyDialog,
+             row.CurrencyDialog ? itemId : null, row.CurrencyDialog ? row.IconId : null, row.CurrencyDialog ? row.Seals : null);
         return null;
     }
 
@@ -448,7 +437,7 @@ internal sealed class CreditShopWindow : IShopWindow
         if (shop.Find(itemId) is not { } row) return $"This credit exchange doesn't list {Items.Name(itemId)}: it sells {string.Join(", ", shop.Rows.Select(r => r.Name))}.";
         var amount = Math.Min(quantity, Math.Max(1, row.PerPurchase));
         if (row.Index == 0) return ClickFirstRow(amount);
-        Fire(Addon(Name), true, CreditShop.BuyCommand(row.Index, amount));
+        Fire(Addon(Name), true, [.. CreditShop.BuyCommand(row.Index, amount).Select(v => (object?)v)]);
         return null;
     }
 

@@ -36,7 +36,7 @@ internal static class DutyExit
                     var yesno = Addon("SelectYesno");
                     if (yesno != null && pickedLeave is { } t && DateTime.UtcNow - t < TimeSpan.FromSeconds(5))
                     {
-                        RetainerUi.Fire(yesno, true, 0); // Yes
+                        GameWindows.Fire(yesno, true, 0); // Yes
                         return "confirmed";
                     }
                     var menu = Addon("ContentsFinderMenu");
@@ -45,8 +45,8 @@ internal static class DutyExit
                         AgentModule.Instance()->GetAgentByInternalId(ContentsFinderMenu)->Show();
                         return "opening";
                     }
-                    RetainerUi.Fire(menu, true, 0);   // Leave
-                    RetainerUi.Fire(menu, false, -2);
+                    GameWindows.Fire(menu, true, 0);   // Leave
+                    GameWindows.Fire(menu, false, -2);
                     pickedLeave = DateTime.UtcNow;
                     return "picked";
                 }
@@ -60,9 +60,6 @@ internal static class DutyExit
             : "Could not leave the duty (the Duty Finder menu did not respond).");
     }
 
-    private static unsafe AtkUnitBase* Addon(string name)
-    {
-        var a = Svc.GameGui.GetAddonByName<AtkUnitBase>(name, 1);
-        return a != null && a->IsVisible && a->IsReady ? a : null;
-    }
+    /// <summary>The window when it is ready, else null.</summary>
+    private static unsafe AtkUnitBase* Addon(string name) => GameWindows.Ready(name) ? GameWindows.Addon(name) : null;
 }

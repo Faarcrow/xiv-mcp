@@ -359,7 +359,7 @@ internal static class DesynthTools
             CloseDialog();
             throw new ToolException($"The desynthesis window for {name} looks different than XIV MCP knows; nothing was desynthesized.");
         }
-        RetainerUi.Fire(dialog, true, BulkCheckbox, bulk);
+        GameWindows.Fire(dialog, true, BulkCheckbox, bulk);
         return true;
     }
 
@@ -408,12 +408,12 @@ internal static class DesynthTools
             CloseDialog();
             throw new ToolException($"The \"Desynthesize entire stack\" box for {name} isn't {(bulk ? "ticked" : "unticked")}; nothing more was desynthesized.");
         }
-        RetainerUi.Fire(dialog, true, DesynthesizeButton, null);
+        GameWindows.Fire(dialog, true, DesynthesizeButton, null);
         return true;
     }
 
     /// <summary>The window of a whole-stack run is open (running, or done and not yet closed). Framework thread.</summary>
-    private static bool BulkRunOpen() => RetainerUi.Ptr("SalvageAutoDialog") is { IsNull: false, IsVisible: true };
+    private static bool BulkRunOpen() => GameWindows.Ptr("SalvageAutoDialog") is { IsNull: false, IsVisible: true };
 
     private static unsafe void OpenContextMenu(Stack stack)
     {
@@ -445,12 +445,12 @@ internal static class DesynthTools
             var text = Dalamud.Memory.MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue.Trim();
             if (texts.Contains(text))
             {
-                RetainerUi.Fire(menu, true, 0, i, 0u);
+                GameWindows.Fire(menu, true, 0, i, 0u);
                 return null;
             }
             entries.Add(text);
         }
-        RetainerUi.Fire(menu, true, -1);
+        GameWindows.Fire(menu, true, -1);
         return entries;
     }
 
@@ -472,7 +472,7 @@ internal static class DesynthTools
     private static unsafe bool EndBulkRun()
     {
         var auto = GameWindows.Addon("SalvageAutoDialog");
-        if (auto != null && auto->IsVisible) RetainerUi.Fire(auto, true, EndBulk);
+        if (auto != null && auto->IsVisible) GameWindows.Fire(auto, true, EndBulk);
         return true;
     }
 

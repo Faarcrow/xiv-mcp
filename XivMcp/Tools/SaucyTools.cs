@@ -404,7 +404,7 @@ internal static class SaucyTools
                         break;
                     }
                     Progress("play_mini_cactpot", $"Ticket {i + 1}");
-                    await GameWindows.WaitFor(() => !RetainerUi.Ready("LotteryDaily") && NoDialogue(), TimeSpan.FromSeconds(90), ct).ConfigureAwait(false);
+                    await GameWindows.WaitFor(() => !GameWindows.Ready("LotteryDaily") && NoDialogue(), TimeSpan.FromSeconds(90), ct).ConfigureAwait(false);
                     played++;
                     await Task.Delay(1500, ct).ConfigureAwait(false);
                 }
@@ -472,8 +472,8 @@ internal static class SaucyTools
                     ct.ThrowIfCancellationRequested();
                     var (pad, busy, mgp) = await Game.Run(() =>
                     {
-                        var input = RetainerUi.Ready("LotteryWeeklyInput");
-                        return (input, input || !NoDialogue() || RetainerUi.Ready("LotteryWeeklyRewardList") || SaucyBridge.JumboWalking, Mgp());
+                        var input = GameWindows.Ready("LotteryWeeklyInput");
+                        return (input, input || !NoDialogue() || GameWindows.Ready("LotteryWeeklyRewardList") || SaucyBridge.JumboWalking, Mgp());
                     }).ConfigureAwait(false);
                     if (pad && !padOpen)
                     {
@@ -762,7 +762,7 @@ internal static class SaucyTools
     }
 
     private static bool NoDialogue() =>
-        !RetainerUi.Ready("Talk") && !RetainerUi.Ready("SelectString") && !RetainerUi.Ready("SelectYesno") && !RetainerUi.Ready("SelectIconString");
+        !GameWindows.Ready("Talk") && !GameWindows.Ready("SelectString") && !GameWindows.Ready("SelectYesno") && !GameWindows.Ready("SelectIconString");
 
     private static Dalamud.Game.ClientState.Objects.Types.IGameObject NearbyNpc(uint npcId) =>
         Game.NearestTargetable(o => o.BaseId == npcId) ?? throw new ToolException("The NPC is not nearby any more, or cannot be targeted.");

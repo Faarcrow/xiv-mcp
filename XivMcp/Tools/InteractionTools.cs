@@ -108,7 +108,7 @@ internal static class InteractionTools
                 RequireEnabled();
                 var window = args.String("window") ?? throw new ToolException("'window' is required.");
                 var addon = InterestingAddons.FirstOrDefault(a => a.Equals(window, StringComparison.OrdinalIgnoreCase))
-                            ?? (Svc.GameGui.GetAddonByName(window, 1) is { IsNull: false, IsVisible: true } ? window : null); // any open addon by its name (inspect_window lists them)
+                            ?? (GameWindows.Visible(window) ? window : null); // any open addon by its name (inspect_window lists them)
                 if (addon is not null)
                 {
                     // The merchant's shop, or the conversation it belongs to: closing either ends the shop and its buyback.
@@ -116,7 +116,7 @@ internal static class InteractionTools
                         await Buyback.ConfirmShopClose(args.Caller, ct).ConfigureAwait(false);
                     return await Game.RunLoggedIn<object?>(() =>
                     {
-                        if (Svc.GameGui.GetAddonByName(addon, 1) is not { IsNull: false, IsVisible: true }) return new { window = addon, action = "already closed" };
+                        if (!GameWindows.Visible(addon)) return new { window = addon, action = "already closed" };
                         CloseAddon(addon);
                         return new { window = addon, action = "closed" };
                     }).ConfigureAwait(false);
@@ -297,7 +297,7 @@ internal static class InteractionTools
                     return (Name: obj.Name.TextValue, obj.Address);
                 }).ConfigureAwait(false);
                 // Like interact_with_object: no answer, once more.
-                bool BellAnswered() => Svc.Condition[ConditionFlag.OccupiedSummoningBell] || RetainerUi.Ready("Talk") || compat.AutoRetainerBusy;
+                bool BellAnswered() => Svc.Condition[ConditionFlag.OccupiedSummoningBell] || GameWindows.Ready("Talk") || compat.AutoRetainerBusy;
                 if (!await GameWindows.WaitFor(BellAnswered, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
                     await Game.Run(() => Interact(bell.Address)).ConfigureAwait(false);
 
@@ -316,7 +316,7 @@ internal static class InteractionTools
                         var now = DateTime.UtcNow;
                         var talk = TalkText();
                         if (talk is not null) said = talk;
-                        var listOpen = RetainerUi.Ready("RetainerList");
+                        var listOpen = GameWindows.Ready("RetainerList");
                         if (listOpen) listSince ??= now;
                         var next = AutoRetainerStart.Next(new AutoRetainerStartState(compat.AutoRetainerBusy, talk is not null, listOpen,
                             now - begun, now - lastClick, listSince is { } since ? now - since : null));
@@ -370,7 +370,7 @@ internal static class InteractionTools
             {
                 menu = Shopping.ShopUi.MenuEntries(out _)?.Select((text, index) => new { index, text }).ToList(),
                 yesNoPrompt = GameWindows.YesNoPrompt(),
-                dialogueWaiting = RetainerUi.Ready("Talk"),
+                dialogueWaiting = GameWindows.Ready("Talk"),
                 openWindows = VisibleAddons(),
             }),
         };
@@ -397,7 +397,7 @@ internal static class InteractionTools
                 {
                     await Game.RunLoggedIn(() =>
                     {
-                        if (!RetainerUi.Ready("Talk")) throw new ToolException("No dialogue is waiting.");
+                        if (!GameWindows.Ready("Talk")) throw new ToolException("No dialogue is waiting.");
                         RetainerUi.ClickTalk();
                         return true;
                     }).ConfigureAwait(false);
@@ -536,10 +536,10 @@ internal static class InteractionTools
 
     /// <summary>The text of the dialogue box that is shown, or null. Framework thread.</summary>
     private static unsafe string? TalkText() =>
-        RetainerUi.Ready("Talk") ? GameWindows.AllTexts(GameWindows.Addon("Talk")).OrderByDescending(t => t.Length).FirstOrDefault() : null;
+        GameWindows.Ready("Talk") ? GameWindows.AllTexts(GameWindows.Addon("Talk")).OrderByDescending(t => t.Length).FirstOrDefault() : null;
 
     private static unsafe void CloseAddon(string name) =>
-        Svc.GameGui.GetAddonByName<FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase>(name, 1)->Close(true);
+        GameWindows.Addon(name)->Close(true);
 
     private static unsafe bool IsUnlocked(uint command) => UIModule.Instance()->IsMainCommandUnlocked(command);
 
@@ -552,7 +552,7 @@ internal static class InteractionTools
     /// <summary>True/false if known, null if XIV MCP can't tell for this window.</summary>
     private static bool? IsOpen(uint command) =>
         CommandAddons.TryGetValue(command, out var addons)
-            ? addons.Any(a => Svc.GameGui.GetAddonByName(a, 1) is { IsNull: false, IsVisible: true })
+            ? addons.Any(a => GameWindows.Visible(a))
             : null;
 
     private static readonly string[] InterestingAddons =
@@ -564,7 +564,7 @@ internal static class InteractionTools
     private static readonly HashSet<string> EndsShop = new(StringComparer.OrdinalIgnoreCase) { "Talk", "SelectString", "SelectIconString" };
 
     private static List<string> VisibleAddons() =>
-        InterestingAddons.Where(a => Svc.GameGui.GetAddonByName(a, 1) is { IsNull: false, IsVisible: true }).ToList();
+        InterestingAddons.Where(a => GameWindows.Visible(a)).ToList();
 
     private static readonly Lazy<HashSet<uint>> BellIds = new(() =>
     {

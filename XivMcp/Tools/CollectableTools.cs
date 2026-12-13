@@ -492,7 +492,7 @@ internal static class CollectableTools
 
     private static async Task OpenWindow((uint NpcId, ulong ObjectId) npc, IEnumerable<uint> items, List<string> steps, CancellationToken ct)
     {
-        if (await Game.Run(() => RetainerUi.Ready(Window)).ConfigureAwait(false)) return;
+        if (await Game.Run(() => GameWindows.Ready(Window)).ConfigureAwait(false)) return;
         await Game.Run(() =>
         {
             var obj = Svc.Objects.FirstOrDefault(o => o.GameObjectId == npc.ObjectId) ?? throw new ToolException("The appraiser is gone.");
@@ -523,9 +523,9 @@ internal static class CollectableTools
             await Task.Delay(250, ct).ConfigureAwait(false);
             var state = await Game.Run(() =>
             {
-                if (RetainerUi.Ready(Window)) return "open";
+                if (GameWindows.Ready(Window)) return "open";
                 if (DateTime.UtcNow - lastAction < TimeSpan.FromMilliseconds(800)) return null;
-                if (RetainerUi.Ready("Talk")) { RetainerUi.ClickTalk(); return "talk"; }
+                if (GameWindows.Ready("Talk")) { RetainerUi.ClickTalk(); return "talk"; }
                 // Some appraisers show a menu first: pick the collectables entry.
                 if (Shopping.ShopUi.MenuEntries(out var menu) is { } entries)
                 {
@@ -590,7 +590,7 @@ internal static class CollectableTools
                 if (GameWindows.YesNoPrompt() is { } question)
                 {
                     var yes = lose is { } scrip && question.Contains(Items.Name(scrip), StringComparison.OrdinalIgnoreCase);
-                    unsafe { Fire(Svc.GameGui.GetAddonByName<AtkUnitBase>("SelectYesno", 1), yes ? 0 : 1); }
+                    unsafe { GameWindows.Fire(GameWindows.Addon("SelectYesno"), true, yes ? 0 : 1); }
                     return yes ? ((TradeOutcome, string?)?)null : (TradeOutcome.Overcap, question);
                 }
                 return CountCollectable(itemId) < before ? (TradeOutcome.Traded, null) : null;
@@ -604,19 +604,19 @@ internal static class CollectableTools
     {
         await Game.Run(() =>
         {
-            if (!RetainerUi.Ready(Window)) throw new ToolException("The collectables window closed.");
+            if (!GameWindows.Ready(Window)) throw new ToolException("The collectables window closed.");
             return action();
         }).ConfigureAwait(false);
         await Task.Delay(200, ct).ConfigureAwait(false);
     }
 
-    private static unsafe AtkUnitBase* Addon() => Svc.GameGui.GetAddonByName<AtkUnitBase>(Window, 1);
+    private static unsafe AtkUnitBase* Addon() => GameWindows.Addon(Window);
 
     private static unsafe void CloseWindow()
     {
         var addon = Addon();
         if (addon == null || !addon->IsVisible) return;
-        Fire(addon, -1);
+        GameWindows.Fire(addon, true, -1);
         addon->Close(true);
     }
 
@@ -625,16 +625,6 @@ internal static class CollectableTools
     {
         var addon = Addon();
         if (addon == null) throw new ToolException("The collectables window closed.");
-        var atk = stackalloc AtkValue[2];
-        atk[0] = default; atk[0].Type = AtkValueType.Int; atk[0].Int = command;
-        atk[1] = default; atk[1].Type = AtkValueType.UInt; atk[1].UInt = value;
-        addon->FireCallback(2, atk, updateState);
-    }
-
-    private static unsafe void Fire(AtkUnitBase* addon, int value)
-    {
-        var atk = stackalloc AtkValue[1];
-        atk[0] = default; atk[0].Type = AtkValueType.Int; atk[0].Int = value;
-        addon->FireCallback(1, atk, true);
+        GameWindows.Fire(addon, updateState, command, value);
     }
 }

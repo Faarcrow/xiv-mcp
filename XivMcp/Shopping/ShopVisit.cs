@@ -11,6 +11,7 @@ using XivMcp.Shops;
 using XivMcp.Tools;
 using XivMcp.Util;
 using static XivMcp.Shopping.ShopUi;
+using static XivMcp.Util.GameWindows;
 
 namespace XivMcp.Shopping;
 
@@ -136,7 +137,7 @@ internal static class ShopVisit
             var outcome = await Game.Run(() =>
             {
                 if (ShopWindows.Open() is { } shop) return $"open:{shop.Name}";
-                if (RetainerUi.Ready("Talk")) { RetainerUi.ClickTalk(); return "talk"; }
+                if (GameWindows.Ready("Talk")) { RetainerUi.ClickTalk(); return "talk"; }
                 var entries = MenuEntries(out var addon);
                 if (entries is null) return null;
                 var inEnglish = english is null ? null : entries.Select(e => english.GetValueOrDefault(e.Trim())).ToList();

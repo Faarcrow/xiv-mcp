@@ -31,10 +31,10 @@ internal static class StoryLook
     public static bool InConversation()
     {
         var c = Svc.Condition;
-        return Cutscene() || c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.Occupied33] || System.Array.Exists(StoryWindows, RetainerUi.Ready) ||
-               (c[ConditionFlag.OccupiedInEvent] && System.Array.Exists(ChoiceWindows, RetainerUi.Ready));
+        return Cutscene() || c[ConditionFlag.OccupiedInQuestEvent] || c[ConditionFlag.Occupied33] || System.Array.Exists(StoryWindows, GameWindows.Ready) ||
+               (c[ConditionFlag.OccupiedInEvent] && System.Array.Exists(ChoiceWindows, GameWindows.Ready));
     }
 
     /// <summary>The game holds the character in an event with no window and no cutscene left (it does not end by waiting).</summary>
-    public static bool HeldWithoutWindow() => Recovery.OrphanedEvent && !Cutscene() && !System.Array.Exists(StoryWindows, RetainerUi.Ready);
+    public static bool HeldWithoutWindow() => Recovery.OrphanedEvent && !Cutscene() && !System.Array.Exists(StoryWindows, GameWindows.Ready);
 }

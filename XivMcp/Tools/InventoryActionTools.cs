@@ -610,11 +610,11 @@ internal static class InventoryActionTools
             seen.Add(text);
             if (texts.Contains(text))
             {
-                RetainerUi.Fire(menu, true, 0, i, 0u);
+                GameWindows.Fire(menu, true, 0, i, 0u);
                 return true;
             }
         }
-        RetainerUi.Fire(menu, true, -1);
+        GameWindows.Fire(menu, true, -1);
         throw new ToolException($"The context menu has no \"{string.Join("\" or \"", texts)}\" entry (it has: {string.Join(", ", seen)}).");
     }
 
@@ -762,7 +762,7 @@ internal static class InventoryActionTools
 
     private static void EnsureWindowOpen(string[] addons, string what)
     {
-        if (!addons.Any(a => Svc.GameGui.GetAddonByName(a, 1) is { IsNull: false, IsVisible: true }))
+        if (!addons.Any(a => GameWindows.Visible(a)))
             throw new ToolException($"The {what} window must be open in game.");
     }
 

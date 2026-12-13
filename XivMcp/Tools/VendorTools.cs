@@ -346,7 +346,7 @@ internal static class VendorTools
         var untradable = GameWindows.TemplatePieces(UntradableWarning);
         var sellUntradable = VendorSale.MayConfirmUntradable(stack.Planned, ReadSlot(stack), untradableApproved);
         var yes = texts.Any(t => VendorSale.Confirms(t, sellPrompt, untradable, sellUntradable));
-        RetainerUi.Fire(yesno, true, yes ? 0 : 1);
+        GameWindows.Fire(yesno, true, yes ? 0 : 1);
         if (yes) return "confirmed";
         return texts.Any(t => VendorSale.IsUntradableWarning(t, untradable)) ? "untradable" : "refused";
     }
@@ -385,11 +385,11 @@ internal static class VendorTools
             if (v.Type is not (AtkValueType.String or AtkValueType.ManagedString or AtkValueType.String8) || v.String.Value == null) continue;
             if (texts.Contains(Dalamud.Memory.MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue.Trim()))
             {
-                RetainerUi.Fire(menu, true, 0, i, 0u);
+                GameWindows.Fire(menu, true, 0, i, 0u);
                 return true;
             }
         }
-        RetainerUi.Fire(menu, true, -1);
+        GameWindows.Fire(menu, true, -1);
         return false;
     }
 

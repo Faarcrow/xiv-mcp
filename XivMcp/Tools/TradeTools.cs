@@ -371,11 +371,11 @@ internal static class TradeTools
             if (v.Type is not (AtkValueType.String or AtkValueType.ManagedString or AtkValueType.String8) || v.String.Value == null) continue;
             if (texts.Contains(Dalamud.Memory.MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue.Trim()))
             {
-                RetainerUi.Fire(menu, true, 0, i, 0u);
+                GameWindows.Fire(menu, true, 0, i, 0u);
                 return true;
             }
         }
-        RetainerUi.Fire(menu, true, -1);
+        GameWindows.Fire(menu, true, -1);
         throw new ToolException("The item's context menu has no Trade entry (it may not be tradable).");
     }
 
@@ -384,7 +384,7 @@ internal static class TradeTools
     {
         var trade = GameWindows.Addon("Trade");
         if (trade == null) throw new ToolException("The trade window closed.");
-        RetainerUi.Fire(trade, true, 2, null);
+        GameWindows.Fire(trade, true, 2, null);
         return true;
     }
 
@@ -404,7 +404,7 @@ internal static class TradeTools
     {
         var yesno = (AddonSelectYesno*)GameWindows.Addon("SelectYesno");
         if (yesno == null || !yesno->AtkUnitBase.IsVisible) return false;
-        RetainerUi.Fire(&yesno->AtkUnitBase, true, yes ? 0 : 1);
+        GameWindows.Fire(&yesno->AtkUnitBase, true, yes ? 0 : 1);
         return true;
     }
 

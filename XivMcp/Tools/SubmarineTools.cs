@@ -711,7 +711,7 @@ internal static class SubmarineTools
     {
         var a = GameWindows.Addon(addon);
         if (a == null) throw new ToolException($"The {addon} window closed unexpectedly.");
-        RetainerUi.Fire(a, true, values);
+        GameWindows.Fire(a, true, values);
         return true;
     }
 

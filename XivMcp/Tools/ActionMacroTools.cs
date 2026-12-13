@@ -419,7 +419,7 @@ internal static class ActionMacroTools
 
     private static void EnsureEditorClosed()
     {
-        if (Svc.GameGui.GetAddonByName("Macro", 1) is { IsNull: false, IsVisible: true })
+        if (GameWindows.Visible("Macro"))
             throw new ToolException("The in-game macro window is open; close it first (it would overwrite the change when it saves).");
     }
 

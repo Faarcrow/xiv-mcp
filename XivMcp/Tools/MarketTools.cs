@@ -594,7 +594,7 @@ internal static class MarketTools
             var i = 10 + 13 * row + 5;
             if (i >= list->AtkValuesCount) break;
             if (list->AtkValues[i].Type != AtkValueType.Int || list->AtkValues[i].Int != slot) continue;
-            RetainerUi.Fire(list, true, 0, row, 1);
+            GameWindows.Fire(list, true, 0, row, 1);
             return true;
         }
         throw new ToolException($"Market slot {slot} isn't shown in the retainer's market list.");
@@ -611,9 +611,9 @@ internal static class MarketTools
             if (v.Type is not (AtkValueType.String or AtkValueType.ManagedString or AtkValueType.String8) || v.String.Value == null) continue;
             var text = Dalamud.Memory.MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue.Trim();
             seen.Add(text);
-            if (texts.Contains(text)) { RetainerUi.Fire(menu, true, 0, i, 0u); return true; }
+            if (texts.Contains(text)) { GameWindows.Fire(menu, true, 0, i, 0u); return true; }
         }
-        RetainerUi.Fire(menu, true, -1);
+        GameWindows.Fire(menu, true, -1);
         throw new ToolException($"The listing's menu has no \"{string.Join("\" or \"", texts)}\" entry (it has: {string.Join(", ", seen)}).");
     }
 
@@ -734,10 +734,10 @@ internal static class MarketTools
         {
             unsafe
             {
-                var sell = (AddonRetainerSell*)Svc.GameGui.GetAddonByName<AtkUnitBase>("RetainerSell", 1);
+                var sell = (AddonRetainerSell*)GameWindows.Addon("RetainerSell");
                 if (sell == null) throw new ToolException("The sell window closed.");
-                RetainerUi.Fire(&sell->AtkUnitBase, true, 2, (int)newPrice);
-                if (quantity is { } q) RetainerUi.Fire(&sell->AtkUnitBase, true, 3, q);
+                GameWindows.Fire(&sell->AtkUnitBase, true, 2, (int)newPrice);
+                if (quantity is { } q) GameWindows.Fire(&sell->AtkUnitBase, true, 3, q);
             }
             return true;
         }).ConfigureAwait(false);
@@ -746,7 +746,7 @@ internal static class MarketTools
         {
             unsafe
             {
-                var sell = (AddonRetainerSell*)Svc.GameGui.GetAddonByName<AtkUnitBase>("RetainerSell", 1);
+                var sell = (AddonRetainerSell*)GameWindows.Addon("RetainerSell");
                 if (sell == null) return false;
                 if (sell->AskingPrice != null && sell->AskingPrice->Value != newPrice) throw new ToolException($"The price field shows {sell->AskingPrice->Value}, not {newPrice}; nothing confirmed.");
                 return VentureTools.Click(&sell->AtkUnitBase, sell->Confirm);
@@ -789,7 +789,7 @@ internal static class MarketTools
                 {
                     unsafe
                     {
-                        var sell = (AddonRetainerSell*)Svc.GameGui.GetAddonByName<AtkUnitBase>("RetainerSell", 1);
+                        var sell = (AddonRetainerSell*)GameWindows.Addon("RetainerSell");
                         return sell != null && sell->AtkUnitBase.IsReady && VentureTools.Click(&sell->AtkUnitBase, sell->ComparePrices);
                     }
                 }).ConfigureAwait(false);
@@ -927,7 +927,7 @@ internal static class MarketTools
 
     private static unsafe List<object> ReadHistory()
     {
-        var addon = Svc.GameGui.GetAddonByName<AtkUnitBase>("RetainerHistory", 1);
+        var addon = GameWindows.Addon("RetainerHistory");
         if (addon == null) throw new ToolException("The sale history window is not open.");
         var rows = new List<object>();
         var listNode = addon->GetNodeById(10);
@@ -1062,7 +1062,7 @@ internal static class MarketTools
 
     private static unsafe void CloseAddon(string name)
     {
-        var addon = Svc.GameGui.GetAddonByName<AtkUnitBase>(name, 1);
+        var addon = GameWindows.Addon(name);
         if (addon != null && addon->IsVisible) addon->Close(true);
     }
 }

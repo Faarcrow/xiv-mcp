@@ -461,10 +461,10 @@ internal static class CustomDeliveryTools
                 // one can also load hidden, or vanish while the game still holds the conversation. Get free unless Satisfier is turning
                 // in ("Turning in"). When turning in stalls, it is stuck.
                 var inConversation = await Game.Run(() =>
-                    RetainerUi.Ready("SatisfactionSupply") || RetainerUi.Ready("SelectString") || Recovery.OrphanedEvent).ConfigureAwait(false);
+                    GameWindows.Ready("SatisfactionSupply") || GameWindows.Ready("SelectString") || Recovery.OrphanedEvent).ConfigureAwait(false);
                 supplyOpenSince = inConversation ? supplyOpenSince ?? DateTime.UtcNow : null;
                 var turningIn = TurnInWatch.SatisfierTurningIn(status);
-                var asking = turningIn && await Game.Run(() => RetainerUi.Ready("SelectYesno")).ConfigureAwait(false);
+                var asking = turningIn && await Game.Run(() => GameWindows.Ready("SelectYesno")).ConfigureAwait(false);
                 questionSince = asking ? questionSince ?? DateTime.UtcNow : null;
                 if (supplyOpenSince is { } openSince && !turningIn && DateTime.UtcNow - openSince > TimeSpan.FromSeconds(5))
                 {
@@ -590,7 +590,7 @@ internal static class CustomDeliveryTools
             {
                 while (outcome == HandIn.Wait)
                 {
-                    var (client, inConversation, windowOpen) = await Game.Run(() => (Find(c.Name), InConversation(), RetainerUi.Ready("Request"))).ConfigureAwait(false);
+                    var (client, inConversation, windowOpen) = await Game.Run(() => (Find(c.Name), InConversation(), GameWindows.Ready("Request"))).ConfigureAwait(false);
                     outcome = wait.Poll(DateTime.UtcNow, inConversation, client.Rank != c.Rank, client.DeliveriesLeft, handedIn && windowOpen);
                     // Only a conversation the player started is theirs: one held from before (a menu left open) recovery may close.
                     JobManager.Instance?.PlayerInConversation(DeliverTool, handedIn || wait.PlayersConversation || outcome is HandIn.RankedUp or HandIn.WentIn);
@@ -618,7 +618,7 @@ internal static class CustomDeliveryTools
         while (true)
         {
             var (inConversation, heldWithoutWindow) = await Game.Run(() =>
-                (InConversation(), Recovery.OrphanedEvent && !InCutscene() && !StoryWindows.Any(RetainerUi.Ready))).ConfigureAwait(false);
+                (InConversation(), Recovery.OrphanedEvent && !InCutscene() && !StoryWindows.Any(GameWindows.Ready))).ConfigureAwait(false);
             switch (story.Poll(DateTime.UtcNow, inConversation, heldWithoutWindow))
             {
                 case StoryEnd.Over:
@@ -677,13 +677,13 @@ internal static class CustomDeliveryTools
         Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.WatchingCutscene78];
 
     /// <summary>The character is in a conversation, a cutscene or the rank-up rewards window. Framework thread.</summary>
-    private static bool InConversation() => Recovery.Occupied || RetainerUi.Ready("SatisfactionSupplyResult") || InCutscene();
+    private static bool InConversation() => Recovery.Occupied || GameWindows.Ready("SatisfactionSupplyResult") || InCutscene();
 
     /// <summary>Presses Accept on the rank-up rewards window (SatisfactionSupplyResult) when it is open.</summary>
     private static unsafe bool AcceptRankUp()
     {
-        if (!RetainerUi.Ready("SatisfactionSupplyResult")) return false;
-        var addon = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)RetainerUi.Ptr("SatisfactionSupplyResult").Address;
+        if (!GameWindows.Ready("SatisfactionSupplyResult")) return false;
+        var addon = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)GameWindows.Ptr("SatisfactionSupplyResult").Address;
         return VentureTools.Click(addon, addon->GetComponentButtonById(36));
     }
 

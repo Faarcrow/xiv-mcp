@@ -185,7 +185,7 @@ internal static class DyeTools
     {
         var armoury = Items.Armoury.Contains(container);
         var window = container == InventoryType.EquippedItems ? "Character" : armoury ? "ArmouryBoard" : "Inventory";
-        var owner = RetainerUi.Ptr(window);
+        var owner = GameWindows.Ptr(window);
         // Only the armoury chest needs its window open: worn gear and the bags keep their owner as before, also while hidden.
         var hidden = armoury && !owner.IsNull && !((AtkUnitBase*)owner.Address)->IsVisible;
         var ownerId = owner.IsNull || hidden ? 0u : (uint)((AtkUnitBase*)owner.Address)->Id;
@@ -196,7 +196,7 @@ internal static class DyeTools
     private static unsafe void PickDyeEntry()
     {
         var texts = DyeMenuTexts.Select(r => Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRowOrDefault(r)?.Text.ExtractText()).Where(t => !string.IsNullOrEmpty(t)).ToHashSet();
-        var menu = (AtkUnitBase*)RetainerUi.Ptr("ContextMenu").Address;
+        var menu = (AtkUnitBase*)GameWindows.Ptr("ContextMenu").Address;
         // ContextMenu values: [0] = entry count, entry texts from [8] on (as ECommons' tested ContextMenu reads them). Only values
         // that are text are read: reading another value as a text pointer crashes the game.
         var count = (int)menu->AtkValues[0].UInt;
@@ -207,25 +207,25 @@ internal static class DyeTools
             var text = Dalamud.Memory.MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue;
             if (texts.Contains(text))
             {
-                RetainerUi.Fire(menu, true, 0, i, 0u);
+                GameWindows.Fire(menu, true, 0, i, 0u);
                 return;
             }
         }
-        RetainerUi.Fire(menu, true, -1);
+        GameWindows.Fire(menu, true, -1);
         throw new ToolException("This item's context menu has no Dye entry (it may not be dyeable here).");
     }
 
     private static unsafe void Fire(string addon, int[] values)
     {
-        var ptr = RetainerUi.Ptr(addon);
+        var ptr = GameWindows.Ptr(addon);
         if (ptr.IsNull) throw new ToolException($"The {addon} window closed unexpectedly.");
-        RetainerUi.Fire((AtkUnitBase*)ptr.Address, true, values.Cast<object?>().ToArray());
+        GameWindows.Fire((AtkUnitBase*)ptr.Address, true, values.Cast<object?>().ToArray());
     }
 
     private static unsafe bool CloseDyeWindow()
     {
-        var ptr = RetainerUi.Ptr("ColorantColoring");
-        if (!ptr.IsNull && ptr.IsVisible) RetainerUi.Fire((AtkUnitBase*)ptr.Address, true, -1);
+        var ptr = GameWindows.Ptr("ColorantColoring");
+        if (!ptr.IsNull && ptr.IsVisible) GameWindows.Fire((AtkUnitBase*)ptr.Address, true, -1);
         return true;
     }
 }

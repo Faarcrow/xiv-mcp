@@ -288,13 +288,13 @@ internal static class VentureTools
             {
                 unsafe
                 {
-                    if (RetainerUi.Ready("RetainerTaskResult"))
+                    if (GameWindows.Ready("RetainerTaskResult"))
                     {
-                        var result = (AddonRetainerTaskResult*)Addon("RetainerTaskResult");
+                        var result = (AddonRetainerTaskResult*)GameWindows.Addon("RetainerTaskResult");
                         return Click(&result->AtkUnitBase, result->ConfirmButton) ? "Report completed." : null;
                     }
                 }
-                if (RetainerUi.Ready("Talk")) { RetainerUi.ClickTalk(); return null; }
+                if (GameWindows.Ready("Talk")) { RetainerUi.ClickTalk(); return null; }
                 if (RetainerUi.MenuEntries() is null) return null;
                 if (opened) return "done";
                 if (RetainerUi.SelectMenuEntry(AddonViewReport)) { opened = true; return "Opening the venture report."; }
@@ -333,20 +333,20 @@ internal static class VentureTools
 
     private static unsafe string? RecallStep(ref int stage)
     {
-        if (RetainerUi.Ready("SelectYesno") && stage >= 2)
+        if (GameWindows.Ready("SelectYesno") && stage >= 2)
         {
-            var yesno = (AddonSelectYesno*)Addon("SelectYesno");
+            var yesno = (AddonSelectYesno*)GameWindows.Addon("SelectYesno");
             var text = yesno->PromptText == null ? "" : yesno->PromptText->NodeText.ToString();
             if (!SameStart(text, AddonText(AddonRecallConfirm)))
                 throw new ToolException($"Unexpected confirmation: \"{text}\"; not answering it.");
-            RetainerUi.Fire(&yesno->AtkUnitBase, true, 0);
+            GameWindows.Fire(&yesno->AtkUnitBase, true, 0);
             stage = 3;
             return "Confirmed the recall.";
         }
 
-        if (RetainerUi.Ready("RetainerTaskResult") && stage <= 1)
+        if (GameWindows.Ready("RetainerTaskResult") && stage <= 1)
         {
-            var result = (AddonRetainerTaskResult*)Addon("RetainerTaskResult");
+            var result = (AddonRetainerTaskResult*)GameWindows.Addon("RetainerTaskResult");
             stage = 1;
             var recall = AddonText(AddonRecallButton);
             foreach (var button in new[] { result->ReassignButton, result->ConfirmButton })
@@ -360,7 +360,7 @@ internal static class VentureTools
             throw new ToolException("The venture report has no Recall button (the venture may have just finished).");
         }
 
-        if (RetainerUi.Ready("Talk")) { RetainerUi.ClickTalk(); return null; }
+        if (GameWindows.Ready("Talk")) { RetainerUi.ClickTalk(); return null; }
         if (RetainerUi.MenuEntries() is null) return null;
         if (stage == 3) return "done";
         if (stage == 0)
@@ -590,25 +590,25 @@ internal static class VentureTools
     private static unsafe string? Step(RetainerTask task, uint category, ref bool reportHandled, ref bool assigned, ref int tabSwitches, uint previous)
     {
         // Venture report: reassign if it is the same venture, otherwise confirm and pick from the menu.
-        if (RetainerUi.Ready("RetainerTaskResult"))
+        if (GameWindows.Ready("RetainerTaskResult"))
         {
-            var result = (AddonRetainerTaskResult*)Addon("RetainerTaskResult");
+            var result = (AddonRetainerTaskResult*)GameWindows.Addon("RetainerTaskResult");
             reportHandled = true;
             if (previous == task.RowId && Click(&result->AtkUnitBase, result->ReassignButton)) return "Report collected, reassigning the same venture.";
             return Click(&result->AtkUnitBase, result->ConfirmButton) ? "Report collected." : null;
         }
 
-        if (RetainerUi.Ready("RetainerTaskAsk"))
+        if (GameWindows.Ready("RetainerTaskAsk"))
         {
-            var ask = (AddonRetainerTaskAsk*)Addon("RetainerTaskAsk");
+            var ask = (AddonRetainerTaskAsk*)GameWindows.Addon("RetainerTaskAsk");
             if (!ask->AssignButton->IsEnabled) return null;
             assigned = Click(&ask->AtkUnitBase, ask->AssignButton);
             return assigned ? "Assigned." : null;
         }
 
-        if (RetainerUi.Ready("RetainerTaskSupply"))
+        if (GameWindows.Ready("RetainerTaskSupply"))
         {
-            var supply = Addon("RetainerTaskSupply");
+            var supply = GameWindows.Addon("RetainerTaskSupply");
             if (supply->AtkValuesCount <= 107 || supply->AtkValues[3].Type == 0) return null; // still filling
             var count = supply->AtkValues[107].UInt;
             for (var i = 0; i < count && 42 + i < supply->AtkValuesCount; i++)
@@ -616,7 +616,7 @@ internal static class VentureTools
                 var ptr = supply->AtkValues[42 + i].Pointer;
                 if (ptr != null && *(uint*)ptr == task.RowId)
                 {
-                    RetainerUi.Fire(supply, true, 5, i, null);
+                    GameWindows.Fire(supply, true, 5, i, null);
                     return $"Selected {VentureName(task)}.";
                 }
             }
@@ -624,11 +624,11 @@ internal static class VentureTools
             if (++tabSwitches > 3) throw new ToolException($"{VentureName(task)} is not in this retainer's venture list (level, class or unlock missing?).");
             var tab = supply->AtkValues[40].Int - (task.RetainerLevel - 1) / 5 - 1;
             if (tab < 0) throw new ToolException($"{VentureName(task)} is not available to this retainer yet.");
-            RetainerUi.Fire(supply, true, 4, tab, null);
+            GameWindows.Fire(supply, true, 4, tab, null);
             return $"Switched to the level {(task.RetainerLevel - 1) / 5 * 5 + 1}+ tab.";
         }
 
-        if (RetainerUi.Ready("Talk")) { RetainerUi.ClickTalk(); return null; }
+        if (GameWindows.Ready("Talk")) { RetainerUi.ClickTalk(); return null; }
 
         var entries = RetainerUi.MenuEntries();
         if (entries is null) return null;
@@ -667,7 +667,6 @@ internal static class VentureTools
         return a.Length > 0 && b.Length > 0 && (a.Equals(b, StringComparison.OrdinalIgnoreCase) || a.StartsWith(b, StringComparison.OrdinalIgnoreCase) || b.StartsWith(a, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static unsafe AtkUnitBase* Addon(string name) => Svc.GameGui.GetAddonByName<AtkUnitBase>(name, 1);
 
     /// <summary>Clicks a button component the way the game's own click handler receives it.</summary>
     internal static unsafe bool Click(AtkUnitBase* addon, AtkComponentButton* button)

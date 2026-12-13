@@ -31,11 +31,8 @@ internal static class RetainerUi
         ["SelectString", "Talk", "RetainerTaskAsk", "RetainerTaskResult", "RetainerTaskList", "RetainerSellList", "RetainerSell",
          "RetainerHistory", "ItemSearchResult", "ItemHistory"];
 
-    internal static Dalamud.Game.NativeWrapper.AtkUnitBasePtr Ptr(string name) => Svc.GameGui.GetAddonByName(name, 1);
-    private static unsafe AtkUnitBase* Addon(string name) => Svc.GameGui.GetAddonByName<AtkUnitBase>(name, 1);
-    public static bool Ready(string name) => Ptr(name) is { IsNull: false, IsVisible: true, IsReady: true };
 
-    public static bool RetainerListOpen => Ready("RetainerList");
+    public static bool RetainerListOpen => GameWindows.Ready("RetainerList");
 
     /// <summary>The game has the retainer data (names, order) that the retainer list shows. Framework thread.</summary>
     public static unsafe bool RetainerDataReady => RetainerManager.Instance() is var rm && rm != null && rm->IsReady;
@@ -43,7 +40,7 @@ internal static class RetainerUi
     /// <summary>The retainer list is shown and its retainers are known. Framework thread.</summary>
     public static bool RetainerListReady() => RetainerListOpen && RetainerDataReady;
 
-    public static bool InventoryOpen => Array.Exists(InventoryAddons, Ready);
+    public static bool InventoryOpen => Array.Exists(InventoryAddons, GameWindows.Ready);
 
     public static bool InventoryOpenFor(string retainer) => InventoryOpen && ActiveRetainerName == retainer;
 
@@ -56,7 +53,7 @@ internal static class RetainerUi
         get
         {
             if (RetainerListOpen) return null;
-            if (!AtBell || (!InventoryOpen && !Array.Exists(RetainerWindows, Ready)))
+            if (!AtBell || (!InventoryOpen && !Array.Exists(RetainerWindows, GameWindows.Ready)))
                 return null;
             var rm = RetainerManager.Instance();
             var r = rm == null ? null : rm->GetActiveRetainer();
@@ -242,10 +239,10 @@ internal static class RetainerUi
         await PluginCompat.WaitForFcch(TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
         await Svc.Framework.RunOnFrameworkThread(() =>
         {
-            unsafe { if (Addon("FreeCompanyChest") is var chest && chest != null) chest->Close(true); }
+            unsafe { if (GameWindows.Addon("FreeCompanyChest") is var chest && chest != null) chest->Close(true); }
             return true;
         }).ConfigureAwait(false);
-        if (!await GameWindows.WaitFor(() => !Ready("FreeCompanyChest") && !AtBell, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitFor(() => !GameWindows.Ready("FreeCompanyChest") && !AtBell, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new ToolException("The company chest did not close; close it in game, then use the summoning bell.");
     }
 
@@ -296,13 +293,13 @@ internal static class RetainerUi
     {
         var active = ActiveRetainerName;
         var atBell = AtBell;
-        var sellList = Ready("RetainerSellList");
+        var sellList = GameWindows.Ready("RetainerSellList");
         var retainerInventory = InventoryOpen;
-        var chest = Ready("FreeCompanyChest");
+        var chest = GameWindows.Ready("FreeCompanyChest");
         // Windows in front of the chest are the chest's.
         var nearRetainer = !chest && (atBell || active is not null);
         var listOpen = RetainerListReady();
-        var talk = Ready("Talk");
+        var talk = GameWindows.Ready("Talk");
         var now = DateTime.UtcNow;
         if (walk.Picked is not null && active is not null && active.Equals(walk.Picked, StringComparison.OrdinalIgnoreCase)) walk.Picked = null;
         var bare = atBell && !chest && !listOpen && !talk && active is null;
@@ -318,7 +315,7 @@ internal static class RetainerUi
             HomeWorld = Excel.Name(Svc.PlayerState.HomeWorld),
             ListOpen = listOpen,
             TalkShown = talk,
-            MenuShown = Ready("SelectString"),
+            MenuShown = GameWindows.Ready("SelectString"),
             Active = active,
             InventoryShown = retainerInventory,
             InventoryLoaded = RetainerInventoryLoaded,
@@ -326,8 +323,8 @@ internal static class RetainerUi
             // The game opens her inventory beside the list for "Sell items in your retainer's inventory", and yours for the other
             // entry (seen in game 2026-12-07), so the window beside it tells which entry opened the list.
             SellList = sellList ? retainerInventory ? SellListKind.Retainer : SellListKind.Bags : null,
-            Covering = nearRetainer ? Array.Find(CoveringWindows, Ready) : null,
-            YesNoShown = nearRetainer && Ready("SelectYesno"),
+            Covering = nearRetainer ? Array.Find(CoveringWindows, GameWindows.Ready) : null,
+            YesNoShown = nearRetainer && GameWindows.Ready("SelectYesno"),
             SinceAction = walk.LastAction == DateTime.MinValue ? TimeSpan.MaxValue : now - walk.LastAction,
             SincePick = walk.LastPick == DateTime.MinValue ? TimeSpan.MaxValue : now - walk.LastPick,
         };
@@ -353,7 +350,7 @@ internal static class RetainerUi
         {
             case RetainerAction.PickRetainer:
                 var (index, name) = ResolveSortedIndex(target.Retainer!);
-                Fire(Addon("RetainerList"), true, 2, (uint)index, null, null);
+                GameWindows.Fire(GameWindows.Addon("RetainerList"), true, 2, (uint)index, null, null);
                 walk.Picked = name;
                 walk.LastPick = DateTime.UtcNow;
                 break;
@@ -369,14 +366,14 @@ internal static class RetainerUi
                     throw new ToolException($"The retainer menu has no \"{Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRow(kind == SellListKind.Bags ? AddonSellFromBags : AddonSellFromRetainer).Text.ExtractText()}\" entry.");
                 break;
             case RetainerAction.CloseWindow:
-                if (Addon(step.Window!) is var w && w != null) w->Close(true);
+                if (GameWindows.Addon(step.Window!) is var w && w != null) w->Close(true);
                 break;
             case RetainerAction.CloseInventory:
                 foreach (var addon in InventoryAddons)
-                    if (Ready(addon)) Addon(addon)->Close(true);
+                    if (GameWindows.Ready(addon)) GameWindows.Addon(addon)->Close(true);
                 break;
             case RetainerAction.CloseSellList:
-                if (Addon("RetainerSellList") is var list && list != null) list->Close(true);
+                if (GameWindows.Addon("RetainerSellList") is var list && list != null) list->Close(true);
                 break;
             case RetainerAction.CloseList:
                 FireCloseList();
@@ -386,7 +383,7 @@ internal static class RetainerUi
                 // Only the question quitting a retainer with buyback asks is answered; any other is the player's.
                 if (!(walk.QuitWithBuyback && QuitWithBuybackPrompts.Any(p => Ui.PromptTemplate.Matches(prompt, [p]))))
                     throw new ToolException($"A question is open at the summoning bell: \"{prompt}\". It was left for the player to answer.");
-                Fire(Addon("SelectYesno"), true, 0);
+                GameWindows.Fire(GameWindows.Addon("SelectYesno"), true, 0);
                 break;
         }
         return true;
@@ -477,7 +474,7 @@ internal static class RetainerUi
     private static string OpenWindows()
     {
         var names = new[] { "RetainerList", "Talk", "SelectString", "SelectYesno", "RetainerSellList" }.Concat(InventoryAddons).Concat(CoveringWindows)
-            .Where(Ready).ToList();
+            .Where(GameWindows.Ready).ToList();
         return names.Count == 0 ? "none" : string.Join(", ", names);
     }
 
@@ -497,7 +494,7 @@ internal static class RetainerUi
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var (list, talk, atBell) = await Svc.Framework.RunOnFrameworkThread(() => (RetainerListReady(), Ready("Talk"), AtBell)).ConfigureAwait(false);
+            var (list, talk, atBell) = await Svc.Framework.RunOnFrameworkThread(() => (RetainerListReady(), GameWindows.Ready("Talk"), AtBell)).ConfigureAwait(false);
             reacted |= talk || atBell;
             var now = DateTime.UtcNow;
             switch (Ui.BellOpening.Next(new Ui.BellState(list, talk, reacted, now - start, now - lastInteract, now - lastAction, interactions)))
@@ -524,12 +521,12 @@ internal static class RetainerUi
 
     /// <summary>The text of the dialogue box that is shown, or null. Framework thread.</summary>
     private static unsafe string? TalkText() =>
-        Ready("Talk") ? GameWindows.AllTexts(GameWindows.Addon("Talk")).OrderByDescending(t => t.Length).FirstOrDefault() : null;
+        GameWindows.Ready("Talk") ? GameWindows.AllTexts(GameWindows.Addon("Talk")).OrderByDescending(t => t.Length).FirstOrDefault() : null;
 
     /// <summary>The game's "occupied at the summoning bell" state (also set at the company chest).</summary>
     public static bool AtBell => Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedSummoningBell];
 
-    private static unsafe void FireCloseList() => Fire(Addon("RetainerList"), false, -1);
+    private static unsafe void FireCloseList() => GameWindows.Fire(GameWindows.Addon("RetainerList"), false, -1);
 
     /// <summary>A retainer the player or assistant names (see <see cref="Pick"/>) and its place in the retainer list (the player's display order).</summary>
     private static unsafe (int Index, string Name) ResolveSortedIndex(string name)
@@ -550,7 +547,7 @@ internal static class RetainerUi
         // The game text contains a placeholder ("Entrust or withdraw items. (Slots filled: )"); compare only the part before it.
         var full = Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRow(addonTextRow).Text.ExtractText();
         var wanted = (full.IndexOf('(') is > 0 and var cut ? full[..cut] : full).Trim();
-        var menu = (AddonSelectString*)Addon("SelectString");
+        var menu = (AddonSelectString*)GameWindows.Addon("SelectString");
         if (menu == null) return false;
         var popup = &menu->PopupMenu.PopupMenu;
         for (var i = 0; i < popup->EntryCount; i++)
@@ -558,7 +555,7 @@ internal static class RetainerUi
             var text = MemoryHelper.ReadSeStringNullTerminated((nint)popup->EntryNames[i].Value).TextValue.Trim();
             if (text.StartsWith(wanted, StringComparison.OrdinalIgnoreCase) || wanted.StartsWith(text, StringComparison.OrdinalIgnoreCase) && text.Length > 3)
             {
-                Fire((AtkUnitBase*)menu, true, i);
+                GameWindows.Fire((AtkUnitBase*)menu, true, i);
                 return true;
             }
         }
@@ -576,8 +573,8 @@ internal static class RetainerUi
     /// <summary>Entries of the currently open SelectString menu, or null if none is open.</summary>
     public static unsafe List<string>? MenuEntries()
     {
-        if (!Ready("SelectString")) return null;
-        var menu = (AddonSelectString*)Addon("SelectString");
+        if (!GameWindows.Ready("SelectString")) return null;
+        var menu = (AddonSelectString*)GameWindows.Addon("SelectString");
         var popup = &menu->PopupMenu.PopupMenu;
         var list = new List<string>();
         for (var i = 0; i < popup->EntryCount; i++)
@@ -590,13 +587,13 @@ internal static class RetainerUi
     {
         var entries = MenuEntries() ?? throw new ToolException("No menu is open.");
         if (index < 0 || index >= entries.Count) throw new ToolException($"The menu has entries 0-{entries.Count - 1}.");
-        Fire(Addon("SelectString"), true, index);
+        GameWindows.Fire(GameWindows.Addon("SelectString"), true, index);
     }
 
     /// <summary>Advances a "Talk" dialogue box like a click does.</summary>
     public static unsafe void ClickTalk()
     {
-        var talk = Addon("Talk");
+        var talk = GameWindows.Addon("Talk");
         if (talk == null) return;
         var evt = new AtkEvent
         {
@@ -609,24 +606,5 @@ internal static class RetainerUi
         listener->ReceiveEvent((AtkEventType)3, 0, &evt, &data);
         listener->ReceiveEvent((AtkEventType)9, 0, &evt, &data);
         listener->ReceiveEvent((AtkEventType)4, 0, &evt, &data);
-    }
-
-    internal static unsafe void Fire(AtkUnitBase* addon, bool updateState, params object?[] values)
-    {
-        if (addon == null) throw new ToolException("Window disappeared.");
-        var atk = stackalloc AtkValue[values.Length];
-        for (var i = 0; i < values.Length; i++)
-        {
-            atk[i] = default;
-            switch (values[i])
-            {
-                case int v: atk[i].Type = AtkValueType.Int; atk[i].Int = v; break;
-                case uint v: atk[i].Type = AtkValueType.UInt; atk[i].UInt = v; break;
-                case bool v: atk[i].Type = AtkValueType.Bool; atk[i].Byte = v ? (byte)1 : (byte)0; break;
-                case null: atk[i].Type = AtkValueType.Undefined; break;
-                default: throw new ArgumentException($"Unsupported callback value {values[i]}");
-            }
-        }
-        addon->FireCallback((uint)values.Length, atk, updateState);
     }
 }

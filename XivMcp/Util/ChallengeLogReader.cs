@@ -104,7 +104,7 @@ internal static class ChallengeLogReader
         return Svc.Data.GetExcelSheet<ContentsNoteCategory>()
             .Where(c => c.RowId != 0 && !c.Name.IsEmpty && (categories is null || categories.Contains(c.RowId)))
             .Select(c => (c.RowId, ChallengeLog.Tab(c.SortKey)))
-            .Where(t => addon == null || Shopping.ShopUi.Value(addon, TabStates + t.Item2) != 0)
+            .Where(t => addon == null || GameWindows.Value(addon, TabStates + t.Item2) != 0)
             .ToList();
     }
 
@@ -147,8 +147,8 @@ internal static class ChallengeLogReader
     {
         var addon = GameWindows.Addon(Window);
         if (addon == null) return;
-        Shopping.ShopUi.Fire(addon, true, TabClick, tab);
-        Shopping.ShopUi.Fire(addon, true, TabSelect, tab);
+        GameWindows.Fire(addon, true, TabClick, tab);
+        GameWindows.Fire(addon, true, TabSelect, tab);
     }
 
     private static unsafe void Show(bool show)

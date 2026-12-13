@@ -7,6 +7,7 @@ using XivMcp.Tools;
 using XivMcp.Ui;
 using XivMcp.Util;
 using static XivMcp.Shopping.ShopUi;
+using static XivMcp.Util.GameWindows;
 
 namespace XivMcp.Shopping;
 
@@ -121,7 +122,7 @@ internal static class PurchaseDialogs
         }
         if (filled >= UIState.Instance()->NpcTrade.Requests.Count) return -1;
         if (trade->SelectedTurnInSlot == filled) return filled; // picked, its list of copies not taken yet
-        if (trade->SelectedTurnInSlot >= 0 || RetainerUi.Ready("ContextIconMenu")) return -1; // another slot's list is up
+        if (trade->SelectedTurnInSlot >= 0 || GameWindows.Ready("ContextIconMenu")) return -1; // another slot's list is up
         return filled;
     }
 

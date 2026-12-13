@@ -41,7 +41,7 @@ internal static class Buyback
     public static long Threshold => threshold();
 
     /// <summary>A merchant's gil shop is shown. Framework thread.</summary>
-    public static bool ShopOpen => RetainerUi.Ptr("Shop") is { IsNull: false, IsVisible: true };
+    public static bool ShopOpen => GameWindows.Ptr("Shop") is { IsNull: false, IsVisible: true };
 
     /// <summary>Where a sale made right now goes: the shop if it is open, else the retainer being talked to, else null. Framework thread.</summary>
     public static string? SalePlace() =>
@@ -108,7 +108,7 @@ internal static class Buyback
         {
             unsafe
             {
-                if (ShopOpen) RetainerUi.Fire(GameWindows.Addon("Shop"), true, -1);
+                if (ShopOpen) GameWindows.Fire(GameWindows.Addon("Shop"), true, -1);
             }
             return true;
         }).ConfigureAwait(false);

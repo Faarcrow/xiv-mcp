@@ -53,7 +53,7 @@ internal static class WindowInspectTools
 
     private static unsafe object Inspect(string name, int maxValues)
     {
-        var addon = Svc.GameGui.GetAddonByName<AtkUnitBase>(name, 1);
+        var addon = GameWindows.Addon(name);
         if (addon == null) throw new ToolException($"Window '{name}' is not loaded. Open windows: {string.Join(", ", VisibleWindows())}");
         var values = new List<object>();
         for (var i = 0; i < addon->AtkValuesCount && values.Count < maxValues; i++)

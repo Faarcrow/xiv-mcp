@@ -278,7 +278,7 @@ internal static class GrandCompanyTools
 
     private static unsafe bool ShowMissionsPage()
     {
-        ShopUi.Fire(GameWindows.Addon(TimersWindow), true, TimersShowDetail, MissionsPage);
+        GameWindows.Fire(GameWindows.Addon(TimersWindow), true, TimersShowDetail, MissionsPage);
         return true;
     }
 
@@ -677,7 +677,7 @@ internal static class GrandCompanyTools
             var state = await Game.Run(() =>
             {
                 if (GameWindows.Ready(ListWindow)) return "open";
-                if (RetainerUi.Ready("Talk")) { RetainerUi.ClickTalk(); return null; }
+                if (GameWindows.Ready("Talk")) { RetainerUi.ClickTalk(); return null; }
                 if (picked || ShopUi.MenuEntries(out var menu) is not { } entries) return null;
                 var i = entries.FindIndex(e => e.Equals(line.Trim(), StringComparison.OrdinalIgnoreCase));
                 if (i < 0) { ShopUi.LeaveMenu(menu, entries); return "menu:" + string.Join(" | ", entries); }
@@ -799,8 +799,8 @@ internal static class GrandCompanyTools
     private static unsafe List<(uint ItemId, int Quantity)> MissionRows(AddonGrandCompanySupplyList* list)
     {
         var rows = new List<(uint, int)>();
-        var count = (int)ShopUi.Value(&list->AtkUnitBase, MissionRowCount);
-        for (var i = 0; i < count && i < 11; i++) rows.Add((ShopUi.Value(&list->AtkUnitBase, MissionItems + i), (int)ShopUi.Value(&list->AtkUnitBase, MissionAmounts + i)));
+        var count = (int)GameWindows.Value(&list->AtkUnitBase, MissionRowCount);
+        for (var i = 0; i < count && i < 11; i++) rows.Add((GameWindows.Value(&list->AtkUnitBase, MissionItems + i), (int)GameWindows.Value(&list->AtkUnitBase, MissionAmounts + i)));
         return rows;
     }
 
@@ -864,7 +864,7 @@ internal static class GrandCompanyTools
             if (raw[EntryTab] != (byte)GcTab.Expert) continue;
             ordered.Add(new ExpertEntry(item->ItemId, (uint)item->Inventory, item->Slot, raw[EntryNoTurnIn] == 0, (uint)Math.Max(0, item->SealReward)));
         }
-        var count = (int)ShopUi.Value(&list->AtkUnitBase, 6);
+        var count = (int)GameWindows.Value(&list->AtkUnitBase, 6);
         var rows = *(byte**)((byte*)list + WindowRows);
         var ids = new List<uint>();
         for (var i = 0; i < count && rows != null; i++) ids.Add(*(uint*)(rows + i * RowSize + RowItem));
@@ -951,8 +951,8 @@ internal static class GrandCompanyTools
         if (!state.Pressed && GameWindows.Ready(RewardWindow))
         {
             var reward = (AddonGrandCompanySupplyReward*)GameWindows.Addon(RewardWindow);
-            var shownName = ShopUi.Text(&reward->AtkUnitBase, RewardName) ?? "";
-            var seals = ShopUi.Value(&reward->AtkUnitBase, RewardSeals);
+            var shownName = GameWindows.Text(&reward->AtkUnitBase, RewardName) ?? "";
+            var seals = GameWindows.Value(&reward->AtkUnitBase, RewardSeals);
             var listed = h.Mission?.Seals ?? h.Seals;
             Svc.Log.Information($"[MCP] Grand Company reward window: {shownName}, {seals} seals (listed {listed}, planned {h.Seals}).");
             if ((h.Mission is not null && !state.HandedOver) || !shownName.Contains(name, StringComparison.OrdinalIgnoreCase) || seals < listed)
@@ -995,11 +995,7 @@ internal static class GrandCompanyTools
     {
         var list = GameWindows.Addon(ListWindow);
         if (list == null || !list->IsVisible) throw new ToolException("The mission list closed.");
-        var atk = stackalloc AtkValue[3];
-        atk[0] = default; atk[0].Type = AtkValueType.Int; atk[0].Int = 1;
-        atk[1] = default; atk[1].Type = AtkValueType.Int; atk[1].Int = row;
-        atk[2] = default;
-        list->FireCallback(3, atk, true);
+        GameWindows.Fire(list, true, 1, row, null);
     }
 
     /// <summary>
@@ -1008,7 +1004,7 @@ internal static class GrandCompanyTools
     /// </summary>
     private static void AnswerQuestion(GcHandIn h, string name, bool anyway)
     {
-        if (!RetainerUi.Ready("SelectYesno") || GameWindows.YesNoPrompt() is not { } prompt) return;
+        if (!GameWindows.Ready("SelectYesno") || GameWindows.YesNoPrompt() is not { } prompt) return;
         var highQuality = PromptTemplate.Matches(prompt, GameWindows.TemplatePieces(HighQualityQuestion));
         var sealCap = PromptTemplate.Matches(prompt, GameWindows.TemplatePieces(SealCapQuestion));
         if ((highQuality && (h.Mission is null || h.HighQuality)) || (sealCap && anyway))
@@ -1047,7 +1043,7 @@ internal static class GrandCompanyTools
     private static unsafe bool CloseListWindow()
     {
         if (!GameWindows.Ready(ListWindow)) return false;
-        ShopUi.Fire(GameWindows.Addon(ListWindow), true, -1);
+        GameWindows.Fire(GameWindows.Addon(ListWindow), true, -1);
         return true;
     }
 

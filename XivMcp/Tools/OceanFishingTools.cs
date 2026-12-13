@@ -322,9 +322,9 @@ internal static class OceanFishingTools
             var done = await Game.Run(() =>
             {
                 if (OnBoat || Svc.Condition[ConditionFlag.BoundByDuty]) return "aboard";
-                if (RetainerUi.Ready("ContentsFinderConfirm")) { FireIn("ContentsFinderConfirm", 8); return "accepted"; }
-                if (RetainerUi.Ready("SelectYesno")) { FireIn("SelectYesno", 0); return "embark"; }
-                if (RetainerUi.Ready("SelectString") && RetainerUi.MenuEntries() is { } entries)
+                if (GameWindows.Ready("ContentsFinderConfirm")) { FireIn("ContentsFinderConfirm", 8); return "accepted"; }
+                if (GameWindows.Ready("SelectYesno")) { FireIn("SelectYesno", 0); return "embark"; }
+                if (GameWindows.Ready("SelectString") && RetainerUi.MenuEntries() is { } entries)
                 {
                     if (!registered)
                     {
@@ -342,7 +342,7 @@ internal static class OceanFishingTools
                     RetainerUi.SelectMenuIndex(pick);
                     return "route:" + entries[pick];
                 }
-                if (RetainerUi.Ready("Talk")) { RetainerUi.ClickTalk(); return "talk"; }
+                if (GameWindows.Ready("Talk")) { RetainerUi.ClickTalk(); return "talk"; }
                 return null;
             }).ConfigureAwait(false);
             if (done is null or "talk") continue;
@@ -370,8 +370,8 @@ internal static class OceanFishingTools
 
     private static unsafe void FireIn(string window, int value)
     {
-        var ptr = RetainerUi.Ptr(window);
-        if (!ptr.IsNull) RetainerUi.Fire((AtkUnitBase*)ptr.Address, true, value);
+        var ptr = GameWindows.Ptr(window);
+        if (!ptr.IsNull) GameWindows.Fire((AtkUnitBase*)ptr.Address, true, value);
     }
 
     // ---------------------------------------------------------------- voyages until a target, by WahTools

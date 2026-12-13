@@ -41,7 +41,7 @@ internal static class GameWindows
     /// <summary>The text of the Yes/No prompt that is open and ready, or null. Framework thread.</summary>
     public static unsafe string? YesNoPrompt()
     {
-        if (!RetainerUi.Ready("SelectYesno")) return null;
+        if (!GameWindows.Ready("SelectYesno")) return null;
         var yesno = (FFXIVClientStructs.FFXIV.Client.UI.AddonSelectYesno*)Addon("SelectYesno");
         if (yesno == null || yesno->PromptText == null) return "";
         return Dalamud.Game.Text.SeStringHandling.SeString.Parse(yesno->PromptText->NodeText).TextValue;
@@ -50,18 +50,72 @@ internal static class GameWindows
     /// <summary>Answers the open Yes/No prompt like a click on Yes or No. Framework thread.</summary>
     public static unsafe void AnswerYesNo(bool yes)
     {
-        if (!RetainerUi.Ready("SelectYesno")) throw new ToolException("No Yes/No prompt is open.");
-        var addon = Addon("SelectYesno");
-        var value = stackalloc AtkValue[1];
-        value[0] = default;
-        value[0].Type = FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Int;
-        value[0].Int = yes ? 0 : 1;
-        addon->FireCallback(1, value, true);
+        if (!Ready("SelectYesno")) throw new ToolException("No Yes/No prompt is open.");
+        Fire(Addon("SelectYesno"), true, yes ? 0 : 1);
     }
 
-    public static bool Ready(string addon) => RetainerUi.Ready(addon);
+    /// <summary>The window by its name (its first instance); null when the game has none. Framework thread.</summary>
+    public static Dalamud.Game.NativeWrapper.AtkUnitBasePtr Ptr(string name) => Svc.GameGui.GetAddonByName(name, 1);
 
-    public static unsafe AtkUnitBase* Addon(string name) => (AtkUnitBase*)RetainerUi.Ptr(name).Address;
+    public static unsafe AtkUnitBase* Addon(string name) => (AtkUnitBase*)Ptr(name).Address;
+
+    /// <summary>The window is shown and has finished setting up (takes callbacks). Framework thread.</summary>
+    public static bool Ready(string name) => Ptr(name) is { IsNull: false, IsVisible: true, IsReady: true };
+
+    /// <summary>The window is shown, set up or not. Framework thread.</summary>
+    public static unsafe bool Visible(string name) => Addon(name) is var a && a != null && a->IsVisible;
+
+    /// <summary>A number from a window's values (bools as 0 or 1); 0 when the index is past the end.</summary>
+    public static unsafe uint Value(AtkUnitBase* addon, int index)
+    {
+        if (addon == null || index >= addon->AtkValuesCount) return 0;
+        var v = addon->AtkValues[index];
+        return v.Type switch { AtkValueType.UInt => v.UInt, AtkValueType.Int => (uint)v.Int, AtkValueType.Bool => v.Byte != 0 ? 1u : 0u, _ => 0 };
+    }
+
+    /// <summary>A text from a window's values, or null.</summary>
+    public static unsafe string? Text(AtkUnitBase* addon, int index)
+    {
+        if (addon == null || index >= addon->AtkValuesCount) return null;
+        var v = addon->AtkValues[index];
+        if (v.Type is not (AtkValueType.String or AtkValueType.ManagedString or AtkValueType.String8) || v.String.Value == null) return null;
+        return Dalamud.Memory.MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue;
+    }
+
+    /// <summary>The callback values: int, uint, bool, or null for an empty one.</summary>
+    private static unsafe void Values(AtkValue* atk, object?[] values)
+    {
+        for (var i = 0; i < values.Length; i++)
+        {
+            atk[i] = default;
+            switch (values[i])
+            {
+                case int v: atk[i].Type = AtkValueType.Int; atk[i].Int = v; break;
+                case uint v: atk[i].Type = AtkValueType.UInt; atk[i].UInt = v; break;
+                case bool v: atk[i].Type = AtkValueType.Bool; atk[i].Byte = v ? (byte)1 : (byte)0; break;
+                case null: atk[i].Type = AtkValueType.Undefined; break;
+                default: throw new ArgumentException($"Unsupported callback value {values[i]}");
+            }
+        }
+    }
+
+    /// <summary>Fires a window's callback, as its own buttons and lists do. Framework thread.</summary>
+    public static unsafe void Fire(AtkUnitBase* addon, bool updateState, params object?[] values)
+    {
+        if (addon == null) throw new ToolException("Window disappeared.");
+        var atk = stackalloc AtkValue[values.Length];
+        Values(atk, values);
+        addon->FireCallback((uint)values.Length, atk, updateState);
+    }
+
+    /// <summary>Sends an event to a game agent (what its window sends when clicked). Framework thread.</summary>
+    public static unsafe void AgentEvent(FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentInterface* agent, ulong kind, params object?[] values)
+    {
+        var atk = stackalloc AtkValue[values.Length];
+        Values(atk, values);
+        var result = new AtkValue();
+        agent->ReceiveEvent(&result, atk, (uint)values.Length, kind);
+    }
 
     /// <summary>Every text shown in a window (its own text nodes and those inside its components).</summary>
     public static unsafe List<string> AllTexts(AtkUnitBase* addon)
@@ -210,7 +264,7 @@ internal static class GameWindows
     {
         var bank = Addon("Bank");
         if (bank == null) throw new ToolException("The Gil Transfer window closed unexpectedly.");
-        RetainerUi.Fire(bank, false, command, value);
+        GameWindows.Fire(bank, false, command, value);
         if (close) bank->Close(true);
         return true;
     }
@@ -228,7 +282,7 @@ internal static class GameWindows
     public static unsafe bool EnterNumber(int value)
     {
         if (!Ready("InputNumeric")) return false;
-        RetainerUi.Fire(Addon("InputNumeric"), true, value);
+        GameWindows.Fire(Addon("InputNumeric"), true, value);
         return true;
     }
 }

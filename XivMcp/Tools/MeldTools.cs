@@ -313,8 +313,8 @@ internal static class MeldTools
             if (nowCount > before) return (true, step.ChancePercent);
             throw new ToolException("The meld dialog did not open.");
         }
-        var rate = await Game.Run(() => { unsafe { var d = (AtkUnitBase*)RetainerUi.Ptr("MateriaAttachDialog").Address; return d != null && d->AtkValuesCount > 41 ? d->AtkValues[41].Int : step.ChancePercent; } }).ConfigureAwait(false);
-        await Game.Run(() => { unsafe { RetainerUi.Fire((AtkUnitBase*)RetainerUi.Ptr("MateriaAttachDialog").Address, true, 0, 0, 1); } return true; }).ConfigureAwait(false);
+        var rate = await Game.Run(() => { unsafe { var d = (AtkUnitBase*)GameWindows.Ptr("MateriaAttachDialog").Address; return d != null && d->AtkValuesCount > 41 ? d->AtkValues[41].Int : step.ChancePercent; } }).ConfigureAwait(false);
+        await Game.Run(() => { unsafe { GameWindows.Fire((AtkUnitBase*)GameWindows.Ptr("MateriaAttachDialog").Address, true, 0, 0, 1); } return true; }).ConfigureAwait(false);
 
         // An overmeld asks once more ("…may be lost…").
         if (await GameWindows.WaitFor(() => GameWindows.YesNoPrompt() is not null, TimeSpan.FromSeconds(step.Overmeld ? 2 : 0.6), ct, settle: GameWindows.Poll).ConfigureAwait(false))
@@ -336,12 +336,7 @@ internal static class MeldTools
     /// <summary>Sends an event to the melding agent, as the window does (all values Int). Framework thread.</summary>
     private static unsafe void Send(ulong kind, params int[] values)
     {
-        var a = AgentMateriaAttach.Instance();
-        var args = stackalloc AtkValue[values.Length];
-        for (var i = 0; i < values.Length; i++) { args[i] = default; args[i].Type = AtkValueType.Int; args[i].Int = values[i]; }
-        var ret = stackalloc AtkValue[1];
-        ret[0] = default;
-        a->ReceiveEvent(ret, args, (uint)values.Length, kind);
+        GameWindows.AgentEvent(&AgentMateriaAttach.Instance()->AgentInterface, kind, [.. values.Select(v => (object?)v)]);
     }
 
     private static Task WaitIdle(CancellationToken ct) =>

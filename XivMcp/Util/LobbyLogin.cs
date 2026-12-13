@@ -140,7 +140,7 @@ internal static class LobbyLogin
         mustLeave = false;
 
         // Lobby errors (server busy, maintenance, ...) are shown in a "Dialogue" box.
-        var dialogue = Addon("Dialogue");
+        var dialogue = GameWindows.Addon("Dialogue");
         if (dialogue != null && dialogue->IsVisible)
         {
             var parts = new List<string>();
@@ -169,14 +169,14 @@ internal static class LobbyLogin
             if (!prompt.Contains(target.Name, StringComparison.OrdinalIgnoreCase))
                 throw new ToolException($"The game asks \"{prompt}\", which is not about {target.Name}; not answering it.");
             if (throttled) return TickResult.Wait();
-            Fire(yes, 0);
+            GameWindows.Fire(yes, false, 0);
             confirmed = true;
             return TickResult.Did($"Logging in as {target.Name}.");
         }
 
         // Character list for the world.
-        var list = Addon("_CharaSelectListMenu");
-        var worldList = Addon("_CharaSelectWorldServer");
+        var list = GameWindows.Addon("_CharaSelectListMenu");
+        var worldList = GameWindows.Addon("_CharaSelectWorldServer");
         var hasWorldList = worldList != null && worldList->IsVisible;
         if (list != null && list->IsVisible && (worldSelected || !hasWorldList))
         {
@@ -192,9 +192,9 @@ internal static class LobbyLogin
                     if (DateTime.UtcNow - returnedToTitleAt < TimeSpan.FromSeconds(20)) return TickResult.Wait("Returning to the title screen…");
                     if (returnedToTitleAt != DateTime.MinValue)
                         throw new ToolException($"The lobby still shows another data center's characters; {target.Name} is on {DataCenterName(target.DataCenterId)}.");
-                    var back = Addon("_CharaSelectReturn");
+                    var back = GameWindows.Addon("_CharaSelectReturn");
                     if (back == null || !back->IsVisible || !back->IsReady || throttled) return TickResult.Wait();
-                    Fire(back, 0);
+                    GameWindows.Fire(back, false, 0);
                     returnedToTitleAt = DateTime.UtcNow;
                     return TickResult.Did($"The lobby shows another data center; returning to the title screen to choose {DataCenterName(target.DataCenterId)}.");
                 }
@@ -204,30 +204,30 @@ internal static class LobbyLogin
             }
             // Select once; only retry if no confirmation appeared for a while.
             if (throttled || DateTime.UtcNow - selectedAt < TimeSpan.FromSeconds(8)) return TickResult.Wait();
-            Fire(list, 29, 0, index);
+            GameWindows.Fire(list, false, 29, 0, index);
             selectedAt = DateTime.UtcNow;
             return TickResult.Did($"Selected {target.Name}.");
         }
 
         // World list.
-        var worlds = Addon("_CharaSelectWorldServer");
+        var worlds = GameWindows.Addon("_CharaSelectWorldServer");
         if (worlds != null && worlds->IsVisible && !worldSelected)
         {
             var slot = WorldSlot(target.LobbyWorld);
             if (slot is null) return TickResult.Wait("Waiting for the world list…");
             if (slot < 0) throw new ToolException($"{target.LobbyWorld} is not in the world list — this account has no character there (on this service account).");
             if (throttled) return TickResult.Wait();
-            Fire(worlds, 24, 0, slot.Value);
+            GameWindows.Fire(worlds, false, 24, 0, slot.Value);
             worldSelected = true;
             return TickResult.Did($"Selected {target.LobbyWorld}.");
         }
 
         // Data center map.
-        var dcMap = Addon("TitleDCWorldMap");
+        var dcMap = GameWindows.Addon("TitleDCWorldMap");
         if (dcMap != null && dcMap->IsVisible)
         {
             if (throttled) return TickResult.Wait();
-            Fire(dcMap, 17, (int)target.DataCenterId);
+            GameWindows.Fire(dcMap, false, 17, (int)target.DataCenterId);
             dcSelectedAt = DateTime.UtcNow;
             dcMap->Close(true);
             return TickResult.Did($"Selected data center {DataCenterName(target.DataCenterId)}.");
@@ -248,7 +248,7 @@ internal static class LobbyLogin
         }
 
         // Title screen: open the data center selection (this also asks for the service account first, if there are several).
-        var title = Addon("_TitleMenu");
+        var title = GameWindows.Addon("_TitleMenu");
         if (title != null && title->IsVisible && title->IsReady)
         {
             // After choosing the data center the title screen stays up while it connects: wait for the connection, don't start over.
@@ -257,7 +257,7 @@ internal static class LobbyLogin
                 throw new ToolException("The data center connection did not open the character list within 60 s (server busy or a dialog is waiting).");
             worldSelected = false;
             if (throttled) return TickResult.Wait();
-            Fire(title, 5);
+            GameWindows.Fire(title, false, 5);
             return TickResult.Did("Title screen: opening the data center selection.");
         }
 
@@ -310,8 +310,8 @@ internal static class LobbyLogin
     /// <summary>The "Select a service account." menu (recognised by its prompt, Lobby sheet row 11), or null.</summary>
     private static unsafe Menu? ServiceAccountMenu()
     {
-        var menu = (AddonSelectString*)Svc.GameGui.GetAddonByName<AtkUnitBase>("SelectString", 1);
-        if (menu == null || !RetainerUi.Ready("SelectString") || menu->AtkUnitBase.UldManager.NodeListCount < 4) return null;
+        var menu = (AddonSelectString*)GameWindows.Addon("SelectString");
+        if (menu == null || !GameWindows.Ready("SelectString") || menu->AtkUnitBase.UldManager.NodeListCount < 4) return null;
         var node = menu->AtkUnitBase.UldManager.NodeList[3];
         if (node == null || node->Type != NodeType.Text) return null;
         var prompt = Dalamud.Game.Text.SeStringHandling.SeString.Parse(((AtkTextNode*)node)->NodeText).TextValue.Trim();
@@ -321,7 +321,7 @@ internal static class LobbyLogin
 
     private static unsafe AtkUnitBase* YesNo()
     {
-        var a = Addon("SelectYesno");
+        var a = GameWindows.Addon("SelectYesno");
         return a != null && a->IsVisible && a->IsReady ? a : null;
     }
 
@@ -342,19 +342,5 @@ internal static class LobbyLogin
     {
         var yesno = (AddonSelectYesno*)addon;
         return yesno->PromptText == null ? "" : Dalamud.Game.Text.SeStringHandling.SeString.Parse(yesno->PromptText->NodeText).TextValue;
-    }
-
-    private static unsafe AtkUnitBase* Addon(string name) => Svc.GameGui.GetAddonByName<AtkUnitBase>(name, 1);
-
-    private static unsafe void Fire(AtkUnitBase* addon, params int[] values)
-    {
-        var atk = stackalloc AtkValue[values.Length];
-        for (var i = 0; i < values.Length; i++)
-        {
-            atk[i] = default;
-            atk[i].Type = AtkValueType.Int;
-            atk[i].Int = values[i];
-        }
-        addon->FireCallback((uint)values.Length, atk);
     }
 }

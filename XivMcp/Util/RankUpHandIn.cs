@@ -39,7 +39,7 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         switch (step.Action)
         {
             case HandOverAction.PressHandOver:
-                var request = (AddonRequest*)Svc.GameGui.GetAddonByName<AtkUnitBase>("Request", 1);
+                var request = (AddonRequest*)GameWindows.Addon("Request");
                 return request != null && VentureTools.Click(&request->AtkUnitBase, request->HandOverButton) ? Next.HandedOver : Next.Wait;
             case HandOverAction.FillRequest:
                 SlotToFill = step.Index;
@@ -67,7 +67,7 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
     {
         var trade = AgentNpcTrade.Instance();
         var tradeOpen = trade != null && trade->IsAgentActive();
-        var request = tradeOpen ? (AddonRequest*)Svc.GameGui.GetAddonByName<AtkUnitBase>("Request", 1) : null;
+        var request = tradeOpen ? (AddonRequest*)GameWindows.Addon("Request") : null;
         var requestReady = request != null && request->AtkUnitBase.IsVisible && request->AtkUnitBase.IsReady;
         var handOver = requestReady && request->HandOverButton != null && request->HandOverButton->IsEnabled;
         var supply = AgentSatisfactionSupply.Instance();
@@ -76,13 +76,13 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         var me = Svc.Objects.LocalPlayer;
         var npc = Client();
         return new HandOverLook(
-            Question: RetainerUi.Ready("SelectYesno"),
+            Question: GameWindows.Ready("SelectYesno"),
             TradeOpen: tradeOpen,
             RequestWindowReady: requestReady,
             HandOverEnabled: handOver,
-            ChoosingItem: tradeOpen && (trade->SelectedTurnInSlot >= 0 || RetainerUi.Ready("ContextIconMenu")),
+            ChoosingItem: tradeOpen && (trade->SelectedTurnInSlot >= 0 || GameWindows.Ready("ContextIconMenu")),
             RequestIndex: tradeOpen ? RequestIndex() : -1,
-            Talk: RetainerUi.Ready("Talk"),
+            Talk: GameWindows.Ready("Talk"),
             SupplyOpen: supplyOpen,
             SupplyWindowReady: supplyWindow != null && supplyWindow->IsVisible && supplyWindow->IsReady,
             Menu: RetainerUi.MenuEntries(),
@@ -184,13 +184,7 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         if (trade == null) return (null, false);
         if (trade->SelectedTurnInSlot != index)
         {
-            var result = new AtkValue();
-            var values = stackalloc AtkValue[4];
-            values[0].SetInt(2);
-            values[1].SetInt(index);
-            values[2].SetInt(0);
-            values[3].SetInt(0);
-            trade->ReceiveEvent(&result, values, 4, 0);
+            GameWindows.AgentEvent(&trade->AgentInterface, 0, 2, index, 0, 0);
         }
         return PickItem(trade, index, choose);
     }
@@ -206,10 +200,6 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
     private static unsafe (InventoryType? From, bool Refused) PickItem(AgentNpcTrade* trade, int index, Func<IReadOnlyList<OfferedCopy>, int>? choose)
     {
         if (trade->SelectedTurnInSlot != index || trade->SelectedTurnInSlotItemOptions <= 0) return (null, false);
-        var result = new AtkValue();
-        var values = stackalloc AtkValue[4];
-        values[2].SetInt(0);
-        values[3].SetInt(0);
         var copies = new List<OfferedCopy>();
         for (var i = 0; i < trade->SelectedTurnInSlotItemOptions && i < trade->SelectedTurnInSlotItemOptionValues.Length; i++)
             copies.Add(trade->SelectedTurnInSlotItemOptionValues[i].Value is var item && item != null
@@ -219,20 +209,14 @@ internal sealed class RankUpHandIn(SatisfierBridge.Client client, int slot, uint
         if (best < 0 || best >= copies.Count) return (null, true);
         // Where the copy is, read before the pick: the pick can clear the list of copies.
         var from = trade->SelectedTurnInSlotItemOptionValues[best].Value is var picked && picked != null ? picked->Container : InventoryType.Invalid;
-        values[0].SetInt(0);
-        values[1].SetInt(best);
-        trade->ReceiveEvent(&result, values, 4, 1);
+        GameWindows.AgentEvent(&trade->AgentInterface, 1, 0, best, 0, 0);
         return (from, false);
     }
 
     /// <summary>Picks a request in the client's delivery window (0 crafting, 1 gathering, 2 fishing), as clicking it does.</summary>
     private static unsafe void Deliver(AgentSatisfactionSupply* supply, int slot)
     {
-        var result = new AtkValue();
-        var values = stackalloc AtkValue[2];
-        values[0].SetInt(1);
-        values[1].SetInt(slot);
-        supply->ReceiveEvent(&result, values, 2, 0);
+        GameWindows.AgentEvent(&supply->AgentInterface, 0, 1, slot);
     }
 
     /// <summary>

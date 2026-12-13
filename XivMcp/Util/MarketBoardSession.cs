@@ -61,7 +61,7 @@ internal static class MarketBoardSession
            .Where(n => n.Singular.ExtractText().Equals("market board", StringComparison.OrdinalIgnoreCase)).Select(n => n.RowId).ToHashSet());
 
     /// <summary>Whether the board's search window is open.</summary>
-    public static bool IsOpen() => RetainerUi.Ready("ItemSearch");
+    public static bool IsOpen() => GameWindows.Ready("ItemSearch");
 
     /// <summary>
     /// Walks to a market board (in this zone, else the nearest town with one) and opens it; nothing when it is open already.
@@ -272,8 +272,8 @@ internal static class MarketBoardSession
     {
         foreach (var window in new[] { "ItemSearchResult", "ItemSearch" })
         {
-            var ptr = RetainerUi.Ptr(window);
-            if (!ptr.IsNull && ptr.IsVisible) RetainerUi.Fire((AtkUnitBase*)ptr.Address, true, -1);
+            var ptr = GameWindows.Ptr(window);
+            if (!ptr.IsNull && ptr.IsVisible) GameWindows.Fire((AtkUnitBase*)ptr.Address, true, -1);
         }
         return true;
     }

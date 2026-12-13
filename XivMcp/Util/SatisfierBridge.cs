@@ -465,7 +465,7 @@ internal static class SatisfierBridge
     {
         var agent = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentSatisfactionSupply.Instance();
         if (agent != null && agent->IsAgentActive() && agent->NpcInfo.Id == client.Index + 1) return true;
-        if (RetainerUi.Ready("Request")) return true;
+        if (GameWindows.Ready("Request")) return true;
         try
         {
             return Plugin.Get(client.Info, "CraftData") is { } craft && Plugin.Get(craft, "TurnInLocation") is System.Numerics.Vector3 at &&

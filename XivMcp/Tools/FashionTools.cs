@@ -765,7 +765,7 @@ internal static partial class FashionTools
     /// <summary>Walks to the dresser or armoire in the inn room and opens it; a menu in between is answered with its first entry.</summary>
     private static async Task OpenStorage(string label, uint[] objectIds, string window, CancellationToken ct)
     {
-        if (await Game.Run(() => RetainerUi.Ready(window)).ConfigureAwait(false)) return;
+        if (await Game.Run(() => GameWindows.Ready(window)).ConfigureAwait(false)) return;
         var steps = new List<string>();
         if (await NavigationTools.WalkTo(label, o => objectIds.Contains(o.BaseId), steps, ct).ConfigureAwait(false) is null)
             throw new ToolException($"No {label.ToLowerInvariant()} nearby: go to your inn room first (navigate_to inn).");
@@ -773,7 +773,7 @@ internal static partial class FashionTools
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (DateTime.UtcNow < deadline)
         {
-            var (open, menu) = await Game.Run(() => (RetainerUi.Ready(window), RetainerUi.Ready("SelectString"))).ConfigureAwait(false);
+            var (open, menu) = await Game.Run(() => (GameWindows.Ready(window), GameWindows.Ready("SelectString"))).ConfigureAwait(false);
             if (open) return;
             if (menu) await Game.Run(() => { RetainerUi.SelectMenuIndex(0); return true; }).ConfigureAwait(false);
             await Task.Delay(300, ct).ConfigureAwait(false);
@@ -813,22 +813,22 @@ internal static partial class FashionTools
             ct.ThrowIfCancellationRequested();
             var acted = await Game.Run(() =>
             {
-                if (RetainerUi.Ready("FashionCheck"))
+                if (GameWindows.Ready("FashionCheck"))
                 {
                     if (!judged && !chose) return false; // the preview of "confirm this week's challenge"; not ours
                     judged = true;
                     Close("FashionCheck");
                     return true;
                 }
-                if (RetainerUi.Ready("SelectYesno")) { FireYes(); return true; }
-                if (RetainerUi.Ready("SelectString"))
+                if (GameWindows.Ready("SelectYesno")) { FireYes(); return true; }
+                if (GameWindows.Ready("SelectString"))
                 {
                     var entries = Shopping.ShopUi.MenuEntries(out _);
                     RetainerUi.SelectMenuIndex(!chose ? 1 : Math.Max(0, (entries?.Count ?? 1) - 1)); // present, or leave afterwards
                     chose = true;
                     return true;
                 }
-                if (RetainerUi.Ready("Talk")) { RetainerUi.ClickTalk(); return true; }
+                if (GameWindows.Ready("Talk")) { RetainerUi.ClickTalk(); return true; }
                 return false;
             }).ConfigureAwait(false);
             if (acted) { quietSince = DateTime.UtcNow; talked = true; }
@@ -961,7 +961,7 @@ internal static partial class FashionTools
         var until = DateTime.UtcNow.AddSeconds(5);
         while (DateTime.UtcNow < until)
         {
-            if (await Game.Run(() => RetainerUi.Ready("SelectYesno")).ConfigureAwait(false)) { await Game.Run(() => { FireYes(); return true; }).ConfigureAwait(false); break; }
+            if (await Game.Run(() => GameWindows.Ready("SelectYesno")).ConfigureAwait(false)) { await Game.Run(() => { FireYes(); return true; }).ConfigureAwait(false); break; }
             await Task.Delay(200, ct).ConfigureAwait(false);
         }
         var gone = await GameWindows.WaitFor(() => Count(itemId) < before, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
@@ -1044,14 +1044,14 @@ internal static partial class FashionTools
 
     private static unsafe void FireYes()
     {
-        var ptr = RetainerUi.Ptr("SelectYesno");
-        if (!ptr.IsNull) RetainerUi.Fire((AtkUnitBase*)ptr.Address, true, 0);
+        var ptr = GameWindows.Ptr("SelectYesno");
+        if (!ptr.IsNull) GameWindows.Fire((AtkUnitBase*)ptr.Address, true, 0);
     }
 
     private static unsafe bool Close(string window)
     {
-        var ptr = RetainerUi.Ptr(window);
-        if (!ptr.IsNull && ptr.IsVisible) RetainerUi.Fire((AtkUnitBase*)ptr.Address, true, -1);
+        var ptr = GameWindows.Ptr(window);
+        if (!ptr.IsNull && ptr.IsVisible) GameWindows.Fire((AtkUnitBase*)ptr.Address, true, -1);
         return true;
     }
 }

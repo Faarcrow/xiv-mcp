@@ -82,7 +82,7 @@ internal static class Recovery
         }
         // At a summoning bell (retainer tools leave a retainer open): left as they would, asking first when a retainer still holds
         // what it sold. Anything the navigator can't handle is left to the general recovery below.
-        if (await Game.Run(() => RetainerUi.AtBellAtAll && !RetainerUi.Ready("FreeCompanyChest")).ConfigureAwait(false)) // the chest is recovery's own
+        if (await Game.Run(() => RetainerUi.AtBellAtAll && !GameWindows.Ready("FreeCompanyChest")).ConfigureAwait(false)) // the chest is recovery's own
         {
             try
             {
@@ -161,14 +161,14 @@ internal static class Recovery
             }
         }
         foreach (var name in EventWindows)
-            if (!names.Contains(name) && RetainerUi.Ready(name)) names.Add(name);
+            if (!names.Contains(name) && GameWindows.Ready(name)) names.Add(name);
         return names;
     }
 
     /// <summary>Carries out one decision (Escape is pressed by the caller, off the framework thread). Framework thread.</summary>
     private static unsafe string Act(RecoveryAction action)
     {
-        var addon = action.Window is { } w ? (AtkUnitBase*)RetainerUi.Ptr(w).Address : null;
+        var addon = action.Window is { } w ? (AtkUnitBase*)GameWindows.Ptr(w).Address : null;
         switch (action.Step)
         {
             case RecoveryStep.AdvanceTalk:
@@ -177,7 +177,7 @@ internal static class Recovery
             case RecoveryStep.AnswerNo when addon != null:
                 // The question says what was waiting (e.g. that a turn-in would go over a currency's cap): keep it for the report.
                 var question = GameWindows.AllTexts(addon).OrderByDescending(t => t.Length).FirstOrDefault();
-                RetainerUi.Fire(addon, true, 1);
+                GameWindows.Fire(addon, true, 1);
                 return question is null ? "Answered No." : $"Answered No to \"{question.ReplaceLineEndings(" ")}\".";
             case RecoveryStep.LeaveMenu or RecoveryStep.CloseWindow when addon != null:
                 var hidden = !addon->IsVisible;
