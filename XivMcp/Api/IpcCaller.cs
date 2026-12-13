@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
 using Dalamud.Plugin;
@@ -46,15 +45,19 @@ internal static class IpcCaller
         }
     }
 
+    /// <summary>
+    /// Every plugin's load context, from the plugin's Assembly property: Dalamud sets it before creating the plugin, so a plugin calling
+    /// from its constructor is known too, and it is public on LocalPlugin, so dev plugins (LocalDevPlugin) are found as well.
+    /// </summary>
     private static Dictionary<AssemblyLoadContext, string> Map()
     {
         var map = new Dictionary<AssemblyLoadContext, string>();
-        foreach (var local in DalamudInternals.InstalledPlugins().Where(DalamudInternals.IsLoaded))
+        foreach (var local in DalamudInternals.InstalledPlugins())
         {
             try
             {
-                var instance = local.GetType().GetField("instance", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.GetValue(local);
-                if (instance is null || AssemblyLoadContext.GetLoadContext(instance.GetType().Assembly) is not { } ctx || ctx == AssemblyLoadContext.Default) continue;
+                if (DalamudInternals.Prop(local, "Assembly") is not Assembly assembly ||
+                    AssemblyLoadContext.GetLoadContext(assembly) is not { } ctx || ctx == AssemblyLoadContext.Default) continue;
                 map[ctx] = DalamudInternals.InternalName(local);
             }
             catch (Exception ex) { Svc.Log.Debug($"[MCP] Could not map a plugin's load context: {ex.Message}"); }
