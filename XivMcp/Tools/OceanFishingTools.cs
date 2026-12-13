@@ -10,7 +10,6 @@ using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.Game.InstanceContent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
-using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using XivMcp.Mcp;
 using XivMcp.OceanFishing;
@@ -28,6 +27,9 @@ internal static class OceanFishingTools
     private const uint UnlockQuest = 69379, RubyQuest = 68089;
     private const uint BoatUse = 46; // TerritoryIntendedUse of the boats
     private const string EntranceSheet = "custom/006/CtsIkdEntrance_00663";
+
+    /// <summary>Dryskthota's "Register to board." (its line keys stay put across patches; row numbers may not).</summary>
+    private const string RegisterLine = "_Q1_000_000";
 
     public static IEnumerable<McpTool> Create(Func<JobManager> jobs, Func<string?> client)
     {
@@ -279,12 +281,6 @@ internal static class OceanFishingTools
 
     private static bool Route(ToolArgs args) => args.String("route") is { } r && r.Equals("ruby", StringComparison.OrdinalIgnoreCase);
 
-    private static string EntranceText(uint row)
-    {
-        try { return Svc.Data.GetExcelSheet<RawRow>(name: EntranceSheet).GetRow(row).ReadStringColumn(1).ExtractText(); }
-        catch { return ""; }
-    }
-
     private static async Task Board(bool ruby, List<string> steps, CancellationToken ct, Integrations.WorkaroundLog? workarounds = null)
     {
         if (await Game.Run(() => OnBoat).ConfigureAwait(false)) { steps.Add("Already on the boat."); return; }
@@ -311,7 +307,7 @@ internal static class OceanFishingTools
         var (boardText, routeNames) = await Game.Run(() =>
         {
             var (indigo, rubyRoute) = Routes(OceanSchedule.Row(DateTimeOffset.UtcNow, TableSize));
-            return (EntranceText(4), (Indigo: RouteInfo(indigo).Name, Ruby: rubyRoute == 0 ? "" : RouteInfo(rubyRoute).Name));
+            return (Excel.DialogueLine(EntranceSheet, RegisterLine)?.Trim(), (Indigo: RouteInfo(indigo).Name, Ruby: rubyRoute == 0 ? "" : RouteInfo(rubyRoute).Name));
         }).ConfigureAwait(false);
 
         await Game.Run(() => { Interact(Dryskthota); return true; }).ConfigureAwait(false);
@@ -331,9 +327,9 @@ internal static class OceanFishingTools
                 {
                     if (!registered)
                     {
-                        var i = entries.FindIndex(e => boardText.Length > 0 && e.Contains(boardText, StringComparison.OrdinalIgnoreCase));
-                        if (i < 0) i = entries.FindIndex(e => e.Contains("board", StringComparison.OrdinalIgnoreCase) || e.Contains("ocean fishing", StringComparison.OrdinalIgnoreCase));
-                        if (i < 0) throw new ToolException($"Dryskthota's menu has no entry to board. Entries: {string.Join(" | ", entries)}.");
+                        // "Register to board." in the game's language, from Dryskthota's own talk lines.
+                        var i = boardText is null ? -1 : entries.FindIndex(e => e.Contains(boardText, StringComparison.OrdinalIgnoreCase));
+                        if (i < 0) throw new ToolException($"Dryskthota's menu has no entry to board{(boardText is null ? " (its text is not in the game data)" : $" (\"{boardText}\")")}. Entries: {string.Join(" | ", entries)}.");
                         RetainerUi.SelectMenuIndex(i);
                         registered = true;
                         return "menu:" + entries[i];

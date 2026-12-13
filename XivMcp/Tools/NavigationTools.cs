@@ -687,6 +687,6 @@ internal static partial class NavigationTools
     private static readonly Lazy<HashSet<uint>> CompanyChestIds = SameNameAs(2000470);
 
     /// <summary>A company chest: in the free company's house or workshop, or one of those the cities place. Framework thread.</summary>
-    private static bool IsCompanyChest(IGameObject o) => CompanyChestIds.Value.Contains(o.BaseId);
+    internal static bool IsCompanyChest(IGameObject o) => CompanyChestIds.Value.Contains(o.BaseId);
     internal static readonly Lazy<HashSet<uint>> VoyagePanelIds = SameNameAs(2011587);
 }

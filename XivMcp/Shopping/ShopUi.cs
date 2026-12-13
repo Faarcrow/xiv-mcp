@@ -77,11 +77,32 @@ internal static class ShopUi
 
     public static unsafe void FireMenu(nint addon, int index) => Fire((AtkUnitBase*)addon, true, index);
 
-    /// <summary>Closes a vendor menu with its Cancel/Nothing/Quit entry (or by closing the window).</summary>
-    public static unsafe void LeaveMenu(nint addon, List<string> entries)
+    /// <summary>
+    /// The game's own words for leaving a menu in the client's language: Addon rows Cancel, Quit and "Nothing." (not 622 "Nothing",
+    /// which German writes "Leer", empty, and Japanese leaves untranslated).
+    /// </summary>
+    private static readonly Lazy<IReadOnlySet<string>> LeaveTexts = new(() => GameWindows.Texts(2, 5, 6350));
+
+    /// <summary>
+    /// Closes an NPC's menu with its leaving entry, else by closing the window. The entry is found in any client language: one of the
+    /// game's own words for it, or a line whose English text (<paramref name="english"/>, else the targeted NPC's talk lines, see
+    /// <see cref="ShopVisit.MenuEnglish"/>) is Cancel, Nothing or Quit; an NPC's menu often words it its own way ("Nichts" for
+    /// "Nothing." in German, where the generic word is "Schließen"). Framework thread.
+    /// </summary>
+    public static unsafe void LeaveMenu(nint addon, List<string> entries, IReadOnlyDictionary<string, string>? english = null)
     {
-        var quit = entries.FindIndex(e => e.StartsWith("Cancel", StringComparison.OrdinalIgnoreCase) || e.StartsWith("Nothing", StringComparison.OrdinalIgnoreCase) ||
-                                          e.StartsWith("Quit", StringComparison.OrdinalIgnoreCase));
+        if (english is null && Svc.ClientState.ClientLanguage != Dalamud.Game.ClientLanguage.English &&
+            Svc.Targets.Target is { ObjectKind: Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc } npc)
+            english = ShopVisit.MenuEnglish(npc.BaseId);
+        bool Leaves(string entry)
+        {
+            var text = entry.Trim();
+            var inEnglish = english?.GetValueOrDefault(text) ?? (Svc.ClientState.ClientLanguage == Dalamud.Game.ClientLanguage.English ? text : null);
+            return LeaveTexts.Value.Contains(text) ||
+                   inEnglish is not null && (inEnglish.StartsWith("Cancel", StringComparison.OrdinalIgnoreCase) || inEnglish.StartsWith("Nothing", StringComparison.OrdinalIgnoreCase) ||
+                                             inEnglish.StartsWith("Quit", StringComparison.OrdinalIgnoreCase));
+        }
+        var quit = entries.FindIndex(Leaves);
         if (quit >= 0) FireMenu(addon, quit); else ((AtkUnitBase*)addon)->Close(true);
     }
 

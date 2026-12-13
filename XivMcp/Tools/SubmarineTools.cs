@@ -25,17 +25,28 @@ internal static class SubmarineTools
 {
     private const uint RepairMaterials = 10373, Ceruleum = 10155;
 
-    // The panel's menu entries. They come from the event script, not a text sheet, so they are listed per client language
-    // (English, Japanese, Chinese, German, French, Korean).
-    private static readonly string[] SubmersibleManagement = ["Submersible Management", "潜水艦の管理", "管理潜水艇", "管理潛水艇", "Tauchboot verwalten", "Contrôle sous-marin", "잠수함 관리"];
-    private static readonly string[] Repair = ["Repair submersible components", "パーツの修理", "Bauteile reparieren", "Réparer des éléments", "修理配件", "부품 수리"];
-    private static readonly string[] PreviousLog = ["View previous voyage log", "前回のボイジャー報告", "上次的远航报告", "上次的遠航報告", "Bericht der letzten Erkundung", "Consulter le journal de la précédente expédition", "이전 탐사 보고서"];
-    private static readonly string[] DeployNew = ["Deploy submersible on subaquatic voyage", "ボイジャー出港", "出发", "出發", "Auf Erkundung gehen", "Expédier le sous-marin", "탐사 출항"];
-    // Only the English text is known for sure; elsewhere the entry is found by its place (first, while the vessel is out).
-    private static readonly string[] Recall = ["Recall submersible"];
-    private static readonly string[] QuitVessel = ["Quit", "やめる", "取消", "Beenden", "Annuler", "그만두기"];
-    private static readonly string[] Nothing = ["Nothing.", "やめる", "取消", "Nichts", "Annuler", "그만두기"];
-    private static readonly string[] Cancel = ["Cancel", "キャンセル", "取消", "Abbrechen", "Annuler", "취소"];
+    // The panel's menu entries, from the game's own texts in the client's language: the top menu's entry is the panel talk's main
+    // option, the vessel menus' are lines of its dialogue sheet (by key), Quit and Cancel are Addon rows. Checked 2026-12-13: the same
+    // words as the lists once written here by hand for English, German, French and Japanese, and Recall in every language now.
+    private const uint PanelTalk = 721343;
+    private const uint QuitText = 5, CancelText = 2;
+
+    private sealed record PanelTexts(string? SubmersibleManagement, string? Repair, string? PreviousLog, string? DeployNew, string? Recall,
+                                     string? Nothing, string? QuitVessel, string? Cancel);
+
+    private static readonly Lazy<PanelTexts> Texts = new(() =>
+    {
+        var talk = Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.CustomTalk>().GetRowOrDefault(PanelTalk);
+        var sheet = talk is { } t ? $"custom/{(PanelTalk & 0xFFFF) / 100:D3}/{t.Name.ExtractText()}" : null;
+        string? Line(string key) => sheet is null ? null : Excel.DialogueLine(sheet, key);
+        string? Addon(uint row) => Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRowOrDefault(row)?.Text.ExtractText() is { Length: > 0 } text ? text : null;
+        var texts = new PanelTexts(talk?.MainOption.ExtractText() is { Length: > 0 } main ? main : null, Line("_SUBMARINE_CMD_REPAIR_PARTS"),
+                                   Line("_SUBMARINE_CMD_RESULT"), Line("_SUBMARINE_CMD_EXPEDITION"), Line("_SUBMARINE_VOY_CUR_COND"),
+                                   Line("_SUBMARINE_SELECT_EXIT"), Addon(QuitText), Addon(CancelText));
+        if (texts.SubmersibleManagement is null || texts.Repair is null || texts.PreviousLog is null || texts.DeployNew is null || texts.Recall is null)
+            Svc.Log.Warning($"[MCP] The voyage control panel's menu texts are not all in the game data: {texts}");
+        return texts;
+    });
 
     private static readonly string[] Parts = ["hull", "stern", "bow", "bridge"];
 
@@ -329,14 +340,14 @@ internal static class SubmarineTools
     {
         await ClearLeftovers(ct).ConfigureAwait(false);
         if (await Game.Run(() => Vessels().Count > 0).ConfigureAwait(false)) return;
-        if (!await Game.Run(() => MenuHas(SubmersibleManagement)).ConfigureAwait(false))
+        if (!await Game.Run(() => MenuHas(Texts.Value.SubmersibleManagement)).ConfigureAwait(false))
         {
             await Game.Run(InteractWithPanel).ConfigureAwait(false);
-            if (!await GameWindows.WaitFor(() => MenuHas(SubmersibleManagement), TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
+            if (!await GameWindows.WaitFor(() => MenuHas(Texts.Value.SubmersibleManagement), TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
                 throw new ToolException("The voyage control panel's menu did not open.");
         }
         // Choosing "Submersible management" makes the game load the list.
-        await Game.Run(() => Pick(SubmersibleManagement)).ConfigureAwait(false);
+        await Game.Run(() => Pick(Texts.Value.SubmersibleManagement)).ConfigureAwait(false);
         var loaded = await GameWindows.WaitFor(() => Vessels().Count > 0, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
         await Leave(ct).ConfigureAwait(false);
         if (!loaded) throw new ToolException("The voyage control panel shows no submersibles: the free company may have none registered yet.");
@@ -432,15 +443,15 @@ internal static class SubmarineTools
 
     // ------------------------------------------------------------------ the panel's menus
 
-    /// <summary>Picks the entry of the open menu that starts with one of <paramref name="texts"/> (or contains <paramref name="name"/>).</summary>
-    private static bool Pick(string[]? texts, string? name = null)
+    /// <summary>Picks the entry of the open menu that starts with <paramref name="text"/> (or contains <paramref name="name"/>).</summary>
+    private static bool Pick(string? text, string? name = null)
     {
         var entries = RetainerUi.MenuEntries();
-        if (entries is null) return false;
+        if (entries is null || text is null && name is null) return false;
         for (var i = 0; i < entries.Count; i++)
         {
             var e = entries[i];
-            if (texts is not null && texts.Any(t => e.StartsWith(t, StringComparison.OrdinalIgnoreCase)) || name is not null && e.Contains(name, StringComparison.Ordinal))
+            if (text is not null && e.StartsWith(text, StringComparison.OrdinalIgnoreCase) || name is not null && e.Contains(name, StringComparison.Ordinal))
             {
                 RetainerUi.SelectMenuIndex(i);
                 return true;
@@ -449,7 +460,7 @@ internal static class SubmarineTools
         return false;
     }
 
-    private static bool MenuHas(string[] texts) => RetainerUi.MenuEntries()?.Any(e => texts.Any(t => e.StartsWith(t, StringComparison.OrdinalIgnoreCase))) == true;
+    private static bool MenuHas(string? text) => text is not null && RetainerUi.MenuEntries()?.Any(e => e.StartsWith(text, StringComparison.OrdinalIgnoreCase)) == true;
 
     /// <summary>Interacts with the panel if needed, then opens Submersible Management and the vessel, stopping at its menu.</summary>
     private static async Task OpenVessel(Vessel vessel, List<string> log, CancellationToken ct)
@@ -457,25 +468,25 @@ internal static class SubmarineTools
         await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
         // The list of submersibles may still be open (opened by hand, or by an earlier step): pick from it right away.
         var listOpen = await Game.Run(() => RetainerUi.MenuEntries()?.Any(e => e.Contains(vessel.Name, StringComparison.Ordinal)) == true).ConfigureAwait(false);
-        if (!listOpen && !await Game.Run(() => MenuHas(SubmersibleManagement)).ConfigureAwait(false))
+        if (!listOpen && !await Game.Run(() => MenuHas(Texts.Value.SubmersibleManagement)).ConfigureAwait(false))
         {
             await Game.Run(InteractWithPanel).ConfigureAwait(false);
-            if (!await GameWindows.WaitFor(() => MenuHas(SubmersibleManagement), TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
+            if (!await GameWindows.WaitFor(() => MenuHas(Texts.Value.SubmersibleManagement), TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
                 throw new ToolException("The voyage control panel's menu did not open.");
         }
-        if (!listOpen) await Game.Run(() => Pick(SubmersibleManagement)).ConfigureAwait(false);
+        if (!listOpen) await Game.Run(() => Pick(Texts.Value.SubmersibleManagement)).ConfigureAwait(false);
         if (!await GameWindows.WaitFor(() => RetainerUi.MenuEntries()?.Any(e => e.Contains(vessel.Name, StringComparison.Ordinal)) == true, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new ToolException($"{vessel.Name} is not in the panel's list of submersibles.");
         await Game.Run(() => Pick(null, vessel.Name)).ConfigureAwait(false);
 
         // A submersible that is back shows its voyage log first: finalizing it collects the loot and opens its menu.
-        if (!await GameWindows.WaitFor(() => GameWindows.Ready("AirShipExplorationResult") || MenuHas(Repair), TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitFor(() => GameWindows.Ready("AirShipExplorationResult") || MenuHas(Texts.Value.Repair), TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
             throw new ToolException($"{vessel.Name}'s menu did not open.");
         if (await Game.Run(() => GameWindows.Ready("AirShipExplorationResult")).ConfigureAwait(false))
         {
             await Game.Run(() => Fire("AirShipExplorationResult", 0)).ConfigureAwait(false);
             log.Add("Finalized the voyage and collected the loot.");
-            if (!await GameWindows.WaitFor(() => MenuHas(Repair), TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
+            if (!await GameWindows.WaitFor(() => MenuHas(Texts.Value.Repair), TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
                 throw new ToolException($"{vessel.Name}'s menu did not open after the voyage log.");
         }
     }
@@ -495,26 +506,20 @@ internal static class SubmarineTools
         var inList = await Game.Run(() => RetainerUi.MenuEntries()?.Any(e => e.Contains(vessel.Name, StringComparison.Ordinal)) == true).ConfigureAwait(false);
         if (!inList)
         {
-            if (!await Game.Run(() => MenuHas(SubmersibleManagement)).ConfigureAwait(false))
+            if (!await Game.Run(() => MenuHas(Texts.Value.SubmersibleManagement)).ConfigureAwait(false))
             {
                 await Game.Run(InteractWithPanel).ConfigureAwait(false);
-                if (!await GameWindows.WaitFor(() => MenuHas(SubmersibleManagement), TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
+                if (!await GameWindows.WaitFor(() => MenuHas(Texts.Value.SubmersibleManagement), TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
                     throw new ToolException("The voyage control panel's menu did not open.");
             }
-            await Game.Run(() => Pick(SubmersibleManagement)).ConfigureAwait(false);
+            await Game.Run(() => Pick(Texts.Value.SubmersibleManagement)).ConfigureAwait(false);
             if (!await GameWindows.WaitFor(() => RetainerUi.MenuEntries()?.Any(e => e.Contains(vessel.Name, StringComparison.Ordinal)) == true, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
                 throw new ToolException($"{vessel.Name} is not in the panel's list of submersibles.");
         }
         await Game.Run(() => Pick(null, vessel.Name)).ConfigureAwait(false);
-        if (!await GameWindows.WaitFor(() => MenuHas(PreviousLog), TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitFor(() => MenuHas(Texts.Value.PreviousLog), TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
             throw new ToolException($"{vessel.Name}'s menu did not open.");
-        var picked = await Game.Run(() =>
-        {
-            if (Pick(Recall)) return true;
-            // Other languages: while out on a voyage, Recall is the menu's first entry.
-            if (RetainerUi.MenuEntries() is { Count: > 0 }) { RetainerUi.SelectMenuIndex(0); return true; }
-            return false;
-        }).ConfigureAwait(false);
+        var picked = await Game.Run(() => Pick(Texts.Value.Recall)).ConfigureAwait(false);
         if (!picked) throw new ToolException($"{vessel.Name}'s menu has no Recall entry.");
     }
 
@@ -567,7 +572,7 @@ internal static class SubmarineTools
             throw new ToolException($"{vessel.Name} needs repairs ({string.Join(", ", slots.Select(s => $"{Parts[s]} {before[s]}%"))}), but you have no Magitek Repair Materials. " +
                                     $"Its voyage is finished and its loot collected; to send it without repairs, name it with repair_below 0.");
 
-        await Game.Run(() => Pick(Repair)).ConfigureAwait(false);
+        await Game.Run(() => Pick(Texts.Value.Repair)).ConfigureAwait(false);
         if (!await GameWindows.WaitFor(() => GameWindows.Ready("CompanyCraftSupply"), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new ToolException("The repair window did not open.");
         var repaired = new List<string>();
@@ -584,14 +589,14 @@ internal static class SubmarineTools
             await Task.Delay(400, ct).ConfigureAwait(false);
         }
         await Game.Run(() => Fire("CompanyCraftSupply", 5)).ConfigureAwait(false);
-        if (!await GameWindows.WaitFor(() => MenuHas(Repair), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitFor(() => MenuHas(Texts.Value.Repair), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new ToolException($"{vessel.Name}'s menu did not come back after repairing.");
         return repaired;
     }
 
     private static async Task DeployPrevious(Vessel vessel, List<string> log, CancellationToken ct)
     {
-        if (!await Game.Run(() => Pick(PreviousLog)).ConfigureAwait(false))
+        if (!await Game.Run(() => Pick(Texts.Value.PreviousLog)).ConfigureAwait(false))
             throw new ToolException($"{vessel.Name} has no previous voyage to repeat; give a route.");
         if (!await GameWindows.WaitFor(() => GameWindows.Ready("AirShipExplorationResult"), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new ToolException("The previous voyage log did not open.");
@@ -602,7 +607,7 @@ internal static class SubmarineTools
 
     private static async Task DeployRoute(IReadOnlyList<SubmarinePoint> route, List<string> log, CancellationToken ct)
     {
-        await Game.Run(() => Pick(DeployNew)).ConfigureAwait(false);
+        await Game.Run(() => Pick(Texts.Value.DeployNew)).ConfigureAwait(false);
         // With more than one sea unlocked the game asks which sea first; with only one it opens that sea's map right away.
         if (!await GameWindows.WaitFor(() => GameWindows.Ready("SubmarineExplorationMapSelect") || GameWindows.Ready("AirShipExploration"), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new ToolException("Neither the sea selection nor the voyage map opened.");
@@ -721,7 +726,7 @@ internal static class SubmarineTools
         var misses = 0;
         for (var i = 0; i < 8 && misses < 2; i++)
         {
-            var picked = await Game.Run(() => Pick(QuitVessel) || Pick(Nothing) || Pick(Cancel)).ConfigureAwait(false);
+            var picked = await Game.Run(() => Pick(Texts.Value.QuitVessel) || Pick(Texts.Value.Nothing) || Pick(Texts.Value.Cancel)).ConfigureAwait(false);
             misses = picked ? 0 : misses + 1;
             await Task.Delay(600, ct).ConfigureAwait(false);
         }

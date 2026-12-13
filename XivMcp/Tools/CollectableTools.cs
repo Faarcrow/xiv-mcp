@@ -315,7 +315,7 @@ internal static class CollectableTools
                                               Dictionary<uint, OverflowChoice?> choices, Dictionary<uint, string> capped, Dictionary<uint, int> traded,
                                               Dictionary<uint, (string Why, string Code)> why, List<string> steps, CancellationToken ct, bool afterBuying = false)
     {
-        await OpenWindow(npc, steps, ct).ConfigureAwait(false);
+        await OpenWindow(npc, batches.Select(b => b.ItemId), steps, ct).ConfigureAwait(false);
         var total = batches.Sum(b => b.Copies.Count);
         var done = 0;
         foreach (var (itemId, copies) in batches)
@@ -489,7 +489,7 @@ internal static class CollectableTools
 
     // ------------------------------------------------------------------ the window
 
-    private static async Task OpenWindow((uint NpcId, ulong ObjectId) npc, List<string> steps, CancellationToken ct)
+    private static async Task OpenWindow((uint NpcId, ulong ObjectId) npc, IEnumerable<uint> items, List<string> steps, CancellationToken ct)
     {
         if (await Game.Run(() => RetainerUi.Ready(Window)).ConfigureAwait(false)) return;
         await Game.Run(() =>
@@ -504,6 +504,16 @@ internal static class CollectableTools
             return true;
         }).ConfigureAwait(false);
         steps.Add($"Talking to {Npcs.Name(npc.NpcId)}.");
+        // A menu's collectables entry, in any client language: the name of a collectables shop that takes these items, else an entry
+        // whose English text (the NPC's shop names and talk lines) says collectables or trade.
+        var wanted = items.ToHashSet();
+        var (shopNames, english) = await Game.Run(() =>
+        {
+            var sheet = Svc.Data.GetExcelSheet<CollectablesShop>();
+            var names = ShopItems.Value.Where(s => s.Value.Overlaps(wanted)).Select(s => sheet.GetRowOrDefault(s.Key)?.Name.ExtractText().Trim())
+                .Where(n => !string.IsNullOrEmpty(n)).Select(n => n!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return (names, XivMcp.Shopping.ShopVisit.MenuEnglish(npc.NpcId));
+        }).ConfigureAwait(false);
 
         var deadline = DateTime.UtcNow.AddSeconds(15);
         var lastAction = DateTime.MinValue;
@@ -518,7 +528,10 @@ internal static class CollectableTools
                 // Some appraisers show a menu first: pick the collectables entry.
                 if (Shopping.ShopUi.MenuEntries(out var menu) is { } entries)
                 {
-                    var i = entries.FindIndex(e => e.Contains("ollectable", StringComparison.OrdinalIgnoreCase) || e.Contains("Trade", StringComparison.OrdinalIgnoreCase));
+                    var i = entries.FindIndex(e => shopNames.Contains(e.Trim()));
+                    if (i < 0)
+                        i = entries.FindIndex(e => (english?.GetValueOrDefault(e.Trim()) ?? e) is var en &&
+                                                   (en.Contains("ollectable", StringComparison.OrdinalIgnoreCase) || en.Contains("Trade", StringComparison.OrdinalIgnoreCase)));
                     if (i < 0) throw new ToolException($"Unexpected menu: {string.Join(" | ", entries)}");
                     Shopping.ShopUi.FireMenu(menu, i);
                     return "menu";

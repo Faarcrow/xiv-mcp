@@ -210,7 +210,7 @@ internal static class InteractionTools
                     var conditionsBefore = Svc.Condition.AsReadOnlySet().ToHashSet();
                     var result = Interact(obj.Address);
                     return (Name: obj.Name.TextValue, Distance: distance, IsBell: isBell, Before: before, ConditionsBefore: conditionsBefore, Result: result,
-                            Address: obj.Address, Position: obj.Position);
+                            Address: obj.Address, Position: obj.Position, IsChest: NavigationTools.IsCompanyChest(obj));
                 }).ConfigureAwait(false);
                 if (openBell is not null)
                     return await Svc.Framework.RunOnFrameworkThread(() => (object?)new
@@ -251,7 +251,7 @@ internal static class InteractionTools
                     distance = MathF.Round(target.Distance, 2),
                     openedWindows = VisibleAddons().Except(target.Before).ToList(),
                     conditions = Svc.Condition.AsReadOnlySet().Select(f => f.ToString()).Where(f => f != "NormalConditions").ToList(),
-                    fcChest = target.Name.Contains("Chest", StringComparison.OrdinalIgnoreCase) && PluginCompat.FcchLoaded
+                    fcChest = target.IsChest && PluginCompat.FcchLoaded
                         ? "FCCH is installed: it may run its own on-open actions (as configured in FCCH). Use fc_chest_transfer to deposit or withdraw through it."
                         : null,
                     summoningBell = target.IsBell

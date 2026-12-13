@@ -155,7 +155,7 @@ internal static class ShopVisit
                 entryPicked = true;
                 if (ShopMenu.Pick(entries, menuPath, names, used, inEnglish) is not { } choice)
                 {
-                    LeaveMenu(addon, entries); // don't leave the menu up for the next try
+                    LeaveMenu(addon, entries, english); // don't leave the menu up for the next try
                     return "menu:" + string.Join(" | ", entries);
                 }
                 used.Add(choice.Matched ?? entries[choice.Index]);
@@ -252,10 +252,10 @@ internal static class ShopVisit
 
     /// <summary>
     /// The English text of what an NPC's menus show, keyed by the text in the game's language: its shop and topic names and the lines of
-    /// its talk scripts (the same row of a talk's dialogue sheet in English). Lets the English keyword check and an English menu_option
+    /// its talk scripts (the same row of a talk's dialogue sheet in English). Lets an English keyword check and an English menu_option
     /// work in every language. Null when the game runs in English.
     /// </summary>
-    private static Dictionary<string, string>? MenuEnglish(uint npcId)
+    internal static Dictionary<string, string>? MenuEnglish(uint npcId)
     {
         if (Svc.ClientState.ClientLanguage == Dalamud.Game.ClientLanguage.English) return null;
         const Dalamud.Game.ClientLanguage En = Dalamud.Game.ClientLanguage.English;
@@ -278,6 +278,7 @@ internal static class ShopVisit
             if (id == 0 || depth > 4) return;
             if (ShopCatalog.KindOf(id) == ShopCatalog.GilShopKind) { Add(Name<GilShop>(id, r => r.Name.ExtractText()), Name<GilShop>(id, r => r.Name.ExtractText(), En)); return; }
             if (ShopCatalog.KindOf(id) == ShopCatalog.ExchangeKind) { Add(Name<SpecialShop>(id, r => r.Name.ExtractText()), Name<SpecialShop>(id, r => r.Name.ExtractText(), En)); return; }
+            if (ShopCatalog.KindOf(id) == ShopCatalog.CollectablesKind) { Add(Name<CollectablesShop>(id, r => r.Name.ExtractText()), Name<CollectablesShop>(id, r => r.Name.ExtractText(), En)); return; }
             if (entry.Is<PreHandler>() && entry.GetValueOrDefault<PreHandler>() is { } pre) { Visit(pre.Target, depth + 1); return; }
             if (entry.Is<TopicSelect>() && entry.GetValueOrDefault<TopicSelect>() is { } topic)
             {
