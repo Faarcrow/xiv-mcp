@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Threading;
-using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 
 namespace XivMcp.Util;
@@ -13,48 +10,16 @@ namespace XivMcp.Util;
 /// The game only has submersible/airship data while the player is inside the FC workshop. This tracker snapshots it
 /// whenever it is readable and persists the snapshots (per character) so they can be queried from anywhere later.
 /// </summary>
-internal sealed class WorkshopTracker : IDisposable, ICache
+internal sealed class WorkshopTracker : SnapshotTracker<WorkshopSnapshot>
 {
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(3);
-    private static readonly JsonSerializerOptions FileOptions = new() { WriteIndented = true };
-
-    private readonly string filePath;
-    private readonly object sync = new();
-    private Dictionary<ulong, WorkshopSnapshot> snapshots;
-    private DateTime nextPoll = DateTime.MinValue;
     private string? lastSerialized;
 
-    public WorkshopTracker()
-    {
-        filePath = Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "workshop.json");
-        snapshots = Load(filePath);
-        Svc.Framework.Update += OnUpdate;
-    }
-
-    public void Dispose() => Svc.Framework.Update -= OnUpdate;
+    public WorkshopTracker() : base("workshop.json", TimeSpan.FromSeconds(3)) { }
 
     /// <summary>True while the player is in the workshop and the data is live.</summary>
     public bool IsInWorkshop { get; private set; }
 
-    public WorkshopSnapshot? Get(ulong contentId)
-    {
-        lock (sync) return snapshots.GetValueOrDefault(contentId);
-    }
-
-    public List<WorkshopSnapshot> All()
-    {
-        lock (sync) return snapshots.Values.OrderBy(s => s.Character).ToList();
-    }
-
-    private void OnUpdate(IFramework framework)
-    {
-        if (DateTime.UtcNow < nextPoll) return;
-        nextPoll = DateTime.UtcNow + PollInterval;
-        try { Poll(); }
-        catch (Exception ex) { Svc.Log.Warning(ex, "Workshop snapshot failed"); }
-    }
-
-    private unsafe void Poll()
+    protected override unsafe void Poll()
     {
         IsInWorkshop = false;
         if (!Svc.ClientState.IsLoggedIn || !Svc.PlayerState.IsLoaded) return;
@@ -144,18 +109,11 @@ internal sealed class WorkshopTracker : IDisposable, ICache
 
         // A "refresh" is a content change, or the first capture of a new visit. Polls in between only move the timestamp.
         var comparable = JsonSerializer.Serialize(snapshot with { CapturedUtc = default });
-        WorkshopSnapshot? previous;
-        lock (sync)
-        {
-            previous = snapshots.GetValueOrDefault(snapshot.ContentId);
-            snapshots[snapshot.ContentId] = snapshot;
-        }
+        var previous = Store.Get(snapshot.ContentId);
         var newVisit = previous is null || DateTime.UtcNow - previous.CapturedUtc > TimeSpan.FromSeconds(60);
-        if (comparable == lastSerialized && !newVisit) return;
-        lastSerialized = comparable;
-        Save();
-        Interlocked.Increment(ref version);
-        Updated?.Invoke(this);
+        var isNew = comparable != lastSerialized || newVisit;
+        if (isNew) lastSerialized = comparable;
+        Captured(snapshot, isNew);
     }
 
     /// <summary>
@@ -175,43 +133,17 @@ internal sealed class WorkshopTracker : IDisposable, ICache
         return conditions;
     }
 
-    // ICache
-    private long version;
-    public string Id => "submersibles";
-    public string Title => "FC submersibles & airships";
-    public string Description => "Snapshot of the free company workshop (submersibles, airships, sectors), captured while inside the workshop.";
-    public long Version => Interlocked.Read(ref version);
-    public event Action<ICache>? Updated;
+    public override string Id => "submersibles";
+    public override string Title => "FC submersibles & airships";
+    public override string Description => "Snapshot of the free company workshop (submersibles, airships, sectors), captured while inside the workshop.";
     public const string RefreshHint = "go to your free company's workshop and open the voyage control panel (submersible management); the snapshot updates automatically.";
 
-    public IEnumerable<CacheEntryStatus> Entries() =>
+    public override IEnumerable<CacheEntryStatus> Entries() =>
         All().Select(s => new CacheEntryStatus($"{s.Character}{(s.World is null ? "" : " @ " + s.World)}", null, s.CapturedUtc, RefreshHint,
             IsInWorkshop && Svc.PlayerState.IsLoaded && Svc.PlayerState.ContentId == s.ContentId));
-
-    public object Read() => All();
-
-    private void Save()
-    {
-        string json;
-        lock (sync) json = JsonSerializer.Serialize(snapshots.Values.ToList(), FileOptions);
-        var tmp = filePath + ".tmp";
-        File.WriteAllText(tmp, json);
-        File.Move(tmp, filePath, overwrite: true);
-    }
-
-    private static Dictionary<ulong, WorkshopSnapshot> Load(string path)
-    {
-        try
-        {
-            if (File.Exists(path) && JsonSerializer.Deserialize<List<WorkshopSnapshot>>(File.ReadAllText(path)) is { } list)
-                return list.ToDictionary(s => s.ContentId);
-        }
-        catch (Exception ex) { Svc.Log.Warning(ex, "Could not read workshop snapshots"); }
-        return [];
-    }
 }
 
-public sealed record WorkshopSnapshot
+public sealed record WorkshopSnapshot : ICharacterSnapshot
 {
     public ulong ContentId { get; init; }
     public string Character { get; init; } = "";

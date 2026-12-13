@@ -1,10 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.Json;
-using System.Threading;
-using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 
@@ -15,35 +11,19 @@ namespace XivMcp.Util;
 /// read live instead (see <see cref="ArmoireLive"/>).
 /// This tracker snapshots them whenever they are loaded and persists them per character.
 /// </summary>
-internal sealed class GlamourTracker : IDisposable, ICache
+internal sealed class GlamourTracker : SnapshotTracker<GlamourSnapshot>
 {
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan NewVisitGap = TimeSpan.FromSeconds(60);
 
     public const string DresserHint = "open the glamour dresser in an inn room, or a glamour plate (the snapshot updates automatically).";
 
-    private readonly string filePath;
-    private readonly object sync = new();
-    private readonly Dictionary<ulong, GlamourSnapshot> data;
-    private DateTime nextPoll = DateTime.MinValue;
-    private long version;
+    public GlamourTracker() : base("glamour.json", TimeSpan.FromSeconds(2)) { }
 
-    public GlamourTracker()
-    {
-        filePath = Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "glamour.json");
-        data = Load(filePath);
-        Svc.Framework.Update += OnUpdate;
-    }
+    public override string Id => "glamour";
+    public override string Title => "Glamour dresser";
+    public override string Description => "Items stored in the glamour dresser (with dyes), captured when it was last opened.";
 
-    public void Dispose() => Svc.Framework.Update -= OnUpdate;
-
-    public string Id => "glamour";
-    public string Title => "Glamour dresser";
-    public string Description => "Items stored in the glamour dresser (with dyes), captured when it was last opened.";
-    public long Version => Interlocked.Read(ref version);
-    public event Action<ICache>? Updated;
-
-    public IEnumerable<CacheEntryStatus> Entries()
+    public override IEnumerable<CacheEntryStatus> Entries()
     {
         foreach (var s in All())
         {
@@ -53,18 +33,6 @@ internal sealed class GlamourTracker : IDisposable, ICache
         }
     }
 
-    public object Read() => All();
-
-    public List<GlamourSnapshot> All()
-    {
-        lock (sync) return data.Values.OrderBy(s => s.Character).ToList();
-    }
-
-    public GlamourSnapshot? Get(ulong contentId)
-    {
-        lock (sync) return data.GetValueOrDefault(contentId);
-    }
-
     /// <summary>
     /// Records the glamour plate edit_glamour_plate just wrote for the logged-in character, with its 12 slots: XIV MCP may write that
     /// plate again while it still holds exactly them. Framework thread.
@@ -72,27 +40,15 @@ internal sealed class GlamourTracker : IDisposable, ICache
     public void RememberOwnPlate(int plate, IReadOnlyList<PlateItem> looks)
     {
         var contentId = Svc.PlayerState.ContentId;
-        lock (sync)
-        {
-            var current = data.GetValueOrDefault(contentId) ?? new GlamourSnapshot { ContentId = contentId, Character = Svc.PlayerState.CharacterName };
-            data[contentId] = current with { OwnPlate = plate, OwnPlateLooks = [.. looks] };
-        }
-        Save();
+        var current = Store.Get(contentId) ?? new GlamourSnapshot { ContentId = contentId, Character = Svc.PlayerState.CharacterName };
+        Store.Set(current with { OwnPlate = plate, OwnPlateLooks = [.. looks] });
     }
 
     /// <summary>True while the live game data is loaded (results are current, not a snapshot).</summary>
     public static unsafe bool ArmoireLive => UIState.Instance()->Cabinet.IsCabinetLoaded();
     public static unsafe bool DresserLive => MirageManager.Instance() != null && MirageManager.Instance()->PrismBoxLoaded;
 
-    private void OnUpdate(IFramework framework)
-    {
-        if (DateTime.UtcNow < nextPoll) return;
-        nextPoll = DateTime.UtcNow + PollInterval;
-        try { Poll(); }
-        catch (Exception ex) { Svc.Log.Warning(ex, "Glamour snapshot failed"); }
-    }
-
-    private unsafe void Poll()
+    protected override unsafe void Poll()
     {
         if (!Svc.ClientState.IsLoggedIn || !Svc.PlayerState.IsLoaded) return;
 
@@ -100,8 +56,7 @@ internal sealed class GlamourTracker : IDisposable, ICache
         if (!dresserLive) return;
 
         var contentId = Svc.PlayerState.ContentId;
-        GlamourSnapshot current;
-        lock (sync) current = data.GetValueOrDefault(contentId) ?? new GlamourSnapshot { ContentId = contentId };
+        var current = Store.Get(contentId) ?? new GlamourSnapshot { ContentId = contentId };
         var now = DateTime.UtcNow;
         var next = current with { Character = Svc.PlayerState.CharacterName };
         var refreshed = false;
@@ -118,35 +73,11 @@ internal sealed class GlamourTracker : IDisposable, ICache
             next = next with { DresserItems = items, DresserCapturedUtc = now, DresserCapacity = mm->PrismBoxItemIds.Length };
         }
 
-        lock (sync) data[contentId] = next;
-        if (!refreshed) return;
-        Save();
-        Interlocked.Increment(ref version);
-        Updated?.Invoke(this);
-    }
-
-    private void Save()
-    {
-        string json;
-        lock (sync) json = JsonSerializer.Serialize(data.Values.ToList());
-        var tmp = filePath + ".tmp";
-        File.WriteAllText(tmp, json);
-        File.Move(tmp, filePath, overwrite: true);
-    }
-
-    private static Dictionary<ulong, GlamourSnapshot> Load(string path)
-    {
-        try
-        {
-            if (File.Exists(path) && JsonSerializer.Deserialize<List<GlamourSnapshot>>(File.ReadAllText(path)) is { } list)
-                return list.ToDictionary(s => s.ContentId);
-        }
-        catch (Exception ex) { Svc.Log.Warning(ex, "Could not read glamour snapshots"); }
-        return [];
+        Captured(next, refreshed);
     }
 }
 
-public sealed record GlamourSnapshot
+public sealed record GlamourSnapshot : ICharacterSnapshot
 {
     public ulong ContentId { get; init; }
     public string Character { get; init; } = "";

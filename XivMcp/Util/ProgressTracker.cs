@@ -1,10 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.Json;
-using System.Threading;
-using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
 
 namespace XivMcp.Util;
@@ -13,9 +9,8 @@ namespace XivMcp.Util;
 /// Achievement and title unlocks are only available after the game loaded them (Achievements window / title list opened once per
 /// session — by the player or any plugin). This tracker snapshots them whenever they are loaded, so they can be answered later.
 /// </summary>
-internal sealed class ProgressTracker : IDisposable, ICache
+internal sealed class ProgressTracker : SnapshotTracker<ProgressSnapshot>
 {
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan NewVisitGap = TimeSpan.FromMinutes(5);
 
     public const string AchievementHint = "use load_game_data with data=\"achievements\" (or open the Achievements window once).";
@@ -23,33 +18,30 @@ internal sealed class ProgressTracker : IDisposable, ICache
 
     public static ProgressTracker? Instance { get; private set; }
 
-    private readonly string filePath;
-    private readonly object sync = new();
-    private readonly Dictionary<ulong, ProgressSnapshot> data;
-    private DateTime nextPoll = DateTime.MinValue;
-    private long version;
-
-    public ProgressTracker()
+    /// <summary>
+    /// Every minute (the lists load when the player or a plugin opens them; reading them walks the Achievement and Title sheets), and
+    /// right after the game reports something unlocked.
+    /// </summary>
+    public ProgressTracker() : base("progress.json", TimeSpan.FromMinutes(1))
     {
-        filePath = Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "progress.json");
-        data = Load(filePath);
-        Svc.Framework.Update += OnUpdate;
+        Svc.Unlocks.Unlock += OnUnlock;
         Instance = this;
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
-        Svc.Framework.Update -= OnUpdate;
+        Svc.Unlocks.Unlock -= OnUnlock;
+        base.Dispose();
         if (Instance == this) Instance = null;
     }
 
-    public string Id => "progress";
-    public string Title => "Achievements & titles";
-    public string Description => "Completed achievements and unlocked titles, captured whenever the game has them loaded.";
-    public long Version => Interlocked.Read(ref version);
-    public event Action<ICache>? Updated;
+    private void OnUnlock(Lumina.Excel.RowRef unlocked) => PollSoon();
 
-    public IEnumerable<CacheEntryStatus> Entries()
+    public override string Id => "progress";
+    public override string Title => "Achievements & titles";
+    public override string Description => "Completed achievements and unlocked titles, captured whenever the game has them loaded.";
+
+    public override IEnumerable<CacheEntryStatus> Entries()
     {
         foreach (var s in All())
         {
@@ -59,7 +51,7 @@ internal sealed class ProgressTracker : IDisposable, ICache
         }
     }
 
-    public object Read() => All().Select(s => new
+    public override object Read() => All().Select(s => new
     {
         s.Character,
         s.AchievementsCapturedUtc,
@@ -68,16 +60,7 @@ internal sealed class ProgressTracker : IDisposable, ICache
         unlockedTitles = s.Titles.Count,
     }).ToList();
 
-    public List<ProgressSnapshot> All()
-    {
-        lock (sync) return data.Values.OrderBy(s => s.Character).ToList();
-    }
-
-    public ProgressSnapshot? Current()
-    {
-        if (!Svc.PlayerState.IsLoaded) return null;
-        lock (sync) return data.GetValueOrDefault(Svc.PlayerState.ContentId);
-    }
+    public ProgressSnapshot? Current() => Svc.PlayerState.IsLoaded ? Store.Get(Svc.PlayerState.ContentId) : null;
 
     /// <summary>Cached unlocked row ids for "achievement" or "title", with capture time; null if nothing was captured.</summary>
     public (HashSet<uint> Ids, DateTime Captured, string Hint)? Cached(string category)
@@ -91,15 +74,7 @@ internal sealed class ProgressTracker : IDisposable, ICache
         };
     }
 
-    private void OnUpdate(IFramework framework)
-    {
-        if (DateTime.UtcNow < nextPoll) return;
-        nextPoll = DateTime.UtcNow + PollInterval;
-        try { Poll(); }
-        catch (Exception ex) { Svc.Log.Warning(ex, "Progress snapshot failed"); }
-    }
-
-    private void Poll()
+    protected override void Poll()
     {
         if (!Svc.ClientState.IsLoggedIn || !Svc.PlayerState.IsLoaded) return;
         var achievementsLoaded = Svc.Unlocks.IsAchievementListLoaded;
@@ -107,8 +82,7 @@ internal sealed class ProgressTracker : IDisposable, ICache
         if (!achievementsLoaded && !titlesLoaded) return;
 
         var contentId = Svc.PlayerState.ContentId;
-        ProgressSnapshot current;
-        lock (sync) current = data.GetValueOrDefault(contentId) ?? new ProgressSnapshot { ContentId = contentId };
+        var current = Store.Get(contentId) ?? new ProgressSnapshot { ContentId = contentId };
         var now = DateTime.UtcNow;
         var next = current with { Character = Svc.PlayerState.CharacterName };
         var refreshed = false;
@@ -126,35 +100,11 @@ internal sealed class ProgressTracker : IDisposable, ICache
             next = next with { Titles = titles, TitlesCapturedUtc = now };
         }
 
-        lock (sync) data[contentId] = next;
-        if (!refreshed) return;
-        Save();
-        Interlocked.Increment(ref version);
-        Updated?.Invoke(this);
-    }
-
-    private void Save()
-    {
-        string json;
-        lock (sync) json = JsonSerializer.Serialize(data.Values.ToList());
-        var tmp = filePath + ".tmp";
-        File.WriteAllText(tmp, json);
-        File.Move(tmp, filePath, overwrite: true);
-    }
-
-    private static Dictionary<ulong, ProgressSnapshot> Load(string path)
-    {
-        try
-        {
-            if (File.Exists(path) && JsonSerializer.Deserialize<List<ProgressSnapshot>>(File.ReadAllText(path)) is { } list)
-                return list.ToDictionary(s => s.ContentId);
-        }
-        catch (Exception ex) { Svc.Log.Warning(ex, "Could not read progress snapshots"); }
-        return [];
+        Captured(next, refreshed);
     }
 }
 
-public sealed record ProgressSnapshot
+public sealed record ProgressSnapshot : ICharacterSnapshot
 {
     public ulong ContentId { get; init; }
     public string Character { get; init; } = "";
