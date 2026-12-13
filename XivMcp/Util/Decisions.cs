@@ -66,7 +66,7 @@ internal static class Decisions
         try
         {
             if (saved is null) saved = Stored.Load();
-            else if (Stored.LoadIfChanged() is { } fresh) saved = fresh;
+            else if (Stored.Refresh(saved) is { } fresh) saved = fresh;
         }
         catch { saved ??= []; }
         return saved;

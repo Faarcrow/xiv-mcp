@@ -66,14 +66,29 @@ internal sealed class SharedJsonList<T>(string fileName, string keyProperty) whe
     // The file as last read or written (time and size): another client wrote it when it differs.
     private (DateTime, long) stamp;
 
+    // The last save failed: this client's changes are only in memory, and go to the file before anything is read from it.
+    private bool unsaved;
+
+    // When the file is looked at again for other clients' changes (callers may ask every frame).
+    private DateTime nextLook;
+
     public List<T> Load() => SharedFile.Locked(FilePath, () => Parse(File.Exists(FilePath) ? File.ReadAllText(FilePath) : null));
 
-    /// <summary>The file's entries when another game client wrote it since this one last read or wrote it, else null. Cheap to ask often.</summary>
-    public List<T>? LoadIfChanged() => Stamp() == stamp ? null : Load();
+    /// <summary>
+    /// <paramref name="current"/> with other game clients' changes when one wrote the file since this client last read or wrote it, else
+    /// null; after a failed save, it is saved again instead (with theirs taken in). Looks at the file at most once a second.
+    /// </summary>
+    public List<T>? Refresh(List<T> current)
+    {
+        if (unsaved) return Save(current);
+        if (DateTime.UtcNow < nextLook) return null;
+        nextLook = DateTime.UtcNow + TimeSpan.FromSeconds(1);
+        return Stamp() == stamp ? null : Load();
+    }
 
     private (DateTime, long) Stamp()
     {
-        try { return File.Exists(FilePath) ? (File.GetLastWriteTimeUtc(FilePath), new FileInfo(FilePath).Length) : default; }
+        try { return new FileInfo(FilePath) is { Exists: true } f ? (f.LastWriteTimeUtc, f.Length) : default; }
         catch (IOException) { return stamp; }
     }
 
@@ -84,6 +99,7 @@ internal sealed class SharedJsonList<T>(string fileName, string keyProperty) whe
         var keys = entries.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
         var mine = entries.Where(e => !known.TryGetValue(e.Key, out var was) || was != e.Json).ToList();
         var removed = known.Keys.Where(k => !keys.Contains(k)).ToList();
+        unsaved = true; // until the write below went through
         return SharedFile.Locked(FilePath, () =>
         {
             var onDisk = File.Exists(FilePath) ? File.ReadAllText(FilePath) : null;
@@ -95,6 +111,7 @@ internal sealed class SharedJsonList<T>(string fileName, string keyProperty) whe
             }
             var composed = KeyedFile.Compose(mine, onDisk, keyProperty, removed);
             SharedFile.WriteAtomic(FilePath, composed.Text);
+            unsaved = false;
             return Parse(composed.Text);
         });
     }

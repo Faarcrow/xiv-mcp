@@ -62,7 +62,7 @@ internal static class Approvals
         try
         {
             if (approvals is null) approvals = Stored.Load();
-            else if (Stored.LoadIfChanged() is { } fresh) approvals = fresh;
+            else if (Stored.Refresh(approvals) is { } fresh) approvals = fresh;
         }
         catch { approvals ??= []; }
         return approvals;

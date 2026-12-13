@@ -23,6 +23,8 @@ internal sealed class SalesTracker : IDisposable
     // Saves run in the background, one at a time: a login brings many notices at once, each in the game's frame.
     private readonly object writing = new();
     private int saveScheduled;
+    // Notices recorded, and recorded as of the last save that went through. Under sync.
+    private int recorded, saved;
 
     public SalesTracker()
     {
@@ -34,7 +36,9 @@ internal sealed class SalesTracker : IDisposable
     public void Dispose()
     {
         Svc.Chat.ChatMessage -= OnChat;
-        if (Volatile.Read(ref saveScheduled) == 1) Save();
+        bool pending;
+        lock (sync) pending = recorded != saved;
+        if (pending) Save();
     }
 
     /// <summary>Writes the notices, merged with what other game clients on this PC recorded, and takes theirs in.</summary>
@@ -44,11 +48,18 @@ internal sealed class SalesTracker : IDisposable
         {
             Interlocked.Exchange(ref saveScheduled, 0);
             List<SaleNotice> sent;
-            lock (sync) sent = [.. notices];
+            int upTo;
+            lock (sync)
+            {
+                if (recorded == saved) return; // an earlier save took these too
+                sent = [.. notices];
+                upTo = recorded;
+            }
             List<SaleNotice> merged;
             try { merged = stored.Save(sent); }
             catch (Exception ex)
             {
+                // Left unsaved: the next notice saves them, and unloading does.
                 Svc.Log.Warning($"[MCP] Could not save sales.json: {ex.Message}");
                 return;
             }
@@ -59,6 +70,7 @@ internal sealed class SalesTracker : IDisposable
                 // Notices that came during the save stay; the save they asked for writes them.
                 notices = [.. merged, .. notices.Where(n => !sentAt.Contains(n.Utc) && !mergedAt.Contains(n.Utc))];
                 if (notices.Count > 2000) notices.RemoveRange(0, notices.Count - 2000);
+                saved = upTo;
             }
         }
     }
@@ -102,6 +114,7 @@ internal sealed class SalesTracker : IDisposable
             {
                 notices.Add(notice);
                 if (notices.Count > 2000) notices.RemoveRange(0, notices.Count - 2000);
+                recorded++;
             }
             if (Interlocked.Exchange(ref saveScheduled, 1) == 0) _ = System.Threading.Tasks.Task.Run(Save);
         }
