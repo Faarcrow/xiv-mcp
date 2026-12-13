@@ -200,7 +200,7 @@ internal static partial class FashionTools
                 unsafe { InventoryManager.Instance()->MoveItemSlot(from.Container, (ushort)from.Index, move.To.Container, (ushort)move.To.Index, true); }
                 return true;
             }).ConfigureAwait(false);
-            if (await WaitFor(() => PutBackMove(slot, outfit) is null, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+            if (await GameWindows.WaitFor(() => PutBackMove(slot, outfit) is null, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             {
                 // The weapon changes the class: the game moves gear for a moment.
                 if (slot == GearSlots.MainHand) await Gearsets.WaitUntilSettled(null, GearSettle.SettleTimeout, ct).ConfigureAwait(false);
@@ -307,6 +307,6 @@ internal static partial class FashionTools
                 return false;
             }
         }).ConfigureAwait(false);
-        return moved && await WaitFor(() => Count(Bags).GetValueOrDefault(itemId) > before, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+        return moved && await GameWindows.WaitFor(() => Count(Bags).GetValueOrDefault(itemId) > before, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
     }
 }

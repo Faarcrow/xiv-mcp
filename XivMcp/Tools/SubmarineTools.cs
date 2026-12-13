@@ -573,13 +573,13 @@ internal static class SubmarineTools
                                     $"Its voyage is finished and its loot collected; to send it without repairs, name it with repair_below 0.");
 
         await Game.Run(() => Pick(Texts.Value.Repair)).ConfigureAwait(false);
-        if (!await GameWindows.WaitFor(() => GameWindows.Ready("CompanyCraftSupply"), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitOpen("CompanyCraftSupply", TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new ToolException("The repair window did not open.");
         var repaired = new List<string>();
         foreach (var slot in slots)
         {
             await Game.Run(() => Fire("CompanyCraftSupply", 3, null, slot, null, null, null)).ConfigureAwait(false);
-            if (!await GameWindows.WaitFor(() => GameWindows.Ready("SelectYesno"), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+            if (!await GameWindows.WaitOpen("SelectYesno", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
                 throw new ToolException($"The game did not offer to repair the {Parts[slot]} (not enough Magitek Repair Materials?).");
             await Game.Run(() => Fire("SelectYesno", 0)).ConfigureAwait(false);
             if (!await GameWindows.WaitFor(() => Condition(vessel)[slot] > before[slot], TimeSpan.FromSeconds(6), ct).ConfigureAwait(false))
@@ -598,7 +598,7 @@ internal static class SubmarineTools
     {
         if (!await Game.Run(() => Pick(Texts.Value.PreviousLog)).ConfigureAwait(false))
             throw new ToolException($"{vessel.Name} has no previous voyage to repeat; give a route.");
-        if (!await GameWindows.WaitFor(() => GameWindows.Ready("AirShipExplorationResult"), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitOpen("AirShipExplorationResult", TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new ToolException("The previous voyage log did not open.");
         await Game.Run(() => Fire("AirShipExplorationResult", 1)).ConfigureAwait(false); // Redeploy
         await Deploy(log, ct).ConfigureAwait(false);
@@ -614,7 +614,7 @@ internal static class SubmarineTools
         if (await Game.Run(() => GameWindows.Ready("SubmarineExplorationMapSelect")).ConfigureAwait(false))
         {
             await Game.Run(() => Fire("SubmarineExplorationMapSelect", 2, null, route[0].Map)).ConfigureAwait(false);
-            if (!await GameWindows.WaitFor(() => GameWindows.Ready("AirShipExploration"), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+            if (!await GameWindows.WaitOpen("AirShipExploration", TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
                 throw new ToolException("The voyage map did not open.");
         }
         await Task.Delay(500, ct).ConfigureAwait(false);
@@ -631,7 +631,7 @@ internal static class SubmarineTools
     /// <summary>The voyage details: checks fuel and distance, deploys, and waits through the departure scene.</summary>
     private static async Task Deploy(List<string> log, CancellationToken ct)
     {
-        if (!await GameWindows.WaitFor(() => GameWindows.Ready("AirShipExplorationDetail"), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitOpen("AirShipExplorationDetail", TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new ToolException("The voyage details did not open.");
         var (fuel, distance) = await Game.Run(DetailNumbers).ConfigureAwait(false);
         if (fuel is { } f && f.Used > f.Available)

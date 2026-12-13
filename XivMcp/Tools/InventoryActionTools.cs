@@ -573,10 +573,10 @@ internal static class InventoryActionTools
             _ => throw new ToolException("Part of a crystal stack only moves between your crystals and a retainer's; the company chest takes whole stacks."),
         };
         await Game.Run(() => OpenItemContextMenu(from, fromSlot)).ConfigureAwait(false);
-        if (!await GameWindows.WaitFor(() => GameWindows.Ready("ContextMenu"), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
             throw new ToolException("The crystal's context menu did not open.");
         await Game.Run(() => PickContextEntry(GameWindows.Texts(entry))).ConfigureAwait(false);
-        if (!await GameWindows.WaitFor(() => GameWindows.Ready("InputNumeric"), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitOpen("InputNumeric", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
             throw new ToolException("The game did not ask how many crystals to move.");
         await Game.Run(() => GameWindows.EnterNumber(amount)).ConfigureAwait(false);
     }

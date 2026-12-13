@@ -261,7 +261,7 @@ internal static class MeldTools
         foreach (var action in advanced ? new[] { AdvancedMeldingAction, MeldingAction } : [MeldingAction])
         {
             await Game.Run(() => { unsafe { return ActionManager.Instance()->UseAction(ActionType.GeneralAction, action); } }).ConfigureAwait(false);
-            if (await WaitFor(() => { unsafe { var a = AgentMateriaAttach.Instance(); return a->IsAgentActive() && a->UpdateState == 0; } }, TimeSpan.FromSeconds(4), ct).ConfigureAwait(false))
+            if (await GameWindows.WaitFor(() => { unsafe { var a = AgentMateriaAttach.Instance(); return a->IsAgentActive() && a->UpdateState == 0; } }, TimeSpan.FromSeconds(4), ct, settle: GameWindows.Poll).ConfigureAwait(false))
                 return;
         }
         throw new ToolException("The Materia Melding window did not open.");
@@ -305,10 +305,10 @@ internal static class MeldTools
         await Game.Run(() => { Send(0, 2, materiaIndex, 1, 0); return true; }).ConfigureAwait(false);
 
         // The meld dialog: read the real chance, then Meld.
-        if (!await WaitFor(() => GameWindows.Ready("MateriaAttachDialog") && Svc.Condition[ConditionFlag.MeldingMateria], TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitFor(() => GameWindows.Ready("MateriaAttachDialog") && Svc.Condition[ConditionFlag.MeldingMateria], TimeSpan.FromSeconds(5), ct, settle: GameWindows.Poll).ConfigureAwait(false))
         {
             // Another plugin (e.g. an auto-confirm for the meld dialog) may have melded before the dialog was seen: the item tells.
-            await WaitFor(() => !Svc.Condition[ConditionFlag.MeldingMateria], TimeSpan.FromSeconds(12), ct).ConfigureAwait(false);
+            await GameWindows.WaitFor(() => !Svc.Condition[ConditionFlag.MeldingMateria], TimeSpan.FromSeconds(12), ct, settle: GameWindows.Poll).ConfigureAwait(false);
             var nowCount = await Game.Run(() => MateriaCountNow(target)).ConfigureAwait(false);
             if (nowCount > before) return (true, step.ChancePercent);
             throw new ToolException("The meld dialog did not open.");
@@ -317,11 +317,11 @@ internal static class MeldTools
         await Game.Run(() => { unsafe { RetainerUi.Fire((AtkUnitBase*)RetainerUi.Ptr("MateriaAttachDialog").Address, true, 0, 0, 1); } return true; }).ConfigureAwait(false);
 
         // An overmeld asks once more ("…may be lost…").
-        if (await WaitFor(() => GameWindows.YesNoPrompt() is not null, TimeSpan.FromSeconds(step.Overmeld ? 2 : 0.6), ct).ConfigureAwait(false))
+        if (await GameWindows.WaitFor(() => GameWindows.YesNoPrompt() is not null, TimeSpan.FromSeconds(step.Overmeld ? 2 : 0.6), ct, settle: GameWindows.Poll).ConfigureAwait(false))
             await Game.Run(() => { GameWindows.AnswerYesNo(true); return true; }).ConfigureAwait(false);
 
         // Done when the melding state ends; success shows as one more materia on the item.
-        await WaitFor(() => !Svc.Condition[ConditionFlag.MeldingMateria], TimeSpan.FromSeconds(12), ct).ConfigureAwait(false);
+        await GameWindows.WaitFor(() => !Svc.Condition[ConditionFlag.MeldingMateria], TimeSpan.FromSeconds(12), ct, settle: GameWindows.Poll).ConfigureAwait(false);
         await Task.Delay(500, ct).ConfigureAwait(false);
         var after = await Game.Run(() => MateriaCountNow(target)).ConfigureAwait(false);
         return (after > before, rate);
@@ -345,17 +345,5 @@ internal static class MeldTools
     }
 
     private static Task WaitIdle(CancellationToken ct) =>
-        WaitFor(() => { unsafe { return AgentMateriaAttach.Instance()->UpdateState == 0; } }, TimeSpan.FromSeconds(3), ct);
-
-    private static async Task<bool> WaitFor(Func<bool> condition, TimeSpan timeout, CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow + timeout;
-        await Task.Delay(150, ct).ConfigureAwait(false);
-        while (true)
-        {
-            if (await Game.Run(condition).ConfigureAwait(false)) return true;
-            if (DateTime.UtcNow > deadline) return false;
-            await Task.Delay(150, ct).ConfigureAwait(false);
-        }
-    }
+        GameWindows.WaitFor(() => { unsafe { return AgentMateriaAttach.Instance()->UpdateState == 0; } }, TimeSpan.FromSeconds(3), ct, settle: GameWindows.Poll);
 }

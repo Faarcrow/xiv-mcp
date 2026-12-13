@@ -295,7 +295,7 @@ internal static class VendorTools
             return null;
         }).ConfigureAwait(false);
         if (changed is not null) return changed;
-        if (!await GameWindows.WaitFor(() => GameWindows.Ready("ContextMenu"), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
             throw new ToolException($"The context menu of {name} did not open.");
         var noSell = $"{name}'s context menu has no Sell entry: the shop or retainer window may have closed, or merchants do not buy it.";
         if (!await Game.Run(PickSell).ConfigureAwait(false))
@@ -312,7 +312,7 @@ internal static class VendorTools
                 return null;
             }).ConfigureAwait(false);
             if (changed is not null) return changed;
-            if (!await GameWindows.WaitFor(() => GameWindows.Ready("ContextMenu"), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+            if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
                 throw new ToolException($"The context menu of {name} did not open.");
             if (!await Game.Run(PickSell).ConfigureAwait(false)) throw new ToolException(noSell);
         }

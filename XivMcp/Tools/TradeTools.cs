@@ -122,7 +122,7 @@ internal static class TradeTools
                 await Game.Run(() => Request(partner.EntityId)).ConfigureAwait(false);
             }
             started = true;
-            if (!await GameWindows.WaitFor(() => GameWindows.Ready("Trade"), timeout, ct).ConfigureAwait(false))
+            if (!await GameWindows.WaitOpen("Trade", timeout, ct).ConfigureAwait(false))
                 throw new ToolException($"{partner.Name} did not accept the trade request.");
 
             // 2. Our side.
@@ -134,7 +134,7 @@ internal static class TradeTools
                 {
                     // As a player does it: the gil field (trade window callback 2) opens the number box, which takes the amount.
                     await Game.Run(OpenGilInput).ConfigureAwait(false);
-                    if (await GameWindows.WaitFor(() => GameWindows.Ready("InputNumeric"), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+                    if (await GameWindows.WaitOpen("InputNumeric", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
                         await Game.Run(() => GameWindows.EnterNumber((int)give.Gil)).ConfigureAwait(false);
                 }
                 if (!await GameWindows.WaitFor(() => Read().Give.Gil == give.Gil, TimeSpan.FromSeconds(4), ct).ConfigureAwait(false))
@@ -336,11 +336,11 @@ internal static class TradeTools
     {
         var before = await Game.Run(() => Read().Give).ConfigureAwait(false);
         await Game.Run(() => OpenContextMenu(stack)).ConfigureAwait(false);
-        if (!await GameWindows.WaitFor(() => GameWindows.Ready("ContextMenu"), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
             throw new ToolException($"The context menu of {Label(stack.ItemId, stack.Hq)} did not open.");
         await Game.Run(PickTradeEntry).ConfigureAwait(false);
         // Stacks of more than one ask how many.
-        if (await GameWindows.WaitFor(() => GameWindows.Ready("InputNumeric"), TimeSpan.FromSeconds(1.5), ct).ConfigureAwait(false))
+        if (await GameWindows.WaitOpen("InputNumeric", TimeSpan.FromSeconds(1.5), ct).ConfigureAwait(false))
             await Game.Run(() => GameWindows.EnterNumber(stack.Quantity)).ConfigureAwait(false);
         var wanted = before.Totals().GetValueOrDefault((stack.ItemId, stack.Hq)) + stack.Quantity;
         if (!await GameWindows.WaitFor(() => Read().Give.Totals().GetValueOrDefault((stack.ItemId, stack.Hq)) == wanted, TimeSpan.FromSeconds(4), ct).ConfigureAwait(false))

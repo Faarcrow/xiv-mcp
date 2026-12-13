@@ -288,7 +288,7 @@ internal static class RetainerTools
                         try
                         {
                             await RetainerUi.GoTo(RetainerTarget.Inventory(name), compat, args.Caller, ct).ConfigureAwait(false);
-                            var captured = await WaitFor(() => tracker.Get(Svc.PlayerState.ContentId)?.Retainers
+                            var captured = await GameWindows.WaitFor(() => tracker.Get(Svc.PlayerState.ContentId)?.Retainers
                                 .FirstOrDefault(r => r.Name == name)?.InventoryCapturedUtc > started, TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
                             var snap = tracker.Get(Svc.PlayerState.ContentId)?.Retainers.FirstOrDefault(r => r.Name == name);
                             results.Add(new RefreshResult(name, captured, snap?.Items.Count, snap?.Market.Count, null));
@@ -333,17 +333,6 @@ internal static class RetainerTools
     }
 
     private sealed record RefreshResult(string Retainer, bool Refreshed, int? Items, int? Market, string? Error);
-
-    private static async Task<bool> WaitFor(Func<bool> condition, TimeSpan timeout, CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            if (await Svc.Framework.RunOnFrameworkThread(condition).ConfigureAwait(false)) return true;
-            await Task.Delay(150, ct).ConfigureAwait(false);
-        }
-        return false;
-    }
 
     private sealed record Transfer(int Index, uint ItemId, string From, string To, int? Stacks, bool? Hq)
     {

@@ -355,7 +355,7 @@ internal static class OceanFishingTools
                 _ => $"Route: {done[6..]}.",
             });
         }
-        if (!await WaitFor(() => OnBoat, TimeSpan.FromSeconds(60), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitFor(() => OnBoat, TimeSpan.FromSeconds(60), ct, TimeSpan.FromMilliseconds(300)).ConfigureAwait(false))
             throw new ToolException("Did not get onto the boat. The duty may not have popped, or boarding closed.");
         steps.Add("On the boat.");
     }
@@ -395,17 +395,6 @@ internal static class OceanFishingTools
         if (t.Fish is { } f) parts.Add($"{t.FishCount} {Items.Name(f)}");
         if (t.MaxVoyages is { } m) parts.Add($"at most {m} voyages");
         return parts.Count == 0 ? "one voyage" : string.Join(" or ", parts);
-    }
-
-    private static async Task<bool> WaitFor(Func<bool> condition, TimeSpan timeout, CancellationToken ct)
-    {
-        var until = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < until)
-        {
-            if (await Game.Run(condition).ConfigureAwait(false)) return true;
-            await Task.Delay(300, ct).ConfigureAwait(false);
-        }
-        return false;
     }
 
     /// <summary>How long WahTools may be idle off the boat before the voyages count as stopped.</summary>

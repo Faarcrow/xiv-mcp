@@ -305,7 +305,7 @@ internal static class DesynthTools
         for (var attempt = 1; ; attempt++)
         {
             await Game.Run(() => { OpenContextMenu(stack); return true; }).ConfigureAwait(false);
-            if (!await GameWindows.WaitFor(() => GameWindows.Ready("ContextMenu"), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+            if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
                 throw new ToolException($"The context menu of {name} did not open.");
             var entries = await Game.Run(PickDesynth).ConfigureAwait(false);
             if (entries is null) break;
@@ -313,7 +313,7 @@ internal static class DesynthTools
                 throw new ToolException($"{name}'s context menu has no Desynthesis entry (it offers {string.Join(", ", entries)}); desynthesis may not be unlocked for it.");
             await Task.Delay(1000, ct).ConfigureAwait(false);
         }
-        if (!await GameWindows.WaitFor(() => GameWindows.Ready("SalvageDialog"), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitOpen("SalvageDialog", TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new ToolException($"The desynthesis window for {name} did not open.");
         await Task.Delay(Random.Shared.Next(250, 450), ct).ConfigureAwait(false);
         // The game remembers the box from the last desynthesis, so it is set every time. The callback alone proves nothing: a box

@@ -242,8 +242,8 @@ internal static class SaucyTools
                 await Game.Run(() => Target(npc.NpcId)).ConfigureAwait(false);
                 Progress("build_triad_deck", $"Building a deck against {npc.Name}");
 
-                var started = await WaitFor(() => SaucyBridge.OptimizerBusy, TimeSpan.FromSeconds(20), ct).ConfigureAwait(false);
-                await WaitFor(() => !SaucyBridge.OptimizerBusy, TimeSpan.FromMinutes(minutes + 2), ct).ConfigureAwait(false);
+                var started = await GameWindows.WaitFor(() => SaucyBridge.OptimizerBusy, TimeSpan.FromSeconds(20), ct).ConfigureAwait(false);
+                await GameWindows.WaitFor(() => !SaucyBridge.OptimizerBusy, TimeSpan.FromMinutes(minutes + 2), ct).ConfigureAwait(false);
                 var deck = await Game.Run(() => TriadData.Decks()[4]).ConfigureAwait(false);
                 var forThisNpc = deck.Name.Contains(npc.Name, StringComparison.OrdinalIgnoreCase);
                 if (!forThisNpc)
@@ -398,13 +398,13 @@ internal static class SaucyTools
                 {
                     await Game.Run(() => Interact(MiniCactpotBroker)).ConfigureAwait(false);
                     // The board opens when a ticket is left; otherwise the broker only talks.
-                    if (!await WaitFor(() => RetainerUi.Ready("LotteryDaily"), TimeSpan.FromSeconds(12), ct).ConfigureAwait(false))
+                    if (!await GameWindows.WaitOpen("LotteryDaily", TimeSpan.FromSeconds(12), ct).ConfigureAwait(false))
                     {
-                        await WaitFor(NoDialogue, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+                        await GameWindows.WaitFor(NoDialogue, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
                         break;
                     }
                     Progress("play_mini_cactpot", $"Ticket {i + 1}");
-                    await WaitFor(() => !RetainerUi.Ready("LotteryDaily") && NoDialogue(), TimeSpan.FromSeconds(90), ct).ConfigureAwait(false);
+                    await GameWindows.WaitFor(() => !RetainerUi.Ready("LotteryDaily") && NoDialogue(), TimeSpan.FromSeconds(90), ct).ConfigureAwait(false);
                     played++;
                     await Task.Delay(1500, ct).ConfigureAwait(false);
                 }
@@ -614,7 +614,7 @@ internal static class SaucyTools
     private static async Task<int> WaitForRun(string npc, int earlier, CancellationToken ct)
     {
         var before = await Game.Run(() => SaucyBridge.GamesPlayed).ConfigureAwait(false);
-        var started = await WaitFor(() => SaucyBridge.TriadRunning, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+        var started = await GameWindows.WaitFor(() => SaucyBridge.TriadRunning, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
         if (!started) throw new ToolException("Saucy did not start playing.");
         var lastReported = -1;
         var deadline = DateTime.UtcNow.AddHours(6);
@@ -783,18 +783,6 @@ internal static class SaucyTools
             FFXIVClientStructs.FFXIV.Client.Game.Control.TargetSystem.Instance()->InteractWithObject(native, InteractionTools.NoLineOfSightCheck);
         }
         return true;
-    }
-
-    /// <summary>Polls a condition on the framework thread until it holds (true) or the time is up (false).</summary>
-    private static async Task<bool> WaitFor(Func<bool> condition, TimeSpan timeout, CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            if (await Game.Run(condition).ConfigureAwait(false)) return true;
-            await Task.Delay(250, ct).ConfigureAwait(false);
-        }
-        return false;
     }
 
     private static void Progress(string tool, string text) => XivMcp.Jobs.CallStatus.Set(text, activity: XivMcp.Jobs.Activities.Think);

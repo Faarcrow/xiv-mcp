@@ -72,7 +72,7 @@ internal static class InteractionTools
                 if (AgentWindow(args.String("window")) is { } agentWindow)
                 {
                     var shown = await Game.RunLoggedIn(() => { if (AgentOpen(agentWindow.Id)) return false; AgentShow(agentWindow.Id, true); return true; }).ConfigureAwait(false);
-                    if (shown) await WaitFor(() => AgentOpen(agentWindow.Id), TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
+                    if (shown) await GameWindows.WaitFor(() => AgentOpen(agentWindow.Id), TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
                     return new { window = agentWindow.Name, action = shown ? "opened" : "already open", open = await Svc.Framework.RunOnFrameworkThread(() => AgentOpen(agentWindow.Id)).ConfigureAwait(false) };
                 }
                 var cmd = ResolveCommand(args.String("window"));
@@ -82,7 +82,7 @@ internal static class InteractionTools
                     Execute(cmd.RowId);
                     return true;
                 }).ConfigureAwait(false);
-                var state = opened ? await WaitFor(() => IsOpen(cmd.RowId) != false, TimeSpan.FromSeconds(2), ct).ConfigureAwait(false) : true;
+                var state = opened ? await GameWindows.WaitFor(() => IsOpen(cmd.RowId) != false, TimeSpan.FromSeconds(2), ct).ConfigureAwait(false) : true;
                 return new
                 {
                     window = cmd.Name.ExtractText(),
@@ -222,18 +222,18 @@ internal static class InteractionTools
 
                 // Report what the interaction opened.
                 bool Reacted() => VisibleAddons().Except(target.Before).Any() || !Svc.Condition.AsReadOnlySet().SetEquals(target.ConditionsBefore);
-                var reacted = await WaitFor(Reacted, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                var reacted = await GameWindows.WaitFor(Reacted, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
                 // No answer (the game can drop an interaction, e.g. while the character settles after moving): once more, then from right
                 // next to the object.
                 if (!reacted)
                 {
                     await Game.Run(() => { if (target.IsBell) compat.AcquireBell(); return Interact(target.Address); }).ConfigureAwait(false);
-                    reacted = await WaitFor(Reacted, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                    reacted = await GameWindows.WaitFor(Reacted, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
                 }
                 if (!reacted && await NavigationTools.StepUpTo(target.Address, 1.2f, ct).ConfigureAwait(false))
                 {
                     await Game.Run(() => { if (target.IsBell) compat.AcquireBell(); return Interact(target.Address); }).ConfigureAwait(false);
-                    reacted = await WaitFor(Reacted, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                    reacted = await GameWindows.WaitFor(Reacted, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
                 }
                 await Task.Delay(300, ct).ConfigureAwait(false);
                 // At a bell the game reports the player "at the bell" before the retainer list is shown and the retainer data has
@@ -298,7 +298,7 @@ internal static class InteractionTools
                 }).ConfigureAwait(false);
                 // Like interact_with_object: no answer, once more.
                 bool BellAnswered() => Svc.Condition[ConditionFlag.OccupiedSummoningBell] || RetainerUi.Ready("Talk") || compat.AutoRetainerBusy;
-                if (!await WaitFor(BellAnswered, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+                if (!await GameWindows.WaitFor(BellAnswered, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
                     await Game.Run(() => Interact(bell.Address)).ConfigureAwait(false);
 
                 // AutoRetainer starts once the retainer list is open. The bell can show dialogue first (a venture report, an inn
@@ -344,7 +344,7 @@ internal static class InteractionTools
                 // Done once AutoRetainer has stayed idle for a few seconds (it is briefly idle between retainers). It can leave the
                 // retainer list open, which holds the character: close it then.
                 var idleSince = DateTime.MaxValue;
-                var done = await WaitFor(() =>
+                var done = await GameWindows.WaitFor(() =>
                 {
                     if (compat.AutoRetainerBusy) { idleSince = DateTime.MaxValue; return false; }
                     if (idleSince == DateTime.MaxValue) idleSince = DateTime.UtcNow;
@@ -412,7 +412,7 @@ internal static class InteractionTools
                 {
                     var yes = option.Trim().Equals("yes", StringComparison.OrdinalIgnoreCase);
                     await Game.Run(() => { GameWindows.AnswerYesNo(yes); return true; }).ConfigureAwait(false);
-                    await WaitFor(() => !VisibleAddons().SequenceEqual(before), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                    await GameWindows.WaitFor(() => !VisibleAddons().SequenceEqual(before), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
                     await Task.Delay(300, ct).ConfigureAwait(false);
                     return await Svc.Framework.RunOnFrameworkThread(() => (object?)new
                     {
@@ -431,7 +431,7 @@ internal static class InteractionTools
                     Shopping.ShopUi.FireMenu(menuAddon, index);
                     return entries[index];
                 }).ConfigureAwait(false);
-                await WaitFor(() => !VisibleAddons().SequenceEqual(before), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                await GameWindows.WaitFor(() => !VisibleAddons().SequenceEqual(before), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
                 await Task.Delay(300, ct).ConfigureAwait(false);
                 return await Svc.Framework.RunOnFrameworkThread(() => (object?)new
                 {
@@ -473,7 +473,7 @@ internal static class InteractionTools
                     }
                     return false;
                 }).ConfigureAwait(false);
-                var ok = already || await WaitFor(loaded, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+                var ok = already || await GameWindows.WaitFor(loaded, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
                 if (!ok) throw new ToolException($"Requested the {which}, but the game has not answered within 10 seconds.") { Cause = FailureCause.NoAnswer };
                 return new
                 {
@@ -623,16 +623,5 @@ internal static class InteractionTools
             .ToList();
         return candidates.FirstOrDefault()
                ?? throw new ToolException(id is not null ? $"No targetable object with id {id} nearby." : $"No targetable object named '{name}' nearby. Use get_nearby_objects.");
-    }
-
-    private static async Task<bool> WaitFor(Func<bool> condition, TimeSpan timeout, CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            if (await Svc.Framework.RunOnFrameworkThread(condition).ConfigureAwait(false)) return true;
-            await Task.Delay(100, ct).ConfigureAwait(false);
-        }
-        return false;
     }
 }

@@ -145,16 +145,32 @@ internal static class GameWindows
         return false;
     }
 
-    public static async Task<bool> WaitFor(Func<bool> condition, TimeSpan timeout, CancellationToken ct)
+    /// <summary>How often <see cref="WaitFor"/> looks by default: a few frames, short enough that a window is used as soon as it is up.</summary>
+    public static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>
+    /// Waits until <paramref name="condition"/> (checked on the framework thread every <paramref name="poll"/>, by default
+    /// <see cref="Poll"/>, and once more when <paramref name="timeout"/> has passed) holds; false when it never did. With
+    /// <paramref name="settle"/>, the first look comes that much later: right after an action the game may not have reacted yet, so a
+    /// condition such as "no longer melding" would hold before it starts.
+    /// </summary>
+    public static async Task<bool> WaitFor(Func<bool> condition, TimeSpan timeout, CancellationToken ct, TimeSpan? poll = null, TimeSpan? settle = null)
     {
         var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
+        if (settle is { } first) await Task.Delay(first, ct).ConfigureAwait(false);
+        while (true)
         {
             if (await Game.Run(condition).ConfigureAwait(false)) return true;
-            await Task.Delay(150, ct).ConfigureAwait(false);
+            if (DateTime.UtcNow >= deadline) return false;
+            await Task.Delay(poll ?? Poll, ct).ConfigureAwait(false);
         }
-        return false;
     }
+
+    /// <summary>Waits until the window is open and ready; false when <paramref name="timeout"/> passes first.</summary>
+    public static Task<bool> WaitOpen(string window, TimeSpan timeout, CancellationToken ct) => WaitFor(() => Ready(window), timeout, ct);
+
+    /// <summary>Waits until the window is gone; false when <paramref name="timeout"/> passes first.</summary>
+    public static Task<bool> WaitGone(string window, TimeSpan timeout, CancellationToken ct) => WaitFor(() => !Ready(window), timeout, ct);
 
     // ------------------------------------------------------------------ the Gil Transfer window
 

@@ -301,7 +301,8 @@ internal static class MarketTools
                                 var quantity = Math.Min(size, stack.Quantity);
                                 await RetainerUi.GoTo(RetainerTarget.SellList(retainer, fromRetainer ? SellListKind.Retainer : SellListKind.Bags), compat, args.Caller, ct).ConfigureAwait(false);
                                 await Game.Run(() => { unsafe { OpenRetainerSell(stack.Container, (ushort)stack.Slot); } return true; }).ConfigureAwait(false);
-                                await WaitFor("RetainerSell", ct).ConfigureAwait(false);
+                                if (!await GameWindows.WaitOpen("RetainerSell", TimeSpan.FromSeconds(8), ct).ConfigureAwait(false))
+                                    throw new ToolException("The RetainerSell window did not open.");
                                 steps.Add($"Selling {quantity}x {plan.Item.Name}{(stack.Hq ? " (HQ)" : "")} from {(fromRetainer ? "the retainer" : "your bags")}.");
                                 var outcome = await PriceAndConfirm(plan.Item.Id, stack.Hq, quantity, plan.Price, currentPrice: null, plan.Item.Args.Bool("allow_low_price", false),
                                                                     maxDropPercent: null, MinPrice(plan.Item.Args), dryRun: false, config, steps, ct).ConfigureAwait(false);
@@ -535,7 +536,7 @@ internal static class MarketTools
                         continue;
                     }
                     await Game.Run(() => OpenListingMenu(listing.Slot)).ConfigureAwait(false);
-                    if (!await GameWindows.WaitFor(() => GameWindows.Ready("ContextMenu"), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+                    if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
                         throw new ToolException("The listing's context menu did not open.");
                     await Game.Run(() => PickMenuEntry(GameWindows.Texts(toRetainer ? ReturnToRetainerText : ReturnToInventoryText))).ConfigureAwait(false);
                     var slot = listing.Slot;
@@ -752,7 +753,7 @@ internal static class MarketTools
             }
         }).ConfigureAwait(false);
         if (!confirmed) throw new ToolException("Could not click Confirm in the sell window.");
-        if (!await WaitGone("RetainerSell", ct).ConfigureAwait(false)) throw new ToolException("The sell window did not close after Confirm.");
+        if (!await GameWindows.WaitGone("RetainerSell", TimeSpan.FromSeconds(5), ct).ConfigureAwait(false)) throw new ToolException("The sell window did not close after Confirm.");
         steps.Add($"Set {Items.Name(itemId)} to {newPrice:N0} gil.");
         return new { action = currentPrice is null ? "listed" : "repriced", from = currentPrice, to = newPrice, cheapest, cheapestRetainer };
     }
@@ -919,7 +920,7 @@ internal static class MarketTools
     private static async Task<bool> OpenAdjust(int slot, CancellationToken ct)
     {
         await Game.Run(() => { unsafe { OpenRetainerSell(InventoryType.RetainerMarket, (ushort)slot); } return true; }).ConfigureAwait(false);
-        return await WaitFor("RetainerSell", ct, throwOnTimeout: false).ConfigureAwait(false);
+        return await GameWindows.WaitOpen("RetainerSell", TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
     }
 
     // ------------------------------------------------------------------ sale history
@@ -1056,29 +1057,7 @@ internal static class MarketTools
             if (!RetainerUi.SelectMenuEntry(menuRow)) throw new ToolException($"The retainer menu has no \"{Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRow(menuRow).Text.ExtractText()}\" entry.");
             return true;
         }).ConfigureAwait(false);
-        await WaitFor(window, ct).ConfigureAwait(false);
-    }
-
-    private static async Task<bool> WaitFor(string window, CancellationToken ct, bool throwOnTimeout = true)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(8);
-        while (DateTime.UtcNow < deadline)
-        {
-            if (await Game.Run(() => RetainerUi.Ready(window)).ConfigureAwait(false)) return true;
-            await Task.Delay(150, ct).ConfigureAwait(false);
-        }
-        return throwOnTimeout ? throw new ToolException($"The {window} window did not open.") : false;
-    }
-
-    private static async Task<bool> WaitGone(string window, CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (DateTime.UtcNow < deadline)
-        {
-            if (!await Game.Run(() => RetainerUi.Ready(window)).ConfigureAwait(false)) return true;
-            await Task.Delay(150, ct).ConfigureAwait(false);
-        }
-        return false;
+        if (!await GameWindows.WaitOpen(window, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false)) throw new ToolException($"The {window} window did not open.");
     }
 
     private static unsafe void CloseAddon(string name)

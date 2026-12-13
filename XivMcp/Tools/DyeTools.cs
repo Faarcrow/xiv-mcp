@@ -79,10 +79,10 @@ internal static class DyeTools
 
         // 1. The item's context menu, then its Dye entry.
         await Game.Run(() => { OpenContextMenu(plan.Container, plan.Slot); return true; }).ConfigureAwait(false);
-        if (!await WaitFor(() => RetainerUi.Ready("ContextMenu"), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
             throw new ToolException("The item's context menu did not open.");
         await Game.Run(() => { PickDyeEntry(); return true; }).ConfigureAwait(false);
-        if (!await WaitFor(() => RetainerUi.Ready("ColorantColoring"), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitOpen("ColorantColoring", TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new ToolException("The dye window did not open.");
 
         // 2. The channel, the color, Apply; then the confirmation.
@@ -93,7 +93,7 @@ internal static class DyeTools
         await Game.Run(() => { Fire("ColorantColoring", XivMcp.Gear.DyeWindow.PickColor(plan.StainId, plan.SubOrder)); return true; }).ConfigureAwait(false);
         await Task.Delay(400, ct).ConfigureAwait(false);
         await Game.Run(() => { Fire("ColorantColoring", XivMcp.Gear.DyeWindow.Apply); return true; }).ConfigureAwait(false);
-        if (!await WaitFor(() => RetainerUi.Ready("MiragePrismMiragePlateConfirm"), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitOpen("MiragePrismMiragePlateConfirm", TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
         {
             await Game.Run(CloseDyeWindow).ConfigureAwait(false);
             throw new ToolException("The dye window did not ask for confirmation; nothing was dyed.");
@@ -101,7 +101,7 @@ internal static class DyeTools
         await Game.Run(() => { Fire("MiragePrismMiragePlateConfirm", [0]); return true; }).ConfigureAwait(false);
 
         // 3. Done once the item carries the color.
-        var dyed = await WaitFor(() => CurrentStain(plan.Container, plan.Slot, plan.ItemId, channel) == plan.StainId, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+        var dyed = await GameWindows.WaitFor(() => CurrentStain(plan.Container, plan.Slot, plan.ItemId, channel) == plan.StainId, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
         await Game.Run(CloseDyeWindow).ConfigureAwait(false);
         if (!dyed) throw new ToolException($"{plan.ItemName} was not dyed (the game may have refused it).");
         return new { item = plan.ItemName, dye = plan.StainName, channel, changed = true, used = plan.DyeItemName };
@@ -227,16 +227,5 @@ internal static class DyeTools
         var ptr = RetainerUi.Ptr("ColorantColoring");
         if (!ptr.IsNull && ptr.IsVisible) RetainerUi.Fire((AtkUnitBase*)ptr.Address, true, -1);
         return true;
-    }
-
-    private static async Task<bool> WaitFor(Func<bool> condition, TimeSpan timeout, CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            if (await Game.Run(condition).ConfigureAwait(false)) return true;
-            await Task.Delay(200, ct).ConfigureAwait(false);
-        }
-        return false;
     }
 }

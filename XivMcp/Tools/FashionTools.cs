@@ -563,7 +563,7 @@ internal static partial class FashionTools
             var (itemId, look, name, target, wanted, hand) = await Game.RunLoggedIn(() => PrepareEquip(request, copies, into, outfitHasLeftRing)).ConfigureAwait(false);
             if (target is null) return slot is null ? new { item = name, already = true } : (object)new { item = name, slot, attempts = attempt - 1 };
             slot = target;
-            var worn = await WaitFor(() => hand is { } s ? WornIn(s, look) == itemId : WornCount(itemId, look) >= wanted, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+            var worn = await GameWindows.WaitFor(() => hand is { } s ? WornIn(s, look) == itemId : WornCount(itemId, look) >= wanted, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
             switch (EquipRetry.Next(attempt, worn))
             {
                 case EquipStep.Done:
@@ -668,7 +668,7 @@ internal static partial class FashionTools
         if (await Game.Run(() => Find(item.RowId) is not null).ConfigureAwait(false)) return new { item = name, already = "in your bags" };
         await OpenStorage("Glamour Dresser", GlamourDressers, "MiragePrismPrismBox", ct).ConfigureAwait(false);
         // Loaded once the dresser window has the player's items.
-        if (!await WaitFor(() => { unsafe { return MirageManager.Instance()->PrismBoxLoaded; } }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitFor(() => { unsafe { return MirageManager.Instance()->PrismBoxLoaded; } }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
             throw new ToolException("The glamour dresser's items did not load.");
         var restored = await Game.Run(() =>
         {
@@ -682,7 +682,7 @@ internal static partial class FashionTools
             throw new ToolException($"{name} is not in the glamour dresser.");
         }).ConfigureAwait(false);
         if (!restored) throw new ToolException($"The game didn't take {name} out (the bags may be full, or you already carry a unique copy).");
-        var arrived = await WaitFor(() => Find(item.RowId) is not null, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+        var arrived = await GameWindows.WaitFor(() => Find(item.RowId) is not null, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
         await Game.Run(() => Close("MiragePrismPrismBox")).ConfigureAwait(false);
         if (!arrived) throw new ToolException($"{name} did not arrive in the bags.");
         return new { item = name, from = "glamour dresser" };
@@ -694,7 +694,7 @@ internal static partial class FashionTools
         if (await Game.Run(() => Find(item.RowId) is not null).ConfigureAwait(false)) return new { item = name, already = "in your bags" };
         var row = CabinetRow(item.RowId) ?? throw new ToolException($"{name} can't be stored in the armoire.");
         await OpenStorage("Armoire", Armoires, "Cabinet", ct).ConfigureAwait(false);
-        if (!await WaitFor(() => { unsafe { return UIState.Instance()->Cabinet.IsCabinetLoaded(); } }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitFor(() => { unsafe { return UIState.Instance()->Cabinet.IsCabinetLoaded(); } }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
             throw new ToolException("The armoire's items did not load.");
         var withdrawn = await Game.Run(() =>
         {
@@ -706,7 +706,7 @@ internal static partial class FashionTools
             }
         }).ConfigureAwait(false);
         if (!withdrawn) throw new ToolException($"The game didn't take {name} out of the armoire (the bags may be full).");
-        var arrived = await WaitFor(() => Find(item.RowId) is not null, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
+        var arrived = await GameWindows.WaitFor(() => Find(item.RowId) is not null, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
         await Game.Run(() => Close("Cabinet")).ConfigureAwait(false);
         if (!arrived) throw new ToolException($"{name} did not arrive in the bags.");
         return new { item = name, from = "armoire" };
@@ -741,7 +741,7 @@ internal static partial class FashionTools
         if (todo.Count == 0) return Outcome();
 
         await OpenStorage("Armoire", Armoires, "Cabinet", ct).ConfigureAwait(false);
-        if (!await WaitFor(() => { unsafe { return UIState.Instance()->Cabinet.IsCabinetLoaded(); } }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
+        if (!await GameWindows.WaitFor(() => { unsafe { return UIState.Instance()->Cabinet.IsCabinetLoaded(); } }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
             throw new ToolException("The armoire's items did not load.");
         foreach (var (name, itemId, row) in todo)
         {
@@ -750,7 +750,7 @@ internal static partial class FashionTools
             if (already) { skipped.Add(new { item = name, reason = "already in the armoire (one copy each)" }); continue; }
             var ok = await Game.Run(() => { unsafe { return UIState.Instance()->Cabinet.StoreCabinetItem(row); } }).ConfigureAwait(false);
             // Stored once it has left the bags.
-            if (ok && await WaitFor(() => Find(itemId) is null, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false)) stored.Add(name);
+            if (ok && await GameWindows.WaitFor(() => Find(itemId) is null, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false)) stored.Add(name);
             else
             {
                 skipped.Add(new { item = name, reason = "the game didn't store it" });
@@ -964,7 +964,7 @@ internal static partial class FashionTools
             if (await Game.Run(() => RetainerUi.Ready("SelectYesno")).ConfigureAwait(false)) { await Game.Run(() => { FireYes(); return true; }).ConfigureAwait(false); break; }
             await Task.Delay(200, ct).ConfigureAwait(false);
         }
-        var gone = await WaitFor(() => Count(itemId) < before, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+        var gone = await GameWindows.WaitFor(() => Count(itemId) < before, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
         if (!gone) return new { item = name, kept = "the game did not discard it" };
         steps.Add($"Discarded {name} (worth {value:N0} gil).");
         return new { item = name, discarded = true, value };
@@ -991,7 +991,7 @@ internal static partial class FashionTools
         try { await NavigationTools.GetOffMount([], ct).ConfigureAwait(false); }
         catch (ToolException ex) { return $"not used: {ex.Message}"; }
         var still = new StandingStill(samples: 4);
-        var stood = await WaitFor(() =>
+        var stood = await GameWindows.WaitFor(() =>
         {
             var p = Svc.Objects.LocalPlayer?.Position;
             if (p is not { } at) return false;
@@ -1024,7 +1024,7 @@ internal static partial class FashionTools
             var why = await Game.Run(() => Svc.Data.GetExcelSheet<LogMessage>().GetRowOrDefault(status)?.Text.ExtractText()).ConfigureAwait(false);
             return $"not used: the game refused it ({(string.IsNullOrEmpty(why) ? $"action status {status}" : why)})";
         }
-        var active = await WaitFor(() => Svc.Objects.LocalPlayer?.StatusList.Any(s => s.StatusId == VipCardStatus) == true, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+        var active = await GameWindows.WaitFor(() => Svc.Objects.LocalPlayer?.StatusList.Any(s => s.StatusId == VipCardStatus) == true, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
         return active ? "used" : "not used: its bonus did not show up";
     }
 
@@ -1053,16 +1053,5 @@ internal static partial class FashionTools
         var ptr = RetainerUi.Ptr(window);
         if (!ptr.IsNull && ptr.IsVisible) RetainerUi.Fire((AtkUnitBase*)ptr.Address, true, -1);
         return true;
-    }
-
-    private static async Task<bool> WaitFor(Func<bool> condition, TimeSpan timeout, CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            if (await Game.Run(condition).ConfigureAwait(false)) return true;
-            await Task.Delay(250, ct).ConfigureAwait(false);
-        }
-        return false;
     }
 }

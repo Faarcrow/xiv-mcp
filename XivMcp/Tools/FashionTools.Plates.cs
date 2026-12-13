@@ -165,16 +165,16 @@ internal static partial class FashionTools
             if (await Game.Run(() => RetainerUi.Ready(PlateEditor)).ConfigureAwait(false))
             {
                 await Game.Run(() => { FireIn(PlateEditor, 18, 0u); return true; }).ConfigureAwait(false);
-                await WaitFor(() => !RetainerUi.Ready(PlateEditor), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
-                await WaitFor(() => RetainerUi.Ready(DresserWindow), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                await GameWindows.WaitFor(() => !RetainerUi.Ready(PlateEditor), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                await GameWindows.WaitFor(() => RetainerUi.Ready(DresserWindow), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
             }
             await OpenStorage("Glamour Dresser", GlamourDressers, DresserWindow, ct).ConfigureAwait(false);
-            if (!await WaitFor(() => { unsafe { return MirageManager.Instance()->PrismBoxLoaded; } }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
+            if (!await GameWindows.WaitFor(() => { unsafe { return MirageManager.Instance()->PrismBoxLoaded; } }, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
                 throw new ToolException("The glamour dresser's items did not load.");
             var stored = await Game.RunLoggedIn(() => requested.Select(StoredLook).ToList()).ConfigureAwait(false);
 
             await Game.Run(() => { FireIn(DresserWindow, 5u, null, null); return true; }).ConfigureAwait(false);
-            if (!await WaitFor(() => { unsafe { return RetainerUi.Ready(PlateEditor) && AgentMiragePrismMiragePlate.Instance()->Data != null && MirageManager.Instance()->GlamourPlatesLoaded; } },
+            if (!await GameWindows.WaitFor(() => { unsafe { return RetainerUi.Ready(PlateEditor) && AgentMiragePrismMiragePlate.Instance()->Data != null && MirageManager.Instance()->GlamourPlatesLoaded; } },
                     TimeSpan.FromSeconds(10), ct).ConfigureAwait(false))
                 throw new ToolException("The glamour plate editor did not open.");
 
@@ -188,7 +188,7 @@ internal static partial class FashionTools
             if (!await Game.Run(() => PlateHolds(plate, looks)).ConfigureAwait(false))
             {
                 await Game.Run(() => { FireIn(PlateEditor, 17, (uint)(plate - 1)); return true; }).ConfigureAwait(false);
-                if (!await WaitFor(() => { unsafe { var d = AgentMiragePrismMiragePlate.Instance()->Data; return d != null && d->SelectedMiragePlateIndex == plate - 1; } },
+                if (!await GameWindows.WaitFor(() => { unsafe { var d = AgentMiragePrismMiragePlate.Instance()->Data; return d != null && d->SelectedMiragePlateIndex == plate - 1; } },
                         TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
                     throw new ToolException($"Glamour plate {plate} could not be selected in the editor.");
                 await Task.Delay(300, ct).ConfigureAwait(false);
@@ -203,9 +203,9 @@ internal static partial class FashionTools
                 if (!set) throw new ToolException("The plate editor did not take every look and dye; nothing was saved.");
 
                 await Game.Run(() => { FireIn(PlateEditor, 14, 0u); return true; }).ConfigureAwait(false);
-                if (await WaitFor(() => RetainerUi.Ready(PlateConfirm), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+                if (await GameWindows.WaitFor(() => RetainerUi.Ready(PlateConfirm), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
                     await Game.Run(() => { FireIn(PlateConfirm, 0); return true; }).ConfigureAwait(false);
-                saved = await WaitFor(() => PlateHolds(plate, looks), TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+                saved = await GameWindows.WaitFor(() => PlateHolds(plate, looks), TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
                 var changed = await Game.Run(() => !PlateEntries(plate).SequenceEqual(before)).ConfigureAwait(false);
                 if (changed) await Game.Run(() => { RememberPlate(plate, glamour); return true; }).ConfigureAwait(false);
                 if (!saved)
@@ -224,7 +224,7 @@ internal static partial class FashionTools
             {
                 await ApproveLostLooks(plate, looks, caller, ct).ConfigureAwait(false);
                 await Game.Run(() => { FireIn(PlateEditor, 15, 0u); return true; }).ConfigureAwait(false);
-                await WaitFor(() => WornLooks(looks).All(w => w.Worn is null || w.Shows), TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+                await GameWindows.WaitFor(() => WornLooks(looks).All(w => w.Worn is null || w.Shows), TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
                 applied = await Game.Run(() => WornLooks(looks).Select(w => (object)new
                 {
                     slot = GearSlots.Name(GlamourPlates.Slots[w.Look.Slot]), piece = w.Worn ?? "nothing worn", look = w.Look.Name,
@@ -483,15 +483,15 @@ internal static partial class FashionTools
             {
                 if (!saved) await Game.Run(() => { unsafe { var d = AgentMiragePrismMiragePlate.Instance()->Data; if (d != null) d->HasChanges = false; } return true; }).ConfigureAwait(false);
                 await Game.Run(() => { FireIn(PlateEditor, 18, 0u); return true; }).ConfigureAwait(false);
-                await WaitFor(() => !RetainerUi.Ready(PlateEditor), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                await GameWindows.WaitFor(() => !RetainerUi.Ready(PlateEditor), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
             }
-            if (await WaitFor(() => RetainerUi.Ready(DresserWindow), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+            if (await GameWindows.WaitFor(() => RetainerUi.Ready(DresserWindow), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
             {
                 await Game.Run(() => Close(DresserWindow)).ConfigureAwait(false);
-                await WaitFor(() => !RetainerUi.Ready(DresserWindow), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                await GameWindows.WaitFor(() => !RetainerUi.Ready(DresserWindow), TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
             }
             // The game lets go of the character a moment after the dresser closed: return once it has, so the next step finds it free.
-            await WaitFor(() => !Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInQuestEvent], TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+            await GameWindows.WaitFor(() => !Svc.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInQuestEvent], TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
         }
         catch (Exception ex) { Svc.Log.Warning($"[MCP] Closing the glamour plate windows: {ex.Message}"); }
     }
