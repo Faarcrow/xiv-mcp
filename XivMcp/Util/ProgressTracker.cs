@@ -18,11 +18,18 @@ internal sealed class ProgressTracker : SnapshotTracker<ProgressSnapshot>
 
     public static ProgressTracker? Instance { get; private set; }
 
+    /// <summary>How often the lists are read again with nothing new: reading them walks the whole Achievement and Title sheets.</summary>
+    private static readonly TimeSpan ScanEvery = TimeSpan.FromMinutes(1);
+
+    private DateTime lastScan = DateTime.MinValue;
+    private (bool Achievements, bool Titles) loadedBefore;
+    private volatile bool unlocked;
+
     /// <summary>
-    /// Every minute (the lists load when the player or a plugin opens them; reading them walks the Achievement and Title sheets), and
-    /// right after the game reports something unlocked.
+    /// Looks every 10 seconds, and reads the lists when one has just loaded (the player or a plugin opened it), the game reported
+    /// something unlocked, or a minute has passed.
     /// </summary>
-    public ProgressTracker() : base("progress.json", TimeSpan.FromMinutes(1))
+    public ProgressTracker() : base("progress.json", TimeSpan.FromSeconds(10))
     {
         Svc.Unlocks.Unlock += OnUnlock;
         Instance = this;
@@ -35,7 +42,7 @@ internal sealed class ProgressTracker : SnapshotTracker<ProgressSnapshot>
         if (Instance == this) Instance = null;
     }
 
-    private void OnUnlock(Lumina.Excel.RowRef unlocked) => PollSoon();
+    private void OnUnlock(Lumina.Excel.RowRef row) => unlocked = true;
 
     public override string Id => "progress";
     public override string Title => "Achievements & titles";
@@ -79,11 +86,16 @@ internal sealed class ProgressTracker : SnapshotTracker<ProgressSnapshot>
         if (!Svc.ClientState.IsLoggedIn || !Svc.PlayerState.IsLoaded) return;
         var achievementsLoaded = Svc.Unlocks.IsAchievementListLoaded;
         var titlesLoaded = Svc.Unlocks.IsTitleListLoaded;
+        var justLoaded = achievementsLoaded && !loadedBefore.Achievements || titlesLoaded && !loadedBefore.Titles;
+        loadedBefore = (achievementsLoaded, titlesLoaded);
         if (!achievementsLoaded && !titlesLoaded) return;
+        var now = DateTime.UtcNow;
+        if (!justLoaded && !unlocked && now - lastScan < ScanEvery) return;
+        unlocked = false;
+        lastScan = now;
 
         var contentId = Svc.PlayerState.ContentId;
         var current = Store.Get(contentId) ?? new ProgressSnapshot { ContentId = contentId };
-        var now = DateTime.UtcNow;
         var next = current with { Character = Svc.PlayerState.CharacterName };
         var refreshed = false;
 

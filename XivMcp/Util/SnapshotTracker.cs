@@ -29,6 +29,8 @@ internal sealed class SnapshotStore<T> where T : class, ICharacterSnapshot
 
     private readonly string path;
     private readonly object sync = new();
+    // One save at a time: a change during a save starts another, which must not write before (and under) the older one.
+    private readonly object writing = new();
     private readonly Dictionary<ulong, T> data;
     private readonly HashSet<ulong> dirty = [];
     // The characters this client has captured: its copy of them is the newest, never replaced by the file's.
@@ -68,6 +70,11 @@ internal sealed class SnapshotStore<T> where T : class, ICharacterSnapshot
     public void Flush() => Write();
 
     private void Write()
+    {
+        lock (writing) WriteDirty();
+    }
+
+    private void WriteDirty()
     {
         Interlocked.Exchange(ref scheduled, 0);
         List<(string Key, string Json)> mine;
@@ -151,9 +158,6 @@ internal abstract class SnapshotTracker<T> : IDisposable, ICache where T : class
 
     /// <summary>Takes a snapshot if the game has the data now. Framework thread.</summary>
     protected abstract void Poll();
-
-    /// <summary>Polls at the next frame instead of waiting for the interval (something the snapshot holds may have changed).</summary>
-    protected void PollSoon() => nextPoll = DateTime.MinValue;
 
     /// <summary>
     /// Keeps the character's snapshot; <paramref name="isNew"/> (its content changed, or the first capture of a visit) also writes it
