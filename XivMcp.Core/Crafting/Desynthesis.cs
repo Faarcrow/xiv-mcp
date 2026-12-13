@@ -55,15 +55,6 @@ public static class Desynthesis
         _ => null,
     };
 
-    /// <summary>
-    /// Why the list can't go as it is, naming the first item listed more than once, or null. Two entries for one item would plan
-    /// the same stacks twice, and the second would find them changed.
-    /// </summary>
-    public static string? ListedTwice(IEnumerable<(uint ItemId, string Name)> items) =>
-        items.GroupBy(i => i.ItemId).FirstOrDefault(g => g.Count() > 1) is { } twice
-            ? $"{twice.First().Name} is listed more than once; list each item once."
-            : null;
-
     /// <summary>An item's name in the table, with its icon when its id is known.</summary>
     private static PromptCell Item(DesynthCount i) => new(i.Name, i.ItemId == 0 ? null : i.ItemId);
 

@@ -70,7 +70,7 @@ internal static class ObtainTools
             ReadOnly = false,
             Handler = async (args, ct) =>
             {
-                var targets = await Targets(args).ConfigureAwait(false);
+                var targets = Targets(args);
                 // Called directly: a job with this one step, which plans when it runs.
                 if (!args.InJob)
                 {
@@ -461,14 +461,8 @@ internal static class ObtainTools
     }
 
     /// <summary>The targets: items and how many to have in the bags.</summary>
-    internal static Task<List<(uint ItemId, int Quantity)>> Targets(ToolArgs args) => Game.Run(() =>
-    {
-        var raw = (args.Array("items") ?? []).OfType<JsonObject>().ToList();
-        if (raw.Count == 0) throw new ToolException("'items' needs at least one { item, quantity }.");
-        return raw.Select(o => new ToolArgs(o))
-            .Select(a => (Items.Resolve(a.String("item") ?? throw new ToolException("Each entry needs 'item'."), ItemMatch.Exact).RowId, a.Int("quantity", 1, 1, 99999)))
-            .GroupBy(t => t.RowId).Select(g => (g.Key, g.Sum(t => t.Item2))).ToList();
-    });
+    internal static List<(uint ItemId, int Quantity)> Targets(ToolArgs args) =>
+        Items.List(args.Node("items"), new(99_999), ItemMatch.Exact).Select(e => (e.ItemId, e.Quantity!.Value)).ToList();
 
     /// <summary>The plan's rules from the arguments: the preset, the cap, items kept, pins, and sources tried by earlier passes.</summary>
     internal static Task<PlanPolicy> Policy(ToolArgs args, IReadOnlyDictionary<uint, IReadOnlySet<ItemSource>>? tried = null) => Game.Run(() =>

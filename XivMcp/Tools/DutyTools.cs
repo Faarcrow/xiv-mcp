@@ -229,7 +229,7 @@ internal static class DutyTools
                 var dutyArg = args.String("duty") ?? throw new ToolException("Give 'duty'.");
                 var modeArg = args.String("mode");
                 var untilAll = args.Bool("until_all", true);
-                var untilNode = args.Node("until") as JsonArray;
+                var until = Items.List(args.Node("until"), new(int.MaxValue, Quantity: null, Required: false, Name: "until"), ItemMatch.Exact);
                 bool? unsynced = args.Node("unsynced") is null ? null : args.Bool("unsynced", false);
                 var gearsetArg = args.String("gearset");
 
@@ -275,14 +275,12 @@ internal static class DutyTools
 
                     var targets = new Dictionary<uint, int>();
                     var start = new Dictionary<uint, int>();
-                    foreach (var o in (untilNode ?? []).OfType<JsonObject>())
+                    foreach (var e in until)
                     {
-                        var a = new ToolArgs(o);
-                        var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each 'until' entry needs 'item'."), ItemMatch.Exact);
+                        var item = Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRow(e.ItemId);
                         var have = Have(item.RowId);
-                        var want = a.Node("quantity") is not null ? a.Int("quantity", 1, 1)
-                                 : a.Node("gain") is not null ? have + a.Int("gain", 1, 1)
-                                 : throw new ToolException($"Give 'quantity' or 'gain' for {item.Name.ExtractText()}.");
+                        var want = e.Quantity ?? (e.Args.Node("gain") is not null ? have + e.Args.Int("gain", 1, 1)
+                                 : throw new ToolException($"Give 'quantity' or 'gain' for {item.Name.ExtractText()}."));
                         if (Items.IsCurrency(item.RowId))
                         {
                             // The currency manager knows the caps of scrips and the like; for others (tomestones) the stack size is the cap.

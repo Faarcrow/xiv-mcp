@@ -207,8 +207,7 @@ internal static class CraftPlanTools
 
     private static async Task<(List<CraftPlanner.Target>, CraftPlanner.Options)> ParseArgs(ToolArgs args, RetainerTracker retainers)
     {
-        var raw = (args.Array("items") ?? []).OfType<JsonObject>().ToList();
-        if (raw.Count == 0) throw new ToolException("'items' needs at least one { item, quantity }.");
+        var entries = Items.List(args.Node("items"), new(99_999, Fill: true), ItemMatch.Exact);
         var options = new CraftPlanner.Options(args.Bool("craft_intermediates", true), args.Bool("use_retainers", true), args.Bool("count_existing", false));
         if (args.Array("exact_crafts") is { Count: > 0 } exact)
             options = options with
@@ -220,20 +219,11 @@ internal static class CraftPlanTools
         var respectCap = args.Bool("respect_scrip_cap", true);
         var targets = await Game.Run(() =>
         {
-            var parsed = raw.Select(r =>
-            {
-                var a = new ToolArgs(r);
-                var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each entry needs 'item'."), ItemMatch.Exact);
-                var fill = string.Equals(a.String("quantity"), "fill", StringComparison.OrdinalIgnoreCase);
-                return (Item: item.RowId, Quantity: fill ? 0 : a.Int("quantity", 1, 1, 99999), Fill: fill);
-            }).ToList();
-            var fills = parsed.Where(p => p.Fill).Select(p => p.Item).Distinct().ToList();
-            if (fills.Count > 1) throw new ToolException("Only one item can use quantity \"fill\".");
-            var fixedTargets = parsed.Where(p => !p.Fill).GroupBy(p => p.Item).Select(g => new CraftPlanner.Target(g.Key, g.Sum(p => p.Quantity))).ToList();
-            if (fills.Count == 0) return fixedTargets;
-            var n = FillQuantity(fills[0], fixedTargets, options, retainers, respectCap);
-            if (n <= 0) throw new ToolException($"No {Items.Name(fills[0])} fits: no free bag space" + (respectCap ? " or no room under the scrip cap." : "."));
-            return [.. fixedTargets, new CraftPlanner.Target(fills[0], n)];
+            var fixedTargets = entries.Where(e => !e.Fill).Select(e => new CraftPlanner.Target(e.ItemId, e.Quantity!.Value)).ToList();
+            if (entries.FirstOrDefault(e => e.Fill) is not { } fill) return fixedTargets;
+            var n = FillQuantity(fill.ItemId, fixedTargets, options, retainers, respectCap);
+            if (n <= 0) throw new ToolException($"No {Items.Name(fill.ItemId)} fits: no free bag space" + (respectCap ? " or no room under the scrip cap." : "."));
+            return [.. fixedTargets, new CraftPlanner.Target(fill.ItemId, n)];
         }).ConfigureAwait(false);
         return (targets, options);
     }

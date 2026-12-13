@@ -238,12 +238,11 @@ internal static class TradeTools
     {
         if (o is null) return null;
         var items = new List<TradeItem>();
-        foreach (var entry in (o["items"] as JsonArray ?? []).OfType<JsonObject>())
+        foreach (var e in Items.List(o["items"], new(99_999, Required: false, PerQuality: true), ItemMatch.Exact))
         {
-            var a = new ToolArgs(entry);
-            var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each item needs 'item'."), ItemMatch.Exact);
-            if (item.IsUntradable) throw new ToolException($"{item.Name.ExtractText()} cannot be traded.");
-            items.Add(new TradeItem(item.RowId, a.Bool("hq", false), a.Int("quantity", 1, 1, 999_999)));
+            if (Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRow(e.ItemId) is { IsUntradable: true } item)
+                throw new ToolException($"{item.Name.ExtractText()} cannot be traded.");
+            items.Add(new TradeItem(e.ItemId, e.Hq ?? false, e.Quantity!.Value));
         }
         var gil = new ToolArgs(o).Int("gil", 0, 0, (int)TradeOffer.MaxGil);
         return new TradeOffer(items, gil);

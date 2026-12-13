@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
@@ -88,12 +87,8 @@ internal static class DesynthTools
             AsksInCall = true,
             Handler = async (args, ct) =>
             {
-                var wanted = (args.Array("items") ?? throw new ToolException("'items' is required.")).OfType<JsonObject>()
-                    .Select(o => new ToolArgs(o))
-                    .Select(a => (Query: a.String("item") ?? throw new ToolException("Each entry needs 'item'."),
-                                  Quantity: a.Node("quantity") is null ? (int?)null : a.Int("quantity", 1, 1),
-                                  Keep: a.Int("keep", 0, 0),
-                                  Hq: a.Node("hq") is null ? (bool?)null : a.Bool("hq", false)))
+                var wanted = Items.List(args.Node("items"), new(99_999, Quantity: null, PerQuality: true), ItemMatch.Exact)
+                    .Select(e => (Item: Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRow(e.ItemId), e.Quantity, Keep: e.Args.Int("keep", 0, 0), e.Hq))
                     .ToList();
 
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
@@ -108,10 +103,7 @@ internal static class DesynthTools
                         }
                         EnsureCanDesynth();
                         var gearsets = Gearsets.ItemIds();
-                        var resolved = wanted.Select(w => (Item: Items.Resolve(w.Query, ItemMatch.Exact), w.Quantity, w.Keep, w.Hq)).ToList();
-                        if (Desynthesis.ListedTwice(resolved.Select(r => (r.Item.RowId, r.Item.Name.ExtractText()))) is { } twice)
-                            throw new ToolException(twice);
-                        return resolved.Select(r => PlanItem(r.Item, r.Quantity, r.Keep, r.Hq, gearsets)).ToList();
+                        return wanted.Select(r => PlanItem(r.Item, r.Quantity, r.Keep, r.Hq, gearsets)).ToList();
                     }).ConfigureAwait(false);
                     var results = plans.Where(p => p.Refused is not null || p.Steps.Count == 0)
                         .Select(p => (object)new { item = p.Name, desynthesized = 0, note = p.Refused ?? "Nothing to desynthesize (none in the bags, none of the asked quality, or all kept)." })

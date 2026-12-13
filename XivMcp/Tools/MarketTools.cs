@@ -234,7 +234,7 @@ internal static class MarketTools
                     _ => throw new ToolException("'from' must be inventory or retainer."),
                 };
                 RefuseOldShape(args, "item", "hq", "quantity", "price", "allow_low_price", "min_price");
-                var asked = Entries(args, required: true).Select(o => new ToolArgs(o)).ToList();
+                var asked = Items.List(args.Node("items"), new(9_999, Quantity: null, PerQuality: true), ItemMatch.Exact);
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
                 var steps = new List<string>();
                 try
@@ -244,11 +244,11 @@ internal static class MarketTools
                     var (retainer, listed, items) = await Game.Run(() =>
                     {
                         var r = ResolveRetainer(name);
-                        var resolved = asked.Select(a =>
+                        var resolved = asked.Select(e =>
                         {
-                            var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each entry of 'items' needs 'item'."), ItemMatch.Exact);
+                            var item = Svc.Data.GetExcelSheet<Item>().GetRow(e.ItemId);
                             if (item.IsUntradable) throw new ToolException($"{item.Name.ExtractText()} can't be sold on the market board.");
-                            return (Id: item.RowId, Name: item.Name.ExtractText(), Args: a);
+                            return (Id: e.ItemId, Name: item.Name.ExtractText(), e.Args, Entry: e);
                         }).ToList();
                         return (r, RetainerListingCount(r), resolved);
                     }).ConfigureAwait(false);
@@ -265,13 +265,13 @@ internal static class MarketTools
                     var plans = await Game.Run(() => items.Select((i, index) => (i, index)).Where(x => !done.Contains(x.index)).Select(x =>
                     {
                         var (i, index) = x;
-                        var hq = i.Args.Node("hq") is null ? (bool?)null : i.Args.Bool("hq", false);
+                        var hq = i.Entry.Hq;
                         if (FindStack(i.Id, hq, fromRetainer) is not { } stack)
                         {
                             left.Add(new LeftOut(i.Name, $"no {i.Name}{(hq == true ? " (HQ)" : "")} in {(fromRetainer ? $"{retainer}'s inventory" : "your bags")}", LeftOutCodes.NotFound));
                             return default;
                         }
-                        var quantity = Math.Clamp(i.Args.Int("quantity", stack.Quantity, 1, 9999), 1, stack.Quantity);
+                        var quantity = Math.Min(i.Entry.Quantity ?? stack.Quantity, stack.Quantity);
                         var split = i.Args.Int("split", 1, 1, 9999);
                         if (ListingSplit.Problem(quantity, split) is { } bad) throw new ToolException($"{i.Name}: {bad}");
                         var sizes = ListingSplit.Sizes(quantity, split);

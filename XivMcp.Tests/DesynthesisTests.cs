@@ -126,12 +126,4 @@ public class DesynthesisTests
     {
         Assert.Equal("Desynthesize 4x Mythrite Ingot (HQ)?", Desynthesis.Approval([new DesynthCount("Mythrite Ingot", 4, 4)]).Title.Plain);
     }
-
-    [Fact]
-    public void An_item_listed_twice_is_named()
-    {
-        Assert.Equal("Cobalt Ingot is listed more than once; list each item once.",
-            Desynthesis.ListedTwice([(5057u, "Cobalt Ingot"), (5058u, "Mythrite Ingot"), (5057u, "Cobalt Ingot")]));
-        Assert.Null(Desynthesis.ListedTwice([(5057u, "Cobalt Ingot"), (5058u, "Mythrite Ingot")]));
-    }
 }

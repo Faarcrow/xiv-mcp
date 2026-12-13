@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Lumina.Excel.Sheets;
@@ -20,7 +19,8 @@ internal static partial class ShopTools
     /// <summary>A direct call answers within about a minute: a list with more items, or more than one stop, belongs in a job step.</summary>
     private const int DirectCallLines = 6;
 
-    private sealed record Wanted(string Query, int Quantity, int? Own, string? PayWith);
+    /// <param name="ItemId">0 when no item has that name (<paramref name="Unknown"/> says why): the line is left out, the rest bought.</param>
+    private sealed record Wanted(string Query, uint ItemId, string? Unknown, int Quantity, int? Own, string? PayWith);
 
     /// <summary>One line of the list as it goes: what is needed, how it is paid, what came of it.</summary>
     private sealed class Line(int index, string name)
@@ -49,23 +49,9 @@ internal static partial class ShopTools
     }
 
     /// <summary>The shopping list from 'items'.</summary>
-    private static List<Wanted> WantedList(ToolArgs args)
-    {
-        var items = args.Array("items") ?? throw new ToolException("'items' is required: the shopping list, one entry for a single item.");
-        var list = new List<Wanted>();
-        foreach (var node in items)
-        {
-            if (node is JsonValue v && v.TryGetValue<string>(out var text)) { list.Add(new Wanted(text, 1, null, null)); continue; }
-            if (node is not JsonObject o) throw new ToolException("Each entry of 'items' is an item name or id, or { item, quantity | own, pay_with }.");
-            var item = o["item"]?.ToString() ?? throw new ToolException("An entry of 'items' has no 'item'.");
-            var own = o["own"] is { } ownNode ? JsonNumber.Int(ownNode) : null;
-            var quantity = o["quantity"] is { } q ? JsonNumber.Int(q) ?? 0 : own is null ? 1 : 0;
-            if (own is null && quantity <= 0) throw new ToolException($"'quantity' for {item} must be at least 1.");
-            list.Add(new Wanted(item, Math.Min(quantity, 9999), own is { } n ? Math.Clamp(n, 0, 9999) : null, o["pay_with"]?.ToString()));
-        }
-        if (list.Count == 0) throw new ToolException("'items' is empty.");
-        return list;
-    }
+    private static List<Wanted> WantedList(ToolArgs args) =>
+        Items.List(args.Node("items"), new(9_999, Own: true, LeaveUnknown: true), ItemMatch.Exact)
+            .Select(e => new Wanted(e.Query, e.ItemId, e.Unknown, e.Quantity ?? 0, e.Own, e.Args.String("pay_with"))).ToList();
 
     /// <param name="rehearse">Everything up to buying (asking, travelling, opening, showing the item and checking its row), then nothing is bought.</param>
     private static async Task<object?> Buy(Configuration config, PluginCompat compat, ToolArgs args, bool rehearse, CancellationToken ct)
@@ -84,7 +70,7 @@ internal static partial class ShopTools
         long Keep(uint id) => reserves.GetValueOrDefault(id);
 
         // Items a credit exchange sells need the company's credits and the character's rights in it, from the Free Company window.
-        var company = await Game.RunLoggedIn(() => wanted.Any(w => SoldForCredits(w.Query, data))).ConfigureAwait(false)
+        var company = await Game.RunLoggedIn(() => wanted.Any(w => w.ItemId != 0 && data.Catalog.CreditSales(w.ItemId).Count > 0)).ConfigureAwait(false)
             ? await CompanyStatus.Read(open: true, ct).ConfigureAwait(false)
             : null;
 
@@ -344,9 +330,8 @@ internal static partial class ShopTools
     private static Line Prepare(int index, Wanted w, string? payWithAll, ItemUseData.Data data, CompanyStanding? company)
     {
         var line = new Line(index, w.Query);
-        Item item;
-        try { item = Items.Resolve(w.Query, ItemMatch.Exact); }
-        catch (ToolException e) { line.Left = e.Message; return line; }
+        if (w.Unknown is not null) { line.Left = w.Unknown; return line; }
+        var item = Svc.Data.GetExcelSheet<Item>().GetRow(w.ItemId);
         line.ItemId = item.RowId;
         line.Name = item.Name.ExtractText();
         if (ShopUnlocks.AlreadyLearned(Svc.Unlocks.IsItemUnlockable(item), Svc.Unlocks.IsItemUnlocked(item), item.IsUnique))
@@ -367,13 +352,6 @@ internal static partial class ShopTools
         if (line.Options.Count == 0) return line;
         line.PayWith = (w.PayWith ?? payWithAll) is { } p ? Items.Resolve(p, ItemMatch.Exact).RowId : (uint?)null;
         return line;
-    }
-
-    /// <summary>Whether a free company credit exchange sells the item (an unknown item: no). Framework thread.</summary>
-    private static bool SoldForCredits(string query, ItemUseData.Data data)
-    {
-        try { return data.Catalog.CreditSales(Items.Resolve(query, ItemMatch.Exact).RowId).Count > 0; }
-        catch (ToolException) { return false; }
     }
 
     /// <summary>Leaves out the lines that would spend past what the player holds less their reserves (in list order).</summary>

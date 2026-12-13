@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Permissions;
 using XivMcp.Shops;
@@ -43,7 +44,7 @@ internal static partial class MarketBoardTools
     {
         if (!config.AllowMarketPurchases)
             throw new ToolException("Buying is disabled. Enable \"Market & purchases\" in the XIV MCP settings window (/xivmcp) in game.");
-        var entries = args.Array("items") ?? throw new ToolException("'items' is required: the shopping list, one entry for a single item.");
+        var entries = Items.List(args.Node("items"), new(9_999, Own: true), ItemMatch.Exact);
         var vanishFirst = args.Bool("dev_vanish_first_listing", false);
         if (vanishFirst && !(Svc.PluginInterface.IsDev && config.EnableDevTools))
             throw new ToolException("dev_vanish_first_listing only works in development builds with Developer tools ticked in /xivmcp.");
@@ -61,23 +62,16 @@ internal static partial class MarketBoardTools
         {
             var lines = new List<Line>();
             var have = new List<string>();
-            foreach (var node in entries)
+            foreach (var e in entries)
             {
-                if (node is not JsonObject o) throw new ToolException("Each entry of 'items' is { item, quantity | own, max_unit_price, hq }.");
-                var query = o["item"]?.ToString() ?? throw new ToolException("An entry of 'items' has no 'item'.");
-                var item = MarketBoardSession.ResolveTradable(query);
+                var item = MarketBoardSession.Tradable(e.ItemId);
                 var name = item.Name.ExtractText();
-                var max = o["max_unit_price"] is { } m ? JsonNumber.Int(m) ?? 0 : 0;
+                var max = e.Args.Node("max_unit_price") is { } m ? JsonNumber.Int(m) ?? 0 : 0;
                 if (max <= 0) throw new ToolException($"{name} has no 'max_unit_price': the most gil to pay per item.");
-                var own = o["own"] is { } ownNode ? JsonNumber.Int(ownNode) : null;
-                var quantity = o["quantity"] is { } q ? JsonNumber.Int(q) ?? 0 : own is null ? 1 : 0;
-                if (own is null && quantity <= 0) throw new ToolException($"'quantity' for {name} must be at least 1.");
-                if (lines.Any(l => l.ItemId == item.RowId)) throw new ToolException($"{name} is on the list twice; give it once with the total.");
                 var held = Items.CountReceived(item.RowId);
-                var need = ShoppingPlan.Need(Math.Min(quantity, 9999), own is { } n ? Math.Clamp(n, 0, 9999) : null, held);
+                var need = ShoppingPlan.Need(e.Quantity ?? 0, e.Own, held);
                 if (need == 0) { have.Add($"{name}: you have {held} already."); continue; }
-                bool? hq = o["hq"] is { } h ? h.GetValue<bool>() : null;
-                lines.Add(new Line(item.RowId, name, need, max, hq, o["extras"] is { } x && x.GetValue<bool>()));
+                lines.Add(new Line(item.RowId, name, need, max, e.Hq, e.Args.Bool("extras", false)));
             }
             var region = MarketWorlds.Region();
             var current = MarketWorlds.Current();

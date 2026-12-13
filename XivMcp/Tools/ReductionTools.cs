@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
@@ -68,11 +67,7 @@ internal static class ReductionTools
             {
                 if (!config.AllowItemsRetainers)
                     throw new ToolException("Reduction is disabled. Enable \"Items & retainers\" in the XIV MCP settings window (/xivmcp) in game.");
-                var asked = await Game.Run(() => (args.Array("items") ?? throw new ToolException("'items' is required.")).OfType<JsonObject>()
-                    .Select(o => new ToolArgs(o))
-                    .Select(a => (Items.Resolve(a.String("item") ?? throw new ToolException("Each entry needs 'item'."), ItemMatch.Exact).RowId,
-                                  a.Node("quantity") is null ? (int?)null : a.Int("quantity", 1, 1)))
-                    .ToList()).ConfigureAwait(false);
+                var asked = Items.List(args.Node("items"), new(99_999, Quantity: null), ItemMatch.Exact).Select(e => (e.ItemId, e.Quantity)).ToList();
 
                 // WahTools reduces fish by itself while fishing: wait until it is done rather than run into it.
                 for (var until = DateTime.UtcNow.AddMinutes(5); await Game.Run(() => WahToolsBridge.Busy).ConfigureAwait(false);)

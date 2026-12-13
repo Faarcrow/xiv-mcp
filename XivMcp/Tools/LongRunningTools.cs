@@ -59,7 +59,7 @@ internal static class LongRunningTools
                 var stallWindow = TimeSpan.FromMinutes(args.Int("stall_minutes", (int)GatherStallWatch.DefaultWindow.TotalMinutes, 0, 240));
                 TimeSpan? session = args.Node("session_minutes") is null ? null : TimeSpan.FromMinutes(args.Int("session_minutes", 60, 1, 24 * 60));
                 uint? job = args.String("job")?.ToLowerInvariant() switch { "miner" => XivMcp.Crafting.GatheringJobs.Miner, "botanist" => XivMcp.Crafting.GatheringJobs.Botanist, null => null, var j => throw new ToolException($"Unknown job '{j}'.") };
-                var items = args.Node("items") as JsonArray is { Count: > 0 } list ? list : throw new ToolException("Give 'items'.");
+                var items = Items.List(args.Node("items"), new(99_999), ItemMatch.Exact);
                 await Task.Run(() => TimedOnlyItems.Value, ct).ConfigureAwait(false);
                 // A job of an earlier step settles a few seconds after it was cancelled (travel, the node's window).
                 for (var i = 0; i < 20 && await Game.Run(() => GatherChillBridge.Busy).ConfigureAwait(false); i++)
@@ -70,9 +70,7 @@ internal static class LongRunningTools
                     GatherChillBridge.Require();
                     InventoryActionTools.EnsureNotBusy();
                     if (GatherChillBridge.Busy) throw new ToolException("Gather & Chill is gathering already. Stop it in its window first.");
-                    var targets = new Dictionary<uint, int>();
-                    foreach (var a in items.OfType<JsonObject>().Select(o => new ToolArgs(o)))
-                        targets[Items.Resolve(a.String("item") ?? throw new ToolException("Each item needs 'item'."), ItemMatch.Exact).RowId] = a.Int("quantity", 1, 1, 99999);
+                    var targets = items.ToDictionary(e => e.ItemId, e => e.Quantity!.Value);
                     var need = targets.Where(t => Items.CountInBags(t.Key) < t.Value).Select(t => (ItemId: t.Key, Amount: t.Value - Items.CountInBags(t.Key))).ToArray();
                     var noRoute = need.Where(n => !GatherChillBridge.CanGather(n.ItemId)).Select(n => Items.Name(n.ItemId)).ToList();
                     if (noRoute.Count > 0) throw new ToolException($"Gather & Chill has no route for {string.Join(", ", noRoute)}. Get those another way.");

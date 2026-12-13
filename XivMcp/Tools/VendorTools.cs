@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -112,11 +111,8 @@ internal static class VendorTools
             {
                 if (!config.AllowMarketPurchases)
                     throw new ToolException("Selling is disabled. Enable \"Market & purchases\" in the XIV MCP settings window (/xivmcp) in game.");
-                var wanted = (args.Array("items") ?? throw new ToolException("'items' is required.")).OfType<JsonObject>()
-                    .Select(o => new ToolArgs(o))
-                    .Select(a => (Query: a.String("item") ?? throw new ToolException("Each entry needs 'item'."),
-                                  Quantity: a.Node("quantity") is null ? (int?)null : a.Int("quantity", 1, 1),
-                                  Keep: a.Int("keep", 0, 0)))
+                var wanted = Items.List(args.Node("items"), new(99_999, Quantity: null), ItemMatch.Exact)
+                    .Select(e => (Item: Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRow(e.ItemId), e.Quantity, Keep: e.Args.Int("keep", 0, 0)))
                     .ToList();
                 var fromRetainer = args.String("from")?.ToLowerInvariant() switch
                 {
@@ -143,7 +139,7 @@ internal static class VendorTools
                         if (!CanSell()) throw new ToolException("No shop or retainer is open. Name a 'retainer' next to a summoning bell, or talk to a merchant and open its shop first (navigate_to destination npc or object), then sell.");
                         var through = GameWindows.Ready("Shop") ? null : RetainerUi.ActiveRetainerName;
                         if (fromRetainer && through is null) throw new ToolException("from=retainer sells a retainer's own items: name the 'retainer' (next to a summoning bell).");
-                        return (wanted.Select(w => (Item: Items.Resolve(w.Query, ItemMatch.Exact), w.Quantity, w.Keep)).ToList(), through);
+                        return (wanted, through);
                     }).ConfigureAwait(false);
                     Source[] sources = fromRetainer ? [RetainerSource] : Sources;
                     var plans = new List<(Lumina.Excel.Sheets.Item Item, List<Stack> Stacks, IReadOnlyList<int> Pick, string? Refused, int InSaddlebag)>();

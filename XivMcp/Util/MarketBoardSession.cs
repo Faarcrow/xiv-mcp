@@ -279,9 +279,12 @@ internal static class MarketBoardSession
     }
 
     /// <summary>The item, by its exact name (either language) or id, if the market board sells it at all.</summary>
-    public static Item ResolveTradable(string query)
+    public static Item ResolveTradable(string query) => Tradable(Items.Names.Resolve(query, XivMcp.Inventory.ItemMatch.Exact));
+
+    /// <summary>The item, if the market board sells it at all.</summary>
+    public static Item Tradable(uint itemId)
     {
-        var found = Items.Resolve(query, XivMcp.Inventory.ItemMatch.Exact);
+        var found = Svc.Data.GetExcelSheet<Item>().GetRow(itemId);
         if (found.IsUntradable || found.ItemSearchCategory.RowId == 0) throw new ToolException($"{found.Name.ExtractText()} can't be sold on the market board.");
         return found;
     }

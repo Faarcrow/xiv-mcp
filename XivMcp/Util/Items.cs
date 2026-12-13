@@ -34,6 +34,10 @@ internal static class Items
     /// </summary>
     public static Item Resolve(string query, ItemMatch match) => Svc.Data.GetExcelSheet<Item>().GetRow(Index.Value.Resolve(query, match));
 
+    /// <summary>A tool's list of items read by the one rule for every tool (<see cref="ItemList"/>), its items found by <paramref name="match"/>. Any thread.</summary>
+    public static List<ItemEntry> List(System.Text.Json.Nodes.JsonNode? list, ItemListRules rules, ItemMatch match) =>
+        ItemList.Parse(list, rules, q => Index.Value.Resolve(q, match), Name);
+
     /// <summary>The item's name; the free company's credits (no item: <see cref="XivMcp.Shops.PaymentOption.CompanyCredits"/>) by the game's own word for them.</summary>
     public static string Name(uint itemId) => itemId == XivMcp.Shops.PaymentOption.CompanyCredits
         ? Svc.Data.GetExcelSheet<Addon>().GetRowOrDefault(CompanyCreditsText)?.Text.ExtractText() ?? "Company Credits"
