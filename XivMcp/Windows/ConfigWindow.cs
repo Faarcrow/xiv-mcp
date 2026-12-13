@@ -304,8 +304,8 @@ internal sealed partial class ConfigWindow : Window
         ImGui.TextUnformatted("Summoning bell location");
         Tooltip("Your assistant goes to the nearest bell for quick errands. When it asks for your own place (or MappingTheRealm is not " +
                 "installed and no bell is nearby), it goes here.");
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(Math.Min(230 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        if (FitsBeside(160 * Ui.Scale)) ImGui.SameLine();
+        ImGui.SetNextItemWidth(Math.Min(230 * Ui.Scale, PermissionsPanel.OptionsRight - ImGui.GetCursorScreenPos().X));
         var current = BellLocations.FirstOrDefault(b => b.Id == config.PreferredBellLocation).Label ?? BellLocations[0].Label;
         using var combo = ImRaii.Combo("##bell-location", current);
         if (!combo) return;
@@ -324,24 +324,24 @@ internal sealed partial class ConfigWindow : Window
         var config = plugin.Config;
         ImGui.Spacing();
         var on = config.TurnOnNeededPlugins;
-        if (ImGui.Checkbox("Turn on plugins a task needs##turn-on-needed", ref on))
+        if (OptionCheckbox("Turn on plugins a task needs", "turn-on-needed", ref on,
+                "When a task needs a plugin you have installed but turned off (custom deliveries need Satisfier, retainers AutoRetainer, " +
+                "quests Questionable, travel MappingTheRealm), XIV MCP turns it on for the task and off again a minute after the task is done. " +
+                "Your plugin collections are not changed. Chat says which plugin it turned on and off."))
         {
             config.TurnOnNeededPlugins = on;
             config.Save();
         }
-        Tooltip("When a task needs a plugin you have installed but turned off (custom deliveries need Satisfier, retainers AutoRetainer, " +
-                "quests Questionable, travel MappingTheRealm), XIV MCP turns it on for the task and off again a minute after the task is done. " +
-                "Your plugin collections are not changed. Chat says which plugin it turned on and off.");
 
         var toggle = config.TogglePluginsWithoutAsking;
-        if (ImGui.Checkbox("Turn plugins on or off and update them without asking##toggle-without-asking", ref toggle))
+        if (OptionCheckbox("Turn plugins on or off and update them without asking", "toggle-without-asking", ref toggle,
+                "Your AI assistant can enable and disable plugins and plugin collections, and install plugin updates (XIV MCP's own " +
+                "included), without a prompt each time. Turning a plugin off can also turn off what it protects you from, so only " +
+                "switch this on if you are fine with that. Reloading a plugin and changing its settings still ask."))
         {
             config.TogglePluginsWithoutAsking = toggle;
             config.Save();
         }
-        Tooltip("Your AI assistant can enable and disable plugins and plugin collections, and install plugin updates (XIV MCP's own " +
-                "included), without a prompt each time. Turning a plugin off can also turn off what it protects you from, so only " +
-                "switch this on if you are fine with that. Reloading a plugin and changing its settings still ask.");
     }
 
     /// <summary>Optional gil limit above which a gil purchase asks too.</summary>
@@ -352,8 +352,7 @@ internal sealed partial class ConfigWindow : Window
         IconText(FontAwesomeIcon.Coins, Muted);
         ImGui.SameLine();
         ImGui.TextUnformatted("Ask for gil purchases above");
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(Math.Min(140 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        GilInputPlacement();
         var limit = config.AskAboveGil;
         if (ImGui.InputInt("gil##ask-gil", ref limit, 1000, 10000))
         {
@@ -371,8 +370,7 @@ internal sealed partial class ConfigWindow : Window
         IconText(FontAwesomeIcon.Globe, Muted);
         ImGui.SameLine();
         ImGui.TextUnformatted("Travel to another world's market board when it saves more than");
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(Math.Min(140 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        GilInputPlacement();
         var gil = config.MarketTravelSavingGil;
         if (ImGui.InputInt("gil##market-travel", ref gil, 100, 1000))
         {
@@ -485,6 +483,40 @@ internal sealed partial class ConfigWindow : Window
                 reserveCurrency = choice.Id;
     }
 
+    /// <summary>A gil limit's input (140 wide, then "gil"): beside its label when it fits, else on the next line.</summary>
+    private static void GilInputPlacement()
+    {
+        var width = 140 * Ui.Scale;
+        if (FitsBeside(width + ImGui.GetStyle().ItemInnerSpacing.X + ImGui.CalcTextSize("gil").X)) ImGui.SameLine();
+        ImGui.SetNextItemWidth(Math.Min(width, PermissionsPanel.OptionsRight - ImGui.GetCursorScreenPos().X - ImGui.CalcTextSize("gil").X));
+    }
+
+    /// <summary>
+    /// An option's checkbox whose label wraps inside the card instead of running past its edge (an ImGui checkbox label never
+    /// wraps). Clicking the label toggles it too, and both show <paramref name="tooltip"/>.
+    /// </summary>
+    internal static bool OptionCheckbox(string label, string id, ref bool value, string tooltip)
+    {
+        var changed = ImGui.Checkbox($"##{id}", ref value);
+        Tooltip(tooltip);
+        ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
+        ImGui.TextUnformatted(label);
+        if (ImGui.IsItemClicked())
+        {
+            value = !value;
+            changed = true;
+        }
+        Tooltip(tooltip);
+        return changed;
+    }
+
+    /// <summary>Where an option's row goes on under an <see cref="OptionCheckbox"/>: in line with its label.</summary>
+    internal static float OptionIndent => ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X;
+
+    /// <summary>Whether something <paramref name="width"/> wide still fits beside the last item, before the edge of a card's options.</summary>
+    internal static bool FitsBeside(float width) =>
+        ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X + width <= PermissionsPanel.OptionsRight;
+
     /// <summary>The market value of sold items above which XIV MCP asks before it closes the shop or dismisses the retainer holding their buyback.</summary>
     private void DrawBuybackLimit()
     {
@@ -493,8 +525,7 @@ internal sealed partial class ConfigWindow : Window
         IconText(FontAwesomeIcon.Undo, Muted);
         ImGui.SameLine();
         ImGui.TextUnformatted("Ask before losing buyback worth more than");
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(Math.Min(140 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        GilInputPlacement();
         var limit = config.AskBeforeLosingBuybackAboveGil;
         if (ImGui.InputInt("gil##ask-buyback", ref limit, 1000, 10000))
         {
@@ -515,36 +546,35 @@ internal sealed partial class ConfigWindow : Window
         var config = plugin.Config;
         ImGui.Spacing();
         var vip = config.FashionReportVipCard;
-        var vipChanged = ImGui.Checkbox("Use a Gold Saucer VIP Card for the Fashion Report##fr-vip", ref vip);
-        if (vipChanged)
+        if (OptionCheckbox("Use a Gold Saucer VIP Card for the Fashion Report", "fr-vip", ref vip,
+                "Right before presenting to the Masked Rose, XIV MCP uses a Gold Saucer VIP Card from your bags, unless its bonus is already active. " +
+                "The card raises the MGP the Fashion Report pays."))
         {
             config.FashionReportVipCard = vip;
             config.Save();
         }
-        Tooltip("Right before presenting to the Masked Rose, XIV MCP uses a Gold Saucer VIP Card from your bags, unless its bonus is already active. " +
-                "The card raises the MGP the Fashion Report pays.");
 
         var jumboVip = config.JumboCactpotVipCard;
-        if (ImGui.Checkbox("Use a Gold Saucer VIP Card for the Jumbo Cactpot##jc-vip", ref jumboVip))
+        if (OptionCheckbox("Use a Gold Saucer VIP Card for the Jumbo Cactpot", "jc-vip", ref jumboVip,
+                "Right before talking to the Jumbo Cactpot Cashier, who pays out last week's prizes, XIV MCP uses a Gold Saucer VIP Card from " +
+                "your bags, unless its bonus is already active. The card raises the MGP the prizes pay."))
         {
             config.JumboCactpotVipCard = jumboVip;
             config.Save();
         }
-        Tooltip("Right before talking to the Jumbo Cactpot Cashier, who pays out last week's prizes, XIV MCP uses a Gold Saucer VIP Card from " +
-                "your bags, unless its bonus is already active. The card raises the MGP the prizes pay.");
 
         var discard = config.FashionReportDiscard;
-        var changed = ImGui.Checkbox("Discard cheap pieces bought for the Fashion Report##fr-discard", ref discard);
-        if (changed)
+        if (OptionCheckbox("Discard cheap pieces bought for the Fashion Report", "fr-discard", ref discard,
+                "After the Masked Rose judged, XIV MCP puts your gearset back on and throws away the pieces the Fashion Report job bought " +
+                "(from a vendor or the market board) that are worth at most this much: the vendor price, otherwise the market price. " +
+                "Pieces you had before, or took from a retainer, the glamour dresser or the armoire, are never discarded."))
         {
             config.FashionReportDiscard = discard;
             config.Save();
         }
-        Tooltip("After the Masked Rose judged, XIV MCP puts your gearset back on and throws away the pieces the Fashion Report job bought " +
-                "(from a vendor or the market board) that are worth at most this much: the vendor price, otherwise the market price. " +
-                "Pieces you had before, or took from a retainer, the glamour dresser or the armoire, are never discarded.");
         if (!discard) return;
-        ImGui.SameLine();
+        // The amount goes under the checkbox's label: beside a label that can wrap, it would sit at the label's top right.
+        using var indent = ImRaii.PushIndent(OptionIndent, false);
         ImGui.SetNextItemWidth(110 * Ui.Scale);
         var max = config.FashionReportDiscardMaxValue;
         if (ImGui.InputInt("gil at most##fr-discard-max", ref max, 500, 5000))
@@ -573,7 +603,7 @@ internal sealed partial class ConfigWindow : Window
         ImGui.TextColored(Muted, random ? "random" : "fixed");
         Tooltip("Random: every pause is picked anew between the two values, so moves don't follow a fixed rhythm.\nFixed: always exactly the same pause.");
 
-        ImGui.SetNextItemWidth(Math.Min(260 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        ImGui.SetNextItemWidth(Math.Min(260 * Ui.Scale, PermissionsPanel.OptionsRight - ImGui.GetCursorScreenPos().X - ImGui.CalcTextSize("ms").X));
         if (random)
         {
             int min = config.MoveDelayMinMs, max = config.MoveDelayMaxMs;
@@ -593,7 +623,7 @@ internal sealed partial class ConfigWindow : Window
                 config.Save();
             }
         }
-        ImGui.SameLine();
+        if (FitsBeside(ImGui.CalcTextSize("Default").X + 2 * ImGui.GetStyle().FramePadding.X)) ImGui.SameLine();
         if (ImGui.SmallButton("Default")) { config.MoveDelayRandom = true; config.MoveDelayMinMs = 500; config.MoveDelayMaxMs = 800; config.Save(); }
         Tooltip("Random between 500 and 800 ms");
         ImGui.TextColored(Muted, $"Drag or Ctrl+click to type exact values ({Configuration.MoveDelayLimitMin}-{Configuration.MoveDelayLimitMax} ms).");
@@ -605,8 +635,8 @@ internal sealed partial class ConfigWindow : Window
         var config = plugin.Config;
         static string Label(int plate) => plate == 0 ? "An empty one" : $"Plate {plate}";
         ImGui.TextUnformatted("Glamour plate XIV MCP may use");
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(Math.Min(160 * Ui.Scale, ImGui.GetContentRegionAvail().X));
+        if (FitsBeside(120 * Ui.Scale)) ImGui.SameLine();
+        ImGui.SetNextItemWidth(Math.Min(160 * Ui.Scale, PermissionsPanel.OptionsRight - ImGui.GetCursorScreenPos().X));
         using (var combo = ImRaii.Combo("##glamour-plate", Label(config.GlamourPlateForXivMcp)))
         {
             if (combo)

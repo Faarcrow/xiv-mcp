@@ -228,6 +228,7 @@ internal sealed class PermissionsPanel(IPermissionsHost host)
         ImGui.Indent(pad + bar);
         ImGui.Dummy(new Vector2(0, pad - ImGui.GetStyle().ItemSpacing.Y));
         var left = ImGui.GetCursorPosX();
+        var cardLeft = ImGui.GetCursorScreenPos().X;
         var headerY = ImGui.GetCursorPosY();
         using (ImRaii.PushStyle(ImGuiStyleVar.Alpha, loaded && on ? 1f : 0.55f))
         {
@@ -262,11 +263,14 @@ internal sealed class PermissionsPanel(IPermissionsHost host)
                 Divider(inner, Lines);
                 Segmented(g, Access.Write, "Changes", tools, left, labelWidth, inner, only);
 
-                if (host.Options(g.Id) is { } options && write is not null and not PolicyMode.Deny)
+                // Options are preferences, never permissions: they show whatever the group allows, so they can be set before
+                // the tools that use them are allowed (or while only some of them are, one by one).
+                if (host.Options(g.Id) is { } options)
                 {
                     Divider(inner, Lines);
                     ImGui.TextColored(Muted, "Options");
                     ImGui.PushTextWrapPos(left + inner);
+                    OptionsRight = cardLeft + inner;
                     options();
                     ImGui.PopTextWrapPos();
                 }
@@ -300,6 +304,9 @@ internal sealed class PermissionsPanel(IPermissionsHost host)
         ImGui.SetCursorScreenPos(new Vector2(start.X, end.Y + 8 * scale));
         ImGui.Dummy(Vector2.Zero);
     }
+
+    /// <summary>The right edge (screen x) of the options of the card being drawn: rows that don't fit before it go on a new line.</summary>
+    internal static float OptionsRight { get; private set; }
 
     /// <summary>Rows (group id + access) whose tool list is expanded.</summary>
     private readonly HashSet<string> expanded = [];
