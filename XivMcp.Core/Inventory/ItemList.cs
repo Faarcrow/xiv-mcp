@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
 using XivMcp.Mcp;
@@ -58,7 +57,7 @@ public static class ItemList
             {
                 JsonObject obj => obj,
                 JsonValue v when v.TryGetValue<string>(out var s) => new JsonObject { ["item"] = s },
-                JsonValue v when v.TryGetValue<long>(out var n) => new JsonObject { ["item"] = n },
+                JsonValue v when JsonNumber.Long(v) is { } n => new JsonObject { ["item"] = n },
                 _ => throw new ToolException(shape),
             };
             var args = new ToolArgs(o);
@@ -96,15 +95,14 @@ public static class ItemList
         return entries;
     }
 
-    /// <summary>A whole number from <paramref name="min"/> to <paramref name="max"/> (a number, or digits in a string), null when absent.</summary>
+    /// <summary>
+    /// A whole number from <paramref name="min"/> to <paramref name="max"/> (a number of any type, as the assistant sent it or a step
+    /// built it, or digits in a string), null when absent; a fraction or anything else is refused, not rounded.
+    /// </summary>
     private static int? Whole(JsonNode? node, int min, int max, string problem)
     {
         if (node is null) return null;
-        long value;
-        if (node is JsonValue v && v.TryGetValue<long>(out var l)) value = l;
-        else if (node is JsonValue d && d.TryGetValue<double>(out var x) && x == Math.Floor(x) && Math.Abs(x) < long.MaxValue) value = (long)x;
-        else if (node is JsonValue s && s.TryGetValue<string>(out var t) && long.TryParse(t.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var p)) value = p;
-        else throw new ToolException(problem);
+        if (JsonNumber.Double(node) is not { } d || d != Math.Floor(d) || JsonNumber.Long(node) is not { } value) throw new ToolException(problem);
         return value >= min && value <= max ? (int)value : throw new ToolException(problem);
     }
 }

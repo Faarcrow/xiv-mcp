@@ -200,38 +200,12 @@ public sealed class ToolArgs(JsonObject? args)
         return string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     }
 
-    public int Int(string name, int fallback, int min = int.MinValue, int max = int.MaxValue)
-    {
-        var node = args[name];
-        int value = fallback;
-        if (node is JsonValue v)
-        {
-            if (v.TryGetValue<int>(out var i)) value = i;
-            else if (v.TryGetValue<double>(out var d)) value = (int)d;
-            else if (v.TryGetValue<string>(out var s) && int.TryParse(s, out var p)) value = p;
-        }
-        return Math.Clamp(value, min, max);
-    }
+    // Numbers through JsonNumber: a step's arguments built in code keep their own types (a uint reads back as no int).
+    public int Int(string name, int fallback, int min = int.MinValue, int max = int.MaxValue) => Math.Clamp(JsonNumber.Int(args[name]) ?? fallback, min, max);
 
-    public uint? UInt(string name)
-    {
-        var node = args[name];
-        if (node is not JsonValue v) return null;
-        if (v.TryGetValue<uint>(out var u)) return u;
-        if (v.TryGetValue<long>(out var l) && l >= 0) return (uint)l;
-        if (v.TryGetValue<double>(out var d) && d >= 0) return (uint)d;
-        if (v.TryGetValue<string>(out var s) && uint.TryParse(s, out var p)) return p;
-        return null;
-    }
+    public uint? UInt(string name) => JsonNumber.UInt(args[name]);
 
-    public float? Float(string name)
-    {
-        var node = args[name];
-        if (node is not JsonValue v) return null;
-        if (v.TryGetValue<double>(out var d)) return (float)d;
-        if (v.TryGetValue<string>(out var s) && float.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out var p)) return p;
-        return null;
-    }
+    public float? Float(string name) => JsonNumber.Double(args[name]) is { } d ? (float)d : null;
 
     public bool Bool(string name, bool fallback)
     {
@@ -265,10 +239,8 @@ public sealed class ToolArgs(JsonObject? args)
     public List<uint> UIntList(string name)
     {
         var node = args[name];
-        if (node is JsonArray arr)
-            return arr.Select(n => n is JsonValue v && v.TryGetValue<long>(out var l) ? (uint?)l : uint.TryParse(n?.ToString(), out var p) ? p : null)
-                      .Where(u => u.HasValue).Select(u => u!.Value).ToList();
-        if (node is JsonValue single && single.TryGetValue<long>(out var one)) return [(uint)one];
+        if (node is JsonArray arr) return [.. arr.Select(JsonNumber.UInt).OfType<uint>()];
+        if (node is JsonValue single && JsonNumber.UInt(single) is { } one) return [one];
         return StringList(name).Select(s => uint.TryParse(s, out var p) ? (uint?)p : null).Where(u => u.HasValue).Select(u => u!.Value).ToList();
     }
 }

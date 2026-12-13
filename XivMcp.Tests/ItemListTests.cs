@@ -38,6 +38,17 @@ public class ItemListTests
         Assert.Contains("'quantity' for Star Ruby must be a whole number from 1 to 9,999", Refused(json, new(9999)));
 
     [Fact]
+    public void Numbers_a_step_built_in_code_are_read_whatever_their_type()
+    {
+        // Regression: a value set from code keeps its type (a uint reads back as no long), so a planner's buy step was refused.
+        var list = ItemList.Parse(new JsonArray(new JsonObject { ["item"] = 12547u, ["quantity"] = (ushort)3, ["own"] = 5u }, JsonValue.Create(5111u)),
+                                  new(9999, Own: true), q => Names.Resolve(q, ItemMatch.Exact), id => Names.Name(id)!);
+        Assert.Equal([12547u, 5111u], list.Select(e => e.ItemId));
+        Assert.Equal(3, list[0].Quantity);
+        Assert.Equal(5, list[0].Own);
+    }
+
+    [Fact]
     public void Numbers_written_as_text_are_read() =>
         Assert.Equal(12, Assert.Single(Parse("""[{ "item": "Star Ruby", "quantity": "12", "hq": "false" }]""", new(9999))).Quantity);
 

@@ -310,7 +310,7 @@ internal static partial class FashionTools
                 // says what they buy.
                 var outfitSteps = Steps(plan, maxMarketPrice, judging, await Game.RunLoggedIn(() => DyesOwned(plan)).ConfigureAwait(false));
                 // Each buy step carries its whole list in 'items': count what the list buys, not the steps.
-                int Bought(string tool) => outfitSteps.Where(s => s.Tool == tool).Sum(s => s.Args["items"]?.AsArray().Sum(e => e?["quantity"]?.GetValue<int>() ?? 1) ?? 0);
+                int Bought(string tool) => outfitSteps.Where(s => s.Tool == tool).Sum(s => s.Args["items"]?.AsArray().Sum(e => JsonNumber.Int(e?["quantity"]) ?? 1) ?? 0);
                 var (vendorBuys, marketBuys) = (Bought("buy_item"), Bought("buy_from_market_board"));
                 var agreed = memory?["agreed"] as JsonObject ?? new JsonObject { ["vendor"] = vendorBuys, ["market"] = marketBuys };
                 List<JobManager.Step> steps;
@@ -340,7 +340,7 @@ internal static partial class FashionTools
                     if (plan.Wearer.Current)
                     {
                         // The player agreed to what the plan for this gear set bought when the job started: asked again only if this buys more.
-                        if (FashionApproval.BuysMore(vendorBuys, marketBuys, agreed["vendor"]?.GetValue<int>() ?? 0, agreed["market"]?.GetValue<int>() ?? 0))
+                        if (FashionApproval.BuysMore(vendorBuys, marketBuys, JsonNumber.Int(agreed["vendor"]) ?? 0, JsonNumber.Int(agreed["market"]) ?? 0))
                         {
                             try { await ApproveUnready(ReportStatus.Of(report, set, DateTime.UtcNow), plan, null, maxMarketPrice, args.Caller, ct).ConfigureAwait(false); }
                             catch (ToolException ex) { return new { declined = true, plan = plan.Describe(), message = $"{ex.Message} Nothing is presented{goesBack}." }; }

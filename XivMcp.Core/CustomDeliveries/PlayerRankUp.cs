@@ -156,7 +156,7 @@ public static class RankUpMemory
     public static bool Remembers(JsonObject? memory, string client) => memory?["client"]?.GetValue<string>() == client;
 
     public static bool RankedUpSince(JsonObject? memory, string client, int rankNow) =>
-        Remembers(memory, client) && memory!["rank"]?.GetValue<int>() is { } rank && rankNow > rank;
+        Remembers(memory, client) && XivMcp.Mcp.JsonNumber.Int(memory!["rank"]) is { } rank && rankNow > rank;
 }
 
 /// <summary>

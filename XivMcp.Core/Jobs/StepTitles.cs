@@ -143,7 +143,7 @@ public static class StepTitles
         return items[0] switch
         {
             JsonValue v when v.TryGetValue<string>(out var s) => $"{verb} {name(s)}{where}",
-            JsonValue v when v.TryGetValue<long>(out var id) => $"{verb} {name(id.ToString(CultureInfo.InvariantCulture))}{where}",
+            JsonValue v when XivMcp.Mcp.JsonNumber.Long(v) is { } id => $"{verb} {name(id.ToString(CultureInfo.InvariantCulture))}{where}",
             JsonObject o when Text(o, "item") is { } i => $"{verb} {Amount(Int(o, "quantity") is { } q and > 1 ? q : null, name(i))}{where}",
             _ => null,
         };
@@ -159,18 +159,13 @@ public static class StepTitles
     private static string? Text(JsonObject o, string key) => o[key] switch
     {
         JsonValue v when v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) => s.Trim(),
-        JsonValue v when v.TryGetValue<long>(out var n) => n.ToString(CultureInfo.InvariantCulture),
+        JsonValue v when XivMcp.Mcp.JsonNumber.Long(v) is { } n => n.ToString(CultureInfo.InvariantCulture),
         _ => null,
     };
 
-    private static int? Int(JsonObject o, string key) => o[key] switch
-    {
-        JsonValue v when v.TryGetValue<int>(out var n) => n,
-        JsonValue v when v.TryGetValue<string>(out var s) && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var p) => p,
-        _ => null,
-    };
+    private static int? Int(JsonObject o, string key) => XivMcp.Mcp.JsonNumber.Int(o[key]);
 
-    private static double? Number(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;
+    private static double? Number(JsonObject o, string key) => XivMcp.Mcp.JsonNumber.Double(o[key]);
 
     private static List<string>? Strings(JsonObject o, string key) =>
         o[key] is JsonArray array ? array.Select(n => n is JsonValue v ? v.ToString() : null).OfType<string>().Where(s => s.Length > 0).ToList() : null;

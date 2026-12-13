@@ -26,7 +26,7 @@ public sealed record ListMemory(string List, IReadOnlyList<int> Done)
     {
         if (memory?["list"]?.GetValue<string>() is not { } fingerprint || fingerprint != Fingerprint(list) || memory["done"] is not JsonArray done)
             return new HashSet<int>();
-        return done.Select(n => n?.GetValue<int>() ?? -1).Where(i => i >= 0).ToHashSet();
+        return done.Select(n => XivMcp.Mcp.JsonNumber.Int(n) ?? -1).Where(i => i >= 0).ToHashSet();
     }
 
     /// <summary>The memory to keep after finishing <paramref name="done"/> entries of <paramref name="list"/>.</summary>

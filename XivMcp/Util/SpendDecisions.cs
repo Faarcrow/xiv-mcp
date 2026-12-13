@@ -40,8 +40,7 @@ internal static class SpendDecisions
     }
 
     /// <summary>A currency id as written (a uint, a long or parsed JSON alike), or null.</summary>
-    public static uint? Number(JsonNode? n) =>
-        n is not null && uint.TryParse(n.ToJsonString().Trim('"'), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v) && v != 0 ? v : null;
+    public static uint? Number(JsonNode? n) => XivMcp.Mcp.JsonNumber.UInt(n) is { } v and not 0 ? v : null;
 
     public static JsonArray Json(Dictionary<uint, string> approvals) =>
         new(approvals.Select(kv => (JsonNode)new JsonObject { ["currency"] = kv.Key, ["id"] = kv.Value }).ToArray());

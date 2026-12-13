@@ -79,4 +79,33 @@ public class JsonNumberTests
         Assert.Equal(4, JsonNumber.Int(JsonValue.Create(4.0)));
         Assert.Equal(9, JsonNumber.Int(JsonValue.Create(9L)));
     }
+
+    [Fact]
+    public void Longs_keep_every_digit_whatever_their_type()
+    {
+        Assert.Equal(18014449510994370L, JsonNumber.Long(Value("18014449510994370")));
+        Assert.Equal(18014449510994370L, JsonNumber.Long(new JsonObject { ["v"] = 18014449510994370UL }["v"]));
+        Assert.Equal(4_000_000_000L, JsonNumber.Long(new JsonObject { ["v"] = 4_000_000_000u }["v"]));
+        Assert.Equal(long.MaxValue, JsonNumber.Long(Value("1e30")));
+        Assert.Equal(2, JsonNumber.Long(Value("1.5")));
+        Assert.Equal(12, JsonNumber.Long(Value("\"12\"")));
+    }
+
+    [Fact]
+    public void UInts_are_never_negative()
+    {
+        Assert.Equal(5111u, JsonNumber.UInt(new JsonObject { ["v"] = 5111u }["v"]));
+        Assert.Equal(5111u, JsonNumber.UInt(Value("\"5111\"")));
+        Assert.Null(JsonNumber.UInt(Value("-1")));
+        Assert.Equal(uint.MaxValue, JsonNumber.UInt(Value("9999999999")));
+    }
+
+    [Fact]
+    public void Doubles_read_any_number()
+    {
+        Assert.Equal(2.5, JsonNumber.Double(new JsonObject { ["v"] = 2.5f }["v"]));
+        Assert.Equal(7.0, JsonNumber.Double(new JsonObject { ["v"] = 7u }["v"]));
+        Assert.Equal(0.25, JsonNumber.Double(Value("\"0.25\"")));
+        Assert.Null(JsonNumber.Double(Value("true")));
+    }
 }

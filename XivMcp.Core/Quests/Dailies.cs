@@ -113,7 +113,7 @@ public sealed class DailiesTally
     {
         var tally = new DailiesTally();
         if (memory is null) return tally;
-        tally.Runs = memory["runs"] is JsonValue r && r.TryGetValue<int>(out var runs) ? runs : 0;
+        tally.Runs = XivMcp.Mcp.JsonNumber.Int(memory["runs"]) ?? 0;
         tally.LastStopReason = DailiesJson.Text(memory, "lastStopReason");
         tally.done.AddRange(DailiesJson.Ids(memory, "done"));
         tally.rankUps.AddRange(DailiesJson.Ids(memory, "rankUps"));
@@ -166,12 +166,5 @@ internal static class DailiesJson
         return map;
     }
 
-    private static ushort? Id(JsonNode? node) => node switch
-    {
-        JsonValue v when v.TryGetValue<string>(out var s) && ushort.TryParse(s, out var id) => id,
-        JsonValue v when v.TryGetValue<ushort>(out var u) && u > 0 => u,
-        JsonValue v when v.TryGetValue<int>(out var n) && n is > 0 and <= ushort.MaxValue => (ushort)n,
-        JsonValue v when v.TryGetValue<long>(out var l) && l is > 0 and <= ushort.MaxValue => (ushort)l,
-        _ => null,
-    };
+    private static ushort? Id(JsonNode? node) => XivMcp.Mcp.JsonNumber.Long(node) is > 0 and <= ushort.MaxValue and var id ? (ushort)id : null;
 }

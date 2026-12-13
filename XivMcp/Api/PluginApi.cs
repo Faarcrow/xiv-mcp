@@ -459,7 +459,7 @@ internal sealed class PluginApi : IDisposable
         try { o = JsonNode.Parse(statusJson) as JsonObject ?? throw new ToolException("statusJson must be a JSON object."); }
         catch (JsonException ex) { throw new ToolException($"statusJson is not valid JSON: {ex.Message}"); }
         var from = call.Tool.Provider.DisplayName;
-        int? Int(string key) => o[key] is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
+        int? Int(string key) => JsonNumber.Int(o[key]);
         string? Text(string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var t) ? t : null;
         if (Text("activity") is { } activity && !Activities.Known(activity))
             throw new ToolException($"Unknown activity '{activity}'; use one of: {string.Join(", ", Activities.All.Order())}.");

@@ -112,10 +112,11 @@ internal static partial class FashionTools
                 if (node is not JsonObject o || o["slot"] is null || o["item"] is null) throw new ToolException("Each piece of 'outfit' needs 'slot' and 'item'.");
                 var slot = OutfitRestore.SlotOf(o["slot"]!.ToString());
                 var dyes = o["dyes"] as JsonArray;
-                outfit[slot] = new Piece(slot, o["item"]!.GetValue<uint>(), o["hq"]?.GetValue<bool>() ?? false, o["glamour"]?.GetValue<uint>() ?? 0,
-                                         dyes is { Count: > 0 } ? dyes[0]!.GetValue<byte>() : (byte)0, dyes is { Count: > 1 } ? dyes[1]!.GetValue<byte>() : (byte)0);
+                outfit[slot] = new Piece(slot, JsonNumber.UInt(o["item"]) ?? throw new FormatException("an item is not a number"), o["hq"]?.GetValue<bool>() ?? false,
+                                         JsonNumber.UInt(o["glamour"]) ?? 0, dyes is { Count: > 0 } ? (byte)(JsonNumber.UInt(dyes[0]) ?? 0) : (byte)0,
+                                         dyes is { Count: > 1 } ? (byte)(JsonNumber.UInt(dyes[1]) ?? 0) : (byte)0);
             }
-            before = (args.Node("held_before") as JsonObject)?.ToDictionary(kv => uint.Parse(kv.Key), kv => kv.Value!.GetValue<int>());
+            before = (args.Node("held_before") as JsonObject)?.ToDictionary(kv => uint.Parse(kv.Key), kv => JsonNumber.Int(kv.Value) ?? throw new FormatException("a count is not a number"));
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or InvalidOperationException or OverflowException or NullReferenceException)
         {
