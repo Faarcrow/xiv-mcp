@@ -117,10 +117,14 @@ internal static class GameWindows
         return (own, theirs);
     }
 
-    private static long? Number(string text)
+    /// <summary>
+    /// A whole number a window shows, read from its digits alone: the thousands separator differs by client language ("," English
+    /// and Japanese, "." German, a no-break space French). Null when the text has no digit.
+    /// </summary>
+    public static long? Number(string? text)
     {
-        var digits = text.Trim().Replace(",", "").Replace(".", "").Replace(" ", "");
-        return digits.Length > 0 && long.TryParse(digits, out var n) ? n : null;
+        var digits = text is null ? "" : new string(text.Where(char.IsAsciiDigit).ToArray());
+        return digits.Length > 0 && long.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
     }
 
     /// <summary>Presses the first visible, enabled button (or tab) of a window whose label is one of <paramref name="labels"/>.</summary>

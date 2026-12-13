@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.Network.Structures;
@@ -805,7 +803,7 @@ internal static class MarketTools
             while (DateTime.UtcNow < deadline)
             {
                 if (received.Task.IsCompleted) return received.Task.Result;
-                if (feedback.Messages.Any(m => m.Contains("Please wait", StringComparison.OrdinalIgnoreCase)))
+                if (feedback.Messages.Any(MarketBoardSession.Throttled.Value.Contains))
                     throw new ToolException("The market board is throttling searches (\"Please wait and try your search again\"); retry shortly.");
                 windowSince = await Game.Run(() => GameWindows.Ready("ItemSearchResult")).ConfigureAwait(false) ? windowSince ?? DateTime.UtcNow : null;
                 if (DateTime.UtcNow - windowSince > TimeSpan.FromSeconds(3)) return [];
@@ -954,7 +952,7 @@ internal static class MarketTools
                 iconId = ((AtkComponentIcon*)((AtkComponentNode*)icon)->Component)->IconId;
                 var qtyNode = ((AtkComponentNode*)icon)->Component->UldManager.SearchNodeById(7);
                 if (qtyNode != null && qtyNode->Type == NodeType.Text && qtyNode->IsVisible() &&
-                    int.TryParse(((AtkTextNode*)qtyNode)->NodeText.ToString(), out var q)) quantity = q;
+                    GameWindows.Number(((AtkTextNode*)qtyNode)->NodeText.ToString()) is { } q) quantity = (int)q;
             }
             var hq = name.Contains('');
             var clean = name.Replace("", "").Trim();
@@ -963,7 +961,7 @@ internal static class MarketTools
                 item = clean.EndsWith("...") ? ResolveTruncated(clean, iconId) ?? clean : clean,
                 hq = hq ? true : (bool?)null,
                 quantity,
-                priceTotal = ParseGil(Text(6)),
+                priceTotal = GameWindows.Number(Text(6)),
                 buyer = Text(7),
                 when = date,
             });
@@ -982,9 +980,6 @@ internal static class MarketTools
             .Select(i => i.Name.ExtractText()).Distinct().Take(3).ToList();
         return matches.Count == 1 ? matches[0] : matches.Count > 1 ? $"{shown} (one of: {string.Join(", ", matches)})" : null;
     }
-
-    private static long? ParseGil(string? s) =>
-        s is null ? null : long.TryParse(Regex.Replace(s, @"[^\d]", ""), NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : null;
 
     // ------------------------------------------------------------------ helpers
 

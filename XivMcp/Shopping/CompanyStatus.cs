@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FFXIVClientStructs.FFXIV.Client.UI;
@@ -76,7 +75,6 @@ internal static class CompanyStatus
         if (a == null || !a->IsVisible) return null;
         var node = a->GetNodeById(CreditsNode);
         if (node == null || node->Type != NodeType.Text) return null;
-        var digits = new string(((AtkTextNode*)node)->NodeText.ToString().Where(char.IsAsciiDigit).ToArray());
-        return long.TryParse(digits, out var credits) ? credits : null;
+        return GameWindows.Number(((AtkTextNode*)node)->NodeText.ToString());
     }
 }

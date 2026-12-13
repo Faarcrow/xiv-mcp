@@ -36,8 +36,8 @@ internal static class MarketBoardSession
     /// <summary>The map icon of a market board (MapSymbol "Market Board").</summary>
     private const uint MarketBoardIcon = 60570;
 
-    /// <summary>"Please wait and try your search again." (two Addon rows with that text).</summary>
-    private static readonly uint[] ThrottledTexts = [1997, 1998];
+    /// <summary>"Please wait and try your search again." (Addon rows 1997 and 1998), as the game says it in the client's language.</summary>
+    internal static readonly Lazy<IReadOnlySet<string>> Throttled = new(() => GameWindows.Texts(1997, 1998));
 
     /// <summary>The server refuses searches that come too fast: at least this long between two, longer after a refusal.</summary>
     public static readonly TimeSpan SearchSpacing = TimeSpan.FromSeconds(2.5);
@@ -179,7 +179,6 @@ internal static class MarketBoardSession
                 historyAt = DateTime.UtcNow;
             }
         }
-        var throttled = GameWindows.Texts(ThrottledTexts);
         Svc.MarketBoard.OfferingsReceived += OnOfferings;
         Svc.MarketBoard.HistoryReceived += OnHistory;
         using var feedback = new GameCommands.Feedback();
@@ -200,7 +199,7 @@ internal static class MarketBoardSession
             while (DateTime.UtcNow - sent < TimeSpan.FromSeconds(12))
             {
                 await Task.Delay(250, ct).ConfigureAwait(false);
-                if (feedback.Messages.Any(throttled.Contains)) return null;
+                if (feedback.Messages.Any(Throttled.Value.Contains)) return null;
                 lock (sync)
                 {
                     var now = DateTime.UtcNow;
