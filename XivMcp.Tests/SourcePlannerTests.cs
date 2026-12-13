@@ -382,4 +382,34 @@ public class SourcePlannerTests
         var pinned = PlanPolicy.Preset("buy_first") with { Overflow = new Dictionary<uint, long> { [Seal] = 710 }, Pins = new Dictionary<uint, ItemSource> { [Potion] = ItemSource.Vendor } };
         Assert.Empty(SourcePlanner.Plan([(Potion, 10)], facts, pinned).OverflowSpends);
     }
+
+    private const uint Lure = 80, OldSword = 81, OldShield = 82;
+
+    [Fact]
+    public void Desynthesis_uses_up_owned_items_nothing_else_uses_before_a_duty_at_most_ten_a_pass()
+    {
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            [Lure] = new(Lure, "Lure", Duty: new("Sastasha", 0),
+                         Desynth: new([(OldSword, "Old Sword", 7), (OldShield, "Old Shield", 6)])),
+        };
+        var plan = SourcePlanner.Plan([(Lure, 2)], facts, PlanPolicy.Preset("buy_first"));
+        var from = For(plan, Lure).From.Single();
+        Assert.Equal(ItemSource.Desynth, from.Source);
+        // The 7 swords, then 3 of the shields: 10 a pass.
+        Assert.Equal([(OldSword, 7), (OldShield, 3)], from.Consumes!);
+        var steps = PlanSteps.For(plan, facts, null, "list", null);
+        Assert.Equal("desynthesize_items", steps.Single().Tool);
+        Assert.Equal(2, steps.Single().Args["items"]!.AsArray().Count);
+        // A later pass doesn't desynthesize for it again: the duty then.
+        var again = SourcePlanner.Plan([(Lure, 2)], facts, PlanPolicy.Preset("buy_first") with
+            { Excluded = PlanSteps.Tried(plan, null).ToDictionary(kv => kv.Key, kv => (IReadOnlySet<ItemSource>)kv.Value) });
+        Assert.Equal(ItemSource.Duty, For(again, Lure).From.Single().Source);
+
+        // Kept items aren't used up; not unlocked says why.
+        var kept = SourcePlanner.Plan([(Lure, 2)], facts, PlanPolicy.Preset("buy_first") with { Reserved = new HashSet<uint> { OldSword } });
+        Assert.Equal([(OldShield, 6)], For(kept, Lure).From.Single().Consumes!);
+        facts[Lure] = facts[Lure] with { Desynth = facts[Lure].Desynth! with { Blocked = "desynthesis isn't unlocked" } };
+        Assert.Contains(For(SourcePlanner.Plan([(Lure, 2)], facts, PlanPolicy.Preset("buy_first")), Lure).Considered, c => c.Why == "desynthesis isn't unlocked");
+    }
 }

@@ -25,7 +25,7 @@ internal static class PlanFacts
         var shops = await ItemUseData.Get(ct).ConfigureAwait(false);
         var (facts, marketable) = await Game.RunLoggedIn(() => FromGame(targets, retainers, config.AllowOnlineData, shops)).ConfigureAwait(false);
         if (!config.AllowOnlineData) return (facts, "Market prices and drops need 'Online lookups' in /xivmcp; the market board, hunting and duties were left out.");
-        var dropsNote = await Drops(facts, ct).ConfigureAwait(false);
+        var dropsNote = await Drops(facts, shops, ct).ConfigureAwait(false);
         if (marketable.Count == 0) return (facts, dropsNote);
         var region = await Game.Run(() => Universalis.HomeScopes().Region).ConfigureAwait(false);
         Dictionary<uint, Universalis.ItemMarket> market;
@@ -43,12 +43,13 @@ internal static class PlanFacts
     }
 
     /// <summary>
-    /// Monsters and duties that drop each item, from Teamcraft's data: hunting with WahTools, a duty's chests with AutoDuty, each with
-    /// what blocks it. Why the data couldn't be read, or null.
+    /// Monsters and duties that drop each item, and items that desynthesize into it, from Teamcraft's data: hunting with WahTools, a
+    /// duty's chests with AutoDuty, desynthesis of what the player owns and uses for nothing else; each with what blocks it. Why the
+    /// data couldn't be read, or null.
     /// </summary>
-    private static async Task<string?> Drops(Dictionary<uint, ItemFacts> facts, CancellationToken ct)
+    private static async Task<string?> Drops(Dictionary<uint, ItemFacts> facts, ItemUseData.Data uses, CancellationToken ct)
     {
-        var found = new Dictionary<uint, (List<uint> Monsters, List<uint> Duties)>();
+        var found = new Dictionary<uint, (List<uint> Monsters, List<uint> Duties, List<uint> Desynths)>();
         try
         {
             foreach (var id in facts.Keys.Where(id => !facts[id].Crystal))
@@ -58,19 +59,25 @@ internal static class PlanFacts
                     .SelectMany(s => s["data"] as System.Text.Json.Nodes.JsonArray ?? [])
                     .Select(n => n is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<uint>(out var x) ? x : (uint)(Mcp.JsonNumber.Int(n?["id"]) ?? 0))
                     .Where(x => x != 0).Distinct().ToList();
-                var (monsters, duties) = (Of(Teamcraft.SourceType.Drops), Of(Teamcraft.SourceType.Instances));
-                if (monsters.Count > 0 || duties.Count > 0) found[id] = (monsters, duties);
+                var (monsters, duties, desynths) = (Of(Teamcraft.SourceType.Drops), Of(Teamcraft.SourceType.Instances), Of(Teamcraft.SourceType.Desynths));
+                if (monsters.Count > 0 || duties.Count > 0 || desynths.Count > 0) found[id] = (monsters, duties, desynths);
             }
         }
         catch (Mcp.ToolException ex)
         {
             return $"Teamcraft's data couldn't be read ({ex.Message}); hunting and duties were left out.";
         }
-        await Game.Run(() =>
+        await Game.RunLoggedIn(() =>
         {
-            foreach (var (id, (monsters, duties)) in found)
+            var gearsets = Gearsets.ItemIds();
+            bool unlocked;
+            unsafe { unlocked = FFXIVClientStructs.FFXIV.Client.Game.UI.UIState.Instance()->IsUnlockLinkUnlocked(Tools.DesynthTools.DesynthesisUnlock); }
+            foreach (var (id, (monsters, duties, desynths)) in found)
                 facts[id] = facts[id] with
                 {
+                    Desynth = UsedUp(desynths, uses, gearsets) is { Count: > 0 } owned
+                        ? new UsedUpFacts(owned, unlocked ? null : "desynthesis isn't unlocked (quest \"Gone to Pieces\")")
+                        : null,
                     Hunt = monsters.Count == 0 ? null : new GatherFacts(Excel.NameOf<BNpcName>(monsters[0]) is { Length: > 0 } m ? Game.TitleCase(m) : "a monster", 0,
                                                                         WahToolsBridge.Loaded ? null : "WahTools isn't loaded"),
                     Duty = duties.Count == 0 ? null : new GatherFacts(DutyName(duties[0]), 0, AutoDutyBridge.Loaded ? null : "AutoDuty isn't loaded"),
@@ -172,6 +179,18 @@ internal static class PlanFacts
             .Select(w => new CurrencyFacts(w.Costs[0].ItemId, Items.Name(w.Costs[0].ItemId), (long)Math.Ceiling(w.Costs[0].Amount / (double)Math.Max(1u, w.Units)), w.Costs[0].Held, w.Shop))
             .GroupBy(e => e.Currency).Select(g => g.OrderBy(e => e.Price).First()).ToList();
         return (open.Count > 0 ? open.Min() : null, blocked, exchanges.Count > 0 ? exchanges : null);
+    }
+
+    /// <summary>
+    /// Of these items, those the bags hold that may be used up: desynthesizable, not unique, untradable or collectable, no gear set uses
+    /// them, and the game data knows no other use for them (recipe, exchange, hand-in, quest). Framework thread.
+    /// </summary>
+    private static List<(uint Item, string Name, int Owned)> UsedUp(IEnumerable<uint> items, ItemUseData.Data uses, IReadOnlySet<uint> gearsets)
+    {
+        var sheet = Svc.Data.GetExcelSheet<Item>();
+        return items.Where(i => !gearsets.Contains(i) && uses.Index.For(i, []).Count == 0 &&
+                                sheet.GetRowOrDefault(i) is { Desynth: > 0, IsUnique: false, IsUntradable: false, AlwaysCollectable: false })
+            .Select(i => (i, Items.Name(i), Items.CountInBags(i))).Where(x => x.Item3 > 0).ToList();
     }
 
     /// <summary>A duty by its InstanceContent row (as Teamcraft names duties). Framework thread.</summary>

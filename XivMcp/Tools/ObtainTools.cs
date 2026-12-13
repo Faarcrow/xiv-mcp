@@ -25,7 +25,7 @@ internal static class ObtainTools
         "preset": { "type": "string", "enum": ["buy_first", "cheapest", "no_gil", "grand_company"], "description": "How to choose sources (default buy_first): buy_first = a gil vendor, a currency exchange, then the market board under the cap, then craft, gather, fish (fewest steps); cheapest = the least gil among vendor, market and crafting (an exchange right after the gil vendor), then gather and fish; no_gil = craft, gather and fish, then exchanges, gil vendors last, no market board; grand_company = buy_first with a 1,000 gil cap. Spending a currency is the player's decision, asked in game." },
         "max_unit_price": { "type": "integer", "minimum": 1, "description": "Most gil per unit wanted, vendor and market board alike (overrides the preset's cap)." },
         "keep": { "type": "array", "items": { "type": "string" }, "description": "Items never to use up from what you own: bags, armoury chest, saddlebag, retainers (e.g. relic materials)." },
-        "pins": { "type": "array", "items": { "type": "object", "properties": { "item": { "type": "string" }, "source": { "type": "string", "enum": ["vendor", "currency", "market", "craft", "gather", "fish", "hunt", "duty"] } }, "required": ["item", "source"] }, "description": "Per item, the only source to use for it (currency: an exchange that takes seals, tomestones, scrips and the like; hunt: monsters that drop it, with WahTools; duty: a duty's chests, with AutoDuty)." }
+        "pins": { "type": "array", "items": { "type": "object", "properties": { "item": { "type": "string" }, "source": { "type": "string", "enum": ["vendor", "currency", "market", "craft", "gather", "fish", "hunt", "desynth", "duty"] } }, "required": ["item", "source"] }, "description": "Per item, the only source to use for it (currency: an exchange that takes seals, tomestones, scrips and the like; hunt: monsters that drop it, with WahTools; desynth: desynthesizing items you own that nothing else uses; duty: a duty's chests, with AutoDuty)." }
         """;
 
     public static IEnumerable<McpTool> Create(Configuration config, RetainerTracker retainers, Func<JobManager> jobs, Func<string?> client)
@@ -37,7 +37,8 @@ internal static class ObtainTools
                           "'items': [{ item, quantity }], quantity = how many to have in your bags. Plans where each item of the recipe tree " +
                           "comes from (as plan_craft shows: 'preset', 'max_unit_price', 'keep', 'pins'), then adds the steps after itself in its " +
                           "job: take from the armoury chest, saddlebag, retainers and company chest, buy at vendors and exchanges, buy on the " +
-                          "market board under the cap, gather, fish, hunt, run a duty (the last resort, 10 runs), prepare and run the crafts. " +
+                          "market board under the cap, gather, fish, hunt, desynthesize what you own and nothing else uses, run a duty (the " +
+                          "last two random, the last resort: 10 items or runs a pass), prepare and run the crafts. " +
                           "Then it plans again from your bags: what is still missing is sent another way (a market buy that left an item out: " +
                           "crafted, or from a vendor), up to 3 passes; then it falls short naming what it couldn't get and why. Before buying, " +
                           "one window in game shows every purchase and the most it may spend, and asks about each currency it would spend (or " +
@@ -60,6 +61,7 @@ internal static class ObtainTools
                     "approvals": { "type": "array", "description": "Set by the tool for its own next pass: the job's spending approvals from its start window." },
                     "declined": { "type": "array", "description": "Set by the tool for its own next pass: currencies the player said not to spend this time." },
                     "fc_chest": { "type": "string", "description": "Set by the tool for its own next pass: the player's answer this time about the company chest (yes or no)." },
+                    "no_use_up": { "type": "boolean", "description": "Set by the tool for its own next pass: the player said not to use up their items (desynthesis)." },
                     "tried": { "type": "array", "description": "Set by the tool for its own next pass: sources already tried per item." }
                   },
                   "required": ["items"]
@@ -83,11 +85,14 @@ internal static class ObtainTools
                 declined.UnionWith(SpendDecisions.Never());
                 // The company chest: asked every time it is needed (shared with the company, no saved answer); "no" for this job.
                 var chest = args.String("fc_chest");
+                // Items used up (desynthesized): the player said no to it in this job.
+                var noUseUp = args.Bool("no_use_up", false);
                 var policy = await Policy(args, tried).ConfigureAwait(false) with
                 {
                     Declined = declined,
                     UseFcChest = chest != "no",
                 };
+                if (noUseUp) policy = WithoutUseUp(policy);
                 var (facts, marketNote) = await PlanFacts.Read(targets.Select(t => t.ItemId).ToList(), config, retainers, ct).ConfigureAwait(false);
                 var plan = SourcePlanner.Plan(targets.Select(t => (t.ItemId, t.Quantity)).ToList(), facts, policy);
                 // A hand-in later in this job that would pass a currency's cap: that part is spent first, and the plan made again.
@@ -114,8 +119,8 @@ internal static class ObtainTools
                 var approvals = SpendDecisions.Kept(args.Array("approvals"));
                 while (true)
                 {
-                    var (said, no, chestNo) = await AskStart(plan, facts, policy, targets, approvals, chest == "yes", handIns, args.Caller, ct).ConfigureAwait(false);
-                    if (no.Count == 0 && !chestNo)
+                    var (said, no, chestNo, useUpNo) = await AskStart(plan, facts, policy, targets, approvals, chest == "yes", handIns, args.Caller, ct).ConfigureAwait(false);
+                    if (no.Count == 0 && !chestNo && !useUpNo)
                     {
                         approvals = said;
                         if (plan.Units(ItemSource.FcChest) > 0) chest = "yes";
@@ -123,7 +128,9 @@ internal static class ObtainTools
                     }
                     declined.UnionWith(no);
                     if (chestNo) chest = "no";
+                    noUseUp |= useUpNo;
                     policy = policy with { Declined = declined, UseFcChest = chest != "no" };
+                    if (noUseUp) policy = WithoutUseUp(policy);
                     plan = SourcePlanner.Plan(targets.Select(t => (t.ItemId, t.Quantity)).ToList(), facts, policy);
                     missing = Missing(plan, targets, facts);
                     if (!plan.Decisions.SelectMany(d => d.From).Any(p => p.Source != ItemSource.Bags))
@@ -137,6 +144,7 @@ internal static class ObtainTools
                 again["approvals"] = SpendDecisions.Json(approvals);
                 again["declined"] = new JsonArray(declined.Select(c => (JsonNode)c).ToArray());
                 if (chest is not null) again["fc_chest"] = chest;
+                if (noUseUp) again["no_use_up"] = true;
                 var listName = $"MCP: obtain {Items.Name(targets[0].ItemId)}";
                 var planned = PlanSteps.For(plan, facts, policy.MaxUnitPrice, listName, again, approvals);
                 var steps = planned.Select(s => new JobManager.Step { Id = s.Id, Tool = s.Tool, Args = s.Args, Note = s.Note, BestEffort = s.BestEffort }).ToList();
@@ -161,8 +169,11 @@ internal static class ObtainTools
     /// currency for what the plan spends of it), covering the items of the recipe tree. A no comes back to plan without it. No window when
     /// there is nothing to ask. Declined, nothing is bought.
     /// </summary>
-    /// <returns>The approvals per currency (gil is 1), the currencies the player said no to, and whether they said no to the chest.</returns>
-    private static async Task<(Dictionary<uint, string> Approvals, List<uint> No, bool ChestNo)> AskStart(SourcePlan plan, IReadOnlyDictionary<uint, ItemFacts> facts,
+    /// <returns>
+    /// The approvals per currency (gil is 1), the currencies the player said no to, whether they said no to the chest, and whether they
+    /// said no to using up their items.
+    /// </returns>
+    private static async Task<(Dictionary<uint, string> Approvals, List<uint> No, bool ChestNo, bool UseUpNo)> AskStart(SourcePlan plan, IReadOnlyDictionary<uint, ItemFacts> facts,
         PlanPolicy policy, IReadOnlyList<(uint ItemId, int Quantity)> targets, Dictionary<uint, string> kept, bool chestYes, List<HandInGain> handIns,
         Permissions.Caller? caller, CancellationToken ct)
     {
@@ -172,12 +183,18 @@ internal static class ObtainTools
         var asked = spends.Where(kv => !SpendDecisions.Always(kv.Key)).ToList();
         var chestUnits = plan.Units(ItemSource.FcChest);
         var askChest = chestUnits > 0 && !chestYes;
-        // Only the chest to ask about: its window's buttons are the answer ("Don't take them" plans without it), no question.
-        var chestOnly = askChest && asked.Count == 0 && !(budget > 0 && !approvals.ContainsKey(1));
+        var job = JobManager.Instance?.RunningJobId;
+        // The player's items a random source uses up (desynthesis): can't be undone, so asked unless this job's window said yes already.
+        var usedUp = UsedUp(plan);
+        var askUse = usedUp.Any(u => !JobConsents.Has(job, u.Tool, u.Items));
         var what = string.Join(", ", targets.Select(t => Items.Name(t.ItemId)).Take(3)) + (targets.Count > 3 ? $" and {targets.Count - 3} more" : "");
         var gilNeeded = budget > 0 && !approvals.ContainsKey(1);
+        // Only the chest, or only using up, to ask about: the window's buttons are the answer (the "no" plans without it), no question.
+        var others = gilNeeded || asked.Count > 0;
+        var chestOnly = askChest && !askUse && !others;
+        var useOnly = askUse && !askChest && !others;
         var answers = new List<int>();
-        if (gilNeeded || asked.Count > 0 || askChest)
+        if (others || askChest || askUse)
         {
             // Only what is the player's decision: what is bought (gil or a currency) and what the company chest gives. What the player
             // owns (bags, armoury chest, saddlebag, retainers) is moved without asking.
@@ -210,6 +227,10 @@ internal static class ObtainTools
                     SpendDecisions.Options(kv.Key))).ToList();
                 if (askChest && !chestOnly)
                     questions.Add(new Permissions.PromptChoice("Take those from the company chest too?", ["Yes", "No, plan them without the chest"]));
+                if (askUse && !useOnly)
+                    questions.Add(new Permissions.PromptChoice("Use those up too?", ["Yes", "No, plan them without it"]));
+                var usedList = usedUp.SelectMany(u => u.Items.Select(i => new Permissions.PromptCell($"{Items.Name(i.Item)} ({u.Verb})", i.Item, Count: i.Count))).ToList();
+                if (askUse && !useOnly) sections.Add(new Permissions.PromptList(usedList, "Used up (nothing else uses them; can't be undone)"));
                 var facts_ = new List<Permissions.PromptFact>();
                 if (budget > 0)
                 {
@@ -222,33 +243,40 @@ internal static class ObtainTools
                 foreach (var (currency, amount) in spends.Where(kv => SpendDecisions.Always(kv.Key)))
                     facts_.Add(new(Items.NameFor(currency, 2), $"{Permissions.PromptText.Number(amount)} (you said every time)"));
                 if (fromChest.Count > 0 && !askChest) facts_.Add(new("Company chest", "you said yes earlier in this job"));
-                // "Buy [icon] 1x Maelstrom Aetheryte Ticket?", "Buy 3 items?", or with nothing to buy the chest's items.
+                // "Buy [icon] 1x Maelstrom Aetheryte Ticket?", "Buy 3 items?", with nothing to buy the chest's items, or what is used up.
                 var title = buys.Count == 1 ? Permissions.PromptParagraph.Of("Buy ", new Permissions.PromptCell(buys[0].d.Name, buys[0].d.ItemId, Count: buys[0].p.Quantity), "?")
                           : buys.Count > 1 ? (Permissions.PromptParagraph)$"Buy {buys.Count} items?"
-                          : fromChest.Count == 1 ? Permissions.PromptParagraph.Of("Take ", new Permissions.PromptCell(fromChest[0].d.Name, fromChest[0].d.ItemId, Count: fromChest[0].p.Quantity), " from the company chest?")
-                          : $"Take {fromChest.Count} items from the company chest?";
+                          : fromChest.Count == 1 && askChest ? Permissions.PromptParagraph.Of("Take ", new Permissions.PromptCell(fromChest[0].d.Name, fromChest[0].d.ItemId, Count: fromChest[0].p.Quantity), " from the company chest?")
+                          : fromChest.Count > 1 && askChest ? $"Take {fromChest.Count} items from the company chest?"
+                          : usedList.Count == 1 ? Permissions.PromptParagraph.Of($"{Upper(usedUp[0].Verb)} ", new Permissions.PromptCell(Items.Name(usedUp[0].Items[0].Item), usedUp[0].Items[0].Item, Count: usedUp[0].Items[0].Count), "?")
+                          : $"Use up {usedList.Count} items?";
                 return new Permissions.ApprovalPrompt
                 {
                     Title = title,
-                    Context = fromChest.Count > 0 ? "The company chest is shared with your free company." : null,
+                    Context = askChest ? "The company chest is shared with your free company."
+                            : useOnly ? $"For {what}: nothing else uses {(usedList.Count == 1 ? "it" : "them")}, and what comes out is random."
+                            : null,
                     Facts = facts_,
-                    Sections = buys.Count == 0 && fromChest.Count > 1
-                        ? [new Permissions.PromptList(fromChest.Select(x => new Permissions.PromptCell(x.d.Name, x.d.ItemId, Count: x.p.Quantity)).ToList())]
-                        : sections,
+                    Sections = buys.Count == 0 && fromChest.Count > 1 && askChest ? [new Permissions.PromptList(fromChest.Select(x => new Permissions.PromptCell(x.d.Name, x.d.ItemId, Count: x.p.Quantity)).ToList())]
+                             : useOnly && usedList.Count > 1 ? [new Permissions.PromptList(usedList)]
+                             : sections,
+                    Irreversible = askUse,
                     Choices = questions,
                     IfApproved = (buys.Count > 0 ? "These purchases go ahead without asking again during this job; buying more, or other items, still asks. " : "") +
                                  (questions.Count > 0 ? "Answering no plans the items again without it, and shows you the new plan." : ""),
                     IfDeclined = chestOnly ? "The items are planned again without the company chest, and you see the new plan."
-                                           : "Nothing is bought or taken, and the job waits for your assistant.",
-                    ApproveLabel = chestOnly ? "Take them" : null,
-                    DeclineLabel = chestOnly ? "Don't take them" : null,
+                               : useOnly ? "Nothing is used up; the items are planned again without it, and you see the new plan."
+                               : "Nothing is bought or taken, and the job waits for your assistant.",
+                    ApproveLabel = chestOnly ? "Take them" : useOnly ? Upper(usedUp[0].Verb) : null,
+                    DeclineLabel = chestOnly ? "Don't take them" : useOnly ? "Don't" : null,
                     Source = caller?.Name,
                     Timeout = TimeSpan.FromMinutes(3),
                 };
             }).ConfigureAwait(false);
             var answer = await Consent.Ask(prompt, ct).ConfigureAwait(false);
-            // With only the chest asked, its decline button is the "no": plan without it. Closed or unanswered still stops.
-            if (chestOnly && answer.How == Permissions.PromptEnd.Declined) return (approvals, [], true);
+            // With only the chest (or only using up) asked, its decline button is the "no": plan without it. Closed or unanswered still stops.
+            if (chestOnly && answer.How == Permissions.PromptEnd.Declined) return (approvals, [], true, false);
+            if (useOnly && answer.How == Permissions.PromptEnd.Declined) return (approvals, [], false, true);
             answers = [.. answer.OrThrow("nothing was bought or taken").Picks];
         }
 
@@ -260,11 +288,14 @@ internal static class ObtainTools
             await Game.Run(() => { if (always) SpendDecisions.Keep(currency, yes); return true; }).ConfigureAwait(false);
             if (!yes) no.Add(currency);
         }
-        var chestNo = askChest && !chestOnly && answers[asked.Count] == 1;
-        if (no.Count > 0 || chestNo) return (approvals, no, chestNo);
+        var at = asked.Count;
+        var chestNo = askChest && !chestOnly && answers[at++] == 1;
+        var useUpNo = askUse && !useOnly && answers[at] == 1;
+        if (no.Count > 0 || chestNo || useUpNo) return (approvals, no, chestNo, useUpNo);
 
+        if (askUse && job is not null)
+            foreach (var u in usedUp) JobConsents.Add(job, u.Tool, u.Items);
         var validFor = TimeSpan.FromHours(24);
-        var job = JobManager.Instance?.RunningJobId;
         void Approve(uint currency, long max)
         {
             var a = Approvals.Add($"Job: {what}", currency, max, facts.Keys.ToList(), validFor, caller?.ApprovalOwner ?? "assistant", job);
@@ -273,8 +304,20 @@ internal static class ObtainTools
         }
         if (gilNeeded) Approve(1, budget);
         foreach (var (currency, amount) in spends) Approve(currency, amount);
-        return (approvals, no, false);
+        return (approvals, no, false, false);
     }
+
+    /// <summary>What the plan uses up of the player's items, per tool that does it: the tool, the verb the window says, the items.</summary>
+    private static List<(string Tool, string Verb, List<(uint Item, int Count)> Items)> UsedUp(SourcePlan plan) =>
+        plan.Decisions.SelectMany(d => d.From).Where(p => p.Consumes is { Count: > 0 }).GroupBy(p => p.Source)
+            .Select(g => (Tool: g.Key == ItemSource.Desynth ? "desynthesize_items" : g.Key.ToString(), Verb: g.Key == ItemSource.Desynth ? "desynthesize" : "use up",
+                          Items: g.SelectMany(p => p.Consumes!).GroupBy(c => c.Item).Select(c => (c.Key, c.Sum(x => x.Count))).ToList()))
+            .ToList();
+
+    /// <summary>The policy without the sources that use up the player's items.</summary>
+    private static PlanPolicy WithoutUseUp(PlanPolicy policy) => policy with { Order = policy.Order.Where(s => s != ItemSource.Desynth).ToList() };
+
+    private static string Upper(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
     /// <summary>
     /// What the hand-ins later in this job would bring (S79), only those: deliver_to_grand_company the seals of today's missions the bags
@@ -434,7 +477,7 @@ internal static class ObtainTools
         {
             var item = Items.Resolve(o.String("item") ?? throw new ToolException("Each pin needs 'item'.")).RowId;
             pins[item] = PlanSteps.FromCode(o.String("source")) is { } s && s is not (ItemSource.Bags or ItemSource.Armoury or ItemSource.Saddlebag or ItemSource.Retainers)
-                ? s : throw new ToolException($"Pin source must be vendor, currency, market, craft, gather, fish, hunt or duty, not '{o.String("source")}'.");
+                ? s : throw new ToolException($"Pin source must be vendor, currency, market, craft, gather, fish, hunt, desynth or duty, not '{o.String("source")}'.");
         }
         return policy with
         {
@@ -457,6 +500,7 @@ internal static class ObtainTools
         fished = plan.Units(ItemSource.Fish) is var f && f > 0 ? f : (int?)null,
         hunted = plan.Units(ItemSource.Hunt) is var h && h > 0 ? h : (int?)null,
         fromDuties = plan.Units(ItemSource.Duty) is var u && u > 0 ? u : (int?)null,
+        fromDesynthesis = plan.Units(ItemSource.Desynth) is var ds && ds > 0 ? ds : (int?)null,
         items = plan.Decisions.Where(d => d.Needed > 0).Select(d => new
         {
             item = d.Name,
@@ -469,6 +513,7 @@ internal static class ObtainTools
                 crafts = p.Crafts > 0 ? p.Crafts : (int?)null,
                 pays = p.Spend > 0 ? $"{p.Spend:N0} {Items.Name(p.Currency)}" : null,
                 pastCap = p.Overflow ? true : (bool?)null,
+                usesUp = p.Consumes?.Select(c => $"{c.Count}x {Items.Name(c.Item)}").ToList(),
                 places = p.Places?.Select(r => $"{r.Place}: {r.Quantity}").ToList(),
             }).ToList(),
             missing = d.Missing > 0 ? d.Missing : (int?)null,

@@ -138,6 +138,16 @@ public static class PlanSteps
             steps.Add(new PlannedStep($"hunt{d.ItemId}", "farm_monster_drops", new JsonObject { ["item"] = Id(d.ItemId), ["quantity"] = expected[d.ItemId] += p.Quantity },
                                       $"Hunt {p.Quantity} {d.Name}"));
 
+        // Desynthesis is random: what the plan uses up (at most 10 items an item), in one step; approved in the start window, it doesn't
+        // ask again. The next pass says what is still missing.
+        var desynth = portions.Where(x => x.Portion.Source == ItemSource.Desynth).SelectMany(x => x.Portion.Consumes ?? [])
+            .GroupBy(c => c.Item).Select(g => (Item: g.Key, Count: g.Sum(c => c.Count))).ToList();
+        if (desynth.Count > 0)
+            steps.Add(new PlannedStep("desynth", "desynthesize_items", new JsonObject
+            {
+                ["items"] = new JsonArray(desynth.Select(c => (JsonNode)new JsonObject { ["item"] = Id(c.Item), ["quantity"] = c.Count }).ToArray()),
+            }, $"Desynthesize {Count(desynth.Count)}"));
+
         // A duty's chests are random: a limit on runs, then the next pass says what is still missing.
         foreach (var (d, p) in portions.Where(x => x.Portion.Source == ItemSource.Duty))
             steps.Add(new PlannedStep($"duty{d.ItemId}", "farm_duty_item", new JsonObject
@@ -201,7 +211,7 @@ public static class PlanSteps
         var tried = (before ?? new Dictionary<uint, IReadOnlySet<ItemSource>>()).ToDictionary(kv => kv.Key, kv => kv.Value.ToHashSet());
         foreach (var d in plan.Decisions)
             foreach (var p in d.From.Where(p => p.Source is ItemSource.Vendor or ItemSource.Currency or ItemSource.Market or ItemSource.Gather or ItemSource.Fish
-                                                or ItemSource.Hunt or ItemSource.Duty))
+                                                or ItemSource.Hunt or ItemSource.Duty or ItemSource.Desynth))
             {
                 if (!tried.TryGetValue(d.ItemId, out var set)) tried[d.ItemId] = set = [];
                 set.Add(p.Source);

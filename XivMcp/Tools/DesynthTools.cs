@@ -25,7 +25,7 @@ internal static class DesynthTools
     private static readonly uint[] DesynthMenuTexts = [1815, 1816, 1821];
 
     /// <summary>UnlockLink of the Desynthesis general action (GeneralAction 5; quest "Gone to Pieces").</summary>
-    private const uint DesynthesisUnlock = 95;
+    internal const uint DesynthesisUnlock = 95;
 
     /// <summary>SalvageDialog callbacks: tick or untick "Desynthesize entire stack." (then true or false), and the Desynthesize button.</summary>
     private const int BulkCheckbox = 13, DesynthesizeButton = 0;
@@ -56,7 +56,8 @@ internal static class DesynthTools
                           "A stack used up whole goes in one run (the game's \"Desynthesize entire stack\"), about 3 seconds an item; part " +
                           "of a stack goes one item at a time, about 5 seconds each. The player approves the whole list in game first, " +
                           "every time: desynthesis can't be undone. Items the game would ask an extra tick for (unique, untradable, " +
-                          "collectable, with materia melded), glamoured gear and gear a gear set uses are left alone and reported. Returns " +
+                          "collectable, with materia melded), glamoured gear and gear a gear set uses are left alone and reported (as a step " +
+                          "of an obtain_items job whose start window listed the items, it doesn't ask again). Returns " +
                           "how many of each were desynthesized and what came into the bags; an item left alone, not there or stopped makes " +
                           "the outcome partial. Desynthesis must be unlocked; out of combat, " +
                           "not mounted, with free bag slots for the results. Requires 'Items & retainers' in /xivmcp.",
@@ -123,7 +124,9 @@ internal static class DesynthTools
                     var todo = plans.Where(p => p.Refused is null && p.Steps.Count > 0).ToList();
                     if (todo.Count == 0) return Outcome(new { desynthesized = results, obtained = Array.Empty<object>() });
 
-                    await Approve(todo, args.Caller, ct).ConfigureAwait(false);
+                    // Listed in the job's start window and approved there (obtain_items): not asked again.
+                    if (!JobConsents.Use(args, "desynthesize_items", todo.Select(p => (p.ItemId, p.Steps.Sum(s => s.Count))).ToList()))
+                        await Approve(todo, args.Caller, ct).ConfigureAwait(false);
                     var before = await Game.Run(BagCounts).ConfigureAwait(false);
                     string? stopped = null;
                     // YesAlready can press Desynthesize (or start a whole-stack run) the moment the window opens.

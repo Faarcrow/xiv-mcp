@@ -8,10 +8,10 @@ namespace XivMcp.Planning;
 /// <summary>
 /// Where an item comes from: what the player owns (bags, armoury chest, saddlebag, retainers, the free company's chest), then what is
 /// bought or made. <see cref="Currency"/>: an exchange that takes a currency (seals, tomestones, scrips). <see cref="Hunt"/>: monsters
-/// that drop it (reliable effort, after gathering and fishing); <see cref="Duty"/>: a duty's chests (random, the last resort, with a
-/// limit on runs).
+/// that drop it (reliable effort, after gathering and fishing). Random, the last resort with a limit: <see cref="Desynth"/> (items the
+/// player owns with no other use, desynthesized), <see cref="Duty"/> (a duty's chests).
 /// </summary>
-public enum ItemSource { Bags, Armoury, Saddlebag, Retainers, FcChest, Vendor, Currency, Market, Craft, Gather, Fish, Hunt, Duty }
+public enum ItemSource { Bags, Armoury, Saddlebag, Retainers, FcChest, Vendor, Currency, Market, Craft, Gather, Fish, Hunt, Duty, Desynth }
 
 /// <summary>How an item is crafted: the recipe, its job, what one craft makes and takes; <paramref name="Blocked"/> when the character can't.</summary>
 public sealed record RecipeFacts(uint RecipeId, string Job, int Yield, IReadOnlyList<(uint Item, int Amount)> Ingredients, string? Blocked = null);
@@ -24,6 +24,12 @@ public sealed record GatherFacts(string Job, int Level, string? Blocked = null);
 
 /// <summary>An exchange selling the item for a currency alone: the currency, its price per unit, how much the player holds, the shop.</summary>
 public sealed record CurrencyFacts(uint Currency, string Name, long Price, long Held, string Shop);
+
+/// <summary>
+/// Items the player owns that desynthesize into the item and are used for nothing else (no recipe, exchange, hand-in or gear set):
+/// each with how many the bags hold. <paramref name="Blocked"/> when desynthesis can't be used (not unlocked).
+/// </summary>
+public sealed record UsedUpFacts(IReadOnlyList<(uint Item, string Name, int Owned)> From, string? Blocked = null);
 
 /// <summary>A market board listing as planning sees it (Universalis, region-wide).</summary>
 public sealed record ListingFacts(long Quantity, long UnitPrice, string? World);
@@ -41,7 +47,8 @@ public sealed record ItemFacts(
     RecipeFacts? Recipe = null, GatherFacts? Gather = null, GatherFacts? Fish = null, bool Crystal = false,
     IReadOnlyList<CurrencyFacts>? Exchanges = null, string? VendorBlocked = null,
     IReadOnlyList<(string Container, int Quantity)>? InArmoury = null, IReadOnlyList<(string Container, int Quantity)>? InSaddlebag = null,
-    IReadOnlyList<(string Container, int Quantity)>? InFcChest = null, GatherFacts? Hunt = null, GatherFacts? Duty = null)
+    IReadOnlyList<(string Container, int Quantity)>? InFcChest = null, GatherFacts? Hunt = null, GatherFacts? Duty = null,
+    UsedUpFacts? Desynth = null)
 {
     /// <summary>What the player owns outside the bags that a plan may take: armoury chest, saddlebag, retainers and FC chest as the policy allows.</summary>
     public int Stored(PlanPolicy policy) => (InArmoury?.Sum(s => s.Quantity) ?? 0) + (InSaddlebag?.Sum(s => s.Quantity) ?? 0) +
@@ -67,6 +74,12 @@ public sealed record PlanPolicy(
     /// <summary>The sources at a fixed price now, in the order buy_first tries them.</summary>
     private static readonly ItemSource[] Fixed = [ItemSource.Vendor, ItemSource.Currency, ItemSource.Market, ItemSource.Craft];
 
+    /// <summary>The random sources, the last resort with a limit: what the player owns used up first (quick), a duty last (long).</summary>
+    private static readonly ItemSource[] Random = [ItemSource.Desynth, ItemSource.Duty];
+
+    /// <summary>Items used up per item and pass by a random source (desynthesis, reduction): 10 (the player's choice, 2026-12-12), then the next pass looks again.</summary>
+    public const int UseUpLimit = 10;
+
     /// <summary>The presets, so a call doesn't need a dozen arguments.</summary>
     public static readonly IReadOnlyList<string> Presets = ["buy_first", "cheapest", "no_gil", "grand_company"];
 
@@ -78,10 +91,10 @@ public sealed record PlanPolicy(
     /// </summary>
     public static PlanPolicy Preset(string name, long? cap = null) => name switch
     {
-        "buy_first" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Duty], cap),
-        "cheapest" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Duty], cap, Cheapest: true),
-        "no_gil" => new([ItemSource.Craft, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Currency, ItemSource.Vendor, ItemSource.Duty], cap),
-        "grand_company" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Duty], cap ?? 1000),
+        "buy_first" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, .. Random], cap),
+        "cheapest" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, .. Random], cap, Cheapest: true),
+        "no_gil" => new([ItemSource.Craft, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Currency, ItemSource.Vendor, .. Random], cap),
+        "grand_company" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, .. Random], cap ?? 1000),
         _ => throw new ArgumentException($"Unknown preset '{name}': {string.Join(", ", Presets)}."),
     };
 }
@@ -92,7 +105,13 @@ public sealed record PlanPolicy(
 /// currency and how much of it, and whether it is spent because it would pass the cap (<see cref="PlanPolicy.Overflow"/>).
 /// </summary>
 public sealed record Portion(ItemSource Source, int Quantity, long Gil = 0, int Crafts = 0, IReadOnlyList<(string Place, int Quantity)>? Places = null,
-                             uint Currency = 0, long Spend = 0, bool Overflow = false);
+                             uint Currency = 0, long Spend = 0, bool Overflow = false)
+{
+    /// <summary>For a random source, the player's items it uses up: each and how many (desynthesized, reduced).</summary>
+    public IReadOnlyList<(uint Item, int Count)>? Consumes { get; init; }
+
+    public Portion(ItemSource source, int quantity, IReadOnlyList<(uint Item, int Count)> Consumes) : this(source, quantity) => this.Consumes = Consumes;
+}
 
 /// <summary>A source considered for an item and not (or only partly) used, with why: the plan's alternatives.</summary>
 public sealed record Considered(ItemSource Source, string Why, long? Gil = null);
@@ -371,6 +390,24 @@ public static class SourcePlanner
                     left = 0;
                     break;
 
+                case ItemSource.Desynth:
+                    if (f.Desynth is not { From.Count: > 0 } d) break;
+                    if (d.Blocked is { } off) { considered.Add(new Considered(source, off)); break; }
+                    // Random: what each gives isn't known, so up to the limit of what the player owns is used up, and the next pass looks again.
+                    var uses = new List<(uint, int)>();
+                    var budget = PlanPolicy.UseUpLimit;
+                    foreach (var (item, _, owned) in d.From.Where(x => x.Owned > 0 && policy.Reserved?.Contains(x.Item) != true).OrderByDescending(x => x.Owned))
+                    {
+                        if (budget <= 0) break;
+                        var n = Math.Min(budget, owned);
+                        uses.Add((item, n));
+                        budget -= n;
+                    }
+                    if (uses.Count == 0) { considered.Add(new Considered(source, "you own nothing with no other use that desynthesizes into it")); break; }
+                    from.Add(new Portion(source, left, Consumes: uses));
+                    left = 0;
+                    break;
+
                 case ItemSource.Gather or ItemSource.Fish or ItemSource.Hunt or ItemSource.Duty:
                     var g = source switch { ItemSource.Gather => f.Gather, ItemSource.Fish => f.Fish, ItemSource.Hunt => f.Hunt, _ => f.Duty };
                     if (g is null)
@@ -466,6 +503,7 @@ public static class SourcePlanner
                 ItemSource.Fish => f.Fish is { Blocked: null },
                 ItemSource.Hunt => f.Hunt is { Blocked: null },
                 ItemSource.Duty => f.Duty is { Blocked: null },
+                ItemSource.Desynth => f.Desynth is { Blocked: null } d && d.From.Any(x => x.Owned > 0),
                 ItemSource.Craft => policy.CraftIntermediates && f.Recipe is { Blocked: null } r &&
                                     r.Ingredients.All(i => Obtainable(i.Item, facts, policy, known, path) is null),
                 _ => false,
@@ -534,6 +572,7 @@ public static class SourcePlanner
         ItemSource.Gather => "gathering",
         ItemSource.Fish => "fishing",
         ItemSource.Hunt => "hunting",
+        ItemSource.Desynth => "desynthesis",
         _ => "a duty",
     };
 }
