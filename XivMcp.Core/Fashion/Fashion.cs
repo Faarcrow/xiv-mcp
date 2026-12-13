@@ -222,21 +222,14 @@ public static class FashionSchedule
     private static readonly DateTime WeekZero = new(2018, 1, 23, 8, 0, 0, DateTimeKind.Utc);
 
     /// <summary>The Fashion Report week at <paramref name="utc"/>, numbered as fashionreportxiv.com and the weekly guides do.</summary>
-    public static int WeekAt(DateTime utc) => (int)((LastReset(utc) - WeekZero).Ticks / Week.Ticks);
+    public static int WeekAt(DateTime utc) => (int)((XivMcp.Timers.GameResets.LastWeekly(utc) - WeekZero).Ticks / Week.Ticks);
 
-    public static bool IsJudgingOpen(DateTime utc) => utc >= LastReset(utc) + ResetToOpening;
-
-    /// <summary>The weekly reset at or before <paramref name="utc"/>: Tuesday 08:00 UTC, when the week's themes change.</summary>
-    public static DateTime LastReset(DateTime utc)
-    {
-        var tuesday = utc.Date.AddDays(-(((int)utc.DayOfWeek - (int)DayOfWeek.Tuesday + 7) % 7)).AddHours(8);
-        return tuesday > utc ? tuesday - Week : tuesday;
-    }
+    public static bool IsJudgingOpen(DateTime utc) => utc >= XivMcp.Timers.GameResets.LastWeekly(utc) + ResetToOpening;
 
     /// <summary>This week's judging: from Friday 08:00 UTC after the last reset until the next reset. Both lie ahead before Friday.</summary>
     public static (DateTime Opens, DateTime Closes) JudgingPeriod(DateTime utc)
     {
-        var reset = LastReset(utc);
+        var reset = XivMcp.Timers.GameResets.LastWeekly(utc);
         return (reset + ResetToOpening, reset + Week);
     }
 

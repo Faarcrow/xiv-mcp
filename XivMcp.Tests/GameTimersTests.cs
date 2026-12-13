@@ -10,9 +10,9 @@ public class GameTimersTests
     [Fact]
     public void The_week_resets_on_tuesday_at_8_utc()
     {
-        Assert.Equal(new DateTime(2026, 12, 8, 8, 0, 0), GameTimers.NextWeeklyReset(Now));
-        Assert.Equal(new DateTime(2026, 12, 15, 8, 0, 0), GameTimers.NextWeeklyReset(new DateTime(2026, 12, 8, 8, 0, 0)));
-        Assert.Equal(new DateTime(2026, 12, 8, 8, 0, 0), GameTimers.NextWeeklyReset(new DateTime(2026, 12, 8, 7, 59, 0)));
+        Assert.Equal(new DateTime(2026, 12, 8, 8, 0, 0), GameResets.NextWeekly(Now));
+        Assert.Equal(new DateTime(2026, 12, 15, 8, 0, 0), GameResets.NextWeekly(new DateTime(2026, 12, 8, 8, 0, 0)));
+        Assert.Equal(new DateTime(2026, 12, 8, 8, 0, 0), GameResets.NextWeekly(new DateTime(2026, 12, 8, 7, 59, 0)));
     }
 
     [Fact]

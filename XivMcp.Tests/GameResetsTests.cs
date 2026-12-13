@@ -1,8 +1,8 @@
-using XivMcp.Quests;
+using XivMcp.Timers;
 
 namespace XivMcp.Tests;
 
-public class DailyResetTests
+public class GameResetsTests
 {
     [Theory]
     [InlineData("2026-12-02T14:40:05Z", "2026-12-02T15:00:00Z")]
@@ -13,6 +13,6 @@ public class DailyResetTests
     {
         var at = DateTime.Parse(now, null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
         var reset = DateTime.Parse(expected, null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
-        Assert.Equal(reset, DailyReset.After(at));
+        Assert.Equal(reset, GameResets.NextDaily(at));
     }
 }

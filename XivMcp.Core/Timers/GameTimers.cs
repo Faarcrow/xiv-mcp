@@ -8,14 +8,6 @@ public sealed record TimerRow(string Name, string Status, DateTime? At = null, s
 /// <summary>Game timers from the values the game keeps (timestamps, counts), as get_timers shows them.</summary>
 public static class GameTimers
 {
-    /// <summary>The next weekly reset: Tuesday 08:00 UTC (custom deliveries and the Fashion Report in the Timers window, 2026-12-05).</summary>
-    public static DateTime NextWeeklyReset(DateTime utcNow)
-    {
-        var at = utcNow.Date.AddHours(8);
-        while (at.DayOfWeek != DayOfWeek.Tuesday || at <= utcNow) at = at.AddDays(1);
-        return at;
-    }
-
     /// <summary>A unix timestamp in seconds as UTC, or null when the game holds none (0).</summary>
     public static DateTime? FromUnix(long seconds) => seconds > 0 ? DateTime.UnixEpoch.AddSeconds(seconds) : null;
 

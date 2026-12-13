@@ -51,7 +51,7 @@ internal static class TimerTools
         var ui = UIState.Instance();
         rows.Add(GameTimers.Moment("Map allowance", ui->NextMapAllowanceTimestamp, now, "available now", "next allowance at 'at'", "not known yet"));
         rows.Add(Ventures(now));
-        rows.Add(new TimerRow("Custom deliveries", $"{SatisfierBridge.Allowances()} deliveries left this week", GameTimers.NextWeeklyReset(now), "get_custom_deliveries"));
+        rows.Add(new TimerRow("Custom deliveries", $"{SatisfierBridge.Allowances()} deliveries left this week", GameResets.NextWeekly(now), "get_custom_deliveries"));
         rows.Add(Fashion(now));
 
         var army = GcArmyManager.Instance();
@@ -84,6 +84,6 @@ internal static class TimerTools
         var status = report == null || !report->IsInfoRequested || report->Theme.WeeklyTheme == 0
             ? "not looked up this week"
             : $"{report->PlayerInfo.Remaining} attempts left, high score {report->PlayerInfo.HighScore}";
-        return new TimerRow("Fashion Report", status, GameTimers.NextWeeklyReset(now), "get_fashion_report");
+        return new TimerRow("Fashion Report", status, GameResets.NextWeekly(now), "get_fashion_report");
     }
 }

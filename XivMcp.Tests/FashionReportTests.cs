@@ -271,7 +271,7 @@ public class FashionWeekTests
     [InlineData("2026-11-23T20:00:00Z", "2026-11-17T08:00:00Z")] // Monday
     public void The_last_reset_is_the_tuesday_at_08_utc_before(string utc, string reset)
     {
-        Assert.Equal(Utc(reset), FashionSchedule.LastReset(Utc(utc)));
+        Assert.Equal(Utc(reset), XivMcp.Timers.GameResets.LastWeekly(Utc(utc)));
     }
 
     [Fact]

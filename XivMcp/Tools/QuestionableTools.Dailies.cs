@@ -125,7 +125,7 @@ internal static partial class QuestionableTools
         var dayEnds = memory?["dayEnds"] is JsonValue saved && saved.TryGetValue<string>(out var text)
                       && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)
             ? at
-            : DailyReset.After(DateTime.UtcNow);
+            : XivMcp.Timers.GameResets.NextDaily(DateTime.UtcNow);
         void Save() => JobManager.Instance?.SetStepMemory(ToolName, new JsonObject
         {
             ["dailies"] = tally.ToJson(), ["reputation"] = before.DeepClone(), ["dayEnds"] = dayEnds.ToString("O", CultureInfo.InvariantCulture),
