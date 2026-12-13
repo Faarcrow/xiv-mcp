@@ -23,19 +23,39 @@ internal static class SharedFile
 
     public static T Locked<T>(string path, Func<T> body)
     {
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(path).ToLowerInvariant())))[..24];
-        using var mutex = new Mutex(false, $@"Local\XivMcp.{hash}");
-        var owned = false;
-        try
-        {
-            try { owned = mutex.WaitOne(TimeSpan.FromSeconds(5)); }
-            catch (AbandonedMutexException) { owned = true; } // the other client died while holding it: the file is ours now
-            return body();
-        }
+        using var mutex = Open(path);
+        var owned = Take(mutex, TimeSpan.FromSeconds(5));
+        try { return body(); }
         finally
         {
             if (owned) mutex.ReleaseMutex();
         }
+    }
+
+    /// <summary>Runs <paramref name="body"/> under the file's mutex only if it is free right now: false, without running it, while another client holds it.</summary>
+    public static bool TryLocked<T>(string path, Func<T> body, out T result)
+    {
+        using var mutex = Open(path);
+        if (!Take(mutex, TimeSpan.Zero))
+        {
+            result = default!;
+            return false;
+        }
+        try { result = body(); }
+        finally { mutex.ReleaseMutex(); }
+        return true;
+    }
+
+    private static Mutex Open(string path)
+    {
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(path).ToLowerInvariant())))[..24];
+        return new Mutex(false, $@"Local\XivMcp.{hash}");
+    }
+
+    private static bool Take(Mutex mutex, TimeSpan wait)
+    {
+        try { return mutex.WaitOne(wait); }
+        catch (AbandonedMutexException) { return true; } // the other client died while holding it: the file is ours now
     }
 
     /// <summary>
@@ -63,8 +83,10 @@ internal sealed class SharedJsonList<T>(string fileName, string keyProperty) whe
     // Each entry's JSON as this client last read or wrote it, by key: an entry that differs from it is this client's change.
     private Dictionary<string, string> known = new(StringComparer.Ordinal);
 
-    // The file as last read or written (time and size): another client wrote it when it differs.
-    private (DateTime, long) stamp;
+    // The file's text as this client last read or wrote it: another client wrote it when the file holds something else. (Its write
+    // time and size missed a write in the same clock tick with the same length; its file id, new with every atomic write, can only
+    // be read with the file open, which is no cheaper than reading it.)
+    private string? lastText;
 
     // The last save failed: this client's changes are only in memory, and go to the file before anything is read from it.
     private bool unsaved;
@@ -83,13 +105,13 @@ internal sealed class SharedJsonList<T>(string fileName, string keyProperty) whe
         if (unsaved) return Save(current);
         if (DateTime.UtcNow < nextLook) return null;
         nextLook = DateTime.UtcNow + TimeSpan.FromSeconds(1);
-        return Stamp() == stamp ? null : Load();
-    }
-
-    private (DateTime, long) Stamp()
-    {
-        try { return new FileInfo(FilePath) is { Exists: true } f ? (f.LastWriteTimeUtc, f.Length) : default; }
-        catch (IOException) { return stamp; }
+        // Read under the file's mutex, never beside a writer: its move over the file fails while a read has it open. The caller may be
+        // the game thread, so while another client holds the mutex this look is skipped (the next one comes a second later).
+        return SharedFile.TryLocked(FilePath, () =>
+        {
+            var text = File.Exists(FilePath) ? File.ReadAllText(FilePath) : null;
+            return text == lastText ? null : Parse(text);
+        }, out var fresh) ? fresh : null;
     }
 
     public List<T> Save(IEnumerable<T> current)
@@ -119,7 +141,7 @@ internal sealed class SharedJsonList<T>(string fileName, string keyProperty) whe
     private List<T> Parse(string? text)
     {
         known = new(StringComparer.Ordinal);
-        stamp = Stamp();
+        lastText = text;
         var list = new List<T>();
         if (string.IsNullOrWhiteSpace(text)) return list;
         JsonArray entries;
