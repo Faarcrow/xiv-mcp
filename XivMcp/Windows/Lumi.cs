@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Textures.TextureWraps;
@@ -14,7 +16,8 @@ namespace XivMcp.Windows;
 
 /// <summary>
 /// Lumi's sheet as textures, one per size: Dalamud draws textures with linear filtering, which would blur her pixels drawn bigger, so the
-/// sheet is made k times bigger pixel by pixel first and drawn at its own size. Made when first drawn at a size; gone with the plugin.
+/// sheet is made k times bigger pixel by pixel first and drawn at its own size. Made in the background when first asked for at a size
+/// (reading the sheet and enlarging it took 100 ms or more on the draw thread, a hitch at the first tool call); gone with the plugin.
 /// When the sheet can't be read she isn't drawn and the overlay shows as it would without her.
 /// </summary>
 internal static class LumiArt
@@ -22,7 +25,8 @@ internal static class LumiArt
     /// <summary>The largest size made: the sheet at 4× is 2304 × 3528 pixels (32 MB of video memory).</summary>
     public const int MaxScale = 4;
 
-    private static readonly Dictionary<int, IDalamudTextureWrap> textures = [];
+    private static readonly Lock gate = new();
+    private static readonly Dictionary<int, Task<IDalamudTextureWrap>> textures = [];
     private static bool failed;
 
     public static bool Available => !failed;
@@ -30,29 +34,36 @@ internal static class LumiArt
     /// <summary>Her size for a setting of <paramref name="size"/> (1 to 3) at the current UI scale: a whole number of screen pixels per pixel.</summary>
     public static int Scale(int size) => Math.Clamp((int)MathF.Round(size * Ui.Scale), 1, MaxScale);
 
+    /// <summary>Her sheet <paramref name="k"/> times bigger; null while it is still being made (asking starts it) or when it can't be.</summary>
     public static IDalamudTextureWrap? Texture(int k)
     {
-        if (failed) return null;
-        if (textures.TryGetValue(k, out var texture)) return texture;
-        try
+        lock (gate)
         {
-            var image = MascotSheet.Lumi.Image.Enlarge(k);
-            texture = Svc.Textures.CreateFromRaw(RawImageSpecification.Rgba32(image.Width, image.Height), image.Rgba, $"XivMcp Lumi x{k}");
-            textures[k] = texture;
-            return texture;
-        }
-        catch (Exception ex)
-        {
+            if (failed) return null;
+            if (!textures.TryGetValue(k, out var making))
+                textures[k] = making = Task.Run(() =>
+                {
+                    var image = MascotSheet.Lumi.Image.Enlarge(k);
+                    return Svc.Textures.CreateFromRawAsync(RawImageSpecification.Rgba32(image.Width, image.Height), image.Rgba, $"XivMcp Lumi x{k}");
+                });
+            if (!making.IsCompleted) return null;
+            if (making.IsCompletedSuccessfully) return making.Result;
             failed = true;
-            Svc.Log.Warning(ex, "[MCP] Lumi's sheet could not be read; the overlay shows without her.");
+            Svc.Log.Warning(making.Exception?.GetBaseException(), "[MCP] Lumi's sheet could not be read; the overlay shows without her.");
             return null;
         }
     }
 
     public static void Dispose()
     {
-        foreach (var texture in textures.Values) texture.Dispose();
-        textures.Clear();
+        lock (gate)
+        {
+            // One still being made is let go of when it is done.
+            foreach (var making in textures.Values)
+                making.ContinueWith(t => t.Result.Dispose(), CancellationToken.None,
+                                    TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            textures.Clear();
+        }
     }
 }
 

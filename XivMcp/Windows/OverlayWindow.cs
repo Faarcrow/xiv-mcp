@@ -112,6 +112,7 @@ internal sealed class OverlayWindow : Window
         settingsWindow.Controls.BeginFrame();
         IsOpen = true;
         var s = Settings;
+        if (LumiOn) LumiArt.Texture(LumiArt.Scale(s.LumiSize)); // made ahead, so she is there when the overlay first shows
         var now = DateTime.UtcNow;
         calls = s.ShowToolCalls ? plugin.Server.Activity.Visible(now, s.ShowAfter, s.Linger) : [];
         jobs = s.ShowJobs && plugin.Jobs is { } manager
