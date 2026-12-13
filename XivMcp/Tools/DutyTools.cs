@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using XivMcp.Inventory;
+using XivMcp.Integrations;
 using XivMcp.Mcp;
 using XivMcp.Util;
 
@@ -197,10 +198,13 @@ internal static class DutyTools
         yield return new McpTool
         {
             Name = "run_duty",
-            Description = "Runs or loops a dungeon or duty with AutoDuty, a number of times or until you have the items you want.\n" +
+            Description = "Runs or loops a dungeon or duty with AutoDuty, a number of times, until you have the items you want, or to level a job.\n" +
                           "'loops' times, or with 'until' until the inventory holds the wanted items or currency (a dungeon drop, tomestones), " +
                           "at most 'loops' runs. 'until' entries: { item, quantity } = how many to have, { item, gain } = how many more than " +
-                          "now. AutoDuty runs and loops; its loop settings (count, mode, unsynced, stop conditions) are set for this run only, " +
+                          "now. 'until_level' stops once the current job reaches that level. 'leveling' (instead of 'duty') turns on " +
+                          "AutoDuty's leveling mode, which picks the dungeon for your level before each run: Support, or Trust_Group " +
+                          "(levels the Trust members evenly) / Trust_Solo (keeps the highest level members); it is set back afterwards. " +
+                          "AutoDuty runs and loops; its loop settings (count, mode, unsynced, stop conditions) are set for this run only, " +
                           "with its termination action set to do nothing: XIV MCP uses a copy of the player's default AutoDuty profile (the " +
                           "character's, else the global one) with these settings and switches back to the previous profile afterwards. " +
                           "Returns the runs done and the counts; fails (a job goes pending) if AutoDuty stops before the target or loop count. " +
@@ -210,23 +214,30 @@ internal static class DutyTools
                 {
                   "type": "object",
                   "properties": {
-                    "duty": { "type": "string", "description": "Duty name (or territory id), see list_duties." },
-                    "mode": { "type": "string", "enum": ["Support", "Trust", "Squadron", "Regular", "Trial", "Raid", "Variant"], "description": "Duty mode (default: AutoDuty's current one if the duty supports it, else Support, Trust, Regular)." },
-                    "loops": { "type": "integer", "description": "Runs to do; with 'until' the maximum number of runs (default 1, or 99 with 'until')." },
+                    "duty": { "type": "string", "description": "Duty name (or territory id), see list_duties. Not with 'leveling'." },
+                    "mode": { "type": "string", "enum": ["Support", "Trust", "Squadron", "Regular", "Trial", "Raid", "Variant"], "description": "Duty mode (default: AutoDuty's current one if the duty supports it, else Support, Trust, Regular; with 'leveling' the leveling mode's)." },
+                    "leveling": { "type": "string", "enum": ["Support", "Trust_Group", "Trust_Solo"], "description": "Let AutoDuty pick the dungeon for your level before each run, with Duty Support or Trust members. Use with 'until_level'." },
+                    "until_level": { "type": "integer", "minimum": 2, "maximum": 100, "description": "Stop once the current job reaches this level." },
+                    "loops": { "type": "integer", "description": "Runs to do; with 'until' or 'until_level' the maximum number of runs (default 1, or 99 with 'until' or 'until_level')." },
                     "until": { "type": "array", "items": { "type": "object", "properties": { "item": { "type": "string" }, "quantity": { "type": "integer" }, "gain": { "type": "integer" } }, "required": ["item"] } },
                     "until_all": { "type": "boolean", "description": "With several 'until' entries: stop when all are reached (default true) or as soon as one is." },
                     "unsynced": { "type": "boolean", "description": "Run unsynced (AutoDuty's setting is used if omitted)." },
                     "gearset": { "type": "string", "description": "Switch to this gearset first (number, name or job, see list_gearsets). Needed when you're on a crafter or gatherer." },
                     "timeout_minutes": { "type": "integer", "description": "Give up (and stop AutoDuty) after this long (default 45 per run, max 24 h)." }
-                  },
-                  "required": ["duty"]
+                  }
                 }
                 """,
             ReadOnly = false,
             Available = Available,
             Handler = async (args, ct) =>
             {
-                var dutyArg = args.String("duty") ?? throw new ToolException("Give 'duty'.");
+                var levelingArg = args.String("leveling");
+                var leveling = levelingArg is null ? null
+                    : XivMcp.Duties.DutyLeveling.Find(levelingArg) ?? throw new ToolException($"Unknown leveling mode '{levelingArg}'; use Support, Trust_Group or Trust_Solo.");
+                var dutyArg = args.String("duty");
+                if (dutyArg is null && leveling is null) throw new ToolException("Give 'duty', or 'leveling' to let AutoDuty pick the dungeon for your level.");
+                if (dutyArg is not null && leveling is not null) throw new ToolException("Give 'duty' or 'leveling', not both: in leveling mode AutoDuty picks the dungeon itself.");
+                int? untilLevel = args.Node("until_level") is null ? null : args.Int("until_level", 100, 2, 100);
                 var modeArg = args.String("mode");
                 var untilAll = args.Bool("until_all", true);
                 var until = Items.List(args.Node("until"), new(int.MaxValue, Quantity: null, Required: false, Name: "until"), ItemMatch.Exact);
@@ -254,24 +265,39 @@ internal static class DutyTools
                         throw new ToolException($"You are on a crafter or gatherer; give 'gearset' to switch to a combat job first. Combat gearsets: {string.Join(", ", combat)}.");
                     }).ConfigureAwait(false);
 
+                static AutoDutyBridge.Duty Duty(string query)
+                {
+                    var duty = ResolveDuty(AutoDutyBridge.Duties(), query);
+                    return duty.HasPath ? duty : throw new ToolException($"AutoDuty has no path for {duty.Name}.");
+                }
+
                 // Resolve the duty, mode and the targets on the framework thread.
                 var plan = await Game.RunLoggedIn(() =>
                 {
                     AutoDutyBridge.Require();
                     if (AutoDutyBridge.IsLooping() || !AutoDutyBridge.IsStopped())
                         throw new ToolException("AutoDuty is already running; stop it first (stop_duty) or wait for it.");
-                    var duty = ResolveDuty(AutoDutyBridge.Duties(), dutyArg);
-                    if (!duty.HasPath) throw new ToolException($"AutoDuty has no path for {duty.Name}.");
-                    var current = AutoDutyBridge.GetConfig("Meta.DutyModeEnum");
+                    AutoDutyBridge.Duty? duty = null;
                     string mode;
-                    if (modeArg is not null)
+                    if (leveling is not null)
                     {
+                        mode = leveling.DutyMode;
+                        if (modeArg is not null && !modeArg.Equals(mode, StringComparison.OrdinalIgnoreCase))
+                            throw new ToolException($"Leveling with {leveling.Name} runs in {mode} mode, not {modeArg}.");
+                    }
+                    else if (modeArg is not null)
+                    {
+                        duty = Duty(dutyArg!);
                         mode = Modes.First(m => m.Equals(modeArg, StringComparison.OrdinalIgnoreCase));
                         if (!duty.Modes.Contains(mode)) throw new ToolException($"{duty.Name} can't be run in {mode} mode; it supports: {string.Join(", ", duty.Modes)}.");
                     }
                     else
+                    {
+                        duty = Duty(dutyArg!);
+                        var current = AutoDutyBridge.GetConfig("Meta.DutyModeEnum");
                         mode = new[] { current, "Support", "Trust", "Regular" }.FirstOrDefault(m => m is not null && duty.Modes.Contains(m))
                                ?? duty.Modes.FirstOrDefault() ?? throw new ToolException($"AutoDuty can't run {duty.Name} in any mode.");
+                    }
 
                     var targets = new Dictionary<uint, int>();
                     var start = new Dictionary<uint, int>();
@@ -290,29 +316,73 @@ internal static class DutyTools
                         targets[item.RowId] = want;
                         start[item.RowId] = have;
                     }
-                    return (Duty: duty, Mode: mode, Targets: targets, Start: start);
+                    return (Duty: duty, Mode: mode, Targets: targets, Start: start, Level: (int)Svc.PlayerState.Level);
                 }).ConfigureAwait(false);
 
                 var targets = plan.Targets;
-                var loops = args.Int("loops", targets.Count > 0 ? 99 : 1, 1, 999);
+                var hasTarget = targets.Count > 0 || untilLevel is not null;
+                var loops = args.Int("loops", hasTarget ? 99 : 1, 1, 999);
                 var timeout = TimeSpan.FromMinutes(args.Int("timeout_minutes", Math.Min(24 * 60, 45 * loops), 1, 24 * 60));
-                bool Met(Dictionary<uint, int> have) =>
+                // Like AutoDuty's own stop check: the level, or the items, whichever is reached first.
+                bool LevelMet(int level) => untilLevel is { } u && level >= u;
+                bool ItemsMet(Dictionary<uint, int> have) =>
                     targets.Count > 0 && (untilAll ? targets.All(t => have[t.Key] >= t.Value) : targets.Any(t => have[t.Key] >= t.Value));
+                bool Met(Dictionary<uint, int> have, int level) => ItemsMet(have) || LevelMet(level);
                 Dictionary<uint, int> Counts() => targets.ToDictionary(t => t.Key, t => Have(t.Key));
+                static int Level() => Svc.PlayerState.Level;
 
-                if (targets.Count > 0 && await Game.Run(() => Met(Counts())).ConfigureAwait(false))
+                if (LevelMet(plan.Level))
+                    return new { done = true, runs = 0, note = $"The job is already level {plan.Level}.", level = plan.Level };
+                if (targets.Count > 0 && await Game.Run(() => ItemsMet(Counts())).ConfigureAwait(false))
                     return new { done = true, runs = 0, note = "The targets are already reached.", items = Describe(targets, plan.Start, await Game.Run(Counts).ConfigureAwait(false)) };
 
                 // A copy of the player's default AutoDuty profile with this run's settings and stop condition; switched back after.
-                var farm = await Game.Run(() => AutoDutyBridge.UseFarmProfile(plan.Mode, unsynced, targets, untilAll)).ConfigureAwait(false);
+                var farm = await Game.Run(() => AutoDutyBridge.UseFarmProfile(plan.Mode, unsynced, targets, untilAll, untilLevel)).ConfigureAwait(false);
 
+                var workarounds = new WorkaroundLog(AutoDutyBridge.InternalName, await Game.Run(() => PluginCompat.Version(AutoDutyBridge.InternalName)).ConfigureAwait(false));
+                int? levelingBefore = null;
+                var duty = plan.Duty;
+                var duties = new List<string>();
                 var started = DateTime.UtcNow;
                 var runsStarted = 0;
                 var runsDone = 0;
                 var stopReason = "";
                 try
                 {
-                    await Game.Run(() => { AutoDutyBridge.Run(plan.Duty.TerritoryType, loops); return true; }).ConfigureAwait(false);
+                    if (leveling is not null)
+                    {
+                        levelingBefore = await Game.Run(AutoDutyBridge.LevelingMode).ConfigureAwait(false);
+                        Task<AutoDutyBridge.Duty?> SetLeveling() => Game.Run(() =>
+                        {
+                            AutoDutyBridge.SetLevelingMode(leveling.Value);
+                            var territory = AutoDutyBridge.LevelingMode() == leveling.Value ? AutoDutyBridge.Status().DutyTerritory : null;
+                            return territory is { } t ? AutoDutyBridge.Duties().FirstOrDefault(d => d.TerritoryType == t) : null;
+                        });
+                        // AutoDuty picks the dungeon and the party from the Trust levels it knows, and after a reload it knows none (each member counts
+                        // at their starting level, which gives Holminster Switch). It reads them only when its refresh button is pressed, so read them first.
+                        if (leveling.Trust && await Game.Run(AutoDutyBridge.TrustLevelsPending).ConfigureAwait(false))
+                        {
+                            await ReadTrustLevels(ct).ConfigureAwait(false);
+                            workarounds.Used(AutoDutyWorkarounds.LoadTrustLevels);
+                        }
+                        duty = await SetLeveling().ConfigureAwait(false);
+                        if (duty is null) throw new ToolException(
+                            $"AutoDuty found no dungeon to level in with {leveling.Name} (it needs one with a path for your level and item level" +
+                            (leveling.Trust ? ", and Trust members of that level; if its window shows no Trust levels, press its refresh button" : "") + ").");
+                    }
+                    // AutoDuty's Run IPC sets its duty mode to Looping first, and that turns leveling off again: switch it back on once the run has started.
+                    var levelingOn = await Game.Run(() =>
+                    {
+                        AutoDutyBridge.Run(duty!.TerritoryType, loops);
+                        if (leveling is null) return true;
+                        AutoDutyBridge.SetLevelingMode(leveling.Value);
+                        return AutoDutyBridge.LevelingMode() == leveling.Value;
+                    }).ConfigureAwait(false);
+                    if (!levelingOn)
+                    {
+                        await StopAndLeaveAfterRun().ConfigureAwait(false);
+                        throw new ToolException($"AutoDuty did not keep {leveling!.Name} leveling on after starting; it was stopped.");
+                    }
 
                     var wasInDuty = false;
                     var seenRunning = false;
@@ -322,8 +392,13 @@ internal static class DutyTools
                     {
                         await Task.Delay(seenRunning ? 5000 : 2000, ct).ConfigureAwait(false);
                         var s = await Game.Run(() => (Looping: AutoDutyBridge.IsLooping(), Stopped: AutoDutyBridge.IsStopped(),
-                                                      InDuty: Svc.ClientState.TerritoryType == plan.Duty.TerritoryType, Have: Counts())).ConfigureAwait(false);
-                        if (s.InDuty && !wasInDuty) runsStarted++;
+                                                      InDuty: InRunDuty(), Have: Counts(), Level: Level())).ConfigureAwait(false);
+                        if (s.InDuty && !wasInDuty)
+                        {
+                            runsStarted++;
+                            var name = await Game.Run(() => AutoDutyBridge.Status().Duty).ConfigureAwait(false);
+                            if (name is not null && !duties.Contains(name)) duties.Add(name);
+                        }
                         if (!s.InDuty && wasInDuty) runsDone++;
                         wasInDuty = s.InDuty;
                         // In the duty or between runs, with the items still wanted, else the runs done of those asked for.
@@ -336,11 +411,11 @@ internal static class DutyTools
                         var running = s.Looping || !s.Stopped;
                         if (running) { seenRunning = true; stoppedPolls = 0; }
                         else if (!seenRunning && DateTime.UtcNow - started > TimeSpan.FromSeconds(60))
-                            throw new ToolException($"AutoDuty did not start {plan.Duty.Name} (check its window / log for why).");
+                            throw new ToolException($"AutoDuty did not start {duty!.Name} (check its window / log for why).");
                         else if (seenRunning && ++stoppedPolls >= 3) break; // stopped for ~15 s: the loop is over
 
                         // AutoDuty checks the stop conditions after each run; should it miss one (e.g. a currency it doesn't count), stop it between runs.
-                        if (Met(s.Have) && !s.InDuty && running)
+                        if (Met(s.Have, s.Level) && !s.InDuty && running)
                         {
                             metOutsideSince ??= DateTime.UtcNow;
                             if (DateTime.UtcNow - metOutsideSince > TimeSpan.FromSeconds(45))
@@ -366,23 +441,39 @@ internal static class DutyTools
                 }
                 finally
                 {
-                    await Game.Run(() => { AutoDutyBridge.EndFarmProfile(farm); return true; }).ConfigureAwait(false);
+                    await Game.Run(() =>
+                    {
+                        AutoDutyBridge.EndFarmProfile(farm);
+                        if (levelingBefore is { } before) AutoDutyBridge.SetLevelingMode(before);
+                        return true;
+                    }).ConfigureAwait(false);
                 }
 
-                var have = await Game.Run(Counts).ConfigureAwait(false);
+                var (have, level, inDuty) = await Game.Run(() => (Counts(), Level(), InRunDuty())).ConfigureAwait(false);
                 var minutes = Math.Round((DateTime.UtcNow - started).TotalMinutes, 1);
-                var inDuty = await Game.Run(() => Svc.ClientState.TerritoryType == plan.Duty.TerritoryType).ConfigureAwait(false);
-                if (targets.Count > 0)
+                var what = leveling is null ? duty!.Name : $"{leveling.Name} leveling";
+                var levels = new { start = plan.Level, now = level };
+                var report = leveling is null ? null : workarounds.Report();
+                if (hasTarget)
                 {
-                    if (!Met(have))
-                        throw new ToolException($"AutoDuty stopped after {runsDone} of at most {loops} runs of {plan.Duty.Name} before the target was reached " +
-                                                $"({string.Join(", ", targets.Select(t => $"{Items.Name(t.Key)} {have[t.Key]:N0}/{t.Value:N0}"))})" +
+                    if (!Met(have, level))
+                        throw new ToolException($"AutoDuty stopped after {runsDone} of at most {loops} runs of {what} before the target was reached (" +
+                                                string.Join(", ", targets.Select(t => $"{Items.Name(t.Key)} {have[t.Key]:N0}/{t.Value:N0}")
+                                                                 .Concat(untilLevel is { } u ? new[] { $"level {level}/{u}" } : [])) + ")" +
                                                 (inDuty ? "; you are still inside the duty." : "."));
-                    return new { done = true, duty = plan.Duty.Name, mode = plan.Mode, gearset = switchedTo?.Name, runs = runsDone, minutes, items = Describe(targets, plan.Start, have), profile = farm.Source, note = stopReason == "" ? null : stopReason };
+                    return new
+                    {
+                        done = true, duty = leveling is null ? duty!.Name : null, leveling = leveling?.Name, duties = leveling is null ? null : duties, mode = plan.Mode,
+                        gearset = switchedTo?.Name, runs = runsDone, minutes, items = targets.Count > 0 ? Describe(targets, plan.Start, have) : null,
+                        level = untilLevel is null ? null : levels, profile = farm.Source, note = stopReason == "" ? null : stopReason, workarounds = report,
+                    };
                 }
                 if (runsDone < loops)
-                    throw new ToolException($"AutoDuty stopped after {runsDone} of {loops} runs of {plan.Duty.Name}" + (inDuty ? "; you are still inside the duty." : "."));
-                return new { done = true, duty = plan.Duty.Name, mode = plan.Mode, gearset = switchedTo?.Name, runs = runsDone, minutes };
+                    throw new ToolException($"AutoDuty stopped after {runsDone} of {loops} runs of {what}" + (inDuty ? "; you are still inside the duty." : "."));
+                return new { done = true, duty = leveling is null ? duty!.Name : null, leveling = leveling?.Name, duties = leveling is null ? null : duties, mode = plan.Mode, gearset = switchedTo?.Name, runs = runsDone, minutes, workarounds = report };
+
+                // Leveling changes the dungeon between runs, so any duty counts there.
+                bool InRunDuty() => leveling is null ? Svc.ClientState.TerritoryType == duty!.TerritoryType : DutyExit.InDuty();
             },
         };
     }
@@ -447,6 +538,21 @@ internal static class DutyTools
         finally
         {
             if (pushed && !ownsOverrides) await Game.Run(() => { AutoDutyBridge.PopOverrides(); return true; }).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Has AutoDuty read the Trust members' levels, one expansion after the other, as its refresh button does: each read opens the
+    /// Trust window and gives up by itself after 2.5 s. AutoDuty skips expansions whose dungeons the player has not cleared.
+    /// </summary>
+    private static async Task ReadTrustLevels(CancellationToken ct)
+    {
+        foreach (var territory in AutoDutyBridge.TrustLevelDuties)
+        {
+            await Game.Run(() => { AutoDutyBridge.ReadTrustLevels(territory); return true; }).ConfigureAwait(false);
+            var until = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+            do await Task.Delay(200, ct).ConfigureAwait(false);
+            while (await Game.Run(AutoDutyBridge.ReadingTrustLevels).ConfigureAwait(false) && DateTime.UtcNow < until);
         }
     }
 

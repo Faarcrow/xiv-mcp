@@ -42,9 +42,16 @@ public class WorkaroundTests
     }
 
     [Fact]
+    public void AutoDuty_declares_its_workarounds()
+    {
+        var autoDuty = IntegrationCatalog.All.Single(i => i.PluginId == "AutoDuty");
+        Assert.Equal(AutoDutyWorkarounds.All, autoDuty.Workarounds);
+    }
+
+    [Fact]
     public void Integrations_without_workarounds_declare_none()
     {
-        Assert.Empty(IntegrationCatalog.All.Single(i => i.PluginId == "AutoDuty").Workarounds);
+        Assert.Empty(IntegrationCatalog.All.Single(i => i.PluginId == "Artisan").Workarounds);
     }
 
     [Fact]

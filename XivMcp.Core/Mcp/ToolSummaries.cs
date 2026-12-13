@@ -214,7 +214,7 @@ public static class ToolSummaries
         ["list_duties"] = "Lists the duties that can be run for you, with their levels and modes.",
         ["get_duty_status"] = "Checks whether a dungeon run is going on and how far it has got.",
         ["stop_duty"] = "Stops the dungeon run once the current fight is over.",
-        ["run_duty"] = "Runs a dungeon with NPC allies or a party, as often as needed. Your character can be defeated.",
+        ["run_duty"] = "Runs dungeons with NPC allies or a party, as often as needed or to a job level. You can be defeated.",
 
         // Artisan
         ["get_crafting_lists"] = "Lists your crafting lists.",

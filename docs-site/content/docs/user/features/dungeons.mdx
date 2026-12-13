@@ -1,6 +1,6 @@
 ---
 title: Dungeons
-description: Run and loop duties with AutoDuty until you have the drop or the currency you want.
+description: Run and loop duties with AutoDuty until you have the drop or the currency you want, or level a job.
 icon: Swords
 ---
 
@@ -15,7 +15,7 @@ To let your assistant farm a dungeon:
 | Tool | What it does |
 |---|---|
 | `list_duties` | Duties AutoDuty has a path for, with level and item level, and the modes it can run them in: with NPC allies (*Duty Support*, *Trust*, *Squadron*), with a party (*Regular*) and more |
-| `run_duty` | Runs a duty `loops` times, or `until` your inventory holds the items or currency you want |
+| `run_duty` | Runs a duty `loops` times, or `until` your inventory holds the items or currency you want, or levels your job with AutoDuty's leveling mode `until_level` |
 | `farm_duty_item` | Finds a dungeon that drops an item and starts a job that runs it until you have as many as you want |
 | `get_duty_status` / `stop_duty` | What AutoDuty is doing (stage, duty, loop); stops it after the current fight |
 | `leave_duty` | Leaves the current duty like the Duty Finder's Leave entry. If AutoDuty is running, it is stopped first, after the current fight. Works without AutoDuty too (module **Game & navigation**). |
@@ -29,6 +29,26 @@ One `run_duty` step loops the dungeon until the target is reached:
 ```
 
 Use `{ "item", "quantity" }` for "until I have this many" and `{ "item", "gain" }` for "until I have this many more". `gearset` switches to a combat job first; on a crafter or gatherer it is required.
+
+## Levelling a job
+
+With `leveling`, AutoDuty picks the dungeon for your level and item level itself before each run, so one `run_duty` step takes your job all the way:
+
+```json
+{ "leveling": "Trust_Group", "until_level": 80 }
+```
+
+| `leveling` | Who comes along |
+|---|---|
+| `Support` | Duty Support NPCs |
+| `Trust_Group` | Trust members, the lowest level ones first, so they all level evenly. The dungeon follows the lowest member, so it can be a little below your level. |
+| `Trust_Solo` | The highest level Trust members, so the dungeon keeps up with your level; the others are only levelled as far as needed |
+
+`until_level` stops once your current job reaches that level; it also works with `duty`. Leveling mode is turned back to what it was after the run.
+
+> "Level my Black Mage to 80 in Trust dungeons, levelling the Scions too."
+
+AutoDuty picks the dungeon and your Trust party from the Trust levels it knows, which it reads when you press **Refresh trust member levels** in its window. Until then it takes the first dungeon on its list. XIV MCP has it read them first (the Trust window opens for a moment) and reports this as a [workaround](/docs/user/compatibility#workarounds).
 
 ## Farming an item without knowing where it drops
 
@@ -52,7 +72,7 @@ A run takes about 20 minutes, so your assistant runs `run_duty` as a [job step](
 AutoDuty keeps its settings in profiles. For a run, XIV MCP:
 
 1. copies your default profile (your character's default if you set one, otherwise AutoDuty's global default), so the run uses your settings for repairs, food and the like;
-2. sets the copy's duty mode and unsynced setting, its stop condition (the items and quantities you asked for, under *Stop at item quantity*), turns off the other stop conditions, and sets the action after the run to do nothing;
+2. sets the copy's duty mode and unsynced setting, its stop conditions (the items and quantities you asked for, under *Stop at item quantity*, and the level, under *Stop Looping @ Level*), turns off the other stop conditions, and sets the action after the run to do nothing;
 3. switches AutoDuty to the copy, called **XivMcp_Farm**, for the run;
 4. switches back to the profile you had before and removes the copy, also when the job is paused or cancelled.
 

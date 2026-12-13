@@ -160,3 +160,18 @@ public static class MappingTheRealmWorkarounds
 
     public static IReadOnlyList<Workaround> All { get; } = [NearestVendor, BellInZone, ChestInZone, WalkAfterBadLanding];
 }
+
+/// <summary>What XIV MCP does where AutoDuty falls short when it levels a job (run_duty with leveling).</summary>
+public static class AutoDutyWorkarounds
+{
+    // AutoDuty's leveling mode picks the dungeon and the party from the Trust levels it knows (LevelingHelper.SelectHighestLevelingRelevantDuty),
+    // and after a reload it knows none: each member counts at their starting level, which gives Holminster Switch. It reads them when its
+    // window's refresh button is pressed (MainTab, TrustHelper.GetLevels per expansion). XIV MCP calls TrustHelper.GetLevels through
+    // reflection before it sets the mode.
+    public static readonly Workaround LoadTrustLevels = new("load_trust_levels",
+        "Before Trust leveling starts, has AutoDuty read the Trust members' levels from the Trust window, as its refresh button does.",
+        "AutoDuty picks the dungeon and party from Trust levels it has not read yet, which gives the first dungeon on the list.",
+        "0.0.0.399");
+
+    public static IReadOnlyList<Workaround> All { get; } = [LoadTrustLevels];
+}

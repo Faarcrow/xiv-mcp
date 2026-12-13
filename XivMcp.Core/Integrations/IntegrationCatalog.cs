@@ -47,14 +47,17 @@ public static class IntegrationCatalog
 
     public static IReadOnlyList<Integration> All { get; } =
     [
-        new("AutoDuty", "AutoDuty", "Runs and loops dungeons until a loop count, item or currency target is reached.", new Dictionary<string, string[]>
+        new("AutoDuty", "AutoDuty", "Runs and loops dungeons until a loop count, item or currency target or a job level is reached.", new Dictionary<string, string[]>
         {
             ["list_duties"] = [],
             ["get_duty_status"] = [],
             ["stop_duty"] = [Combat],
             ["run_duty"] = [Combat, MoveCharacter, GameUi],
             ["farm_duty_item"] = [Combat, MoveCharacter, GameUi, Network],
-        }),
+        })
+        {
+            Workarounds = AutoDutyWorkarounds.All,
+        },
         new("Artisan", "Artisan", "Crafts and crafting lists, and Raphael solutions prepared ahead of time.", new Dictionary<string, string[]>
         {
             ["get_crafting_lists"] = [],

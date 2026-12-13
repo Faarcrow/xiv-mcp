@@ -61,3 +61,27 @@ public static class DutyChoice
         return false;
     }
 }
+
+/// <summary>AutoDuty's leveling modes (its LevelingMode enum): before each run it picks the dungeon for the player's level itself.</summary>
+public static class DutyLeveling
+{
+    /// <summary>A leveling mode: its name, AutoDuty's enum value, the duty mode it runs in, and whether it takes Trust members.</summary>
+    public sealed record Mode(string Name, int Value, string DutyMode, bool Trust);
+
+    public static IReadOnlyList<Mode> All { get; } =
+    [
+        new("Support", 1, "Support", false),
+        new("Trust_Group", 2, "Trust", true), // levels the Trust members evenly
+        new("Trust_Solo", 3, "Trust", true), // keeps the highest level members, levels the others only as far as needed
+    ];
+
+    /// <summary>The mode with this name, ignoring case, spaces and underscores ("trust group" = Trust_Group); null if none.</summary>
+    public static Mode? Find(string name)
+    {
+        var key = Key(name);
+        foreach (var m in All) if (Key(m.Name) == key) return m;
+        return null;
+    }
+
+    private static string Key(string s) => s.Replace("_", "").Replace(" ", "").ToLowerInvariant();
+}

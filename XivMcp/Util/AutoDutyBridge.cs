@@ -47,6 +47,13 @@ internal static class AutoDutyBridge
 
     public static bool ContentHasPath(uint territoryType) => Svc.PluginInterface.GetIpcSubscriber<uint, bool>("AutoDuty.ContentHasPath").InvokeFunc(territoryType);
 
+    /// <summary>
+    /// Sets AutoDuty's leveling mode (0 = off; see <see cref="XivMcp.Duties.DutyLeveling"/>). AutoDuty picks the dungeon for it at
+    /// once, and turns it off again if it finds none. Framework thread.
+    /// </summary>
+    public static void SetLevelingMode(int mode) =>
+        Svc.PluginInterface.GetIpcSubscriber<int, object>("AutoDuty.SetLevelingMode").InvokeAction(mode);
+
     public static string? GetConfig(string name)
     {
         try { return Svc.PluginInterface.GetIpcSubscriber<string, string>("AutoDuty.GetConfig").InvokeFunc(name); }
@@ -137,6 +144,44 @@ internal static class AutoDutyBridge
         catch { return new State(looping, stopped, null, null, null, null, null, null); }
     }
 
+    /// <summary>AutoDuty's leveling mode right now (0 = off). It is not saved: AutoDuty starts with it off. Framework thread.</summary>
+    public static int LevelingMode()
+    {
+        var plugin = Plugin(Asm());
+        return Convert.ToInt32(Need(Member(plugin, plugin.GetType(), "LevelingModeEnum"), "leveling mode"));
+    }
+
+    // ---- Trust levels ----
+    // AutoDuty's leveling mode picks the dungeon and party from the Trust levels it knows, which it reads when its window's refresh button is pressed
+    // (TrustHelper.GetLevels for one dungeon of each expansion, which opens the Trust window). See AutoDutyWorkarounds.LoadTrustLevels.
+
+    /// <summary>The dungeons AutoDuty's refresh button reads the levels from: Holminster Switch, the Tower of Zot, Ihuykatumu.</summary>
+    public static readonly uint[] TrustLevelDuties = [837, 952, 1167];
+
+    private static Type TrustHelper(Assembly asm) => T(asm, "AutoDuty.Helpers.TrustHelper");
+
+    /// <summary>Whether a Trust member the player has still has no known level. Estinien and Krile always do until an Endwalker or Dawntrail dungeon is cleared. Framework thread.</summary>
+    public static bool TrustLevelsPending()
+    {
+        var members = Member(null, TrustHelper(Asm()), "Members") as IDictionary ?? throw new ToolException("AutoDuty's Trust members are not available.");
+        return members.Values.Cast<object>().Any(m => Member(m, m.GetType(), "Available") is true && Member(m, m.GetType(), "LevelIsSet") is false);
+    }
+
+    /// <summary>Has AutoDuty read the Trust members' levels for one dungeon's expansion (it opens the Trust window). Framework thread.</summary>
+    public static void ReadTrustLevels(uint territoryType)
+    {
+        var asm = Asm();
+        var dict = Member(null, T(asm, "AutoDuty.Helpers.ContentHelper"), "DictionaryContent") as IDictionary
+                   ?? throw new ToolException("AutoDuty's duty list is not available.");
+        if (!dict.Contains(territoryType)) return;
+        var getLevels = TrustHelper(asm).GetMethods(All).FirstOrDefault(m => m.Name == "GetLevels" && m.GetParameters().Length == 1)
+                        ?? throw new ToolException("AutoDuty has no TrustHelper.GetLevels; this AutoDuty version is not supported.");
+        getLevels.Invoke(null, [dict[territoryType]]);
+    }
+
+    /// <summary>Whether AutoDuty is still reading Trust levels (TrustHelper.State is not None). Framework thread.</summary>
+    public static bool ReadingTrustLevels() => Member(null, TrustHelper(Asm()), "State")?.ToString() is { } s && s != "None";
+
     // ---- Profiles ----
     // AutoDuty keeps every setting in profiles (ConfigurationMain, one active at a time) and has no IPC for them. run_duty farms with
     // a copy of the player's default profile that carries its stop condition, switches to it for the run, and switches back after.
@@ -203,10 +248,11 @@ internal static class AutoDutyBridge
 
     /// <summary>
     /// Switches AutoDuty to a copy of the player's default profile (the character's, else the global one) set up for one farming run:
-    /// the duty mode, unsynced, the item targets as its stop condition ("stop at item quantity"), no other stop conditions and no
-    /// termination action. Kept in memory only; <see cref="EndFarmProfile"/> switches back and removes it. Framework thread.
+    /// the duty mode, unsynced, the item targets as its stop condition ("stop at item quantity"), the job level to stop at, no other
+    /// stop conditions and no termination action. Kept in memory only; <see cref="EndFarmProfile"/> switches back and removes it.
+    /// Framework thread.
     /// </summary>
-    public static FarmProfile UseFarmProfile(string mode, bool? unsynced, IReadOnlyDictionary<uint, int> targets, bool all)
+    public static FarmProfile UseFarmProfile(string mode, bool? unsynced, IReadOnlyDictionary<uint, int> targets, bool all, int? stopLevel = null)
     {
         var main = Main(Asm());
         var t = main.GetType();
@@ -240,8 +286,10 @@ internal static class AutoDutyBridge
             var loop = Need(Member(config, config.GetType(), "Loop"), "Loop settings");
             var termination = Need(Member(loop, loop.GetType(), "Termination"), "termination settings");
             Set(termination, "Enabled", true);
-            foreach (var other in new[] { "StopLevel", "StopNoRestedXP", "StopWhenDutyGathered", "TerminationiLvl", "TerminationBLUSpellsEnabled" })
+            foreach (var other in new[] { "StopNoRestedXP", "StopWhenDutyGathered", "TerminationiLvl", "TerminationBLUSpellsEnabled" })
                 Set(termination, other, false);
+            Set(termination, "StopLevel", stopLevel is not null);
+            if (stopLevel is { } level) Set(termination, "StopLevelInt", level);
             Set(termination, "TerminationMethodEnum", "Do_Nothing");
             Set(termination, "StopItemQty", targets.Count > 0);
             Set(termination, "StopItemAll", all);
