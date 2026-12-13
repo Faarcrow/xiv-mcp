@@ -28,11 +28,6 @@ internal static class MarketTools
 {
     private const uint AddonSaleHistory = 2382;       // "View sale history."
 
-    private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
-    private static readonly InventoryType[] RetainerPages =
-        [InventoryType.RetainerPage1, InventoryType.RetainerPage2, InventoryType.RetainerPage3, InventoryType.RetainerPage4,
-         InventoryType.RetainerPage5, InventoryType.RetainerPage6, InventoryType.RetainerPage7];
-
     public static IEnumerable<McpTool> Create(Configuration config, RetainerTracker tracker, SalesTracker sales, PluginCompat compat)
     {
         void RequireMarket()
@@ -882,7 +877,7 @@ internal static class MarketTools
         var im = InventoryManager.Instance();
         var found = new List<Stack>();
         // Crystals sell from your crystals or the retainer's, like any other stack.
-        InventoryType[] types = fromRetainer ? [.. RetainerPages, InventoryType.RetainerCrystals] : [.. Bags, InventoryType.Crystals];
+        InventoryType[] types = fromRetainer ? [.. Containers.RetainerPages, InventoryType.RetainerCrystals] : [.. Containers.Bags, InventoryType.Crystals];
         foreach (var type in types)
         {
             var c = im->GetInventoryContainer(type);

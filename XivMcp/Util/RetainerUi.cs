@@ -24,13 +24,10 @@ internal static class RetainerUi
     private const uint AddonQuit = 2383;              // "Quit."
     private const uint AddonItemBuyback = 2397;       // "Item buyback.": shown while the retainer holds items it sold for you
 
-    private static readonly string[] InventoryAddons = ["InventoryRetainerLarge", "InventoryRetainer"];
-
     /// <summary>Windows shown while a retainer is being talked to (by the player or an automation plugin).</summary>
     private static readonly string[] RetainerWindows =
         ["SelectString", "Talk", "RetainerTaskAsk", "RetainerTaskResult", "RetainerTaskList", "RetainerSellList", "RetainerSell",
          "RetainerHistory", "ItemSearchResult", "ItemHistory"];
-
 
     public static bool RetainerListOpen => GameWindows.Ready("RetainerList");
 
@@ -40,7 +37,7 @@ internal static class RetainerUi
     /// <summary>The retainer list is shown and its retainers are known. Framework thread.</summary>
     public static bool RetainerListReady() => RetainerListOpen && RetainerDataReady;
 
-    public static bool InventoryOpen => Array.Exists(InventoryAddons, GameWindows.Ready);
+    public static bool InventoryOpen => Array.Exists(Containers.RetainerInventoryWindows, GameWindows.Ready);
 
     public static bool InventoryOpenFor(string retainer) => InventoryOpen && ActiveRetainerName == retainer;
 
@@ -369,7 +366,7 @@ internal static class RetainerUi
                 if (GameWindows.Addon(step.Window!) is var w && w != null) w->Close(true);
                 break;
             case RetainerAction.CloseInventory:
-                foreach (var addon in InventoryAddons)
+                foreach (var addon in Containers.RetainerInventoryWindows)
                     if (GameWindows.Ready(addon)) GameWindows.Addon(addon)->Close(true);
                 break;
             case RetainerAction.CloseSellList:
@@ -473,7 +470,7 @@ internal static class RetainerUi
     /// <summary>The bell's windows that are open, for error messages. Framework thread.</summary>
     private static string OpenWindows()
     {
-        var names = new[] { "RetainerList", "Talk", "SelectString", "SelectYesno", "RetainerSellList" }.Concat(InventoryAddons).Concat(CoveringWindows)
+        var names = new[] { "RetainerList", "Talk", "SelectString", "SelectYesno", "RetainerSellList" }.Concat(Containers.RetainerInventoryWindows).Concat(CoveringWindows)
             .Where(GameWindows.Ready).ToList();
         return names.Count == 0 ? "none" : string.Join(", ", names);
     }

@@ -32,8 +32,6 @@ internal static class TradeTools
     internal const uint HighQualityPrompt = 102434;
 
     private const float TradeRange = 4f;
-    private static readonly string[] InventoryAddons = ["InventoryExpansion", "InventoryLarge", "Inventory"];
-
     public static IEnumerable<McpTool> Create()
     {
         yield return new McpTool
@@ -257,7 +255,7 @@ internal static class TradeTools
         foreach (var ((itemId, hq), wanted) in give.Totals())
         {
             var stacks = new List<(InventoryType, int, int)>();
-            foreach (var container in new[] { InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4 })
+            foreach (var container in Containers.Bags)
             {
                 var c = im->GetInventoryContainer(container);
                 if (c == null) continue;
@@ -350,7 +348,7 @@ internal static class TradeTools
     private static unsafe bool OpenContextMenu(Stack stack)
     {
         AtkUnitBase* owner = null;
-        foreach (var name in InventoryAddons)
+        foreach (var name in Containers.InventoryWindows)
         {
             var a = GameWindows.Addon(name);
             if (a != null && a->IsVisible) { owner = a; break; }

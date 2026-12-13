@@ -33,35 +33,24 @@ internal static class VendorTools
     /// <summary>"This item is unique and untradable. Are you certain you wish to sell it?"</summary>
     private const uint UntradableWarning = 399;
 
-    private static readonly string[] InventoryAddons = ["InventoryExpansion", "InventoryLarge", "Inventory"];
-
-    private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
-
-    /// <summary>
-    /// The saddlebag, whose context menu offers neither Sell nor Have Retainer Sell Items (checked in game at a merchant, and at a
-    /// retainer with the saddlebag window open). Only read to tell the player that what they asked for is there.
-    /// </summary>
-    private static readonly InventoryType[] Saddlebag =
-        [InventoryType.SaddleBag1, InventoryType.SaddleBag2, InventoryType.PremiumSaddleBag1, InventoryType.PremiumSaddleBag2];
-
     /// <summary>A place items are sold from: its containers, and the windows the player right-clicks them in (the menu's owner).</summary>
     private sealed record Source(InventoryType[] Containers, string[] Windows);
 
     /// <summary>
     /// Where items are sold from, in this order, as the game's context menu allows: the bags, then the armoury chest (gear bought from
-    /// a vendor often lands there). Never what is worn, nor the saddlebag (see <see cref="Saddlebag"/>).
+    /// a vendor often lands there). Never what is worn, nor the saddlebag: its context menu offers neither Sell nor Have Retainer Sell
+    /// Items (checked in game at a merchant, and at a retainer with the saddlebag window open), so it is only read to tell the player
+    /// that what they asked for is there.
     /// </summary>
     private static readonly Source[] Sources =
     [
-        new(Bags, InventoryAddons),
-        new(Items.Armoury, ["ArmouryBoard"]),
+        new(Containers.Bags, Containers.InventoryWindows),
+        new(Containers.Armoury, ["ArmouryBoard"]),
     ];
 
     /// <summary>The open retainer's inventory, whose items' menus offer "Have Retainer Sell Items" too (seen in game 2026-12-07).</summary>
     private static readonly Source RetainerSource = new(
-        [InventoryType.RetainerPage1, InventoryType.RetainerPage2, InventoryType.RetainerPage3, InventoryType.RetainerPage4,
-         InventoryType.RetainerPage5, InventoryType.RetainerPage6, InventoryType.RetainerPage7],
-        ["InventoryRetainerLarge", "InventoryRetainer"]);
+        Containers.RetainerPages, Containers.RetainerInventoryWindows);
 
     public static IEnumerable<McpTool> Create(Configuration config, PluginCompat compat)
     {
@@ -149,7 +138,7 @@ internal static class VendorTools
                     foreach (var (item, quantity, keep) in resolved)
                     {
                         var (stacks, inSaddlebag) = await Game.Run(() => (StacksIn(sources.SelectMany(s => s.Containers), item.RowId),
-                                                                           fromRetainer ? 0 : StacksIn(Saddlebag, item.RowId).Sum(s => s.Quantity)))
+                                                                           fromRetainer ? 0 : StacksIn(Containers.Saddlebag, item.RowId).Sum(s => s.Quantity)))
                                                               .ConfigureAwait(false);
                         var refused = VendorSale.Refusal(item.PriceLow > 0, stacks.Sum(s => s.Quantity), inSaddlebag, gearsets.Contains(item.RowId), atShop,
                                                          fromRetainer ? sellingRetainer : null);
@@ -302,7 +291,7 @@ internal static class VendorTools
         {
             // The inventory window on its "Key Items & Crystals" tab makes the menu leave out Sell: close it and open the menu
             // without an owner window, as the game does when the inventory isn't shown. That tab has nothing to do with the armoury chest.
-            if (!Bags.Contains(stack.Container)) throw new ToolException(noSell);
+            if (!Containers.Bags.Contains(stack.Container)) throw new ToolException(noSell);
             await Game.Run(CloseInventoryWindows).ConfigureAwait(false);
             await Task.Delay(300, ct).ConfigureAwait(false);
             changed = await Game.Run(() =>
@@ -353,7 +342,7 @@ internal static class VendorTools
 
     private static unsafe bool CloseInventoryWindows()
     {
-        foreach (var name in InventoryAddons)
+        foreach (var name in Containers.InventoryWindows)
         {
             var a = GameWindows.Addon(name);
             if (a != null && a->IsVisible) a->Close(true);

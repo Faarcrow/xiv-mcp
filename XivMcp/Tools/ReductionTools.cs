@@ -27,8 +27,6 @@ internal static class ReductionTools
     /// <summary>How long a copy may stay in the bags after the reduction was asked before the game counts as having refused it.</summary>
     private static readonly TimeSpan ConfirmWait = TimeSpan.FromSeconds(8);
 
-    private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
-
     public static IEnumerable<McpTool> Create(Configuration config)
     {
         yield return new McpTool
@@ -138,7 +136,7 @@ internal static class ReductionTools
         var im = InventoryManager.Instance();
         var sheet = Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>();
         var list = new List<ReducibleCopy>();
-        foreach (var bag in Bags)
+        foreach (var bag in Containers.Bags)
         {
             var c = im->GetInventoryContainer(bag);
             if (c == null) continue;

@@ -26,12 +26,7 @@ internal static class MeldTools
     private const uint MeldingUnlock = 11, AdvancedMeldingUnlock = 12;  // UnlockLink rows (quests "Waking the Spirit", "Melding Materia Muchly")
 
     private static readonly InventoryType[] GearContainers =
-    [
-        InventoryType.EquippedItems, InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
-        InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody, InventoryType.ArmoryHands,
-        InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar, InventoryType.ArmoryNeck, InventoryType.ArmoryWrist,
-        InventoryType.ArmoryRings,
-    ];
+        [InventoryType.EquippedItems, .. Containers.Bags, .. Containers.ArmouryGear];
 
     public static IEnumerable<McpTool> Create()
     {

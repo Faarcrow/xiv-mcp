@@ -24,12 +24,7 @@ internal static class DyeTools
 
     /// <summary>Where gear can be: equipped first, then the bags and the armoury chest.</summary>
     private static readonly InventoryType[] GearContainers =
-    [
-        InventoryType.EquippedItems, InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
-        InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody, InventoryType.ArmoryHands,
-        InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar, InventoryType.ArmoryNeck, InventoryType.ArmoryWrist,
-        InventoryType.ArmoryRings,
-    ];
+        [InventoryType.EquippedItems, .. Containers.Bags, .. Containers.ArmouryGear];
 
     public static IEnumerable<McpTool> Create()
     {
@@ -183,7 +178,7 @@ internal static class DyeTools
     /// </summary>
     private static unsafe void OpenContextMenu(InventoryType container, int slot)
     {
-        var armoury = Items.Armoury.Contains(container);
+        var armoury = Containers.Armoury.Contains(container);
         var window = container == InventoryType.EquippedItems ? "Character" : armoury ? "ArmouryBoard" : "Inventory";
         var owner = GameWindows.Ptr(window);
         // Only the armoury chest needs its window open: worn gear and the bags keep their owner as before, also while hidden.

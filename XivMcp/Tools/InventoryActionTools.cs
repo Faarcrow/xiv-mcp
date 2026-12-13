@@ -555,8 +555,6 @@ internal static class InventoryActionTools
         return MoveResult.Fail(req.Index, "The game did not confirm the move within 4 seconds (it may have been rejected, e.g. item not allowed there).", p.Name, fromText, toText);
     }
 
-    private static readonly string[] PlayerInventoryAddons = ["InventoryExpansion", "InventoryLarge", "Inventory"];
-    private static readonly string[] RetainerInventoryAddons = ["InventoryRetainerLarge", "InventoryRetainer"];
     // Items offer "Entrust/Retrieve Quantity"; crystals only "Entrust to Retainer" / "Retrieve from Retainer", which asks how many.
     private static readonly uint[] EntrustTexts = [772, 97], RetrieveTexts = [773, 98];
 
@@ -583,7 +581,7 @@ internal static class InventoryActionTools
 
     private static unsafe bool OpenItemContextMenu(GameInventoryType container, int slot)
     {
-        var names = container == GameInventoryType.RetainerCrystals ? RetainerInventoryAddons : PlayerInventoryAddons;
+        var names = container == GameInventoryType.RetainerCrystals ? Containers.RetainerInventoryWindows : Containers.InventoryWindows;
         uint ownerId = 0;
         foreach (var name in names)
         {

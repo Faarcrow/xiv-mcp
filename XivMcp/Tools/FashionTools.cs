@@ -48,12 +48,7 @@ internal static partial class FashionTools
     private static readonly uint[] Armoires = [2001405, 2001406, 2001407, 2005630, 2007709];
 
     private static readonly InventoryType[] Carried =
-    [
-        InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
-        InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody, InventoryType.ArmoryHands,
-        InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar, InventoryType.ArmoryNeck, InventoryType.ArmoryWrist,
-        InventoryType.ArmoryRings,
-    ];
+        [.. Containers.Bags, .. Containers.ArmouryGear];
 
     public static IEnumerable<McpTool> Create(Configuration config, RetainerTracker retainers, GlamourTracker glamour, Func<JobManager> jobs, Func<string?> client)
     {
@@ -898,13 +893,7 @@ internal static partial class FashionTools
         await Task.Delay(1500, ct).ConfigureAwait(false);
     }
 
-    private static readonly InventoryType[] DiscardFrom =
-    [
-        InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
-        InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody, InventoryType.ArmoryHands,
-        InventoryType.ArmoryWaist, InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar, InventoryType.ArmoryNeck,
-        InventoryType.ArmoryWrist, InventoryType.ArmoryRings,
-    ];
+    private static readonly InventoryType[] DiscardFrom = [.. Containers.Bags, .. Containers.ArmouryGear];
 
     /// <summary>
     /// Throws one bought piece away when it is worth at most <paramref name="maxValue"/> gil (vendor price, otherwise the lowest market

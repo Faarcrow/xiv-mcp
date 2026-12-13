@@ -810,7 +810,7 @@ internal static class GrandCompanyTools
         var stacks = new List<BagStack>();
         if (itemIds.Count == 0) return stacks;
         var inventory = InventoryManager.Instance();
-        foreach (var type in new[] { InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4 })
+        foreach (var type in Containers.Bags)
         {
             var container = inventory->GetInventoryContainer(type);
             if (container == null || !container->IsLoaded) throw new ToolException("The bags aren't loaded yet; try again in a moment.");

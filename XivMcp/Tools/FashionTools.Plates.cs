@@ -280,15 +280,13 @@ internal static partial class FashionTools
     private static PlateLook OnPlate(PlateLook look, PlateEntry entry) =>
         entry.Plain.ItemId == look.ItemId ? look with { OnPlate = true, Have0 = entry.Stain0, Have1 = entry.Stain1 } : look;
 
-    private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
-
     /// <summary>The stack each changed channel takes its dye from (see <see cref="GlamourPlates.AllocateDyes"/>); throws naming what is missing. Framework thread.</summary>
     private static unsafe Dictionary<(int Slot, int Channel), DyeFrom> AllocateDyes(List<PlateLook> looks)
     {
         var im = InventoryManager.Instance();
         var places = new List<DyeFrom>();
         var stacks = new List<DyeStack>();
-        foreach (var type in Bags)
+        foreach (var type in Containers.Bags)
         {
             var c = im->GetInventoryContainer(type);
             for (var i = 0; c != null && i < c->Size; i++)

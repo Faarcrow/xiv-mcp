@@ -57,8 +57,6 @@ internal static class Items
     /// <summary>Gil, the currencies shown in the currency window and other "items" that never take an inventory slot.</summary>
     public static bool IsCurrency(uint itemId) => itemId < 100 || Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(itemId)?.ItemUICategory.RowId == 100;
 
-    private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
-
     /// <summary>How many of an item are in the bags (+ crystal bag), NQ and HQ together. Framework thread.</summary>
     public static unsafe int CountInBags(uint itemId)
     {
@@ -68,7 +66,7 @@ internal static class Items
         // leaves collectables out.
         if (IsCrystal(itemId)) return im->GetInventoryItemCount(itemId, false, false, false);
         var count = 0;
-        foreach (var bag in Bags)
+        foreach (var bag in Containers.Bags)
         {
             var c = im->GetInventoryContainer(bag);
             if (c == null) continue;
@@ -87,7 +85,7 @@ internal static class Items
         var im = InventoryManager.Instance();
         if (im == null || IsCrystal(itemId)) return 0;
         var count = 0;
-        foreach (var bag in Bags)
+        foreach (var bag in Containers.Bags)
         {
             var c = im->GetInventoryContainer(bag);
             if (c == null) continue;
@@ -110,7 +108,7 @@ internal static class Items
         var im = InventoryManager.Instance();
         if (im == null) return 0;
         var count = 0;
-        foreach (var bag in Bags)
+        foreach (var bag in Containers.Bags)
         {
             var c = im->GetInventoryContainer(bag);
             if (c == null) continue;
@@ -122,14 +120,6 @@ internal static class Items
         }
         return count;
     }
-
-    /// <summary>The armoury chest's containers, one per equipment slot.</summary>
-    public static readonly InventoryType[] Armoury =
-    [
-        InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody, InventoryType.ArmoryHands,
-        InventoryType.ArmoryWaist, InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar, InventoryType.ArmoryNeck,
-        InventoryType.ArmoryWrist, InventoryType.ArmoryRings, InventoryType.ArmorySoulCrystal,
-    ];
 
     /// <summary>
     /// How many of an item the player has where a purchase can arrive: the bags and the armoury chest (not equipped), since gear bought
@@ -143,7 +133,7 @@ internal static class Items
         var im = InventoryManager.Instance();
         if (im == null || IsCrystal(itemId)) return count;
         if (IsCurrency(itemId)) return Math.Max(count, im->GetInventoryItemCount(itemId));
-        foreach (var box in Armoury)
+        foreach (var box in Containers.Armoury)
         {
             var c = im->GetInventoryContainer(box);
             if (c == null) continue;
@@ -170,7 +160,7 @@ internal static class Items
         if (im == null) return 0;
         var stack = (int)StackSize(itemId);
         var room = 0;
-        foreach (var bag in Bags)
+        foreach (var bag in Containers.Bags)
         {
             var c = im->GetInventoryContainer(bag);
             if (c == null) continue;

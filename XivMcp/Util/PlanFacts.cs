@@ -172,7 +172,7 @@ internal static class PlanFacts
         var found = new Dictionary<uint, List<(string, int)>>();
         var im = FFXIVClientStructs.FFXIV.Client.Game.InventoryManager.Instance();
         if (im == null) return found;
-        foreach (var box in Items.Armoury)
+        foreach (var box in Containers.Armoury)
         {
             var c = im->GetInventoryContainer(box);
             if (c == null || !c->IsLoaded) continue;

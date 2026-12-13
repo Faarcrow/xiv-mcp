@@ -42,10 +42,6 @@ internal static class DesynthTools
 
     private static readonly TimeSpan ConsentTimeout = TimeSpan.FromMinutes(2);
 
-    private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
-
-    private static readonly string[] InventoryAddons = ["InventoryExpansion", "InventoryLarge", "Inventory"];
-
     public static IEnumerable<McpTool> Create()
     {
         yield return new McpTool
@@ -186,7 +182,7 @@ internal static class DesynthTools
         var melded = false;
         var glamoured = false;
         var collectable = item.AlwaysCollectable;
-        foreach (var container in Bags)
+        foreach (var container in Containers.Bags)
         {
             var c = im->GetInventoryContainer(container);
             if (c == null) continue;
@@ -418,7 +414,7 @@ internal static class DesynthTools
     private static unsafe void OpenContextMenu(Stack stack)
     {
         AtkUnitBase* owner = null;
-        foreach (var name in InventoryAddons)
+        foreach (var name in Containers.InventoryWindows)
         {
             var a = GameWindows.Addon(name);
             if (a != null && a->IsVisible) { owner = a; break; }
@@ -488,7 +484,7 @@ internal static class DesynthTools
     {
         var im = InventoryManager.Instance();
         var counts = new Dictionary<uint, int>();
-        foreach (var container in Bags.Append(InventoryType.Crystals))
+        foreach (var container in Containers.Bags.Append(InventoryType.Crystals))
         {
             var c = im->GetInventoryContainer(container);
             if (c == null) continue;

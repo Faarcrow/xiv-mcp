@@ -20,13 +20,6 @@ namespace XivMcp.Tools;
 internal static partial class FashionTools
 {
     /// <summary>The armoury chest, where gear goes when it comes off.</summary>
-    private static readonly InventoryType[] Armoury =
-    [
-        InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody, InventoryType.ArmoryHands,
-        InventoryType.ArmoryWaist, InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar, InventoryType.ArmoryNeck,
-        InventoryType.ArmoryWrist, InventoryType.ArmoryRings, InventoryType.ArmorySoulCrystal,
-    ];
-
     /// <summary>The armoury chest's section for each gear slot (rings share one).</summary>
     private static InventoryType ArmouryFor(int slot) => slot switch
     {
@@ -92,7 +85,7 @@ internal static partial class FashionTools
     private static unsafe JsonObject OutfitSnapshot()
     {
         var im = InventoryManager.Instance();
-        if (Armoury.Append(InventoryType.EquippedItems).Any(t => im->GetInventoryContainer(t) is var c && (c == null || !c->IsLoaded)))
+        if (Containers.Armoury.Append(InventoryType.EquippedItems).Any(t => im->GetInventoryContainer(t) is var c && (c == null || !c->IsLoaded)))
             throw new ToolException("The armoury chest is not loaded yet; try again in a moment.");
         var outfit = new JsonArray();
         foreach (var piece in Worn().Values)
@@ -104,7 +97,7 @@ internal static partial class FashionTools
             outfit.Add(node);
         }
         var held = new JsonObject();
-        foreach (var (item, count) in Count([.. Armoury, InventoryType.EquippedItems])) held[item.ToString()] = count;
+        foreach (var (item, count) in Count([.. Containers.Armoury, InventoryType.EquippedItems])) held[item.ToString()] = count;
         return new JsonObject { ["outfit"] = outfit, ["held_before"] = held };
     }
 
@@ -148,7 +141,7 @@ internal static partial class FashionTools
                 if (await PutBack(slot, outfit, ct).ConfigureAwait(false) is { } done) (done.Found ? putBack : notFound).Add(done.Text);
             if (before is not null)
             {
-                var plan = await Game.RunLoggedIn(() => OutfitRestore.ToBags(before, Count(Armoury), Count([InventoryType.EquippedItems]))).ConfigureAwait(false);
+                var plan = await Game.RunLoggedIn(() => OutfitRestore.ToBags(before, Count(Containers.Armoury), Count([InventoryType.EquippedItems]))).ConfigureAwait(false);
                 foreach (var (item, count) in plan)
                     for (var i = 0; i < count; i++)
                         (await ToBag(item, ct).ConfigureAwait(false) ? toBags : keptInArmoury).Add(Items.Name(item));
@@ -224,14 +217,14 @@ internal static partial class FashionTools
         if (outfit.GetValueOrDefault(slot) is not { } want)
         {
             if (have is null) return null;
-            var free = FreeSlot(ArmouryFor(slot)) ?? Bags.Select(FreeSlot).FirstOrDefault(f => f is not null)
+            var free = FreeSlot(ArmouryFor(slot)) ?? Containers.Bags.Select(FreeSlot).FirstOrDefault(f => f is not null)
                 ?? throw new ToolException($"The armoury chest and the bags are full: the {GearSlots.Name(slot)} piece cannot come off.");
             return new PieceMove((InventoryType.EquippedItems, slot), free);
         }
         if (OutfitRestore.Same(want, have)) return null;
         var held = new List<HeldCopy>();
         var im = InventoryManager.Instance();
-        foreach (var type in Armoury.Concat(Bags))
+        foreach (var type in Containers.Armoury.Concat(Containers.Bags))
         {
             var c = im->GetInventoryContainer(type);
             for (var i = 0; c != null && i < c->Size; i++)
@@ -287,14 +280,14 @@ internal static partial class FashionTools
     {
         if (!await InventoryActionTools.WaitForNoPendingOperation(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             throw new ToolException("The game is still busy with an earlier inventory change.");
-        var before = await Game.Run(() => Count(Bags).GetValueOrDefault(itemId)).ConfigureAwait(false);
+        var before = await Game.Run(() => Count(Containers.Bags).GetValueOrDefault(itemId)).ConfigureAwait(false);
         var moved = await Game.RunLoggedIn(() =>
         {
             unsafe
             {
-                if (Bags.Select(FreeSlot).FirstOrDefault(f => f is not null) is not { } free) return false;
+                if (Containers.Bags.Select(FreeSlot).FirstOrDefault(f => f is not null) is not { } free) return false;
                 var im = InventoryManager.Instance();
-                foreach (var type in Armoury)
+                foreach (var type in Containers.Armoury)
                 {
                     var c = im->GetInventoryContainer(type);
                     for (var i = 0; c != null && i < c->Size; i++)
@@ -307,6 +300,6 @@ internal static partial class FashionTools
                 return false;
             }
         }).ConfigureAwait(false);
-        return moved && await GameWindows.WaitFor(() => Count(Bags).GetValueOrDefault(itemId) > before, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+        return moved && await GameWindows.WaitFor(() => Count(Containers.Bags).GetValueOrDefault(itemId) > before, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
     }
 }

@@ -386,13 +386,11 @@ internal static class CollectableTools
     private static readonly Lazy<HashSet<uint>> AcceptedItems = new(() =>
         Svc.Data.GetSubrowExcelSheet<CollectablesShopItem>().SelectMany(s => s).Select(r => r.Item.RowId).Where(i => i != 0).ToHashSet());
 
-    private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
-
     private static unsafe List<Collectable> CollectablesInBags()
     {
         var im = InventoryManager.Instance();
         var list = new List<Collectable>();
-        foreach (var bag in Bags)
+        foreach (var bag in Containers.Bags)
         {
             var c = im->GetInventoryContainer(bag);
             if (c == null) continue;

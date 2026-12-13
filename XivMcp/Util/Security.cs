@@ -139,14 +139,7 @@ internal sealed class GameProbe : IGameProbe, IDisposable
 
     private GameSnapshot? lastRead;
 
-    private static readonly InventoryType[] Containers =
-    [
-        InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
-        InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody, InventoryType.ArmoryHands,
-        InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar, InventoryType.ArmoryNeck, InventoryType.ArmoryWrist,
-        InventoryType.ArmoryRings, InventoryType.ArmorySoulCrystal, InventoryType.Crystals,
-        InventoryType.SaddleBag1, InventoryType.SaddleBag2, InventoryType.PremiumSaddleBag1, InventoryType.PremiumSaddleBag2,
-    ];
+    private static readonly InventoryType[] Counted = [.. Containers.Bags, .. Containers.Armoury, InventoryType.Crystals, .. Containers.Saddlebag];
 
     private unsafe GameSnapshot Read()
     {
@@ -155,7 +148,7 @@ internal sealed class GameProbe : IGameProbe, IDisposable
             return lastRead = new GameSnapshot(false, 0, 0, 0, 0, new Dictionary<uint, long>(), 0, chatSent);
         var im = InventoryManager.Instance();
         long items = 0;
-        foreach (var t in Containers)
+        foreach (var t in Counted)
         {
             var c = im->GetInventoryContainer(t);
             if (c == null) continue;
