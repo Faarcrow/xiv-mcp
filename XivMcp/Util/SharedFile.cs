@@ -63,7 +63,19 @@ internal sealed class SharedJsonList<T>(string fileName, string keyProperty) whe
     // Each entry's JSON as this client last read or wrote it, by key: an entry that differs from it is this client's change.
     private Dictionary<string, string> known = new(StringComparer.Ordinal);
 
+    // The file as last read or written (time and size): another client wrote it when it differs.
+    private (DateTime, long) stamp;
+
     public List<T> Load() => SharedFile.Locked(FilePath, () => Parse(File.Exists(FilePath) ? File.ReadAllText(FilePath) : null));
+
+    /// <summary>The file's entries when another game client wrote it since this one last read or wrote it, else null. Cheap to ask often.</summary>
+    public List<T>? LoadIfChanged() => Stamp() == stamp ? null : Load();
+
+    private (DateTime, long) Stamp()
+    {
+        try { return File.Exists(FilePath) ? (File.GetLastWriteTimeUtc(FilePath), new FileInfo(FilePath).Length) : default; }
+        catch (IOException) { return stamp; }
+    }
 
     public List<T> Save(IEnumerable<T> current)
     {
@@ -74,7 +86,14 @@ internal sealed class SharedJsonList<T>(string fileName, string keyProperty) whe
         var removed = known.Keys.Where(k => !keys.Contains(k)).ToList();
         return SharedFile.Locked(FilePath, () =>
         {
-            var composed = KeyedFile.Compose(mine, File.Exists(FilePath) ? File.ReadAllText(FilePath) : null, keyProperty, removed);
+            var onDisk = File.Exists(FilePath) ? File.ReadAllText(FilePath) : null;
+            // A file that isn't a list any more would be written over as empty: write every entry this client holds then.
+            if (!KeyedFile.Readable(onDisk))
+            {
+                Svc.Log.Warning($"[MCP] {fileName} could not be read; writing this client's {entries.Count} entries over it.");
+                (mine, removed) = (entries, []);
+            }
+            var composed = KeyedFile.Compose(mine, onDisk, keyProperty, removed);
             SharedFile.WriteAtomic(FilePath, composed.Text);
             return Parse(composed.Text);
         });
@@ -83,20 +102,28 @@ internal sealed class SharedJsonList<T>(string fileName, string keyProperty) whe
     private List<T> Parse(string? text)
     {
         known = new(StringComparer.Ordinal);
+        stamp = Stamp();
         var list = new List<T>();
         if (string.IsNullOrWhiteSpace(text)) return list;
-        try
+        JsonArray entries;
+        try { entries = JsonNode.Parse(text) as JsonArray ?? []; }
+        catch (JsonException ex)
         {
-            foreach (var node in JsonNode.Parse(text) as JsonArray ?? [])
-            {
-                if (node?.Deserialize<T>() is not { } item) continue;
-                list.Add(item);
-                // As this client would write it, so an entry it doesn't touch never counts as changed.
-                var again = JsonSerializer.SerializeToNode(item);
-                if (KeyedFile.KeyOf(again, keyProperty) is { } key) known[key] = again!.ToJsonString();
-            }
+            Svc.Log.Warning($"[MCP] Could not read {fileName}: {ex.Message}");
+            return list;
         }
-        catch (JsonException ex) { Svc.Log.Warning($"[MCP] Could not read {fileName}: {ex.Message}"); }
+        foreach (var node in entries)
+        {
+            // One entry this version can't read leaves the others readable (it stays in the file as it is).
+            T? item;
+            try { item = node?.Deserialize<T>(); }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException) { continue; }
+            if (item is null) continue;
+            list.Add(item);
+            // As this client would write it, so an entry it doesn't touch never counts as changed.
+            var again = JsonSerializer.SerializeToNode(item);
+            if (KeyedFile.KeyOf(again, keyProperty) is { } key) known[key] = again!.ToJsonString();
+        }
         return list;
     }
 }

@@ -52,6 +52,18 @@ public class KeyedFileTests
             KeyedFile.Compose([("spend:5", """{"Key":"spend:5","Answer":"no"}""")], """[{"Key":"spend:5","Answer":"yes"}]""", "Key").Text);
 
     [Fact]
+    public void A_key_given_twice_is_written_once_the_last() =>
+        Assert.Equal(["Beta (last)"], Names(KeyedFile.Compose(Mine((2, "Beta (first)"), (2, "Beta (last)")), null, "ContentId").Text));
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("  ", true)]
+    [InlineData("[]", true)]
+    [InlineData("[{\"ContentId\":1}", false)]
+    [InlineData("{\"ContentId\":1}", false)]
+    public void An_unreadable_file_is_told_apart_from_an_empty_one(string? onDisk, bool readable) => Assert.Equal(readable, KeyedFile.Readable(onDisk));
+
+    [Fact]
     public void Big_content_ids_keep_every_digit()
     {
         var composed = KeyedFile.Compose([], """[{"ContentId":18014449510994370,"Character":"Big"}]""", "ContentId");

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
@@ -19,6 +20,9 @@ internal sealed class SalesTracker : IDisposable
     // By the moment each notice came: each game client on this PC records its own character's sales.
     private readonly SharedJsonList<SaleNotice> stored = new("sales.json", nameof(SaleNotice.Utc));
     private readonly object sync = new();
+    // Saves run in the background, one at a time: a login brings many notices at once, each in the game's frame.
+    private readonly object writing = new();
+    private int saveScheduled;
 
     public SalesTracker()
     {
@@ -27,7 +31,37 @@ internal sealed class SalesTracker : IDisposable
         Svc.Chat.ChatMessage += OnChat;
     }
 
-    public void Dispose() => Svc.Chat.ChatMessage -= OnChat;
+    public void Dispose()
+    {
+        Svc.Chat.ChatMessage -= OnChat;
+        if (Volatile.Read(ref saveScheduled) == 1) Save();
+    }
+
+    /// <summary>Writes the notices, merged with what other game clients on this PC recorded, and takes theirs in.</summary>
+    private void Save()
+    {
+        lock (writing)
+        {
+            Interlocked.Exchange(ref saveScheduled, 0);
+            List<SaleNotice> sent;
+            lock (sync) sent = [.. notices];
+            List<SaleNotice> merged;
+            try { merged = stored.Save(sent); }
+            catch (Exception ex)
+            {
+                Svc.Log.Warning($"[MCP] Could not save sales.json: {ex.Message}");
+                return;
+            }
+            var sentAt = sent.Select(n => n.Utc).ToHashSet();
+            var mergedAt = merged.Select(n => n.Utc).ToHashSet();
+            lock (sync)
+            {
+                // Notices that came during the save stay; the save they asked for writes them.
+                notices = [.. merged, .. notices.Where(n => !sentAt.Contains(n.Utc) && !mergedAt.Contains(n.Utc))];
+                if (notices.Count > 2000) notices.RemoveRange(0, notices.Count - 2000);
+            }
+        }
+    }
 
     /// <summary>A sale message (LogMessage row) and its number parameters: the gil (the first it has: German's 745 only says the listing price), the quantity.</summary>
     private sealed record SaleMessage(uint Row, int[] Gil, int Quantity = 0);
@@ -68,8 +102,8 @@ internal sealed class SalesTracker : IDisposable
             {
                 notices.Add(notice);
                 if (notices.Count > 2000) notices.RemoveRange(0, notices.Count - 2000);
-                notices = stored.Save(notices);
             }
+            if (Interlocked.Exchange(ref saveScheduled, 1) == 0) _ = System.Threading.Tasks.Task.Run(Save);
         }
         catch (Exception ex)
         {

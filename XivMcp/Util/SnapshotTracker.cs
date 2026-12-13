@@ -77,33 +77,68 @@ internal sealed class SnapshotStore<T> where T : class, ICharacterSnapshot
     private void WriteDirty()
     {
         Interlocked.Exchange(ref scheduled, 0);
-        List<(string Key, string Json)> mine;
+        // The snapshots are immutable records: taken by reference under the lock, serialized outside it.
+        List<(ulong Id, T Snapshot)> changed;
         lock (sync)
         {
             if (dirty.Count == 0) return;
-            mine = [.. dirty.Select(id => (id.ToString(CultureInfo.InvariantCulture), JsonSerializer.Serialize(data[id])))];
+            changed = [.. dirty.Select(id => (id, data[id]))];
             dirty.Clear();
         }
         try
         {
-            SharedFile.Locked(path, () =>
+            var mine = Serialize(changed);
+            var others = SharedFile.Locked(path, () =>
             {
-                var composed = KeyedFile.Compose(mine, File.Exists(path) ? File.ReadAllText(path) : null, KeyProperty);
+                var onDisk = File.Exists(path) ? File.ReadAllText(path) : null;
+                // A file that isn't a list any more would be written over as empty: write every character this client holds then.
+                if (!KeyedFile.Readable(onDisk))
+                {
+                    Svc.Log.Warning($"[MCP] {Path.GetFileName(path)} could not be read; writing this client's snapshots over it.");
+                    List<(ulong, T)> all;
+                    lock (sync) all = [.. data.Select(kv => (kv.Key, kv.Value))];
+                    mine = Serialize(all);
+                }
+                var composed = KeyedFile.Compose(mine, onDisk, KeyProperty);
                 SharedFile.WriteAtomic(path, composed.Text);
-                lock (sync)
-                    foreach (var (key, json) in composed.Others)
-                        if (ulong.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && !captured.Contains(id) &&
-                            JsonSerializer.Deserialize<T>(json) is { } other)
-                            data[id] = other;
+                return composed.Others;
             });
+            TakeOthers(others);
         }
         catch (Exception ex)
         {
             Svc.Log.Warning($"[MCP] Could not save {Path.GetFileName(path)}: {ex.Message}");
             lock (sync)
-                foreach (var (key, _) in mine)
-                    dirty.Add(ulong.Parse(key, CultureInfo.InvariantCulture)); // written with the next change
+                foreach (var (id, _) in changed)
+                    dirty.Add(id); // written with the next change
         }
+    }
+
+    private static List<(string Key, string Json)> Serialize(IEnumerable<(ulong Id, T Snapshot)> snapshots) =>
+        [.. snapshots.Select(s => (s.Id.ToString(CultureInfo.InvariantCulture), JsonSerializer.Serialize(s.Snapshot)))];
+
+    // Each other character's entry as last taken in, so an unchanged one isn't read again on every save. Under the writing lock.
+    private readonly Dictionary<ulong, string> othersSeen = [];
+
+    /// <summary>
+    /// The characters another client wrote (this client never captured them this session), read outside the lock and only when their
+    /// entry changed; one that can't be read stays out.
+    /// </summary>
+    private void TakeOthers(IReadOnlyList<(string Key, string Json)> others)
+    {
+        var read = new List<(ulong Id, T Snapshot)>();
+        foreach (var (key, json) in others)
+        {
+            if (!ulong.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) continue;
+            if (othersSeen.TryGetValue(id, out var seen) && seen == json) continue;
+            othersSeen[id] = json;
+            try { if (JsonSerializer.Deserialize<T>(json) is { } other) read.Add((id, other)); }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException) { /* another version's entry */ }
+        }
+        if (read.Count == 0) return;
+        lock (sync)
+            foreach (var (id, other) in read)
+                if (!captured.Contains(id)) data[id] = other;
     }
 
     private Dictionary<ulong, T> Load()

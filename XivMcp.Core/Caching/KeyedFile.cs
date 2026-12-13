@@ -23,13 +23,21 @@ public static class KeyedFile
     /// <summary>
     /// The file with <paramref name="mine"/> (the changed entries, serialized, by key) and every other entry of <paramref name="onDisk"/>
     /// but the <paramref name="removed"/> ones: the file's entries in their order, each changed one replaced where it stood, then the
-    /// changed ones the file didn't have. An entry without the key property is kept as it is. A file that can't be read counts as empty.
+    /// changed ones the file didn't have. An entry without the key property is kept as it is. A file that can't be read counts as empty
+    /// (see <see cref="Readable"/>: a caller that would lose entries then writes them all). A key given twice in <paramref name="mine"/>
+    /// is written once, the last.
     /// </summary>
     public static Composed Compose(IReadOnlyList<(string Key, string Json)> mine, string? onDisk, string keyProperty,
                                    IReadOnlyCollection<string>? removed = null)
     {
         var gone = removed is null ? [] : new HashSet<string>(removed, StringComparer.Ordinal);
-        var changed = mine.ToDictionary(m => m.Key, m => m.Json, StringComparer.Ordinal);
+        var changed = new Dictionary<string, string>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (var (key, json) in mine)
+        {
+            if (!changed.ContainsKey(key)) order.Add(key);
+            changed[key] = json;
+        }
         var written = new HashSet<string>(StringComparer.Ordinal);
         var entries = new List<string>();
         var others = new List<(string, string)>();
@@ -47,8 +55,16 @@ public static class KeyedFile
             entries.Add(text);
             if (key is not null) others.Add((key, text));
         }
-        entries.AddRange(mine.Where(m => written.Add(m.Key)).Select(m => m.Json));
+        entries.AddRange(order.Where(written.Add).Select(k => changed[k]));
         return new Composed(new StringBuilder("[").AppendJoin(',', entries).Append(']').ToString(), others);
+    }
+
+    /// <summary>Whether the file's text is a JSON array (or empty): one that isn't would be written over as if empty.</summary>
+    public static bool Readable(string? onDisk)
+    {
+        if (string.IsNullOrWhiteSpace(onDisk)) return true;
+        try { return JsonNode.Parse(onDisk, documentOptions: Lenient) is JsonArray; }
+        catch (JsonException) { return false; }
     }
 
     private static IEnumerable<JsonNode?> Entries(string? onDisk)

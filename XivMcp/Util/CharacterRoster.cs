@@ -32,11 +32,11 @@ internal sealed class CharacterRoster : IDisposable
     /// <summary>The account of this game session (set by the first list or character seen; the game can't switch accounts in-session).</summary>
     private string? sessionKey;
     private readonly string sessionFile = Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "characters.session");
-    private static readonly string GameSession = $"{Environment.ProcessId}:{System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime():O}";
+    private static string GameSession => GameProcess.Session;
 
     public CharacterRoster()
     {
-        try { characters = stored.Load().ToDictionary(c => c.ContentId); }
+        try { characters = stored.Load().GroupBy(c => c.ContentId).ToDictionary(g => g.Key, g => g.Last()); }
         catch { characters = []; }
         // The account of this game session survives plugin reloads (same game process).
         try { if (File.Exists(sessionFile) && File.ReadAllText(sessionFile).Split('|') is [var s, var k] && s == GameSession) sessionKey = k; }
