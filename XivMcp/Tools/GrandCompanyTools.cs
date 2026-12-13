@@ -145,6 +145,8 @@ internal static class GrandCompanyTools
         if (gc is < 1 or > 3) throw new ToolException("The character isn't in a Grand Company.");
         var dayStart = GrandCompanyDelivery.MissionDayStart(DateTime.UtcNow);
         var note = refresh || held == 0 ? await FetchMissions(ct).ConfigureAwait(false) : null;
+        var logNotes = new List<string>();
+        var bonuses = await Bonuses(logNotes, ct).ConfigureAwait(false);
         return await Game.Run<object?>(() =>
         {
             var missions = MemoryMissions();
@@ -153,7 +155,7 @@ internal static class GrandCompanyTools
             var gearsets = Gearsets.ItemIds();
             var jobs = Svc.Data.GetExcelSheet<ClassJob>();
             var stacks = missions.Select(m => m.Open ? GrandCompanyDelivery.StackFor(m, bags, gearsets) : (null, "delivered today")).ToList();
-            var projection = GrandCompanyDelivery.Project(missions.Select((m, i) => (m, stacks[i].Stack?.HighQuality)).Where(x => x.m.Open).ToList(), Seals(gc), MaxSeals(gc));
+            var projection = GrandCompanyDelivery.Project(missions.Select((m, i) => (m, stacks[i].Stack?.HighQuality)).Where(x => x.m.Open).ToList(), Seals(gc), MaxSeals(gc), bonuses);
             return new
             {
                 missions = missions.Select((m, i) =>
@@ -185,7 +187,9 @@ internal static class GrandCompanyTools
                     afterReady = projection.AfterReady,
                     afterAll = new { nq = projection.AfterAllNq, hq = projection.AfterAllHq },
                     pastCapChoice = Decisions.Get(CurrencyOverflow.Key(SealOf(gc)))?.Shown,
+                    challengeLog = bonuses.Count > 0 ? bonuses.Select(b => $"+{b.Amount:N0} after {b.After} more mission{(b.After == 1 ? "" : "s")}").ToList() : null,
                 },
+                challengeLogNote = logNotes.Count > 0 ? string.Join(" ", logNotes) : null,
                 resetsAt = dayStart.AddDays(1),
                 note,
             };
@@ -204,6 +208,7 @@ internal static class GrandCompanyTools
     {
         if (await OpenMissions(kinds, ct).ConfigureAwait(false) is null) return null;
         var gc = await Game.Run(PlayerGrandCompany).ConfigureAwait(false);
+        var bonuses = kinds.Overlaps([GcTab.Supply, GcTab.Provisioning]) ? await Bonuses([], ct).ConfigureAwait(false) : [];
         return await Game.Run(() =>
         {
             var gearsets = Gearsets.ItemIds();
@@ -214,7 +219,7 @@ internal static class GrandCompanyTools
                     return (m, count >= m.Quantity ? hq >= m.Quantity : (bool?)null);
                 }).ToList();
             if (open.Count == 0) return ((uint, long, long, long)?)null;
-            var p = GrandCompanyDelivery.Project(open, Seals(gc), MaxSeals(gc));
+            var p = GrandCompanyDelivery.Project(open, Seals(gc), MaxSeals(gc), bonuses);
             return (SealOf(gc), p.Now, p.Max, p.AfterReady - p.Now);
         }).ConfigureAwait(false);
     }
@@ -302,6 +307,7 @@ internal static class GrandCompanyTools
             return PlayerGrandCompany() is var g and >= 1 and <= 3 ? g : throw new ToolException("The character isn't in a Grand Company.");
         }).ConfigureAwait(false);
         var sealsBefore = await Game.Run(() => Seals(gc)).ConfigureAwait(false);
+        var bonuses = kinds.Overlaps([GcTab.Supply, GcTab.Provisioning]) ? await Bonuses(steps, ct).ConfigureAwait(false) : [];
         await GoToOfficer(gc, steps, workarounds, ct).ConfigureAwait(false);
 
         var handed = new List<GcHandIn>();
@@ -312,7 +318,7 @@ internal static class GrandCompanyTools
         OverflowChoice? choice;
         try
         {
-            (plan, nextMissions) = await ReadPlan(gc, kinds, left, closedTabs, steps, ct).ConfigureAwait(false);
+            (plan, nextMissions) = await ReadPlan(gc, kinds, left, closedTabs, bonuses, steps, ct).ConfigureAwait(false);
             if (plan.Fits.Count == 0 && plan.PastCap.Count == 0)
                 return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, "Nothing to hand in.", null, steps, workarounds).ConfigureAwait(false);
 
@@ -330,7 +336,7 @@ internal static class GrandCompanyTools
         // The player picked an item for the seals past the cap: bought now, then those items go, approved in the same window.
         OverflowShop.Spend? spent = null;
         if (choice is { Way: OverflowWay.Buy } && plan.PastCap.Count > 0)
-            (spent, stopped) = await AfterBuying(choice.ItemId, plan.PastCap, gc, kinds, args, jobs, handed, left, stopped, steps, workarounds, ct).ConfigureAwait(false);
+            (spent, stopped) = await AfterBuying(choice.ItemId, plan.PastCap, gc, kinds, args, jobs, handed, left, stopped, bonuses, steps, workarounds, ct).ConfigureAwait(false);
         if (handed.Count == 0 && stopped is not null) throw new ToolException($"Nothing was handed in: {stopped}");
         return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, stopped, spent, steps, workarounds).ConfigureAwait(false);
     }
@@ -351,6 +357,7 @@ internal static class GrandCompanyTools
     /// missions come.
     /// </summary>
     private static async Task<(GcPlan Plan, string? NextMissions)> ReadPlan(byte gc, HashSet<GcTab> kinds, List<GcLeftOut> left, List<string> closedTabs,
+                                                                           IReadOnlyList<(int After, long Amount)> bonuses,
                                                                            List<string> steps, CancellationToken ct)
     {
         await OpenList(gc, steps, ct).ConfigureAwait(false);
@@ -369,7 +376,7 @@ internal static class GrandCompanyTools
         if (closedTabs.Count == kinds.Count)
             throw new ToolException($"{string.Join(" and ", closedTabs)} isn't open to this character yet (it needs a higher Grand Company rank).");
         var ids = missions.Select(m => m.ItemId).ToHashSet();
-        var plan = await Game.Run(() => GrandCompanyDelivery.Plan(missions, BagStacks(ids), expert, Gearsets.ItemIds(), Seals(gc), MaxSeals(gc))).ConfigureAwait(false);
+        var plan = await Game.Run(() => GrandCompanyDelivery.Plan(missions, BagStacks(ids), expert, Gearsets.ItemIds(), Seals(gc), MaxSeals(gc), bonuses)).ConfigureAwait(false);
         left.AddRange(plan.Left);
         return (plan, next);
     }
@@ -402,12 +409,13 @@ internal static class GrandCompanyTools
         items.Select(h => new GcLeftOut(h.Tab, h.ItemId, h.Mission?.JobId ?? 0, why, code));
 
     /// <summary>
-    /// The player picked an item for the seals past the cap: buys as many as make room for them (<see cref="BuyWithSeals"/>), then hands
+    /// The player picked an item for the seals past the cap: buys as many as make room for them (<see cref="OverflowShop.Buy"/>), then hands
     /// in those items, found again on the list (<see cref="GrandCompanyDelivery.Again"/>); what still doesn't fit is left out. What was
     /// bought, and why the delivery stopped (or null).
     /// </summary>
     private static async Task<(OverflowShop.Spend? Spent, string? Stopped)> AfterBuying(uint item, IReadOnlyList<GcHandIn> pastCap, byte gc, HashSet<GcTab> kinds, ToolArgs args,
-        Func<JobManager> jobs, List<GcHandIn> handed, List<GcLeftOut> left, string? stopped, List<string> steps, Integrations.WorkaroundLog workarounds, CancellationToken ct)
+        Func<JobManager> jobs, List<GcHandIn> handed, List<GcLeftOut> left, string? stopped, IReadOnlyList<(int After, long Amount)> bonuses, List<string> steps,
+        Integrations.WorkaroundLog workarounds, CancellationToken ct)
     {
         var name = await Game.Run(() => Items.Name(item)).ConfigureAwait(false);
         if (stopped is not null)
@@ -434,7 +442,10 @@ internal static class GrandCompanyTools
             await GoToOfficer(gc, steps, workarounds, ct).ConfigureAwait(false);
             try
             {
-                var (plan, _) = await ReadPlan(gc, kinds, [], [], steps, ct).ConfigureAwait(false);
+                // The bonuses still to come, counted from the missions handed in already.
+                var done = handed.Count(h => h.Mission is not null);
+                var rest = bonuses.Where(b => b.After > done).Select(b => (b.After - done, b.Amount)).ToList();
+                var (plan, _) = await ReadPlan(gc, kinds, [], [], rest, steps, ct).ConfigureAwait(false);
                 var (fits, past, missing) = GrandCompanyDelivery.Again(pastCap, plan);
                 left.AddRange(PastCap(past, "the seals would still pass the cap after buying"));
                 left.AddRange(PastCap(missing, "not handed in: not on the list again after buying", LeftOutCodes.Failed));
@@ -454,6 +465,24 @@ internal static class GrandCompanyTools
 
     /// <summary>The company's seal item: Storm, Serpent or Flame Seal.</summary>
     private static uint SealOf(byte gc) => 19u + gc;
+
+    /// <summary>
+    /// The seals the Challenge Log adds as missions are handed in (S84): Give 'Em What They Want I and II, read from the log's Grand
+    /// Company category, as (after how many more missions, seals). What the log says goes to <paramref name="notes"/>; none when it
+    /// can't be read (the hand-in's window then counts without them).
+    /// </summary>
+    private static async Task<List<(int After, long Amount)>> Bonuses(List<string> notes, CancellationToken ct)
+    {
+        var (entries, problem) = await ChallengeLogReader.Read([GrandCompanyCategory], ct).ConfigureAwait(false);
+        if (problem is not null) notes.Add($"Challenge Log: {problem} Its seals aren't counted.");
+        var bonuses = Progress.ChallengeLog.Bonuses(entries, Progress.ChallengeLog.GcMissions, Progress.ChallengeRewardKind.CompanySeals);
+        foreach (var e in entries.Where(e => Progress.ChallengeLog.CountedBy.GetValueOrDefault(e.Id) == Progress.ChallengeLog.GcMissions && e.Left > 0))
+            notes.Add($"Challenge Log: {e.Name} at {e.Progress} of {e.Required}.");
+        return bonuses;
+    }
+
+    /// <summary>The Challenge Log's Grand Company category (ContentsNoteCategory row).</summary>
+    private const uint GrandCompanyCategory = 8;
 
     internal static HashSet<GcTab> KindsOf(ToolArgs args)
     {
@@ -580,11 +609,14 @@ internal static class GrandCompanyTools
                 var item = new PromptCell(Items.Name(h.ItemId) + (h.Mission is not null && h.HighQuality ? " (HQ)" : "") + (h.Mission is { Star: true } ? " (starred)" : ""),
                                           h.ItemId, h.HighQuality, h.Mission is null ? null : h.Quantity);
                 return (IReadOnlyList<PromptCell>)(missions
-                    ? [h.Mission is { } m ? Job(m.JobId) : "", item, h.Mission is null ? "" : PromptText.Number(h.Exp), PromptText.Number(h.Seals)]
-                    : [item, PromptText.Number(h.Seals)]);
+                    ? [h.Mission is { } m ? Job(m.JobId) : "", item, h.Mission is null ? "" : PromptText.Number(h.Exp), Seals(h)]
+                    : [item, Seals(h)]);
             }).ToList(),
             heading);
     }
+
+    /// <summary>A hand-in's seals, with the Challenge Log's that land with it: "2,710 + 1,000".</summary>
+    private static string Seals(GcHandIn h) => PromptText.Number(h.Seals) + (h.Bonus > 0 ? $" + {PromptText.Number(h.Bonus)}" : "");
 
     /// <summary>The item, with the amount and quality for a mission. Framework thread.</summary>
     private static string Label(GcHandIn h) =>
@@ -604,6 +636,7 @@ internal static class GrandCompanyTools
                 quantity = h.Quantity,
                 hq = h.HighQuality ? true : (bool?)null,
                 seals = h.Seals,
+                challengeLogSeals = h.Bonus > 0 ? h.Bonus : (long?)null,
                 exp = h.Exp > 0 ? h.Exp : (long?)null,
             }).ToList(),
             seals = new { before = sealsBefore, spent = spent is { Quantity: > 0 } s ? new { on = $"{s.Quantity}x {s.Item}", seals = s.Spent } : null, after = Seals(gc), max = MaxSeals(gc) },

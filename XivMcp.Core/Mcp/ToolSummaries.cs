@@ -122,6 +122,7 @@ public static class ToolSummaries
         ["turn_in_collectables"] = "Takes you to an appraiser and hands in your collectables for scrips, stopping before the scrip cap.",
         ["get_timers"] = "Shows your daily and weekly timers and allowances, such as missions, ventures and maps.",
         ["get_grand_company_missions"] = "Lists today's Grand Company missions and whether the items in your bags can be handed in.",
+        ["get_challenge_log"] = "Shows this week's Challenge Log: progress per entry, rewards, and the tools that count toward it.",
         ["deliver_to_grand_company"] = "Hands in Grand Company missions and spare gear for seals, after you approve the list.",
 
         // Market & purchases

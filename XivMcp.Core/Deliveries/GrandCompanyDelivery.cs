@@ -23,7 +23,11 @@ public sealed record BagStack(uint ItemId, uint Container, int Slot, int Quantit
 
 /// <summary>One hand-in: a mission with the stack it takes, or an expert delivery entry; the seals it is expected to give.</summary>
 public sealed record GcHandIn(GcTab Tab, uint ItemId, int Quantity, uint Container, int Slot, bool HighQuality, long Seals, long Exp,
-                              Mission? Mission = null, ExpertEntry? Expert = null);
+                              Mission? Mission = null, ExpertEntry? Expert = null)
+{
+    /// <summary>Seals a Challenge Log entry this mission completes adds on top (Give 'Em What They Want), when it is handed in at its place.</summary>
+    public long Bonus { get; init; }
+}
 
 /// <summary>
 /// Something left out of a delivery, and why (JobId 0 for expert delivery). <paramref name="Short"/> (a
@@ -118,20 +122,30 @@ public static class GrandCompanyDelivery
     /// <summary>A high-quality item doubles a supply mission's seals and EXP.</summary>
     public static long Doubled(GcTab tab, bool highQuality, long amount) => tab == GcTab.Supply && highQuality ? amount * 2 : amount;
 
-    /// <summary>The seals the open missions would bring; per mission, whether the stack ready in the bags is HQ (null: none ready).</summary>
-    public static SealProjection Project(IReadOnlyList<(Mission Mission, bool? ReadyHq)> open, long now, long max) => new(
-        now, max,
-        now + open.Where(o => o.ReadyHq is not null).Sum(o => Doubled(o.Mission.Tab, o.ReadyHq!.Value, o.Mission.Seals)),
-        now + open.Sum(o => (long)o.Mission.Seals),
-        now + open.Sum(o => Doubled(o.Mission.Tab, true, o.Mission.Seals)));
+    /// <summary>
+    /// The seals the open missions would bring; per mission, whether the stack ready in the bags is HQ (null: none ready).
+    /// <paramref name="bonuses"/>: the Challenge Log's seals that land after that many more missions (S84).
+    /// </summary>
+    public static SealProjection Project(IReadOnlyList<(Mission Mission, bool? ReadyHq)> open, long now, long max,
+                                         IReadOnlyList<(int After, long Amount)>? bonuses = null)
+    {
+        var ready = open.Where(o => o.ReadyHq is not null).ToList();
+        long Bonus(int missions) => bonuses?.Where(b => b.After <= missions).Sum(b => b.Amount) ?? 0;
+        return new(now, max,
+            now + ready.Sum(o => Doubled(o.Mission.Tab, o.ReadyHq!.Value, o.Mission.Seals)) + Bonus(ready.Count),
+            now + open.Sum(o => (long)o.Mission.Seals) + Bonus(open.Count),
+            now + open.Sum(o => Doubled(o.Mission.Tab, true, o.Mission.Seals)) + Bonus(open.Count));
+    }
 
     /// <summary>
     /// What to hand in, in that order: the missions (by job) whose item the bags hold, then the expert entries XIV MCP hands in
     /// (<see cref="ExpertDelivery.WhyLeft"/>), each fitting while the seals stay at or below <paramref name="maxSeals"/>; the rest of
-    /// them is past the cap; the others are left out with why.
+    /// them is past the cap; the others are left out with why. <paramref name="bonuses"/>: the Challenge Log's seals that land with the
+    /// n-th mission handed in (S84; expert deliveries don't count): a mission whose seals and bonus together would pass the cap is past
+    /// it (the game would drop what passes it, as on 2026-12-11: 89,360 + 1,000 became 90,000).
     /// </summary>
     public static GcPlan Plan(IReadOnlyList<Mission> missions, IReadOnlyList<BagStack> bags, IReadOnlyList<ExpertEntry> expert,
-                              IReadOnlySet<uint> gearsetItems, long seals, long maxSeals)
+                              IReadOnlySet<uint> gearsetItems, long seals, long maxSeals, IReadOnlyList<(int After, long Amount)>? bonuses = null)
     {
         var candidates = new List<GcHandIn>();
         var left = new List<GcLeftOut>();
@@ -151,13 +165,26 @@ public static class GrandCompanyDelivery
 
         var fits = new List<GcHandIn>();
         var pastCap = new List<GcHandIn>();
+        // Missions handed in so far: a Challenge Log bonus lands with the one that reaches its count.
+        var handed = 0;
+        long BonusAt(int n) => bonuses?.Where(b => b.After == n).Sum(b => b.Amount) ?? 0;
         foreach (var c in candidates)
         {
-            if (seals + c.Seals > maxSeals) { pastCap.Add(c); continue; }
-            fits.Add(c);
-            seals += c.Seals;
+            var bonus = c.Mission is not null ? BonusAt(handed + 1) : 0;
+            if (seals + c.Seals + bonus > maxSeals) { pastCap.Add(c); continue; }
+            fits.Add(c with { Bonus = bonus });
+            seals += c.Seals + bonus;
+            if (c.Mission is not null) handed++;
         }
-        var lost = Math.Max(0, seals + pastCap.Sum(c => c.Seals) - maxSeals);
+        // Handed in anyway, the items past the cap go after the fitting ones: their bonuses land in that order.
+        var after = new List<GcHandIn>();
+        foreach (var c in pastCap)
+        {
+            var bonus = c.Mission is not null ? BonusAt(++handed) : 0;
+            after.Add(c with { Bonus = bonus });
+        }
+        pastCap = after;
+        var lost = Math.Max(0, seals + pastCap.Sum(c => c.Seals + c.Bonus) - maxSeals);
         return new GcPlan(fits, pastCap, left, seals, lost);
     }
 
