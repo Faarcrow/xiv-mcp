@@ -473,7 +473,7 @@ internal static class GrandCompanyTools
     /// </summary>
     private static async Task<List<(int After, long Amount)>> Bonuses(List<string> notes, CancellationToken ct)
     {
-        var (entries, problem) = await ChallengeLogReader.Read([GrandCompanyCategory], ct).ConfigureAwait(false);
+        var (entries, _, problem) = await ChallengeLogReader.Read([GrandCompanyCategory], ct).ConfigureAwait(false);
         if (problem is not null) notes.Add($"Challenge Log: {problem} Its seals aren't counted.");
         var bonuses = Progress.ChallengeLog.Bonuses(entries, Progress.ChallengeLog.GcMissions, Progress.ChallengeRewardKind.CompanySeals);
         foreach (var e in entries.Where(e => Progress.ChallengeLog.CountedBy.GetValueOrDefault(e.Id) == Progress.ChallengeLog.GcMissions && e.Left > 0))

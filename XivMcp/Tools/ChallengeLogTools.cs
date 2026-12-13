@@ -36,7 +36,9 @@ internal static class ChallengeLogTools
             {
                 var asked = args.StringList("categories");
                 var categories = asked.Count == 0 ? null : await Game.Run(() => Categories(asked)).ConfigureAwait(false);
-                var (entries, problem) = await ChallengeLogReader.Read(categories, ct).ConfigureAwait(false);
+                var (entries, read, problem) = await ChallengeLogReader.Read(categories, ct).ConfigureAwait(false);
+                // A category the log showed lists only the entries open to the character.
+                entries = entries.Where(e => !read.Contains(e.Category) || e.Progress is not null || e.Complete).ToList();
                 var includeDone = args.Bool("include_done", true);
                 return await Game.Run<object?>(() => new
                 {
