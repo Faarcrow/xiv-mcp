@@ -62,9 +62,13 @@ internal static class Decisions
 
     private static List<Saved> Load()
     {
-        if (saved is not null) return saved;
-        try { saved = Stored.Load(); }
-        catch { saved = []; }
+        // Read again when another game client on this PC saved a decision since.
+        try
+        {
+            if (saved is null) saved = Stored.Load();
+            else if (Stored.LoadIfChanged() is { } fresh) saved = fresh;
+        }
+        catch { saved ??= []; }
         return saved;
     }
 

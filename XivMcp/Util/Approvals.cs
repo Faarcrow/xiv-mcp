@@ -36,6 +36,9 @@ internal static class Approvals
         /// <summary>The player's answer; a request starts out waiting (older approvals have none and count as approved).</summary>
         public ApprovalAnswer Answer { get; set; }
 
+        /// <summary>The game process whose window asks it (<see cref="GameProcess.Session"/>): only that one, or none, can still answer it.</summary>
+        public string? Process { get; set; }
+
         /// <summary>
         /// The job it was approved for in that job's start window (S81), or null for a standing approval. It ends with the job, and the
         /// job's steps spend within it without asking again, also when the player set the buying tools to Ask: the purchases were in
@@ -53,11 +56,15 @@ internal static class Approvals
     private static List<Approval>? approvals;
     private static readonly SharedJsonList<Approval> Stored = new("approvals.json", nameof(Approval.Id));
 
+    /// <summary>The approvals, read again when another game client on this PC changed the file (a revoke there counts here at once).</summary>
     private static List<Approval> Load()
     {
-        if (approvals is not null) return approvals;
-        try { approvals = Stored.Load(); }
-        catch { approvals = []; }
+        try
+        {
+            if (approvals is null) approvals = Stored.Load();
+            else if (Stored.LoadIfChanged() is { } fresh) approvals = fresh;
+        }
+        catch { approvals ??= []; }
         return approvals;
     }
 
@@ -84,7 +91,7 @@ internal static class Approvals
         var a = new Approval
         {
             Id = Convert.ToHexString(Guid.NewGuid().ToByteArray())[..8].ToLowerInvariant(), Purpose = purpose, CurrencyId = currency, MaxAmount = max,
-            Items = items, ExpiresUtc = DateTime.UtcNow + validFor, Owner = owner, Answer = ApprovalAnswer.Waiting, JobId = jobId,
+            Items = items, ExpiresUtc = DateTime.UtcNow + validFor, Owner = owner, Answer = ApprovalAnswer.Waiting, JobId = jobId, Process = GameProcess.Session,
         };
         lock (Sync) { Load().Add(a); Save(); }
         return Clone(a);
@@ -108,12 +115,16 @@ internal static class Approvals
         lock (Sync) return Load().FirstOrDefault(x => x.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } a ? Clone(a) : null;
     }
 
-    /// <summary>Requests still waiting when the plugin stops can't be answered any more (their popup is gone).</summary>
+    /// <summary>
+    /// Requests still waiting when the plugin stops can't be answered any more (their popup is gone): this game's, and those of a game
+    /// client that isn't running any more. Another running client's stay waiting for its player.
+    /// </summary>
     public static void AbandonWaiting()
     {
         lock (Sync)
         {
-            var waiting = Load().Where(a => a.Answer == ApprovalAnswer.Waiting).ToList();
+            var waiting = Load().Where(a => a.Answer == ApprovalAnswer.Waiting &&
+                                            (a.Process is null || a.Process == GameProcess.Session || !GameProcess.Running(a.Process))).ToList();
             foreach (var a in waiting) a.Answer = ApprovalAnswer.Unanswered;
             if (waiting.Count > 0) Save();
         }
@@ -180,7 +191,7 @@ internal static class Approvals
     private static Approval Clone(Approval a) => new()
     {
         Id = a.Id, Purpose = a.Purpose, CurrencyId = a.CurrencyId, MaxAmount = a.MaxAmount, Spent = a.Spent, Items = [.. a.Items],
-        ExpiresUtc = a.ExpiresUtc, CreatedUtc = a.CreatedUtc, Revoked = a.Revoked, Owner = a.Owner, Answer = a.Answer, JobId = a.JobId,
+        ExpiresUtc = a.ExpiresUtc, CreatedUtc = a.CreatedUtc, Revoked = a.Revoked, Owner = a.Owner, Answer = a.Answer, JobId = a.JobId, Process = a.Process,
     };
 
     public static object Describe(Approval a) => new
