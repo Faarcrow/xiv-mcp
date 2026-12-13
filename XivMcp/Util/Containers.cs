@@ -1,3 +1,4 @@
+using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 
 namespace XivMcp.Util;
@@ -16,8 +17,11 @@ internal static class Containers
         InventoryType.ArmoryWrist, InventoryType.ArmoryRings, InventoryType.ArmorySoulCrystal,
     ];
 
-    /// <summary>The armoury chest without its soul crystals: the gear that takes dyes, materia and glamour.</summary>
-    public static readonly InventoryType[] ArmouryGear = [.. Armoury[..^1]];
+    /// <summary>
+    /// The armoury chest's gear that takes dyes, materia and glamour: without the soul crystals and the waist section (the gear lists
+    /// this replaced never read it, and the Fashion planner waits until every container it reads is loaded).
+    /// </summary>
+    public static readonly InventoryType[] ArmouryGear = [.. Armoury.Where(t => t is not (InventoryType.ArmoryWaist or InventoryType.ArmorySoulCrystal))];
 
     /// <summary>The saddlebag, and its premium half.</summary>
     public static readonly InventoryType[] Saddlebag =
