@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Lumina.Excel.Sheets;
+using XivMcp.Crafting;
 using XivMcp.Planning;
 
 namespace XivMcp.Util;
@@ -237,18 +238,18 @@ internal static class PlanFacts
     /// <summary>Gathering it with Gather &amp; Chill: the job and level it takes, and what blocks it now. Framework thread.</summary>
     private static GatherFacts? GatherFacts(uint id)
     {
-        if (!Tools.CraftPlanTools.Gatherable.Value.TryGetValue(id, out var g) || g.Job is not ("MIN" or "BTN")) return null;
-        var job = Svc.Data.GetExcelSheet<ClassJob>().FirstOrDefault(j => j.Abbreviation.ExtractText() == g.Job);
-        var have = job.RowId == 0 ? 0 : Svc.PlayerState.GetClassJobLevel(job);
-        string? blocked = have < g.Level ? $"{g.Job} is level {have}; its nodes need {g.Level}"
+        if (!Tools.CraftPlanTools.Gatherable.Value.TryGetValue(id, out var g) || g.Job is not (GatheringJobs.Miner or GatheringJobs.Botanist)) return null;
+        var job = Excel.JobAbbreviation(g.Job) ?? $"job {g.Job}";
+        var have = Svc.PlayerState.GetClassJobLevel(Svc.Data.GetExcelSheet<ClassJob>().GetRow(g.Job));
+        string? blocked = have < g.Level ? $"{job} is level {have}; its nodes need {g.Level}"
             : !GatherChillBridge.Loaded ? "Gather & Chill isn't loaded"
             : !GatherChillBridge.CanGather(id) ? "Gather & Chill has no route for it"
             : Reachability.GatheringZones(id) is { Count: > 0 } zones && zones.Select(Reachability.Why).ToList() is var why && why.All(w => w is not null)
                 ? string.Join("; ", why.Distinct()) : null;
-        return new GatherFacts(g.Job, g.Level, blocked);
+        return new GatherFacts(job, g.Level, blocked);
     }
 
     /// <summary>Fishing it with WahTools; where it bites and whether WahTools reaches it are found when it runs.</summary>
     private static GatherFacts? FishFacts(uint id) =>
-        Tools.CraftPlanTools.Fish.Value.Contains(id) ? new GatherFacts("FSH", 0, WahToolsBridge.Loaded ? null : "WahTools isn't loaded") : null;
+        Tools.CraftPlanTools.Fish.Value.Contains(id) ? new GatherFacts(Excel.JobAbbreviation(GatheringJobs.Fisher) ?? "FSH", 0, WahToolsBridge.Loaded ? null : "WahTools isn't loaded") : null;
 }

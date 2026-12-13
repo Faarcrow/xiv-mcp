@@ -18,8 +18,6 @@ namespace XivMcp.Tools;
 /// </summary>
 internal static class LongRunningTools
 {
-    private const uint MinerJob = 16, BotanistJob = 17; // ClassJob rows
-
     public static IEnumerable<McpTool> Create(Configuration config)
     {
         void RequireEnabled()
@@ -59,7 +57,7 @@ internal static class LongRunningTools
                 var timeout = TimeSpan.FromMinutes(args.Int("timeout_minutes", 600, 1, 24 * 60));
                 var stallWindow = TimeSpan.FromMinutes(args.Int("stall_minutes", (int)GatherStallWatch.DefaultWindow.TotalMinutes, 0, 240));
                 TimeSpan? session = args.Node("session_minutes") is null ? null : TimeSpan.FromMinutes(args.Int("session_minutes", 60, 1, 24 * 60));
-                uint? job = args.String("job")?.ToLowerInvariant() switch { "miner" => MinerJob, "botanist" => BotanistJob, null => null, var j => throw new ToolException($"Unknown job '{j}'.") };
+                uint? job = args.String("job")?.ToLowerInvariant() switch { "miner" => XivMcp.Crafting.GatheringJobs.Miner, "botanist" => XivMcp.Crafting.GatheringJobs.Botanist, null => null, var j => throw new ToolException($"Unknown job '{j}'.") };
                 var items = args.Node("items") as JsonArray is { Count: > 0 } list ? list : throw new ToolException("Give 'items'.");
                 await Task.Run(() => TimedOnlyItems.Value, ct).ConfigureAwait(false);
                 // A job of an earlier step settles a few seconds after it was cancelled (travel, the node's window).

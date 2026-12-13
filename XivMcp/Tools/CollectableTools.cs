@@ -423,7 +423,8 @@ internal static class CollectableTools
         if (gathering.RowId == 0) return null;
         foreach (var point in Svc.Data.GetExcelSheet<GatheringPointBase>())
             if (point.Item.Any(i => i.RowId == gathering.RowId))
-                return point.GatheringType.RowId switch { 0 or 1 or 6 => 8, 2 or 3 or 5 => 9, 4 or 7 => 10, _ => null };
+                // The tabs follow the ClassJob rows: Miner (16) is tab 8, Botanist 9, Fisher 10.
+                return XivMcp.Crafting.GatheringJobs.Of(point.GatheringType.RowId) is var job and not 0 ? (int)job - 8 : null;
         return null;
     }
 

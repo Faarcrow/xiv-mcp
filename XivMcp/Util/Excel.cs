@@ -89,6 +89,10 @@ internal static class Excel
     public static object? Ref<T>(RowRef<T> rowRef) where T : struct, IExcelRow<T> =>
         rowRef.RowId == 0 && !rowRef.IsValid ? null : new { id = rowRef.RowId, name = Name(rowRef) };
 
+    /// <summary>A class or job's abbreviation in the client's language (what the game shows), by its ClassJob row.</summary>
+    public static string? JobAbbreviation(uint classJob) =>
+        Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().GetRowOrDefault(classJob)?.Abbreviation.ExtractText() is { Length: > 0 } abbreviation ? abbreviation : null;
+
     public static string? NameOf<T>(uint rowId) where T : struct, IExcelRow<T> =>
         Svc.Data.GetExcelSheet<T>().GetRowOrDefault(rowId) is { } row ? DisplayName(row) : null;
 

@@ -281,13 +281,16 @@ internal static class ActionMacroTools
 
     // ------------------------------------------------------------------ helpers: actions
 
+    /// <summary>A job by its abbreviation or name, as the game writes it in the client's language or in English.</summary>
     private static ClassJob ResolveJob(string? job)
     {
         var sheet = Svc.Data.GetExcelSheet<ClassJob>();
         if (job is null) return sheet.GetRow(Svc.PlayerState.ClassJob.RowId);
-        var match = sheet.FirstOrDefault(c => c.RowId != 0 &&
-                        (c.Abbreviation.ExtractText().Equals(job, StringComparison.OrdinalIgnoreCase) ||
-                         c.Name.ExtractText().Equals(job, StringComparison.OrdinalIgnoreCase)));
+        static bool Named(ClassJob c, string job) => c.RowId != 0 &&
+            (c.Abbreviation.ExtractText().Equals(job, StringComparison.OrdinalIgnoreCase) || c.Name.ExtractText().Equals(job, StringComparison.OrdinalIgnoreCase));
+        var match = sheet.FirstOrDefault(c => Named(c, job));
+        if (match.RowId == 0 && Svc.Data.GetExcelSheet<ClassJob>(Dalamud.Game.ClientLanguage.English).FirstOrDefault(c => Named(c, job)) is { RowId: not 0 } english)
+            match = sheet.GetRow(english.RowId);
         return match.RowId != 0 ? match : throw new ToolException($"Unknown job '{job}'. Use an abbreviation like PLD or a name like Paladin.");
     }
 

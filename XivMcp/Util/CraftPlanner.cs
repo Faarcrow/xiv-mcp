@@ -24,7 +24,7 @@ internal static class CraftPlanner
     public sealed record Options(bool CraftIntermediates = true, bool UseRetainers = true, bool CountExistingTargets = false, int? FreeSlotsOverride = null,
                                  IReadOnlyDictionary<uint, int>? Exact = null);
 
-    public sealed record Step(uint RecipeId, uint ItemId, string Item, string Job, int JobLevelNeeded, int PlayerJobLevel, int Crafts, int Yield,
+    public sealed record Step(uint RecipeId, uint ItemId, string Item, uint JobId, string Job, int JobLevelNeeded, int PlayerJobLevel, int Crafts, int Yield,
                               int Produces, int Depth, bool IsTarget, List<(uint ItemId, int Amount)> Ingredients, string? Problem)
     {
         /// <summary>Equipment used as an ingredient (names): Artisan can't select it, so the recipe has to be crafted by hand.</summary>
@@ -140,7 +140,7 @@ internal static class CraftPlanner
             else if (problem is null && r.IsSpecializationRequired && !IsSpecialist(job.RowId))
                 problem = "Needs a crafter's soul (specialist) for this job.";
             var y = Math.Max(1, (int)r.AmountResult);
-            return new Step(r.RowId, c.Key, Items.Name(c.Key), abbreviation, needed, have, c.Value, y, c.Value * y, depth[c.Key],
+            return new Step(r.RowId, c.Key, Items.Name(c.Key), job.RowId, abbreviation, needed, have, c.Value, y, c.Value * y, depth[c.Key],
                             targetIds.Contains(c.Key), Ingredients(r).Select(i => (i.Item, i.Amount * c.Value)).ToList(), problem)
             { GearIngredients = GearIngredientNames(r) };
         }).ToList();

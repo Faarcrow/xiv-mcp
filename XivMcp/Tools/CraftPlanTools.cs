@@ -126,8 +126,8 @@ internal static class CraftPlanTools
                         warnings.Add("Artisan's Raphael solver (raphael-cli) is missing — check that your anti-virus didn't remove it; recipes keep their current solver.");
                     else
                     {
-                        foreach (var job in plan.Steps.Select(s => s.Job).Distinct())
-                            if (!await Game.Run(() => HasGearset(job)).ConfigureAwait(false))
+                        foreach (var (jobId, job) in plan.Steps.Select(s => (s.JobId, s.Job)).Distinct())
+                            if (!await Game.Run(() => HasGearset(jobId)).ConfigureAwait(false))
                                 warnings.Add($"No gearset for {job}: Artisan can't switch to it, and the predicted stats (and Raphael solutions) use your current gear.");
 
                         var changed = false;
@@ -350,9 +350,9 @@ internal static class CraftPlanTools
         {
             var options = new List<object>();
             if (Gatherable.Value.TryGetValue(id, out var g))
-                options.Add(new { how = "gather", job = g.Job, level = g.Level, tool = GatherChillBridge.Loaded ? "gather_until" : null });
+                options.Add(new { how = "gather", job = Excel.JobAbbreviation(g.Job), level = g.Level, tool = GatherChillBridge.Loaded ? "gather_until" : null });
             if (Fish.Value.Contains(id))
-                options.Add(new { how = "fish", job = "FSH", tool = WahToolsBridge.Loaded ? "fish_until" : null });
+                options.Add(new { how = "fish", job = Excel.JobAbbreviation(XivMcp.Crafting.GatheringJobs.Fisher), tool = WahToolsBridge.Loaded ? "fish_until" : null });
             // Vendors that take other currencies (gemstones, scrips) show up under "exchange", and may need unlocking first.
             if (GilShopItems.Value.Contains(id))
                 options.Add(new { how = "buy", from = "gil vendor", tool = "find_vendors / buy_item" });
@@ -377,14 +377,15 @@ internal static class CraftPlanTools
         })).ConfigureAwait(false);
     }
 
-    /// <summary>Items a gathering node gives, with the job and the lowest level of a node that has them.</summary>
-    internal static readonly Lazy<Dictionary<uint, (string Job, int Level)>> Gatherable = new(() =>
+    /// <summary>Items a gathering node gives, with the job (ClassJob row) and the lowest level of a node that has them.</summary>
+    internal static readonly Lazy<Dictionary<uint, (uint Job, int Level)>> Gatherable = new(() =>
     {
         var gatheringItems = Svc.Data.GetExcelSheet<GatheringItem>();
-        var result = new Dictionary<uint, (string, int)>();
+        var result = new Dictionary<uint, (uint, int)>();
         foreach (var point in Svc.Data.GetExcelSheet<GatheringPointBase>())
         {
-            var job = point.GatheringType.RowId switch { 0 or 1 => "MIN", 2 or 3 => "BTN", 4 or 5 => "FSH", _ => "?" };
+            var job = XivMcp.Crafting.GatheringJobs.Of(point.GatheringType.RowId);
+            if (job == 0) continue;
             foreach (var gi in point.Item)
             {
                 if (gi.RowId == 0 || gatheringItems.GetRowOrDefault(gi.RowId) is not { } row || row.Item.RowId == 0) continue;
@@ -415,9 +416,6 @@ internal static class CraftPlanTools
         for (var i = 0; i < 40 && !CraftGatherTools.ArtisanLoaded; i++) await Task.Delay(250, ct).ConfigureAwait(false);
         await Task.Delay(1000, ct).ConfigureAwait(false); // let it finish loading its config and Raphael cache
     }
-
-    private static bool HasGearset(string jobAbbr) =>
-        HasGearset(Svc.Data.GetExcelSheet<ClassJob>().FirstOrDefault(j => j.Abbreviation.ExtractText() == jobAbbr).RowId);
 
     /// <summary>Whether a gear set of this job exists (Artisan switches jobs by gear set); true when the job isn't known. Framework thread.</summary>
     internal static unsafe bool HasGearset(uint classJobId)

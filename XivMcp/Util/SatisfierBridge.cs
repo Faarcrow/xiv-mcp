@@ -231,8 +231,8 @@ internal static class SatisfierBridge
         var levels = new Dictionary<(uint, uint), (int Level, int MinLevel)>();
         foreach (var point in Svc.Data.GetExcelSheet<GatheringPointBase>())
         {
-            uint job = point.GatheringType.RowId switch { 0 or 1 => 16, 2 or 3 => 17, _ => 0 };
-            if (job == 0) continue;
+            var job = XivMcp.Crafting.GatheringJobs.Of(point.GatheringType.RowId);
+            if (job is not (XivMcp.Crafting.GatheringJobs.Miner or XivMcp.Crafting.GatheringJobs.Botanist)) continue;
             foreach (var gi in point.Item)
             {
                 if (gi.RowId == 0 || gatheringItems.GetRowOrDefault(gi.RowId) is not { } row || row.Item.RowId == 0) continue;

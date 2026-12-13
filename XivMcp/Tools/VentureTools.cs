@@ -85,7 +85,7 @@ internal static class VentureTools
                             quantities = tiers?.OfType<JsonObject>().FirstOrDefault(t => ItemSourceTools.UInt(t["id"]) == v.Task.RowId)?["quantities"]?.DeepClone()
                                          ?? (JsonNode)new JsonArray(v.Normal.Quantity.Select(q => (JsonNode?)JsonValue.Create((int)q)).ToArray()),
                             eligibleRetainers = retainers.Where(r => CanTake(r.ClassJob, r.Level, v.Task))
-                                .Select(r => new { r.Name, job = JobAbbr(r.ClassJob), r.Level, busy = VentureState(r.VentureId, r.VentureComplete) }).ToList(),
+                                .Select(r => new { r.Name, job = Excel.JobAbbreviation(r.ClassJob), r.Level, busy = VentureState(r.VentureId, r.VentureComplete) }).ToList(),
                         }).ToList(),
                         none = ventures.Count == 0 ? "No retainer venture brings this item." : null,
                         retainerData = retainers.Count == 0 ? "No retainer list cached yet; open the retainer list at a summoning bell once." : null,
@@ -395,7 +395,7 @@ internal static class VentureTools
         {
             var task = Svc.Data.GetExcelSheet<RetainerTask>().GetRowOrDefault(id) ?? throw new ToolException($"No venture {id}.");
             if (!CanTake(classJob, level, task))
-                throw new ToolException($"This retainer ({JobAbbr(classJob)} {level}) can't take {VentureName(task)} ({CategoryName(task.ClassJobCategory.RowId)}, level {task.RetainerLevel}).");
+                throw new ToolException($"This retainer ({Excel.JobAbbreviation(classJob)} {level}) can't take {VentureName(task)} ({CategoryName(task.ClassJobCategory.RowId)}, level {task.RetainerLevel}).");
             return task;
         }
         if (item is null) throw new ToolException("Give 'item' or 'venture_id'.");
@@ -404,7 +404,7 @@ internal static class VentureTools
         if (ventures.Count == 0) throw new ToolException($"No venture brings {it.Name.ExtractText()}.");
         return ventures.Where(v => CanTake(classJob, level, v.Task)).Select(v => v.Task).LastOrDefault() is { RowId: not 0 } best
             ? best
-            : throw new ToolException($"This retainer ({JobAbbr(classJob)} {level}) can't take any venture for {it.Name.ExtractText()}: " +
+            : throw new ToolException($"This retainer ({Excel.JobAbbreviation(classJob)} {level}) can't take any venture for {it.Name.ExtractText()}: " +
                                       string.Join(", ", ventures.Select(v => $"{CategoryName(v.Task.ClassJobCategory.RowId)} level {v.Task.RetainerLevel}")));
     }
 
@@ -428,8 +428,6 @@ internal static class VentureTools
         return normal is { } n ? Items.Name(n.Item.RowId) : $"Venture {task.RowId}";
     }
 
-    private static string? JobAbbr(byte job) => Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(job)?.Abbreviation.ExtractText();
-
     private static string VentureState(ushort ventureId, uint complete)
     {
         if (ventureId == 0) return "idle";
@@ -440,7 +438,7 @@ internal static class VentureTools
     private static object DescribeRetainer(RetainerSnapshot r) => new
     {
         r.Name,
-        job = JobAbbr(r.ClassJob),
+        job = Excel.JobAbbreviation(r.ClassJob),
         r.Level,
         venture = r.VentureId == 0 ? null : Svc.Data.GetExcelSheet<RetainerTask>().GetRowOrDefault(r.VentureId) is { } t ? VentureName(t) : $"Venture {r.VentureId}",
         state = VentureState(r.VentureId, r.VentureComplete),

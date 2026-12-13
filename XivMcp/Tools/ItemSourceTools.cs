@@ -149,7 +149,7 @@ internal static class ItemSourceTools
     private static object Crafted(JsonObject r) => new
     {
         recipeId = uint.TryParse(r["id"]?.ToString(), out var rid) ? rid : 0,
-        job = JobAbbr(UInt(r["job"])),
+        job = Excel.JobAbbreviation(UInt(r["job"])),
         level = JsonNumber.Int(r["lvl"]),
         yield = JsonNumber.Int(r["yield"]),
         ingredients = (r["ingredients"] as JsonArray ?? []).OfType<JsonObject>()
@@ -276,7 +276,6 @@ internal static class ItemSourceTools
         };
     }
 
-    private static string? JobAbbr(uint job) => Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(job)?.Abbreviation.ExtractText();
 
     public static uint UInt(JsonNode? n) =>
         n is JsonValue v ? (v.TryGetValue<uint>(out var u) ? u : v.TryGetValue<double>(out var d) ? (uint)d : uint.TryParse(v.ToString(), out var p) ? p : 0) : 0;
