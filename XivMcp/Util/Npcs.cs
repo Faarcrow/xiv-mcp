@@ -66,6 +66,7 @@ internal static class Npcs
         // An id (find_vendors gives them) is that NPC.
         var exact = uint.TryParse(q, out var byId) ? named.Where(r => r.Id == byId).ToList()
                   : named.Where(r => r.Name.Equals(q, StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } byName ? byName
+                  : Svc.ClientState.ClientLanguage == Dalamud.Game.ClientLanguage.English ? []
                   : named.Where(r => EnglishName(r.Id).Equals(q, StringComparison.OrdinalIgnoreCase)).ToList();
         // A part of a name: placed NPCs first, as before unplaced ones were known (far more names would match otherwise).
         var matches = exact.Count > 0 || byId != 0 ? exact

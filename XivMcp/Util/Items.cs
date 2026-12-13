@@ -20,7 +20,7 @@ internal static class Items
             .Select(i => (i.RowId, i.Name.ExtractText(), english.GetRowOrDefault(i.RowId)?.Name.ExtractText() ?? "")));
         Svc.Log.Debug($"[MCP] Item names indexed in {(DateTime.UtcNow - started).TotalMilliseconds:0} ms.");
         return index;
-    });
+    }, System.Threading.LazyThreadSafetyMode.PublicationOnly); // a build that failed is tried again, not kept
 
     /// <summary>Builds the name index in the background (at plugin start), so the first lookup doesn't on the game thread.</summary>
     public static void Warm() => System.Threading.Tasks.Task.Run(() => Index.Value);

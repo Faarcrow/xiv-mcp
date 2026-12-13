@@ -489,17 +489,18 @@ internal static class DutyTools
         if (uint.TryParse(query, out var id))
             return duties.FirstOrDefault(d => d.TerritoryType == id) ?? duties.FirstOrDefault(d => d.ContentFinderCondition == id)
                    ?? throw new ToolException($"AutoDuty doesn't know a duty with territory {id}.");
-        var exact = duties.Where(d => d.Name.Equals(query, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (exact.Count == 0)
-        {
-            // The duty's English name (an assistant may name it in English for another client), with or without its "the".
-            var english = Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>(Dalamud.Game.ClientLanguage.English);
-            static string Bare(string s) => s.Trim() is var t && t.StartsWith("the ", StringComparison.OrdinalIgnoreCase) ? t[4..] : t;
-            exact = duties.Where(d => english.GetRowOrDefault(d.ContentFinderCondition)?.Name.ExtractText() is { Length: > 0 } en &&
-                                      Bare(en).Equals(Bare(query), StringComparison.OrdinalIgnoreCase)).ToList();
-        }
+        // A duty by AutoDuty's name for it (English), its name in the client's language (as the game and get_item_sources show it), or its
+        // English name with or without its "the"; a part of AutoDuty's or the client's name when only one duty has it.
+        var client = Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>();
+        var english = Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>(Dalamud.Game.ClientLanguage.English);
+        static string Bare(string s) => s.Trim() is var t && t.StartsWith("the ", StringComparison.OrdinalIgnoreCase) ? t[4..] : t;
+        string Shown(AutoDutyBridge.Duty d) => client.GetRowOrDefault(d.ContentFinderCondition)?.Name.ExtractText() ?? "";
+        var q = query.Trim();
+        var exact = duties.Where(d => d.Name.Equals(q, StringComparison.OrdinalIgnoreCase) || Shown(d).Equals(q, StringComparison.OrdinalIgnoreCase) ||
+                                      english.GetRowOrDefault(d.ContentFinderCondition)?.Name.ExtractText() is { Length: > 0 } en &&
+                                      Bare(en).Equals(Bare(q), StringComparison.OrdinalIgnoreCase)).ToList();
         if (exact.Count > 0) return exact.OrderByDescending(d => d.HasPath).First();
-        var partial = duties.Where(d => Game.Matches(d.Name, query)).ToList();
+        var partial = duties.Where(d => Game.Matches(d.Name, q) || Game.Matches(Shown(d), q)).ToList();
         return partial.Count switch
         {
             1 => partial[0],

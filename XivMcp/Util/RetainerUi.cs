@@ -98,7 +98,6 @@ internal static class RetainerUi
     /// <summary>The retainer being talked to, for tool results ('retainerOpen'): retainer tools leave it open for the next one.</summary>
     public static Task<string?> OpenRetainer() => Svc.Framework.RunOnFrameworkThread(() => ActiveRetainerName);
 
-    /// <summary>The exact name of a retainer (a unique start of the name is enough), once the retainer data is known. Framework thread.</summary>
     /// <summary>The retainer the player or assistant names (see <see cref="Pick"/>), as the game spells it. Framework thread.</summary>
     internal static string ResolveName(string name) => ResolveSortedIndex(name).Name;
 
