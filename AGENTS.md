@@ -39,6 +39,12 @@ Read `AGENTS.local.md` too when it exists (machine setup and personal rules, kep
   there follow it). Text for the assistant (messages, notes, errors in results) follows one fixed convention
   (`XivMcp.Locale.ResultText`): the gate runs every tool call in it, and moments in text go through `ResultText.Time` (ISO 8601
   with the offset; a bare "16:00" doesn't say UTC or local). Values in a result's JSON stay numbers and dates.
+- Nothing may work only in the English client. Game things are told apart by row id (jobs as ClassJob rows, objects by
+  base id); text is for showing. Text matched against what the game shows comes from the game's sheets in the client's
+  language (Addon rows via `GameWindows.Texts`, a talk's dialogue line by key via `Excel.DialogueLine`, a shop's own name),
+  or from the English sheet used as a key; never typed into the code. Numbers in windows: digits only
+  (`GameWindows.Number`; separators differ by language); numbers in game messages: by the message's template
+  (`Ui.MessageTemplate`). Test such code with the real German, French and Japanese texts.
 
 ## Build and test
 - `dotnet build XivMcp.slnx` (.NET 10). The plugin project needs Dalamud in `%APPDATA%\XIVLauncher\addon\Hooks\dev`;
