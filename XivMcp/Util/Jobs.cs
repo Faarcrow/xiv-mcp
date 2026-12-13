@@ -173,8 +173,12 @@ internal sealed class JobManager : IDisposable, ICache
     private readonly Lock sync = new();
     private readonly CancellationTokenSource shutdown = new();
 
-    // Set at unload: what still changes then (a step's run unwinding, its memory) is saved by its own write, as the writer has stopped.
+    // Set at unload, after the last write. What still changes then (a step's run unwinding) is not written: a reloaded plugin has
+    // taken the file over, and a late write would put back the states it changed and drop the jobs it added.
     private bool disposed;
+
+    // jobs.json could not be read at the last save: said once, until a save goes through again.
+    private bool unreadableSaid;
     private readonly SemaphoreSlim wake = new(0);
     private CancellationTokenSource? stepCts;
     private string? runningJobId;
@@ -248,8 +252,11 @@ internal sealed class JobManager : IDisposable, ICache
         catch (Exception ex) { Svc.Log.Warning($"[MCP] jobs.json unreadable, starting empty: {ex.Message}"); jobs = []; }
         // Steps saved under a tool's old name run as the tool now (XivMcp.Mcp.ToolRenames).
         foreach (var s in jobs.SelectMany(j => j.Steps).Where(s => XivMcp.Mcp.ToolRenames.Current(s.Tool) != s.Tool)) s.Tool = XivMcp.Mcp.ToolRenames.Current(s.Tool);
-        // Whatever was running when the plugin stopped resumes only when someone says so.
-        foreach (var j in jobs.Where(Mine))
+        // Whatever was running when the plugin stopped resumes only when someone says so. Before the game's account is known (a fresh
+        // start, until the lobby), every job counts: this account's would otherwise start by themselves at the first login. Other
+        // accounts' jobs paused here are only this client's view; it never writes them, and takes them in from the file as they are.
+        var known = account() is not null;
+        foreach (var j in jobs.Where(j => !known || Mine(j)))
         {
             (j.WaitingOn, j.WaitingFor, j.WaitingSince) = (null, null, null);
             if (j.State is JobState.Running or JobState.Queued)
@@ -1354,11 +1361,7 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>Asks <see cref="SaveLoop"/> to write the file. Under the lock.</summary>
     private void RequestSave(bool urgent)
     {
-        if (disposed)
-        {
-            _ = Task.Run(WriteNow);
-            return;
-        }
+        if (disposed) return;
         if (urgent)
         {
             saveUrgent = true;
@@ -1432,10 +1435,15 @@ internal sealed class JobManager : IDisposable, ICache
                 });
                 if (composed is null)
                 {
-                    Svc.Log.Warning("[MCP] jobs.json could not be read; saving again in a moment.");
+                    if (!unreadableSaid) Svc.Log.Warning("[MCP] jobs.json could not be read; trying again every second until it can.");
+                    unreadableSaid = true;
                     lock (sync) RequestSave(urgent: false);
                 }
-                else TakeOthers(composed.Others, me);
+                else
+                {
+                    unreadableSaid = false;
+                    TakeOthers(composed.Others, me);
+                }
             }
             catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not save jobs: {ex.Message}"); }
             if (underLock > TimeSpan.FromMilliseconds(5) || watch.Elapsed > TimeSpan.FromMilliseconds(500))
