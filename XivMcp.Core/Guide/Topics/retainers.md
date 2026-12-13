@@ -24,7 +24,7 @@ is open, and leave the retainer open for the next call ('retainerOpen' in result
   progress, only after the player approves in game.
 - `run_autoretainer` at a bell lets AutoRetainer collect and resend by its own settings; `get_automation_status` shows if it
   is busy.
-- Waiting for a return: a `wait` step in a job.
+- Waiting for a return: a `wait` step in a job; `collect_venture` takes the report without resending.
 
 ## Submersibles
 `get_submersibles` is a snapshot; return times stay right. In the workshop (`navigate_to` workshop), `deploy_submersible`

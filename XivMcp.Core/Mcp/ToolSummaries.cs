@@ -118,6 +118,7 @@ public static class ToolSummaries
         ["transfer_retainer_items"] = "Moves stacks of items between your retainers and your bags.",
         ["refresh_retainer_inventories"] = "Calls each retainer once at a summoning bell next to you, so XIV MCP knows what they hold.",
         ["assign_venture"] = "Sends a retainer on a venture. Costs venture tokens.",
+        ["collect_venture"] = "Collects a retainer's finished venture without sending it out again.",
         ["recall_venture"] = "Calls a retainer back from a running venture, only after you approve it.",
         ["turn_in_collectables"] = "Takes you to an appraiser and hands in your collectables for scrips, stopping before the scrip cap.",
         ["get_timers"] = "Shows your daily and weekly timers and allowances, such as missions, ventures and maps.",

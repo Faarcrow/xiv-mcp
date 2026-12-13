@@ -622,6 +622,12 @@ internal sealed class JobManager : IDisposable, ICache
         return gate.InvokeAsync(found, args, ct, outer.InJob, outer.Caller);
     }
 
+    /// <summary>The id of the step running now, or null.</summary>
+    public string? RunningStepId
+    {
+        get { lock (sync) return runningJobId is { } id && jobs.FirstOrDefault(j => j.Id == id)?.Current is { State: StepState.Running } step ? step.Id : null; }
+    }
+
     /// <summary>The job whose step runs now, or null.</summary>
     public string? RunningJobId
     {

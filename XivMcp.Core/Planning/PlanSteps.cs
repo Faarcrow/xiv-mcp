@@ -34,8 +34,10 @@ public static class PlanSteps
     /// <param name="approvals">
     /// The job's spending approvals (S81) per currency, gil being 1: the purchase steps spend within them without asking again.
     /// </param>
+    /// <param name="self">The planning step's id in its job: the steps it adds get "self-" before their ids, which a later step's
+    /// "{{id.path}}" names (a venture's return).</param>
     public static List<PlannedStep> For(SourcePlan plan, IReadOnlyDictionary<uint, ItemFacts> facts, long? cap, string listName, JsonObject? again,
-                                        IReadOnlyDictionary<uint, string>? approvals = null)
+                                        IReadOnlyDictionary<uint, string>? approvals = null, string self = "obtain")
     {
         string? approval = approvals?.GetValueOrDefault(Gil);
         var steps = new List<PlannedStep>();
@@ -94,6 +96,12 @@ public static class PlanSteps
             steps.Add(new PlannedStep("fetch", "transfer_retainer_items", new JsonObject { ["transfers"] = transfers },
                                       $"Take {Count(fetch.Count)} from the retainers"));
         }
+
+        // Ventures go out first, at the bell: the other steps run while the retainers are away. They are collected before the crafts.
+        var ventures = portions.Where(x => x.Portion.Source == ItemSource.Venture).SelectMany(x => (x.Portion.Ventures ?? []).Select(v => (x.Decision, v))).ToList();
+        foreach (var (d, v) in ventures)
+            steps.Add(new PlannedStep($"venture-{Slug(v.Retainer)}", "assign_venture", new JsonObject { ["retainer"] = v.Retainer, ["venture_id"] = v.VentureId },
+                                      $"Send {v.Retainer} for {d.Name}"));
 
         var vendor = portions.Where(x => x.Portion.Source == ItemSource.Vendor).ToList();
         if (vendor.Count > 0)
@@ -155,6 +163,18 @@ public static class PlanSteps
                 ["item"] = Id(d.ItemId), ["quantity"] = expected[d.ItemId] += p.Quantity, ["max_runs"] = DutyRuns,
             }, $"Run a duty for {p.Quantity} {d.Name}"));
 
+        foreach (var (d, v) in ventures)
+        {
+            var id = $"venture-{Slug(v.Retainer)}";
+            steps.Add(new PlannedStep($"{id}-wait", "wait", new JsonObject { ["until"] = $"{{{{{self}-{id}.returns}}}}" }, $"Wait for {v.Retainer}"));
+            steps.Add(new PlannedStep($"{id}-collect", "collect_venture", new JsonObject { ["retainer"] = v.Retainer }, $"Collect {v.Retainer}'s venture"));
+            steps.Add(new PlannedStep($"{id}-take", "transfer_retainer_items", new JsonObject
+            {
+                ["transfers"] = new JsonArray(new JsonObject { ["item_id"] = d.ItemId, ["from"] = v.Retainer, ["to"] = "player" }),
+            }, $"Take {d.Name} from {v.Retainer}"));
+            expected[d.ItemId] += v.Quantity;
+        }
+
         // The crafts: exactly the plan's, intermediates included (deepest first in the list); an intermediate the plan buys or takes
         // from stock isn't crafted, even when a purchase fell short (the next pass decides again).
         var crafted = plan.Decisions.Where(d => d.Target && d.From.Any(p => p.Source == ItemSource.Craft)).ToList();
@@ -192,6 +212,9 @@ public static class PlanSteps
 
     private const uint Gil = 1;
 
+    /// <summary>A step id part from a name: letters and digits, lower case.</summary>
+    private static string Slug(string name) => new([.. name.ToLowerInvariant().Where(char.IsLetterOrDigit)]);
+
     private static string CurrencyName(uint currency, IReadOnlyDictionary<uint, ItemFacts> facts) =>
         facts.Values.SelectMany(f => f.Exchanges ?? []).FirstOrDefault(e => e.Currency == currency)?.Name ?? $"currency {currency}";
 
@@ -211,7 +234,7 @@ public static class PlanSteps
         var tried = (before ?? new Dictionary<uint, IReadOnlySet<ItemSource>>()).ToDictionary(kv => kv.Key, kv => kv.Value.ToHashSet());
         foreach (var d in plan.Decisions)
             foreach (var p in d.From.Where(p => p.Source is ItemSource.Vendor or ItemSource.Currency or ItemSource.Market or ItemSource.Gather or ItemSource.Fish
-                                                or ItemSource.Hunt or ItemSource.Duty or ItemSource.Desynth))
+                                                or ItemSource.Hunt or ItemSource.Duty or ItemSource.Desynth or ItemSource.Venture))
             {
                 if (!tried.TryGetValue(d.ItemId, out var set)) tried[d.ItemId] = set = [];
                 set.Add(p.Source);

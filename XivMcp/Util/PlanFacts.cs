@@ -103,6 +103,10 @@ internal static class PlanFacts
                 }
 
         var armoury = Armoury();
+        // Retainers free to go on a venture now (as last seen): no venture, or it is back.
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var free = retainers.Get(Svc.PlayerState.ContentId)?.Retainers.Where(r => r.ClassJob != 0 && (r.VentureId == 0 || r.VentureComplete <= now)).ToList() ?? [];
+        var tokens = Tools.VentureTools.Owned(Tools.VentureTools.VentureToken);
         var saddlebag = Stored("saddlebag");
         var chest = Stored("fc_chest");
 
@@ -129,9 +133,25 @@ internal static class PlanFacts
                 Vendor: vendor, VendorBlocked: vendorBlocked, Exchanges: exchanges,
                 MarketBlocked: tradable ? null : "it can't be sold on the market board",
                 Recipe: recipe, Gather: GatherFacts(id), Fish: FishFacts(id), Crystal: Items.IsCrystal(id),
-                InArmoury: armoury.GetValueOrDefault(id), InSaddlebag: saddlebag.GetValueOrDefault(id), InFcChest: chest.GetValueOrDefault(id));
+                InArmoury: armoury.GetValueOrDefault(id), InSaddlebag: saddlebag.GetValueOrDefault(id), InFcChest: chest.GetValueOrDefault(id),
+                Ventures: Ventures(id, free, tokens));
         }
         return (facts, marketable);
+    }
+
+    /// <summary>
+    /// The ventures that bring the item for the retainers free now, each retainer's best (the highest level it can take), counting the
+    /// least a venture brings. Framework thread.
+    /// </summary>
+    private static List<VentureFacts>? Ventures(uint item, List<RetainerSnapshot> free, long tokens)
+    {
+        if (free.Count == 0) return null;
+        var ventures = Tools.VentureTools.VenturesFor(item);
+        var found = free.Select(r => (r, v: ventures.Where(v => Tools.VentureTools.CanTake(r.ClassJob, r.Level, v.Task)).LastOrDefault()))
+            .Where(x => x.v is not null)
+            .Select(x => new VentureFacts(x.r.Name, x.v!.Task.RowId, Math.Max(1, (int)x.v.Normal.Quantity[0]), x.v.Task.VentureCost, tokens))
+            .ToList();
+        return found.Count > 0 ? found : null;
     }
 
     /// <summary>A storage as last seen (saddlebag, FC chest; crystals left out), per item: each stack's container and quantity.</summary>

@@ -123,6 +123,7 @@ public sealed class Plugin : IDalamudPlugin
             .Concat(TimerTools.Create())
             .Concat(ChallengeLogTools.Create())
             .Append(VentureTools.RecallTool(Config, compat, retainers))
+            .Append(VentureTools.CollectTool(Config, compat))
             .Concat(CraftPlanTools.Create(Config, retainers))
             .Concat(LongRunningTools.Create(Config))
             .Concat(DutyTools.Create(Config, () => jobs!, CallingClient))

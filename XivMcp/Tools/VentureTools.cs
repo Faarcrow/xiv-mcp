@@ -230,6 +230,83 @@ internal static class VentureTools
         },
     };
 
+    /// <summary>
+    /// collect_venture: takes a finished venture's report without sending the retainer out again (the report's "Complete"), so what it
+    /// brought goes to the retainer. For obtain_items, which then takes the items with transfer_retainer_items.
+    /// </summary>
+    public static McpTool CollectTool(Configuration config, PluginCompat compat) => new()
+    {
+        Name = "collect_venture",
+        Description = "Collects a retainer's finished venture without sending it out again; what it brought goes to the retainer.\n" +
+                      "Opens the retainer at the summoning bell within reach (or the retainer list if open), views the venture report and " +
+                      "completes it, like its Complete button. Fails when the venture is still running, saying when it returns. The items " +
+                      "stay with the retainer: transfer_retainer_items takes them. Costs nothing. Requires 'Items & retainers' in /xivmcp.",
+        InputSchema = """
+            { "type": "object", "properties": { "retainer": { "type": "string", "description": "Retainer name." } }, "required": ["retainer"] }
+            """,
+        ReadOnly = false,
+        Handler = async (args, ct) =>
+        {
+            if (!config.AllowItemsRetainers)
+                throw new ToolException("Ventures are disabled. Enable \"Items & retainers\" in the XIV MCP settings window (/xivmcp) in game.");
+            var name = args.String("retainer") ?? throw new ToolException("'retainer' is required.");
+            await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
+            var steps = new List<string>();
+            try
+            {
+                await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
+                await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
+                var live = await Game.Run(() => FindRetainer(name)).ConfigureAwait(false);
+                if (live.VentureId == 0) return new { retainer = live.Name, collected = false, note = "No venture report to collect.", steps };
+                if (live.Running)
+                    throw new ToolException($"{live.Name}'s venture is still running ({VentureState(live.VentureId, live.VentureComplete)}).");
+                var venture = await Game.Run(() => Svc.Data.GetExcelSheet<RetainerTask>().GetRowOrDefault(live.VentureId) is { } t ? VentureName(t) : $"venture {live.VentureId}").ConfigureAwait(false);
+                await RetainerUi.GoTo(RetainerTarget.Menu(live.Name), compat, args.Caller, ct).ConfigureAwait(false);
+                steps.Add($"Opened {live.Name}.");
+                await Collect(steps, ct).ConfigureAwait(false);
+                await RetainerUi.Close(compat, args.Caller, ct).ConfigureAwait(false);
+                return new { retainer = live.Name, collected = true, venture, steps, next = $"transfer_retainer_items takes what {live.Name} brought." };
+            }
+            finally
+            {
+                InventoryActionTools.Gate.Release();
+            }
+        },
+    };
+
+    /// <summary>From the retainer menu: open the venture report and complete it. Ends back at the menu.</summary>
+    private static async Task Collect(List<string> steps, CancellationToken ct)
+    {
+        var opened = false;
+        var lastAction = DateTime.MinValue;
+        for (var deadline = DateTime.UtcNow.AddSeconds(30); DateTime.UtcNow < deadline;)
+        {
+            await Task.Delay(150, ct).ConfigureAwait(false);
+            if (DateTime.UtcNow - lastAction < TimeSpan.FromMilliseconds(700)) continue;
+            var step = await Game.Run(() =>
+            {
+                unsafe
+                {
+                    if (RetainerUi.Ready("RetainerTaskResult"))
+                    {
+                        var result = (AddonRetainerTaskResult*)Addon("RetainerTaskResult");
+                        return Click(&result->AtkUnitBase, result->ConfirmButton) ? "Report completed." : null;
+                    }
+                }
+                if (RetainerUi.Ready("Talk")) { RetainerUi.ClickTalk(); return null; }
+                if (RetainerUi.MenuEntries() is null) return null;
+                if (opened) return "done";
+                if (RetainerUi.SelectMenuEntry(AddonViewReport)) { opened = true; return "Opening the venture report."; }
+                throw new ToolException($"No finished venture report in the menu: {string.Join(" | ", RetainerUi.MenuEntries()!)}");
+            }).ConfigureAwait(false);
+            if (step is null) continue;
+            if (step == "done") return;
+            steps.Add(step);
+            lastAction = DateTime.UtcNow;
+        }
+        throw new ToolException($"Timed out collecting the venture. Steps so far: {string.Join(" → ", steps)}.");
+    }
+
     private const uint AddonRecallButton = 2365;   // "Recall"
     private const uint AddonRecallConfirm = 2371;  // "Cancel venture and recall this retainer?"
 
@@ -298,9 +375,9 @@ internal static class VentureTools
 
     // ------------------------------------------------------------------ venture data
 
-    private sealed record Venture(RetainerTask Task, RetainerTaskNormal Normal);
+    internal sealed record Venture(RetainerTask Task, RetainerTaskNormal Normal);
 
-    private static List<Venture> VenturesFor(uint itemId)
+    internal static List<Venture> VenturesFor(uint itemId)
     {
         var normals = Svc.Data.GetExcelSheet<RetainerTaskNormal>();
         return Svc.Data.GetExcelSheet<RetainerTask>()
@@ -334,7 +411,7 @@ internal static class VentureTools
     /// <summary>Venture categories: 17 = MIN, 18 = BTN, 19 = FSH, 34 = combat (hunting); quick exploration is open to all.</summary>
     private static uint RetainerCategory(byte classJob) => classJob switch { 16 => 17, 17 => 18, 18 => 19, _ => 34 };
 
-    private static bool CanTake(byte classJob, byte level, RetainerTask task) =>
+    internal static bool CanTake(byte classJob, byte level, RetainerTask task) =>
         classJob != 0 && level >= task.RetainerLevel && (task.RowId == QuickExplorationId || task.ClassJobCategory.RowId == RetainerCategory(classJob));
 
     private static uint CategoryFor(RetainerTask task, byte classJob) =>
@@ -369,7 +446,7 @@ internal static class VentureTools
         state = VentureState(r.VentureId, r.VentureComplete),
     };
 
-    private static unsafe long Owned(uint id)
+    internal static unsafe long Owned(uint id)
     {
         var im = InventoryManager.Instance();
         return im == null ? 0 : im->GetInventoryItemCount(id);

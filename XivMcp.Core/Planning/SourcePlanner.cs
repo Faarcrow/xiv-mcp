@@ -8,10 +8,11 @@ namespace XivMcp.Planning;
 /// <summary>
 /// Where an item comes from: what the player owns (bags, armoury chest, saddlebag, retainers, the free company's chest), then what is
 /// bought or made. <see cref="Currency"/>: an exchange that takes a currency (seals, tomestones, scrips). <see cref="Hunt"/>: monsters
-/// that drop it (reliable effort, after gathering and fishing). Random, the last resort with a limit: <see cref="Desynth"/> (items the
-/// player owns with no other use, desynthesized), <see cref="Duty"/> (a duty's chests).
+/// that drop it (reliable effort, after gathering and fishing); <see cref="Venture"/>: a retainer's venture (reliable, slow: an hour).
+/// Random, the last resort with a limit: <see cref="Desynth"/> (items the player owns with no other use, desynthesized), <see cref="Duty"/>
+/// (a duty's chests).
 /// </summary>
-public enum ItemSource { Bags, Armoury, Saddlebag, Retainers, FcChest, Vendor, Currency, Market, Craft, Gather, Fish, Hunt, Duty, Desynth }
+public enum ItemSource { Bags, Armoury, Saddlebag, Retainers, FcChest, Vendor, Currency, Market, Craft, Gather, Fish, Hunt, Duty, Desynth, Venture }
 
 /// <summary>How an item is crafted: the recipe, its job, what one craft makes and takes; <paramref name="Blocked"/> when the character can't.</summary>
 public sealed record RecipeFacts(uint RecipeId, string Job, int Yield, IReadOnlyList<(uint Item, int Amount)> Ingredients, string? Blocked = null);
@@ -31,6 +32,12 @@ public sealed record CurrencyFacts(uint Currency, string Name, long Price, long 
 /// </summary>
 public sealed record UsedUpFacts(IReadOnlyList<(uint Item, string Name, int Owned)> From, string? Blocked = null);
 
+/// <summary>
+/// A venture that brings the item, for a retainer free to take it (its venture done, its class and level fit): the retainer, the
+/// venture (RetainerTask row), how many it brings at least, the venture tokens it costs and how many the player holds.
+/// </summary>
+public sealed record VentureFacts(string Retainer, uint VentureId, int Quantity, int Cost, long Held);
+
 /// <summary>A market board listing as planning sees it (Universalis, region-wide).</summary>
 public sealed record ListingFacts(long Quantity, long UnitPrice, string? World);
 
@@ -48,7 +55,7 @@ public sealed record ItemFacts(
     IReadOnlyList<CurrencyFacts>? Exchanges = null, string? VendorBlocked = null,
     IReadOnlyList<(string Container, int Quantity)>? InArmoury = null, IReadOnlyList<(string Container, int Quantity)>? InSaddlebag = null,
     IReadOnlyList<(string Container, int Quantity)>? InFcChest = null, GatherFacts? Hunt = null, GatherFacts? Duty = null,
-    UsedUpFacts? Desynth = null)
+    UsedUpFacts? Desynth = null, IReadOnlyList<VentureFacts>? Ventures = null)
 {
     /// <summary>What the player owns outside the bags that a plan may take: armoury chest, saddlebag, retainers and FC chest as the policy allows.</summary>
     public int Stored(PlanPolicy policy) => (InArmoury?.Sum(s => s.Quantity) ?? 0) + (InSaddlebag?.Sum(s => s.Quantity) ?? 0) +
@@ -91,10 +98,10 @@ public sealed record PlanPolicy(
     /// </summary>
     public static PlanPolicy Preset(string name, long? cap = null) => name switch
     {
-        "buy_first" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, .. Random], cap),
-        "cheapest" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, .. Random], cap, Cheapest: true),
-        "no_gil" => new([ItemSource.Craft, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Currency, ItemSource.Vendor, .. Random], cap),
-        "grand_company" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, .. Random], cap ?? 1000),
+        "buy_first" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Venture, .. Random], cap),
+        "cheapest" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Venture, .. Random], cap, Cheapest: true),
+        "no_gil" => new([ItemSource.Craft, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Venture, ItemSource.Currency, ItemSource.Vendor, .. Random], cap),
+        "grand_company" => new([.. Fixed, ItemSource.Gather, ItemSource.Fish, ItemSource.Hunt, ItemSource.Venture, .. Random], cap ?? 1000),
         _ => throw new ArgumentException($"Unknown preset '{name}': {string.Join(", ", Presets)}."),
     };
 }
@@ -109,6 +116,9 @@ public sealed record Portion(ItemSource Source, int Quantity, long Gil = 0, int 
 {
     /// <summary>For a random source, the player's items it uses up: each and how many (desynthesized, reduced).</summary>
     public IReadOnlyList<(uint Item, int Count)>? Consumes { get; init; }
+
+    /// <summary>For ventures, each retainer sent: the venture and how many it brings at least.</summary>
+    public IReadOnlyList<(string Retainer, uint VentureId, int Quantity)>? Ventures { get; init; }
 
     public Portion(ItemSource source, int quantity, IReadOnlyList<(uint Item, int Count)> Consumes) : this(source, quantity) => this.Consumes = Consumes;
 }
@@ -137,8 +147,8 @@ public sealed record SourcePlan(IReadOnlyList<Decision> Decisions)
 
     public int Units(ItemSource source) => Decisions.SelectMany(d => d.From).Where(p => p.Source == source).Sum(p => p.Quantity);
 
-    /// <summary>Per currency, how much the plan spends at exchanges.</summary>
-    public IReadOnlyDictionary<uint, long> Spends => Decisions.SelectMany(d => d.From).Where(p => p.Source == ItemSource.Currency)
+    /// <summary>Per currency, how much the plan spends: at exchanges, and the venture tokens ventures cost.</summary>
+    public IReadOnlyDictionary<uint, long> Spends => Decisions.SelectMany(d => d.From).Where(p => p.Currency != 0 && p.Spend > 0)
         .GroupBy(p => p.Currency).ToDictionary(g => g.Key, g => g.Sum(p => p.Spend));
 
     /// <summary>Per currency, how much of what the plan spends it spends because it would pass the cap.</summary>
@@ -156,6 +166,9 @@ public sealed record SourcePlan(IReadOnlyList<Decision> Decisions)
 /// </summary>
 public static class SourcePlanner
 {
+    /// <summary>The venture token item: what a venture costs.</summary>
+    public const uint VentureToken = 21072;
+
     /// <summary>The market tax a buyer pays on top of the listing (5%).</summary>
     public const double Tax = 1.05;
 
@@ -174,6 +187,9 @@ public static class SourcePlanner
         // What each currency still pays for: shared by every item bought with it.
         var purse = new Dictionary<uint, long>();
         foreach (var e in facts.Values.SelectMany(f => f.Exchanges ?? [])) purse[e.Currency] = Math.Max(purse.GetValueOrDefault(e.Currency), e.Held);
+        foreach (var v in facts.Values.SelectMany(f => f.Ventures ?? [])) purse[VentureToken] = Math.Max(purse.GetValueOrDefault(VentureToken), v.Held);
+        // A retainer goes on one venture: shared by every item.
+        var sent = new HashSet<string>();
         // What would pass a cap, still to spend: shared by every item bought with it.
         var overflow = policy.Overflow?.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key, kv => kv.Value) ?? [];
         foreach (var item in depth.OrderBy(kv => kv.Value).ThenBy(kv => kv.Key).Select(kv => kv.Key))
@@ -191,7 +207,7 @@ public static class SourcePlanner
                 decisions.Add(new Decision(item, $"item {item}", need, [], need, [new Considered(ItemSource.Bags, "nothing is known about this item")], isTarget, depth[item]));
                 continue;
             }
-            var (from, considered, left) = Decide(facts_, need, isTarget, facts, policy, obtainable, purse, overflow);
+            var (from, considered, left) = Decide(facts_, need, isTarget, facts, policy, obtainable, purse, overflow, sent);
             foreach (var p in from.Where(p => p.Source == ItemSource.Craft))
                 foreach (var (ing, amount) in facts_.Recipe!.Ingredients)
                     demand[ing] = demand.GetValueOrDefault(ing) + amount * p.Crafts;
@@ -239,7 +255,7 @@ public static class SourcePlanner
 
     private static (List<Portion> From, List<Considered> Considered, int Left) Decide(
         ItemFacts f, int need, bool isTarget, IReadOnlyDictionary<uint, ItemFacts> facts, PlanPolicy policy, Dictionary<uint, string?> obtainable,
-        Dictionary<uint, long> purse, Dictionary<uint, long> overflow)
+        Dictionary<uint, long> purse, Dictionary<uint, long> overflow, HashSet<string> sent)
     {
         var from = new List<Portion>();
         var considered = new List<Considered>();
@@ -390,6 +406,26 @@ public static class SourcePlanner
                     left = 0;
                     break;
 
+                case ItemSource.Venture:
+                    if (f.Ventures is not { Count: > 0 } ventures) break;
+                    var gone = new List<(string, uint, int)>();
+                    var brought = 0;
+                    var tokens = 0;
+                    foreach (var v in ventures.Where(v => !sent.Contains(v.Retainer)).OrderByDescending(v => v.Quantity))
+                    {
+                        if (brought >= left) break;
+                        if (purse.GetValueOrDefault(VentureToken) < tokens + v.Cost) { considered.Add(new Considered(source, $"not enough venture tokens for {v.Retainer}")); break; }
+                        gone.Add((v.Retainer, v.VentureId, v.Quantity));
+                        brought += v.Quantity;
+                        tokens += v.Cost;
+                    }
+                    if (gone.Count == 0) { considered.Add(new Considered(source, "no retainer free to go")); break; }
+                    foreach (var (r, _, _) in gone) sent.Add(r);
+                    purse[VentureToken] -= tokens;
+                    from.Add(new Portion(source, Math.Min(brought, left), Currency: VentureToken, Spend: tokens) { Ventures = gone });
+                    left -= Math.Min(brought, left);
+                    break;
+
                 case ItemSource.Desynth:
                     if (f.Desynth is not { From.Count: > 0 } d) break;
                     if (d.Blocked is { } off) { considered.Add(new Considered(source, off)); break; }
@@ -504,6 +540,7 @@ public static class SourcePlanner
                 ItemSource.Hunt => f.Hunt is { Blocked: null },
                 ItemSource.Duty => f.Duty is { Blocked: null },
                 ItemSource.Desynth => f.Desynth is { Blocked: null } d && d.From.Any(x => x.Owned > 0),
+                ItemSource.Venture => f.Ventures is { Count: > 0 },
                 ItemSource.Craft => policy.CraftIntermediates && f.Recipe is { Blocked: null } r &&
                                     r.Ingredients.All(i => Obtainable(i.Item, facts, policy, known, path) is null),
                 _ => false,
@@ -573,6 +610,7 @@ public static class SourcePlanner
         ItemSource.Fish => "fishing",
         ItemSource.Hunt => "hunting",
         ItemSource.Desynth => "desynthesis",
+        ItemSource.Venture => "a retainer's venture",
         _ => "a duty",
     };
 }

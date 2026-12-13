@@ -412,4 +412,37 @@ public class SourcePlannerTests
         facts[Lure] = facts[Lure] with { Desynth = facts[Lure].Desynth! with { Blocked = "desynthesis isn't unlocked" } };
         Assert.Contains(For(SourcePlanner.Plan([(Lure, 2)], facts, PlanPolicy.Preset("buy_first")), Lure).Considered, c => c.Why == "desynthesis isn't unlocked");
     }
+
+    private const uint IronOre = 90;
+
+    [Fact]
+    public void A_free_retainers_venture_comes_after_hunting_each_retainer_once_and_its_items_are_collected_before_the_crafts()
+    {
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            [IronOre] = new(IronOre, "Iron Ore", Duty: new("Sastasha", 0),
+                            Ventures: [new("Lumi", 300, 20, 1, 5), new("Ada", 301, 15, 1, 5)]),
+            [Hide] = new(Hide, "Dhalmel Hide", Ventures: [new("Lumi", 400, 5, 1, 5)]),
+        };
+        // Items are decided in order (the hide first): Lumi goes for the hide, Ada for 15 of the ore, a duty for the rest.
+        var plan = SourcePlanner.Plan([(IronOre, 30), (Hide, 2)], facts, PlanPolicy.Preset("buy_first"));
+        Assert.Equal("Lumi", For(plan, Hide).From.Single().Ventures!.Single().Retainer);
+        Assert.Equal([(ItemSource.Venture, 15), (ItemSource.Duty, 15)], For(plan, IronOre).From.Select(p => (p.Source, p.Quantity)));
+        Assert.Equal("Ada", For(plan, IronOre).From[0].Ventures!.Single().Retainer);
+        Assert.Equal(2, plan.Spends[SourcePlanner.VentureToken]);
+
+        var steps = PlanSteps.For(plan, facts, null, "list", null, self: "obtain");
+        // The retainers are away while the other steps run (the duty here): collected last, before any crafts.
+        Assert.Equal(["assign_venture", "assign_venture", "farm_duty_item", "wait", "collect_venture", "transfer_retainer_items", "wait",
+                      "collect_venture", "transfer_retainer_items"], steps.Select(s => s.Tool));
+        Assert.Equal("{{obtain-venture-lumi.returns}}", steps[3].Args["until"]!.GetValue<string>());
+
+        // Alone, the ore takes both retainers.
+        var ore = For(SourcePlanner.Plan([(IronOre, 30)], facts, PlanPolicy.Preset("buy_first")), IronOre).From.Single();
+        Assert.Equal(["Lumi", "Ada"], ore.Ventures!.Select(v => v.Retainer));
+
+        // Tokens run out: only one goes.
+        var poor = facts.ToDictionary(kv => kv.Key, kv => kv.Value with { Ventures = kv.Value.Ventures!.Select(v => v with { Held = 1 }).ToList() });
+        Assert.Single(For(SourcePlanner.Plan([(IronOre, 30)], poor, PlanPolicy.Preset("buy_first")), IronOre).From.First().Ventures!);
+    }
 }

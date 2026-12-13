@@ -51,6 +51,7 @@ public static class BuiltInCapabilities
         ["get_challenge_log"] = [ReadGame, GameUi],
         ["assign_venture"] = [GameUi, SpendCurrency],
         ["recall_venture"] = [GameUi],
+        ["collect_venture"] = [GameUi],
         ["repair_submersible"] = [GameUi, SpendCurrency],
         ["deploy_submersible"] = [GameUi, SpendCurrency],
         ["recall_submersible"] = [GameUi, SpendCurrency],

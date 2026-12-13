@@ -27,7 +27,7 @@ public static class ToolNeeds
     private static readonly string[] AtBell =
     [
         "open_retainer", "transfer_retainer_items", "refresh_retainer_inventories", "get_sale_history", "sell_item", "reprice_listings",
-        "retrieve_listing", "assign_venture", "recall_venture",
+        "retrieve_listing", "assign_venture", "recall_venture", "collect_venture",
     ];
 
     /// <summary>

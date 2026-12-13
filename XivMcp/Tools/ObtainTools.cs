@@ -25,7 +25,7 @@ internal static class ObtainTools
         "preset": { "type": "string", "enum": ["buy_first", "cheapest", "no_gil", "grand_company"], "description": "How to choose sources (default buy_first): buy_first = a gil vendor, a currency exchange, then the market board under the cap, then craft, gather, fish (fewest steps); cheapest = the least gil among vendor, market and crafting (an exchange right after the gil vendor), then gather and fish; no_gil = craft, gather and fish, then exchanges, gil vendors last, no market board; grand_company = buy_first with a 1,000 gil cap. Spending a currency is the player's decision, asked in game." },
         "max_unit_price": { "type": "integer", "minimum": 1, "description": "Most gil per unit wanted, vendor and market board alike (overrides the preset's cap)." },
         "keep": { "type": "array", "items": { "type": "string" }, "description": "Items never to use up from what you own: bags, armoury chest, saddlebag, retainers (e.g. relic materials)." },
-        "pins": { "type": "array", "items": { "type": "object", "properties": { "item": { "type": "string" }, "source": { "type": "string", "enum": ["vendor", "currency", "market", "craft", "gather", "fish", "hunt", "desynth", "duty"] } }, "required": ["item", "source"] }, "description": "Per item, the only source to use for it (currency: an exchange that takes seals, tomestones, scrips and the like; hunt: monsters that drop it, with WahTools; desynth: desynthesizing items you own that nothing else uses; duty: a duty's chests, with AutoDuty)." }
+        "pins": { "type": "array", "items": { "type": "object", "properties": { "item": { "type": "string" }, "source": { "type": "string", "enum": ["vendor", "currency", "market", "craft", "gather", "fish", "hunt", "venture", "desynth", "duty"] } }, "required": ["item", "source"] }, "description": "Per item, the only source to use for it (currency: an exchange that takes seals, tomestones, scrips and the like; hunt: monsters that drop it, with WahTools; venture: a free retainer's venture; desynth: desynthesizing items you own that nothing else uses; duty: a duty's chests, with AutoDuty)." }
         """;
 
     public static IEnumerable<McpTool> Create(Configuration config, RetainerTracker retainers, Func<JobManager> jobs, Func<string?> client)
@@ -36,16 +36,15 @@ internal static class ObtainTools
             Description = "Gets items into your bags by your rules: from what you own, vendors, the market board, gathering, fishing, crafting.\n" +
                           "'items': [{ item, quantity }], quantity = how many to have in your bags. Plans where each item of the recipe tree " +
                           "comes from (as plan_craft shows: 'preset', 'max_unit_price', 'keep', 'pins'), then adds the steps after itself in its " +
-                          "job: take from the armoury chest, saddlebag, retainers and company chest, buy at vendors and exchanges, buy on the " +
-                          "market board under the cap, gather, fish, hunt, desynthesize what you own and nothing else uses, run a duty (the " +
-                          "last two random, the last resort: 10 items or runs a pass), prepare and run the crafts. " +
-                          "Then it plans again from your bags: what is still missing is sent another way (a market buy that left an item out: " +
-                          "crafted, or from a vendor), up to 3 passes; then it falls short naming what it couldn't get and why. Before buying, " +
-                          "one window in game shows every purchase and the most it may spend, and asks about each currency it would spend (or " +
-                          "jobs may spend it without asking, the player's saved answer) and about the company chest (every time: it is shared); " +
-                          "a no plans again without it; a currency a later hand-in in the job would take past its cap is spent first. Approved, the job's purchases within " +
-                          "it don't ask again. Called directly it starts a job; as a job step it adds its steps after itself. Watch it with " +
-                          "wait_for_job. Needs each step's module in /xivmcp.",
+                          "job: take from the armoury chest, saddlebag, retainers and company chest; buy at vendors and exchanges, and on the " +
+                          "market board under the cap; gather, fish, hunt; send free retainers on ventures (collected after the other steps); as " +
+                          "a last resort, 10 a pass, desynthesize what you own and nothing else uses, or run a duty; then the crafts. It plans " +
+                          "again from your bags: what is still missing is sent another way, up to 3 passes, then it falls short naming what it " +
+                          "couldn't get and why. One window in game first shows every purchase and the most it may spend, and asks about each " +
+                          "currency (unless saved), the company chest and items used up; a no plans again without it; a currency a later hand-in " +
+                          "in the job would take past its cap is spent first. Approved, the job doesn't ask again within it. Called directly it " +
+                          "starts a job; as a job step it adds its steps after itself. Watch it with wait_for_job. Needs each step's module in " +
+                          "/xivmcp.",
             InputSchema = $$"""
                 {
                   "type": "object",
@@ -146,7 +145,7 @@ internal static class ObtainTools
                 if (chest is not null) again["fc_chest"] = chest;
                 if (noUseUp) again["no_use_up"] = true;
                 var listName = $"MCP: obtain {Items.Name(targets[0].ItemId)}";
-                var planned = PlanSteps.For(plan, facts, policy.MaxUnitPrice, listName, again, approvals);
+                var planned = PlanSteps.For(plan, facts, policy.MaxUnitPrice, listName, again, approvals, JobManager.Instance?.RunningStepId ?? "obtain");
                 var steps = planned.Select(s => new JobManager.Step { Id = s.Id, Tool = s.Tool, Args = s.Args, Note = s.Note, BestEffort = s.BestEffort }).ToList();
                 if (JobManager.Instance?.InsertAfterCurrent(Tool, steps) != true)
                     throw new ToolException("obtain_items adds its steps to the job it runs in, and no job step of it is running.");
@@ -231,6 +230,9 @@ internal static class ObtainTools
                     questions.Add(new Permissions.PromptChoice("Use those up too?", ["Yes", "No, plan them without it"]));
                 var usedList = usedUp.SelectMany(u => u.Items.Select(i => new Permissions.PromptCell($"{Items.Name(i.Item)} ({u.Verb})", i.Item, Count: i.Count))).ToList();
                 if (askUse && !useOnly) sections.Add(new Permissions.PromptList(usedList, "Used up (nothing else uses them; can't be undone)"));
+                var sentList = plan.Decisions.SelectMany(d => d.From.Where(p => p.Ventures is not null).SelectMany(p => p.Ventures!)
+                    .Select(v => new Permissions.PromptCell($"{v.Retainer} goes for {d.Name} (at least {v.Quantity}), back in about an hour", d.ItemId))).ToList();
+                if (sentList.Count > 0) sections.Add(new Permissions.PromptList(sentList, "Ventures"));
                 var facts_ = new List<Permissions.PromptFact>();
                 if (budget > 0)
                 {
@@ -249,7 +251,9 @@ internal static class ObtainTools
                           : fromChest.Count == 1 && askChest ? Permissions.PromptParagraph.Of("Take ", new Permissions.PromptCell(fromChest[0].d.Name, fromChest[0].d.ItemId, Count: fromChest[0].p.Quantity), " from the company chest?")
                           : fromChest.Count > 1 && askChest ? $"Take {fromChest.Count} items from the company chest?"
                           : usedList.Count == 1 ? Permissions.PromptParagraph.Of($"{Upper(usedUp[0].Verb)} ", new Permissions.PromptCell(Items.Name(usedUp[0].Items[0].Item), usedUp[0].Items[0].Item, Count: usedUp[0].Items[0].Count), "?")
-                          : $"Use up {usedList.Count} items?";
+                          : usedList.Count > 1 ? $"Use up {usedList.Count} items?"
+                          : sentList.Count == 1 ? "Send a retainer on a venture?"
+                          : $"Send {sentList.Count} retainers on ventures?";
                 return new Permissions.ApprovalPrompt
                 {
                     Title = title,
@@ -477,7 +481,7 @@ internal static class ObtainTools
         {
             var item = Items.Resolve(o.String("item") ?? throw new ToolException("Each pin needs 'item'.")).RowId;
             pins[item] = PlanSteps.FromCode(o.String("source")) is { } s && s is not (ItemSource.Bags or ItemSource.Armoury or ItemSource.Saddlebag or ItemSource.Retainers)
-                ? s : throw new ToolException($"Pin source must be vendor, currency, market, craft, gather, fish, hunt, desynth or duty, not '{o.String("source")}'.");
+                ? s : throw new ToolException($"Pin source must be vendor, currency, market, craft, gather, fish, hunt, venture, desynth or duty, not '{o.String("source")}'.");
         }
         return policy with
         {
@@ -501,6 +505,7 @@ internal static class ObtainTools
         hunted = plan.Units(ItemSource.Hunt) is var h && h > 0 ? h : (int?)null,
         fromDuties = plan.Units(ItemSource.Duty) is var u && u > 0 ? u : (int?)null,
         fromDesynthesis = plan.Units(ItemSource.Desynth) is var ds && ds > 0 ? ds : (int?)null,
+        fromVentures = plan.Units(ItemSource.Venture) is var vs && vs > 0 ? vs : (int?)null,
         items = plan.Decisions.Where(d => d.Needed > 0).Select(d => new
         {
             item = d.Name,
@@ -514,6 +519,7 @@ internal static class ObtainTools
                 pays = p.Spend > 0 ? $"{p.Spend:N0} {Items.Name(p.Currency)}" : null,
                 pastCap = p.Overflow ? true : (bool?)null,
                 usesUp = p.Consumes?.Select(c => $"{c.Count}x {Items.Name(c.Item)}").ToList(),
+                ventures = p.Ventures?.Select(v => $"{v.Retainer}: at least {v.Quantity}").ToList(),
                 places = p.Places?.Select(r => $"{r.Place}: {r.Quantity}").ToList(),
             }).ToList(),
             missing = d.Missing > 0 ? d.Missing : (int?)null,
