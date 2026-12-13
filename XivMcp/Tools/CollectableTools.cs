@@ -417,14 +417,9 @@ internal static class CollectableTools
     {
         var recipe = Svc.Data.GetExcelSheet<Recipe>().FirstOrDefault(r => r.ItemResult.RowId == itemId);
         if (recipe.RowId != 0) return (int)recipe.CraftType.RowId;
-        if (Svc.Data.GetExcelSheet<FishParameter>().Any(f => f.Item.RowId == itemId)) return 10;
-        var gathering = Svc.Data.GetExcelSheet<GatheringItem>().FirstOrDefault(g => g.Item.RowId == itemId);
-        if (gathering.RowId == 0) return null;
-        foreach (var point in Svc.Data.GetExcelSheet<GatheringPointBase>())
-            if (point.Item.Any(i => i.RowId == gathering.RowId))
-                // The tabs follow the ClassJob rows: Miner (16) is tab 8, Botanist 9, Fisher 10.
-                return XivMcp.Crafting.GatheringJobs.Of(point.GatheringType.RowId) is var job and not 0 ? (int)job - 8 : null;
-        return null;
+        if (GatheringData.IsLineFish(itemId)) return 10;
+        // The tabs follow the ClassJob rows: Miner (16) is tab 8, Botanist 9, Fisher 10.
+        return GatheringData.Points(itemId) is [var first, ..] ? (int)first.Job - 8 : null;
     }
 
     // ------------------------------------------------------------------ the appraiser

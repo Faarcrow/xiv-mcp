@@ -198,7 +198,7 @@ internal static class SatisfierBridge
         if (pick is { } p)
         {
             if (RecipeLevel(client.Items[0], p.Crafter.Job) is { } recipe) jobs[0] = DeliveryJob.Craft(p.Crafter.Job, p.Crafter.Level, recipe);
-            if (GatheringLevels.Value.TryGetValue((client.Items[1], p.Gatherer.Job), out var point))
+            if (GatheringLevels(client.Items[1], p.Gatherer.Job) is { } point)
                 jobs[1] = new(p.Gatherer.Job, p.Gatherer.Level, point.Level, point.MinLevel);
             if (!client.SpearFish && FishingLevel(client.Items[2], client.FishSpot) is { } fish) jobs[2] = DeliveryJob.Fish(p.FisherLevel, fish);
             for (var i = 0; i < 3; i++) names[i] = jobs[i] is { } j ? JobName(j.Job) : null;
@@ -220,38 +220,6 @@ internal static class SatisfierBridge
         };
         return recipe.RowId == 0 ? null : recipe.ValueNullable?.RecipeLevelTable.ValueNullable?.ClassJobLevel;
     }
-
-    /// <summary>
-    /// Per item and gathering job (Miner, Botanist), over the gathering points that have it: the request's level (the lowest point's, or
-    /// the item's own if higher) and the lowest job level that finds such a point and can gather the item (<see cref="DeliveryJob.GatherLevels"/>).
-    /// </summary>
-    private static readonly Lazy<Dictionary<(uint Item, uint Job), (int Level, int MinLevel)>> GatheringLevels = new(() =>
-    {
-        var gatheringItems = Svc.Data.GetExcelSheet<GatheringItem>();
-        var levels = new Dictionary<(uint, uint), (int Level, int MinLevel)>();
-        foreach (var point in Svc.Data.GetExcelSheet<GatheringPointBase>())
-        {
-            var job = XivMcp.Crafting.GatheringJobs.Of(point.GatheringType.RowId);
-            if (job is not (XivMcp.Crafting.GatheringJobs.Miner or XivMcp.Crafting.GatheringJobs.Botanist)) continue;
-            foreach (var gi in point.Item)
-            {
-                if (gi.RowId == 0 || gatheringItems.GetRowOrDefault(gi.RowId) is not { } row || row.Item.RowId == 0) continue;
-                var (level, minLevel) = DeliveryJob.GatherLevels(point.GatheringLevel, row.GatheringItemLevel.ValueNullable?.GatheringItemLevel ?? 0);
-                var key = (row.Item.RowId, job);
-                levels[key] = levels.TryGetValue(key, out var known) ? (Math.Min(level, known.Level), Math.Min(minLevel, known.MinLevel)) : (level, minLevel);
-            }
-        }
-        return levels;
-    }, System.Threading.LazyThreadSafetyMode.PublicationOnly);
-
-    /// <summary>Per fish, its level (the first FishParameter row that has it).</summary>
-    private static readonly Lazy<Dictionary<uint, int>> FishLevels = new(() =>
-    {
-        var levels = new Dictionary<uint, int>();
-        foreach (var fish in Svc.Data.GetExcelSheet<FishParameter>())
-            if (fish.Item.RowId != 0) levels.TryAdd(fish.Item.RowId, fish.GatheringItemLevel.ValueNullable?.GatheringItemLevel ?? 0);
-        return levels;
-    }, System.Threading.LazyThreadSafetyMode.PublicationOnly);
 
     /// <summary>The collectability of a delivery item's top tier, which gives the full satisfaction (1 when the item is no delivery item).</summary>
     public static int TopCollectability(uint item) => TopTier.Value.GetValueOrDefault(item, (ushort)1);
@@ -275,9 +243,17 @@ internal static class SatisfierBridge
         return lows;
     }, System.Threading.LazyThreadSafetyMode.PublicationOnly);
 
+    /// <summary>
+    /// Over the item's gathering points for the job (Miner or Botanist): the request's level (the lowest point's, or the item's own if
+    /// higher) and the lowest job level that finds such a point and can gather the item (<see cref="DeliveryJob.GatherLevels"/>).
+    /// </summary>
+    private static (int Level, int MinLevel)? GatheringLevels(uint item, uint job) =>
+        GatheringData.Points(item).Where(p => p.Job == job).Select(p => DeliveryJob.GatherLevels(p.PointLevel, p.ItemLevel ?? 0)).ToList() is { Count: > 0 } levels
+            ? (levels.Min(l => l.Level), levels.Min(l => l.MinLevel)) : null;
+
     /// <summary>The fish's level or its fishing spot's, whichever is higher.</summary>
     private static int? FishingLevel(uint item, uint spot) =>
-        FishLevels.Value.TryGetValue(item, out var level)
+        GatheringData.LineFishLevel(item) is { } level
             ? Math.Max(level, Svc.Data.GetExcelSheet<FishingSpot>().GetRowOrDefault(spot)?.GatheringLevel ?? 0)
             : null;
 

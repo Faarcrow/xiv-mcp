@@ -340,9 +340,9 @@ internal static class CraftPlanTools
         return await Game.Run(() => items.ToDictionary(id => id, id =>
         {
             var options = new List<object>();
-            if (Gatherable.Value.TryGetValue(id, out var g))
+            if (GatheringData.Easiest(id) is { } g)
                 options.Add(new { how = "gather", job = Excel.JobAbbreviation(g.Job), level = g.Level, tool = GatherChillBridge.Loaded ? "gather_until" : null });
-            if (Fish.Value.Contains(id))
+            if (GatheringData.IsFish(id))
                 options.Add(new { how = "fish", job = Excel.JobAbbreviation(XivMcp.Crafting.GatheringJobs.Fisher), tool = WahToolsBridge.Loaded ? "fish_until" : null });
             // Vendors that take other currencies (gemstones, scrips) show up under "exchange", and may need unlocking first.
             if (GilShopItems.Value.Contains(id))
@@ -367,28 +367,6 @@ internal static class CraftPlanTools
             return (object)(options.Count > 0 ? options : new List<object> { new { how = "unknown", hint = config.AllowOnlineData ? "see get_item_sources" : "enable 'Online lookups' for get_item_sources" } });
         })).ConfigureAwait(false);
     }
-
-    /// <summary>Items a gathering node gives, with the job (ClassJob row) and the lowest level of a node that has them.</summary>
-    internal static readonly Lazy<Dictionary<uint, (uint Job, int Level)>> Gatherable = new(() =>
-    {
-        var gatheringItems = Svc.Data.GetExcelSheet<GatheringItem>();
-        var result = new Dictionary<uint, (uint, int)>();
-        foreach (var point in Svc.Data.GetExcelSheet<GatheringPointBase>())
-        {
-            var job = XivMcp.Crafting.GatheringJobs.Of(point.GatheringType.RowId);
-            if (job == 0) continue;
-            foreach (var gi in point.Item)
-            {
-                if (gi.RowId == 0 || gatheringItems.GetRowOrDefault(gi.RowId) is not { } row || row.Item.RowId == 0) continue;
-                var level = row.GatheringItemLevel.ValueNullable?.GatheringItemLevel ?? point.GatheringLevel;
-                if (!result.TryGetValue(row.Item.RowId, out var known) || level < known.Item2) result[row.Item.RowId] = (job, level);
-            }
-        }
-        return result;
-    });
-
-    internal static readonly Lazy<HashSet<uint>> Fish = new(() =>
-        Svc.Data.GetExcelSheet<FishParameter>().Select(f => f.Item.RowId).Concat(Svc.Data.GetExcelSheet<SpearfishingItem>().Select(s => s.Item.RowId)).Where(i => i != 0).ToHashSet());
 
     internal static readonly Lazy<HashSet<uint>> GilShopItems = new(() =>
         Svc.Data.GetSubrowExcelSheet<GilShopItem>().SelectMany(rows => rows).Select(r => r.Item.RowId).Where(i => i != 0).ToHashSet());

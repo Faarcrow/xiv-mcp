@@ -40,26 +40,5 @@ internal static class Reachability
     });
 
     /// <summary>The zones (territories) where an item grows on a mining or harvesting node, from the game data. Any thread.</summary>
-    public static IReadOnlySet<uint> GatheringZones(uint itemId) => GatherZones.Value.GetValueOrDefault(itemId) ?? (IReadOnlySet<uint>)new HashSet<uint>();
-
-    private static readonly Lazy<Dictionary<uint, HashSet<uint>>> GatherZones = new(() =>
-    {
-        var gatheringItems = Svc.Data.GetExcelSheet<GatheringItem>();
-        var basesByItem = new Dictionary<uint, List<uint>>();
-        foreach (var b in Svc.Data.GetExcelSheet<GatheringPointBase>())
-            foreach (var gi in b.Item)
-                if (gi.RowId != 0 && gatheringItems.GetRowOrDefault(gi.RowId) is { } row && row.Item.RowId != 0)
-                {
-                    if (!basesByItem.TryGetValue(row.Item.RowId, out var list)) basesByItem[row.Item.RowId] = list = [];
-                    list.Add(b.RowId);
-                }
-        var zonesByBase = new Dictionary<uint, HashSet<uint>>();
-        foreach (var p in Svc.Data.GetExcelSheet<GatheringPoint>())
-        {
-            if (p.TerritoryType.RowId == 0 || p.GatheringPointBase.RowId == 0) continue;
-            if (!zonesByBase.TryGetValue(p.GatheringPointBase.RowId, out var zones)) zonesByBase[p.GatheringPointBase.RowId] = zones = [];
-            zones.Add(p.TerritoryType.RowId);
-        }
-        return basesByItem.ToDictionary(kv => kv.Key, kv => kv.Value.SelectMany(b => zonesByBase.GetValueOrDefault(b) ?? []).ToHashSet());
-    });
+    public static IReadOnlySet<uint> GatheringZones(uint itemId) => GatheringData.Zones(itemId);
 }

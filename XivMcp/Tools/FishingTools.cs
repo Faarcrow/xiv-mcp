@@ -207,12 +207,8 @@ internal static class FishingTools
     private static readonly Lazy<HashSet<uint>> GilShopItems = new(() =>
         Svc.Data.GetSubrowExcelSheet<GilShopItem>().SelectMany(rows => rows).Select(r => r.Item.RowId).Where(id => id != 0).ToHashSet());
 
-    /// <summary>The fish of the fishing log (line fishing), by item id.</summary>
-    private static readonly Lazy<HashSet<uint>> LogFish = new(() =>
-        Svc.Data.GetExcelSheet<FishParameter>().Select(f => f.Item.RowId).Where(id => id != 0).ToHashSet());
-
     /// <summary>A fish of the fishing log by item id or name (either language), by the rule the tool states (see <see cref="ItemMatch"/>).</summary>
-    internal static uint ResolveFish(string query, ItemMatch match) => Items.Names.Resolve(query, match, LogFish.Value.Contains, "fish");
+    internal static uint ResolveFish(string query, ItemMatch match) => Items.Names.Resolve(query, match, GatheringData.IsLineFish, "fish");
 
     private static uint ResolveSpot(string query, uint fish, FishingSources.Data data)
     {

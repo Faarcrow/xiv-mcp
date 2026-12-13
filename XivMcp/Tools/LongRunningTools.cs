@@ -60,7 +60,7 @@ internal static class LongRunningTools
                 TimeSpan? session = args.Node("session_minutes") is null ? null : TimeSpan.FromMinutes(args.Int("session_minutes", 60, 1, 24 * 60));
                 uint? job = args.String("job")?.ToLowerInvariant() switch { "miner" => XivMcp.Crafting.GatheringJobs.Miner, "botanist" => XivMcp.Crafting.GatheringJobs.Botanist, null => null, var j => throw new ToolException($"Unknown job '{j}'.") };
                 var items = Items.List(args.Node("items"), new(99_999), ItemMatch.Exact);
-                await Task.Run(() => TimedOnlyItems.Value, ct).ConfigureAwait(false);
+                await GatheringData.Warm().ConfigureAwait(false);
                 // A job of an earlier step settles a few seconds after it was cancelled (travel, the node's window).
                 for (var i = 0; i < 20 && await Game.Run(() => GatherChillBridge.Busy).ConfigureAwait(false); i++)
                     await Task.Delay(500, ct).ConfigureAwait(false);
@@ -114,7 +114,7 @@ internal static class LongRunningTools
                             var have = Have(targets);
                             // Gather & Chill's message does not change while it waits: standing still is waiting when only items of
                             // timed nodes are left.
-                            var waiting = targets.Where(t => have[t.Key] < t.Value).All(t => TimedOnlyItems.Value.Contains(t.Key));
+                            var waiting = targets.Where(t => have[t.Key] < t.Value).All(t => GatheringData.TimedOnly(t.Key));
                             return (Have: have, Job: jobState, Message: message, Free: Items.FreeBagSlots(), Activity: GatherActivityNow(waiting),
                                     Moving: Svc.Condition[ConditionFlag.Mounted] || Svc.Condition[ConditionFlag.InFlight] || Navigation.Moving);
                         }).ConfigureAwait(false);
@@ -455,38 +455,6 @@ internal static class LongRunningTools
         var pos = Svc.Objects.LocalPlayer?.Position ?? default;
         return new GatherActivity(busy, waiting, pos.X, pos.Y, pos.Z);
     }
-
-    /// <summary>
-    /// Items that only grow on timed nodes (unspoiled, legendary, ephemeral: the node's GatheringPointTransient has a pop time table or
-    /// an ephemeral window). Off the framework thread is fine.
-    /// </summary>
-    private static readonly Lazy<HashSet<uint>> TimedOnlyItems = new(() =>
-    {
-        var transient = Svc.Data.GetExcelSheet<GatheringPointTransient>();
-        // Per GatheringPointBase: whether a node of it is up at any time.
-        var always = new Dictionary<uint, bool>();
-        foreach (var point in Svc.Data.GetExcelSheet<GatheringPoint>())
-        {
-            if (point.TerritoryType.RowId == 0 || point.GatheringPointBase.RowId == 0) continue;
-            var timed = transient.GetRowOrDefault(point.RowId) is { } t && (t.GatheringRarePopTimeTable.RowId != 0 || t.EphemeralStartTime != 65535);
-            always[point.GatheringPointBase.RowId] = always.GetValueOrDefault(point.GatheringPointBase.RowId) || !timed;
-        }
-        var gatheringItems = Svc.Data.GetExcelSheet<GatheringItem>();
-        var anyTime = new HashSet<uint>();
-        var seen = new HashSet<uint>();
-        foreach (var basePoint in Svc.Data.GetExcelSheet<GatheringPointBase>())
-        {
-            if (!always.TryGetValue(basePoint.RowId, out var up)) continue;
-            foreach (var gi in basePoint.Item)
-            {
-                if (gi.RowId == 0 || gatheringItems.GetRowOrDefault(gi.RowId) is not { } row || row.Item.RowId == 0) continue;
-                seen.Add(row.Item.RowId);
-                if (up) anyTime.Add(row.Item.RowId);
-            }
-        }
-        seen.ExceptWith(anyTime);
-        return seen;
-    });
 
     private static Dictionary<uint, int> Have(Dictionary<uint, int> targets) => targets.ToDictionary(t => t.Key, t => Items.CountInBags(t.Key));
 
