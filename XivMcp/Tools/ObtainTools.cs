@@ -25,7 +25,7 @@ internal static class ObtainTools
         "preset": { "type": "string", "enum": ["buy_first", "cheapest", "no_gil", "grand_company"], "description": "How to choose sources (default buy_first): buy_first = a gil vendor, a currency exchange, then the market board under the cap, then craft, gather, fish (fewest steps); cheapest = the least gil among vendor, market and crafting (an exchange right after the gil vendor), then gather and fish; no_gil = craft, gather and fish, then exchanges, gil vendors last, no market board; grand_company = buy_first with a 1,000 gil cap. Spending a currency is the player's decision, asked in game." },
         "max_unit_price": { "type": "integer", "minimum": 1, "description": "Most gil per unit wanted, vendor and market board alike (overrides the preset's cap)." },
         "keep": { "type": "array", "items": { "type": "string" }, "description": "Items never to use up from what you own: bags, armoury chest, saddlebag, retainers (e.g. relic materials)." },
-        "pins": { "type": "array", "items": { "type": "object", "properties": { "item": { "type": "string" }, "source": { "type": "string", "enum": ["vendor", "currency", "market", "craft", "gather", "fish", "hunt", "venture", "desynth", "duty"] } }, "required": ["item", "source"] }, "description": "Per item, the only source to use for it (currency: an exchange that takes seals, tomestones, scrips and the like; hunt: monsters that drop it, with WahTools; venture: a free retainer's venture; desynth: desynthesizing items you own that nothing else uses; duty: a duty's chests, with AutoDuty)." }
+        "pins": { "type": "array", "items": { "type": "object", "properties": { "item": { "type": "string" }, "source": { "type": "string", "enum": ["vendor", "currency", "market", "craft", "gather", "fish", "hunt", "venture", "desynth", "reduce", "duty"] } }, "required": ["item", "source"] }, "description": "Per item, the only source to use for it (currency: an exchange that takes seals, tomestones, scrips and the like; hunt: monsters that drop it, with WahTools; venture: a free retainer's venture; desynth / reduce: desynthesizing or aetherially reducing items you own that nothing else uses; duty: a duty's chests, with AutoDuty)." }
         """;
 
     public static IEnumerable<McpTool> Create(Configuration config, RetainerTracker retainers, Func<JobManager> jobs, Func<string?> client)
@@ -38,7 +38,7 @@ internal static class ObtainTools
                           "comes from (as plan_craft shows: 'preset', 'max_unit_price', 'keep', 'pins'), then adds the steps after itself in its " +
                           "job: take from the armoury chest, saddlebag, retainers and company chest; buy at vendors and exchanges, and on the " +
                           "market board under the cap; gather, fish, hunt; send free retainers on ventures (collected after the other steps); as " +
-                          "a last resort, 10 a pass, desynthesize what you own and nothing else uses, or run a duty; then the crafts. It plans " +
+                          "a last resort, 10 a pass, desynthesize or reduce what you own and nothing else uses, or run a duty; then the crafts. It plans " +
                           "again from your bags: what is still missing is sent another way, up to 3 passes, then it falls short naming what it " +
                           "couldn't get and why. One window in game first shows every purchase and the most it may spend, and asks about each " +
                           "currency (unless saved), the company chest and items used up; a no plans again without it; a currency a later hand-in " +
@@ -314,12 +314,13 @@ internal static class ObtainTools
     /// <summary>What the plan uses up of the player's items, per tool that does it: the tool, the verb the window says, the items.</summary>
     private static List<(string Tool, string Verb, List<(uint Item, int Count)> Items)> UsedUp(SourcePlan plan) =>
         plan.Decisions.SelectMany(d => d.From).Where(p => p.Consumes is { Count: > 0 }).GroupBy(p => p.Source)
-            .Select(g => (Tool: g.Key == ItemSource.Desynth ? "desynthesize_items" : g.Key.ToString(), Verb: g.Key == ItemSource.Desynth ? "desynthesize" : "use up",
+            .Select(g => (Tool: g.Key switch { ItemSource.Desynth => "desynthesize_items", ItemSource.Reduce => "reduce_items", _ => g.Key.ToString() },
+                          Verb: g.Key switch { ItemSource.Desynth => "desynthesize", ItemSource.Reduce => "aetherially reduce", _ => "use up" },
                           Items: g.SelectMany(p => p.Consumes!).GroupBy(c => c.Item).Select(c => (c.Key, c.Sum(x => x.Count))).ToList()))
             .ToList();
 
     /// <summary>The policy without the sources that use up the player's items.</summary>
-    private static PlanPolicy WithoutUseUp(PlanPolicy policy) => policy with { Order = policy.Order.Where(s => s != ItemSource.Desynth).ToList() };
+    private static PlanPolicy WithoutUseUp(PlanPolicy policy) => policy with { Order = policy.Order.Where(s => s is not (ItemSource.Desynth or ItemSource.Reduce)).ToList() };
 
     private static string Upper(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
@@ -481,7 +482,7 @@ internal static class ObtainTools
         {
             var item = Items.Resolve(o.String("item") ?? throw new ToolException("Each pin needs 'item'.")).RowId;
             pins[item] = PlanSteps.FromCode(o.String("source")) is { } s && s is not (ItemSource.Bags or ItemSource.Armoury or ItemSource.Saddlebag or ItemSource.Retainers)
-                ? s : throw new ToolException($"Pin source must be vendor, currency, market, craft, gather, fish, hunt, venture, desynth or duty, not '{o.String("source")}'.");
+                ? s : throw new ToolException($"Pin source must be vendor, currency, market, craft, gather, fish, hunt, venture, desynth, reduce or duty, not '{o.String("source")}'.");
         }
         return policy with
         {
@@ -505,6 +506,7 @@ internal static class ObtainTools
         hunted = plan.Units(ItemSource.Hunt) is var h && h > 0 ? h : (int?)null,
         fromDuties = plan.Units(ItemSource.Duty) is var u && u > 0 ? u : (int?)null,
         fromDesynthesis = plan.Units(ItemSource.Desynth) is var ds && ds > 0 ? ds : (int?)null,
+        fromReduction = plan.Units(ItemSource.Reduce) is var rd && rd > 0 ? rd : (int?)null,
         fromVentures = plan.Units(ItemSource.Venture) is var vs && vs > 0 ? vs : (int?)null,
         items = plan.Decisions.Where(d => d.Needed > 0).Select(d => new
         {

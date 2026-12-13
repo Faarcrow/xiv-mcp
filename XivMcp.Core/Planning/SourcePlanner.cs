@@ -9,10 +9,10 @@ namespace XivMcp.Planning;
 /// Where an item comes from: what the player owns (bags, armoury chest, saddlebag, retainers, the free company's chest), then what is
 /// bought or made. <see cref="Currency"/>: an exchange that takes a currency (seals, tomestones, scrips). <see cref="Hunt"/>: monsters
 /// that drop it (reliable effort, after gathering and fishing); <see cref="Venture"/>: a retainer's venture (reliable, slow: an hour).
-/// Random, the last resort with a limit: <see cref="Desynth"/> (items the player owns with no other use, desynthesized), <see cref="Duty"/>
-/// (a duty's chests).
+/// Random, the last resort with a limit: <see cref="Desynth"/> and <see cref="Reduce"/> (items the player owns with no other use,
+/// desynthesized or aetherially reduced), <see cref="Duty"/> (a duty's chests).
 /// </summary>
-public enum ItemSource { Bags, Armoury, Saddlebag, Retainers, FcChest, Vendor, Currency, Market, Craft, Gather, Fish, Hunt, Duty, Desynth, Venture }
+public enum ItemSource { Bags, Armoury, Saddlebag, Retainers, FcChest, Vendor, Currency, Market, Craft, Gather, Fish, Hunt, Duty, Desynth, Venture, Reduce }
 
 /// <summary>How an item is crafted: the recipe, its job, what one craft makes and takes; <paramref name="Blocked"/> when the character can't.</summary>
 public sealed record RecipeFacts(uint RecipeId, string Job, int Yield, IReadOnlyList<(uint Item, int Amount)> Ingredients, string? Blocked = null);
@@ -55,7 +55,7 @@ public sealed record ItemFacts(
     IReadOnlyList<CurrencyFacts>? Exchanges = null, string? VendorBlocked = null,
     IReadOnlyList<(string Container, int Quantity)>? InArmoury = null, IReadOnlyList<(string Container, int Quantity)>? InSaddlebag = null,
     IReadOnlyList<(string Container, int Quantity)>? InFcChest = null, GatherFacts? Hunt = null, GatherFacts? Duty = null,
-    UsedUpFacts? Desynth = null, IReadOnlyList<VentureFacts>? Ventures = null)
+    UsedUpFacts? Desynth = null, IReadOnlyList<VentureFacts>? Ventures = null, UsedUpFacts? Reduce = null)
 {
     /// <summary>What the player owns outside the bags that a plan may take: armoury chest, saddlebag, retainers and FC chest as the policy allows.</summary>
     public int Stored(PlanPolicy policy) => (InArmoury?.Sum(s => s.Quantity) ?? 0) + (InSaddlebag?.Sum(s => s.Quantity) ?? 0) +
@@ -82,7 +82,7 @@ public sealed record PlanPolicy(
     private static readonly ItemSource[] Fixed = [ItemSource.Vendor, ItemSource.Currency, ItemSource.Market, ItemSource.Craft];
 
     /// <summary>The random sources, the last resort with a limit: what the player owns used up first (quick), a duty last (long).</summary>
-    private static readonly ItemSource[] Random = [ItemSource.Desynth, ItemSource.Duty];
+    private static readonly ItemSource[] Random = [ItemSource.Desynth, ItemSource.Reduce, ItemSource.Duty];
 
     /// <summary>Items used up per item and pass by a random source (desynthesis, reduction): 10 (the player's choice, 2026-12-12), then the next pass looks again.</summary>
     public const int UseUpLimit = 10;
@@ -426,8 +426,8 @@ public static class SourcePlanner
                     left -= Math.Min(brought, left);
                     break;
 
-                case ItemSource.Desynth:
-                    if (f.Desynth is not { From.Count: > 0 } d) break;
+                case ItemSource.Desynth or ItemSource.Reduce:
+                    if ((source == ItemSource.Desynth ? f.Desynth : f.Reduce) is not { From.Count: > 0 } d) break;
                     if (d.Blocked is { } off) { considered.Add(new Considered(source, off)); break; }
                     // Random: what each gives isn't known, so up to the limit of what the player owns is used up, and the next pass looks again.
                     var uses = new List<(uint, int)>();
@@ -439,7 +439,11 @@ public static class SourcePlanner
                         uses.Add((item, n));
                         budget -= n;
                     }
-                    if (uses.Count == 0) { considered.Add(new Considered(source, "you own nothing with no other use that desynthesizes into it")); break; }
+                    if (uses.Count == 0)
+                    {
+                        considered.Add(new Considered(source, $"you own nothing with no other use that {(source == ItemSource.Desynth ? "desynthesizes" : "reduces")} into it"));
+                        break;
+                    }
                     from.Add(new Portion(source, left, Consumes: uses));
                     left = 0;
                     break;
@@ -540,6 +544,7 @@ public static class SourcePlanner
                 ItemSource.Hunt => f.Hunt is { Blocked: null },
                 ItemSource.Duty => f.Duty is { Blocked: null },
                 ItemSource.Desynth => f.Desynth is { Blocked: null } d && d.From.Any(x => x.Owned > 0),
+                ItemSource.Reduce => f.Reduce is { Blocked: null } r2 && r2.From.Any(x => x.Owned > 0),
                 ItemSource.Venture => f.Ventures is { Count: > 0 },
                 ItemSource.Craft => policy.CraftIntermediates && f.Recipe is { Blocked: null } r &&
                                     r.Ingredients.All(i => Obtainable(i.Item, facts, policy, known, path) is null),
@@ -610,6 +615,7 @@ public static class SourcePlanner
         ItemSource.Fish => "fishing",
         ItemSource.Hunt => "hunting",
         ItemSource.Desynth => "desynthesis",
+        ItemSource.Reduce => "aetherial reduction",
         ItemSource.Venture => "a retainer's venture",
         _ => "a duty",
     };

@@ -57,6 +57,7 @@ public static class BuiltInCapabilities
         ["recall_submersible"] = [GameUi, SpendCurrency],
         ["dye_item"] = [GameUi, MoveItems, SpendCurrency],
         ["desynthesize_items"] = [GameUi, DiscardItems],
+        ["reduce_items"] = [GameUi, DiscardItems],
         ["buy_item"] = [GameUi, MoveCharacter, SpendGil, SpendCurrency],
         ["buy_from_market_board"] = [GameUi, MoveCharacter, SpendGil],
         ["refresh_market_prices"] = [GameUi, MoveCharacter, SpendGil],

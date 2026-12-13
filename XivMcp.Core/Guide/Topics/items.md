@@ -35,6 +35,6 @@ discards by hand.
 ## Desynthesis
 `desynthesize_items`: the player approves the list in game on every call, so just call it. Gear-set pieces, glamoured,
 melded, unique and untradable items are left alone and reported. It needs desynthesis unlocked and free bag slots; at 3 to 5
-seconds an item, many items go in `start_job`.
+seconds an item, many items go in `start_job`. Collectables: `reduce_items` (aetherial reduction), asked the same way.
 
 Acting on items needs 'Items & retainers' changes in /xivmcp.

@@ -47,7 +47,7 @@ public static class ToolNeeds
     ];
 
     /// <summary>Tools that need the character free and off the mount: crafting (the game refuses it mounted, seen in game).</summary>
-    private static readonly string[] OnFoot = ["run_crafting_list", "craft_item"];
+    private static readonly string[] OnFoot = ["run_crafting_list", "craft_item", "reduce_items"];
 
     private static readonly Dictionary<string, CharacterNeed> Table =
         OnFoot.Select(n => (n, CharacterNeed.OnFoot))

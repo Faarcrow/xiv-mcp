@@ -491,7 +491,7 @@ internal static class DesynthTools
     }
 
     /// <summary>How many of each item the bags and the crystal pouch hold, HQ and NQ together. Framework thread.</summary>
-    private static unsafe Dictionary<uint, int> BagCounts()
+    internal static unsafe Dictionary<uint, int> BagCounts()
     {
         var im = InventoryManager.Instance();
         var counts = new Dictionary<uint, int>();

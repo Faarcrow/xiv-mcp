@@ -445,4 +445,24 @@ public class SourcePlannerTests
         var poor = facts.ToDictionary(kv => kv.Key, kv => kv.Value with { Ventures = kv.Value.Ventures!.Select(v => v with { Held = 1 }).ToList() });
         Assert.Single(For(SourcePlanner.Plan([(IronOre, 30)], poor, PlanPolicy.Preset("buy_first")), IronOre).From.First().Ventures!);
     }
+
+    private const uint Crystal = 91, CollectableFish = 92;
+
+    [Fact]
+    public void Reduction_uses_up_owned_collectables_after_desynthesis_and_before_a_duty()
+    {
+        var facts = new Dictionary<uint, ItemFacts>
+        {
+            [Crystal] = new(Crystal, "Shiny Sand", Duty: new("Sastasha", 0), Reduce: new([(CollectableFish, "Collectable Fish", 12)])),
+        };
+        var plan = SourcePlanner.Plan([(Crystal, 3)], facts, PlanPolicy.Preset("buy_first"));
+        var from = For(plan, Crystal).From.Single();
+        Assert.Equal((ItemSource.Reduce, 10), (from.Source, from.Consumes!.Single().Count));
+        var step = PlanSteps.For(plan, facts, null, "list", null).Single();
+        Assert.Equal(("reduce_items", "Reduce 1 item"), (step.Tool, step.Note));
+
+        // Said no to using items up: the duty instead.
+        var no = PlanPolicy.Preset("buy_first") with { Order = PlanPolicy.Preset("buy_first").Order.Where(s => s is not (ItemSource.Desynth or ItemSource.Reduce)).ToList() };
+        Assert.Equal(ItemSource.Duty, For(SourcePlanner.Plan([(Crystal, 3)], facts, no), Crystal).From.Single().Source);
+    }
 }

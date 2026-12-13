@@ -49,7 +49,7 @@ internal static class PlanFacts
     /// </summary>
     private static async Task<string?> Drops(Dictionary<uint, ItemFacts> facts, ItemUseData.Data uses, CancellationToken ct)
     {
-        var found = new Dictionary<uint, (List<uint> Monsters, List<uint> Duties, List<uint> Desynths)>();
+        var found = new Dictionary<uint, (List<uint> Monsters, List<uint> Duties, List<uint> Desynths, List<uint> Reductions)>();
         try
         {
             foreach (var id in facts.Keys.Where(id => !facts[id].Crystal))
@@ -59,8 +59,9 @@ internal static class PlanFacts
                     .SelectMany(s => s["data"] as System.Text.Json.Nodes.JsonArray ?? [])
                     .Select(n => n is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<uint>(out var x) ? x : (uint)(Mcp.JsonNumber.Int(n?["id"]) ?? 0))
                     .Where(x => x != 0).Distinct().ToList();
-                var (monsters, duties, desynths) = (Of(Teamcraft.SourceType.Drops), Of(Teamcraft.SourceType.Instances), Of(Teamcraft.SourceType.Desynths));
-                if (monsters.Count > 0 || duties.Count > 0 || desynths.Count > 0) found[id] = (monsters, duties, desynths);
+                var (monsters, duties, desynths, reductions) = (Of(Teamcraft.SourceType.Drops), Of(Teamcraft.SourceType.Instances), Of(Teamcraft.SourceType.Desynths),
+                                                                Of(Teamcraft.SourceType.ReducedFrom));
+                if (monsters.Count + duties.Count + desynths.Count + reductions.Count > 0) found[id] = (monsters, duties, desynths, reductions);
             }
         }
         catch (Mcp.ToolException ex)
@@ -72,11 +73,15 @@ internal static class PlanFacts
             var gearsets = Gearsets.ItemIds();
             bool unlocked;
             unsafe { unlocked = FFXIVClientStructs.FFXIV.Client.Game.UI.UIState.Instance()->IsUnlockLinkUnlocked(Tools.DesynthTools.DesynthesisUnlock); }
-            foreach (var (id, (monsters, duties, desynths)) in found)
+            var reduces = FFXIVClientStructs.FFXIV.Client.Game.QuestManager.IsQuestComplete(XivMcp.Inventory.Reduction.UnlockQuest);
+            foreach (var (id, (monsters, duties, desynths, reductions)) in found)
                 facts[id] = facts[id] with
                 {
                     Desynth = UsedUp(desynths, uses, gearsets) is { Count: > 0 } owned
                         ? new UsedUpFacts(owned, unlocked ? null : "desynthesis isn't unlocked (quest \"Gone to Pieces\")")
+                        : null,
+                    Reduce = Reducible(reductions, uses) is { Count: > 0 } copies
+                        ? new UsedUpFacts(copies, reduces ? null : "aetherial reduction isn't unlocked")
                         : null,
                     Hunt = monsters.Count == 0 ? null : new GatherFacts(Excel.NameOf<BNpcName>(monsters[0]) is { Length: > 0 } m ? Game.TitleCase(m) : "a monster", 0,
                                                                         WahToolsBridge.Loaded ? null : "WahTools isn't loaded"),
@@ -211,6 +216,17 @@ internal static class PlanFacts
         return items.Where(i => !gearsets.Contains(i) && uses.Index.For(i, []).Count == 0 &&
                                 sheet.GetRowOrDefault(i) is { Desynth: > 0, IsUnique: false, IsUntradable: false, AlwaysCollectable: false })
             .Select(i => (i, Items.Name(i), Items.CountInBags(i))).Where(x => x.Item3 > 0).ToList();
+    }
+
+    /// <summary>
+    /// Of these items, the collectable copies the bags hold that may be reduced: reducible, and the game data knows no other use for
+    /// the item (an appraiser's turn-in is one). Framework thread.
+    /// </summary>
+    private static List<(uint Item, string Name, int Owned)> Reducible(IEnumerable<uint> items, ItemUseData.Data uses)
+    {
+        var sheet = Svc.Data.GetExcelSheet<Item>();
+        return items.Where(i => uses.Index.For(i, []).Count == 0 && sheet.GetRowOrDefault(i) is { AetherialReduce: > 0 })
+            .Select(i => (i, Items.Name(i), Items.CountInBags(i, 1))).Where(x => x.Item3 > 0).ToList();
     }
 
     /// <summary>A duty by its InstanceContent row (as Teamcraft names duties). Framework thread.</summary>
