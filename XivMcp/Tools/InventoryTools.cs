@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Dalamud.Game.Inventory;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Excel.Sheets;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Util;
 
@@ -103,7 +104,7 @@ internal static class InventoryTools
             {
                 // A list of exact items, in the order asked; looked up before the game's thread (each is a search of the item sheet).
                 var exact = args.Node("items") is JsonArray list
-                    ? list.Select(n => n?.ToString() is { Length: > 0 } q ? Items.ResolveExact(q).RowId : throw new ToolException("An entry of 'items' is empty."))
+                    ? list.Select(n => n?.ToString() is { Length: > 0 } q ? Items.Resolve(q, ItemMatch.Exact).RowId : throw new ToolException("An entry of 'items' is empty."))
                           .Distinct().ToList()
                     : null;
                 return await Game.RunLoggedIn<object?>(() => Search(args, exact)).ConfigureAwait(false);

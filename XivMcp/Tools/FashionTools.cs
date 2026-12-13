@@ -15,6 +15,7 @@ using Lumina.Excel.Sheets;
 using XivMcp.Caching;
 using XivMcp.Fashion;
 using XivMcp.Gear;
+using XivMcp.Inventory;
 using XivMcp.Maps;
 using XivMcp.Mcp;
 using XivMcp.Permissions;
@@ -453,19 +454,10 @@ internal static partial class FashionTools
 
     // ---------------------------------------------------------------- items
 
-    /// <summary>An item by id, or by name in the game's language (or English, as guides write them).</summary>
-    private static Item ResolveItem(string query, bool english = false)
-    {
-        var q = query.Trim();
-        if (uint.TryParse(q, out var id) && Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(id) is { } byId) return byId;
-        foreach (var language in english ? [Dalamud.Game.ClientLanguage.English] : new Dalamud.Game.ClientLanguage?[] { null, Dalamud.Game.ClientLanguage.English })
-        {
-            var sheet = language is { } l ? Svc.Data.GetExcelSheet<Item>(l) : Svc.Data.GetExcelSheet<Item>();
-            var row = sheet.FirstOrDefault(i => i.Name.ExtractText().Equals(q, StringComparison.OrdinalIgnoreCase));
-            if (row.RowId != 0) return Svc.Data.GetExcelSheet<Item>().GetRow(row.RowId);
-        }
-        throw new ToolException($"There is no item called '{query}'.");
-    }
+    /// <summary>An item by id, or by its exact name in the game's language or English; with <paramref name="english"/>, by its English name only (as guides write them).</summary>
+    private static Item ResolveItem(string query, bool english = false) =>
+        !english ? Items.Resolve(query, ItemMatch.Exact)
+        : Items.Names.English(query) is { } id ? Svc.Data.GetExcelSheet<Item>().GetRow(id) : throw new ToolException($"There is no item called '{query}'.");
 
     /// <summary>A carried copy of the item, the first that shows <paramref name="look"/> (any copy when null; see <see cref="EquipLook"/>).</summary>
     private static unsafe (InventoryType Container, int Slot)? Find(uint itemId, uint? look = null)

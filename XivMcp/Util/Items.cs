@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Excel.Sheets;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 
 namespace XivMcp.Util;
@@ -10,59 +11,28 @@ namespace XivMcp.Util;
 /// <summary>Item lookups shared by the planning, shop and venture tools.</summary>
 internal static class Items
 {
-    /// <summary>An item by id or name: exact name first, then a unique partial match.</summary>
-    public static Item Resolve(string query)
+    /// <summary>The item names in the client's language and in English, built once off the game thread (<see cref="Warm"/>).</summary>
+    private static readonly Lazy<ItemNameIndex> Index = new(() =>
     {
-        var sheet = Svc.Data.GetExcelSheet<Item>();
-        if (uint.TryParse(query, out var id))
-            return sheet.GetRowOrDefault(id) is { } byId && !byId.Name.IsEmpty ? byId : throw new ToolException($"No item {id}.");
-        var exact = sheet.FirstOrDefault(i => i.Name.ExtractText().Equals(query, StringComparison.OrdinalIgnoreCase));
-        if (exact.RowId != 0) return exact;
-        var partial = sheet.Where(i => !i.Name.IsEmpty && Game.Matches(i.Name.ExtractText(), query)).Take(9).ToList();
-        return partial.Count switch
-        {
-            1 => partial[0],
-            0 => throw new ToolException($"No item matches '{query}'."),
-            _ => throw new ToolException($"'{query}' matches several items: {string.Join(", ", partial.Take(8).Select(i => i.Name.ExtractText()))}. Be more specific."),
-        };
-    }
+        var started = DateTime.UtcNow;
+        var english = Svc.Data.GetExcelSheet<Item>(Dalamud.Game.ClientLanguage.English);
+        var index = new ItemNameIndex(Svc.Data.GetExcelSheet<Item>()
+            .Select(i => (i.RowId, i.Name.ExtractText(), english.GetRowOrDefault(i.RowId)?.Name.ExtractText() ?? "")));
+        Svc.Log.Debug($"[MCP] Item names indexed in {(DateTime.UtcNow - started).TotalMilliseconds:0} ms.");
+        return index;
+    });
+
+    /// <summary>Builds the name index in the background (at plugin start), so the first lookup doesn't on the game thread.</summary>
+    public static void Warm() => System.Threading.Tasks.Task.Run(() => Index.Value);
+
+    /// <summary>The item names, for lookups other than <see cref="Resolve"/> (every item of a name, English names only).</summary>
+    public static ItemNameIndex Names => Index.Value;
 
     /// <summary>
-    /// An item by id or by its exact name (the game's language, else English), never a partial match: "Star Ruby" is not Raw Star
-    /// Ruby. Any thread.
+    /// An item the assistant names: by id, or by name in the client's language or English; a part of a name only with
+    /// <see cref="ItemMatch.Partial"/>, which only tools that read may use. Any thread.
     /// </summary>
-    public static Item ResolveExact(string query)
-    {
-        var sheet = Svc.Data.GetExcelSheet<Item>();
-        if (uint.TryParse(query, out var id))
-            return sheet.GetRowOrDefault(id) is { } byId && !byId.Name.IsEmpty ? byId : throw new ToolException($"No item {id}.");
-        var exact = sheet.FirstOrDefault(i => i.Name.ExtractText().Equals(query, StringComparison.OrdinalIgnoreCase));
-        if (exact.RowId != 0) return exact;
-        if (Svc.ClientState.ClientLanguage != Dalamud.Game.ClientLanguage.English)
-        {
-            var english = Svc.Data.GetExcelSheet<Item>(Dalamud.Game.ClientLanguage.English)
-                .FirstOrDefault(i => i.Name.ExtractText().Equals(query, StringComparison.OrdinalIgnoreCase));
-            if (english.RowId != 0) return sheet.GetRow(english.RowId);
-        }
-        var near = sheet.Where(i => !i.Name.IsEmpty && Game.Matches(i.Name.ExtractText(), query)).Take(5).Select(i => i.Name.ExtractText()).ToList();
-        throw new ToolException($"No item is named exactly '{query}'" + (near.Count > 0 ? $"; did you mean {string.Join(", ", near)}?" : "."));
-    }
-
-    /// <summary>
-    /// <see cref="Resolve"/>, and when the game runs in another language and nothing matches, the item's English name (an assistant may
-    /// name a currency in English for a German game).
-    /// </summary>
-    public static Item ResolveAnyLanguage(string query)
-    {
-        try { return Resolve(query); }
-        catch (ToolException) when (!uint.TryParse(query, out _) && Svc.ClientState.ClientLanguage != Dalamud.Game.ClientLanguage.English)
-        {
-            var english = Svc.Data.GetExcelSheet<Item>(Dalamud.Game.ClientLanguage.English)
-                .FirstOrDefault(i => i.Name.ExtractText().Equals(query, StringComparison.OrdinalIgnoreCase));
-            if (english.RowId != 0) return Svc.Data.GetExcelSheet<Item>().GetRow(english.RowId);
-            throw;
-        }
-    }
+    public static Item Resolve(string query, ItemMatch match) => Svc.Data.GetExcelSheet<Item>().GetRow(Index.Value.Resolve(query, match));
 
     /// <summary>The item's name; the free company's credits (no item: <see cref="XivMcp.Shops.PaymentOption.CompanyCredits"/>) by the game's own word for them.</summary>
     public static string Name(uint itemId) => itemId == XivMcp.Shops.PaymentOption.CompanyCredits

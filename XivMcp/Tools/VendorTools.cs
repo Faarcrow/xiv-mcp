@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Shops;
 using XivMcp.Ui;
@@ -142,7 +143,7 @@ internal static class VendorTools
                         if (!CanSell()) throw new ToolException("No shop or retainer is open. Name a 'retainer' next to a summoning bell, or talk to a merchant and open its shop first (navigate_to destination npc or object), then sell.");
                         var through = GameWindows.Ready("Shop") ? null : RetainerUi.ActiveRetainerName;
                         if (fromRetainer && through is null) throw new ToolException("from=retainer sells a retainer's own items: name the 'retainer' (next to a summoning bell).");
-                        return (wanted.Select(w => (Item: Items.Resolve(w.Query), w.Quantity, w.Keep)).ToList(), through);
+                        return (wanted.Select(w => (Item: Items.Resolve(w.Query, ItemMatch.Exact), w.Quantity, w.Keep)).ToList(), through);
                     }).ConfigureAwait(false);
                     Source[] sources = fromRetainer ? [RetainerSource] : Sources;
                     var plans = new List<(Lumina.Excel.Sheets.Item Item, List<Stack> Stacks, IReadOnlyList<int> Pick, string? Refused, int InSaddlebag)>();

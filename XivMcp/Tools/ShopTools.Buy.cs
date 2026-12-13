@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Lumina.Excel.Sheets;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Permissions;
 using XivMcp.Shopping;
@@ -344,7 +345,7 @@ internal static partial class ShopTools
     {
         var line = new Line(index, w.Query);
         Item item;
-        try { item = Items.Resolve(w.Query); }
+        try { item = Items.Resolve(w.Query, ItemMatch.Exact); }
         catch (ToolException e) { line.Left = e.Message; return line; }
         line.ItemId = item.RowId;
         line.Name = item.Name.ExtractText();
@@ -364,14 +365,14 @@ internal static partial class ShopTools
         }
         line.Options = ShopOffers.For(item.RowId, data, company, needCredits: true);
         if (line.Options.Count == 0) return line;
-        line.PayWith = (w.PayWith ?? payWithAll) is { } p ? Items.ResolveAnyLanguage(p).RowId : (uint?)null;
+        line.PayWith = (w.PayWith ?? payWithAll) is { } p ? Items.Resolve(p, ItemMatch.Exact).RowId : (uint?)null;
         return line;
     }
 
     /// <summary>Whether a free company credit exchange sells the item (an unknown item: no). Framework thread.</summary>
     private static bool SoldForCredits(string query, ItemUseData.Data data)
     {
-        try { return data.Catalog.CreditSales(Items.Resolve(query).RowId).Count > 0; }
+        try { return data.Catalog.CreditSales(Items.Resolve(query, ItemMatch.Exact).RowId).Count > 0; }
         catch (ToolException) { return false; }
     }
 

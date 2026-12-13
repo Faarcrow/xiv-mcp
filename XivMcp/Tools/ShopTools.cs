@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Permissions;
 using XivMcp.Shopping;
@@ -81,7 +82,7 @@ internal static partial class ShopTools
                 """,
             Handler = async (args, ct) =>
             {
-                var item = await Game.Run(() => Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."))).ConfigureAwait(false);
+                var item = await Game.Run(() => Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."), ItemMatch.Partial)).ConfigureAwait(false);
                 var data = await ItemUseData.Get(ct).ConfigureAwait(false);
                 var company = data.Catalog.CreditSales(item.RowId).Count > 0 ? await CompanyStatus.Read(open: false, ct).ConfigureAwait(false) : null;
                 var options = await Game.RunLoggedIn(() => ShopOffers.For(item.RowId, data, company)).ConfigureAwait(false);
@@ -202,8 +203,8 @@ internal static partial class ShopTools
                 var max = args.Int("max_amount", 0, 0, int.MaxValue);
                 if (max <= 0) throw new ToolException("'max_amount' must be positive.");
                 var hours = args.Int("valid_hours", 24, 1, 24 * 14);
-                var (currency, items) = await Game.Run(() => (Items.Resolve(args.String("currency") ?? throw new ToolException("'currency' is required.")).RowId,
-                                                               args.StringList("items").Select(i => Items.Resolve(i).RowId).ToList())).ConfigureAwait(false);
+                var (currency, items) = await Game.Run(() => (Items.Resolve(args.String("currency") ?? throw new ToolException("'currency' is required."), ItemMatch.Exact).RowId,
+                                                               args.StringList("items").Select(i => Items.Resolve(i, ItemMatch.Exact).RowId).ToList())).ConfigureAwait(false);
                 var purpose = args.String("purpose") ?? "Purchases by your assistant";
                 var held = await Game.Run(() => ShopOffers.Held(currency, false, 0)).ConfigureAwait(false);
                 var prompt = new ApprovalPrompt

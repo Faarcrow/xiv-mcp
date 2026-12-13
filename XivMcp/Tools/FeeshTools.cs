@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using XivMcp.Fishing;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Util;
 
@@ -62,7 +63,7 @@ internal static class FeeshTools
             ReadOnly = false,
             Handler = async (args, ct) =>
             {
-                var fish = await Task.Run(() => FishingTools.ResolveFish(args.String("fish") ?? throw new ToolException("'fish' is required.")), ct).ConfigureAwait(false);
+                var fish = await Task.Run(() => FishingTools.ResolveFish(args.String("fish") ?? throw new ToolException("'fish' is required."), ItemMatch.Exact), ct).ConfigureAwait(false);
                 var quantity = args.Int("quantity", 1, 1, 999);
                 var step = CatchStep(fish, quantity, args.Node("collectability") is null ? 0 : args.Int("collectability", 1, 1, 1000),
                                      args.Int("timeout_minutes", 240, 1, 1440), "");
@@ -107,7 +108,7 @@ internal static class FeeshTools
 
     private static async Task<object?> FishUntil(ToolArgs args, CancellationToken ct)
     {
-        var fish = await Task.Run(() => FishingTools.ResolveFish(args.String("fish") ?? throw new ToolException("'fish' is required.")), ct).ConfigureAwait(false);
+        var fish = await Task.Run(() => FishingTools.ResolveFish(args.String("fish") ?? throw new ToolException("'fish' is required."), ItemMatch.Exact), ct).ConfigureAwait(false);
         var quantity = args.Int("quantity", 1, 1, 999);
         var collectability = args.Node("collectability") is null ? 0 : args.Int("collectability", 1, 1, 1000);
         var timeout = TimeSpan.FromMinutes(args.Int("timeout_minutes", 240, 1, 1440));

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Lumina.Excel.Sheets;
 using XivMcp.Fishing;
 using WeatherRate = XivMcp.Fishing.WeatherRate;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Util;
 
@@ -45,7 +46,7 @@ internal static class FishingTools
             Handler = async (args, ct) =>
             {
                 ItemSourceTools.RequireOnline(config);
-                var fish = await Task.Run(() => ResolveFish(args.String("fish") ?? throw new ToolException("'fish' is required.")), ct).ConfigureAwait(false);
+                var fish = await Task.Run(() => ResolveFish(args.String("fish") ?? throw new ToolException("'fish' is required."), ItemMatch.Partial), ct).ConfigureAwait(false);
                 var data = await FishingSources.Get(ct).ConfigureAwait(false);
                 var spotArg = args.String("spot");
                 var spot = spotArg is null ? null : (uint?)await Task.Run(() => ResolveSpot(spotArg, fish, data), ct).ConfigureAwait(false);
@@ -206,22 +207,12 @@ internal static class FishingTools
     private static readonly Lazy<HashSet<uint>> GilShopItems = new(() =>
         Svc.Data.GetSubrowExcelSheet<GilShopItem>().SelectMany(rows => rows).Select(r => r.Item.RowId).Where(id => id != 0).ToHashSet());
 
-    /// <summary>A fish by name or item id: fish from the fishing log first.</summary>
-    internal static uint ResolveFish(string query)
-    {
-        var fish = Svc.Data.GetExcelSheet<FishParameter>().Select(f => f.Item.RowId).Where(id => id != 0).ToHashSet();
-        if (uint.TryParse(query, out var id)) return fish.Contains(id) ? id : throw new ToolException($"Item {id} is not a fish.");
-        var names = fish.Select(f => (Id: f, Name: Items.Name(f))).ToList();
-        var exact = names.FirstOrDefault(n => n.Name.Equals(query, StringComparison.OrdinalIgnoreCase));
-        if (exact.Id != 0) return exact.Id;
-        var partial = names.Where(n => Game.Matches(n.Name, query)).Take(9).ToList();
-        return partial.Count switch
-        {
-            1 => partial[0].Id,
-            0 => throw new ToolException($"No fish matches '{query}'."),
-            _ => throw new ToolException($"'{query}' matches several fish: {string.Join(", ", partial.Take(8).Select(p => p.Name))}. Be more specific."),
-        };
-    }
+    /// <summary>The fish of the fishing log (line fishing), by item id.</summary>
+    private static readonly Lazy<HashSet<uint>> LogFish = new(() =>
+        Svc.Data.GetExcelSheet<FishParameter>().Select(f => f.Item.RowId).Where(id => id != 0).ToHashSet());
+
+    /// <summary>A fish of the fishing log by item id or name (either language), by the rule the tool states (see <see cref="ItemMatch"/>).</summary>
+    internal static uint ResolveFish(string query, ItemMatch match) => Items.Names.Resolve(query, match, LogFish.Value.Contains, "fish");
 
     private static uint ResolveSpot(string query, uint fish, FishingSources.Data data)
     {

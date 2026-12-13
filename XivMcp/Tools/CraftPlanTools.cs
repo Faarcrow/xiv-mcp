@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using Lumina.Excel.Sheets;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Util;
 
@@ -213,7 +214,7 @@ internal static class CraftPlanTools
             options = options with
             {
                 Exact = await Game.Run(() => exact.OfType<JsonObject>().Select(o => new ToolArgs(o))
-                    .Select(a => (Items.Resolve(a.String("item") ?? throw new ToolException("Each exact craft needs 'item'.")).RowId, a.Int("crafts", 1, 1, 99999)))
+                    .Select(a => (Items.Resolve(a.String("item") ?? throw new ToolException("Each exact craft needs 'item'."), ItemMatch.Exact).RowId, a.Int("crafts", 1, 1, 99999)))
                     .GroupBy(x => x.RowId).ToDictionary(g => g.Key, g => g.Sum(x => x.Item2))).ConfigureAwait(false),
             };
         var respectCap = args.Bool("respect_scrip_cap", true);
@@ -222,7 +223,7 @@ internal static class CraftPlanTools
             var parsed = raw.Select(r =>
             {
                 var a = new ToolArgs(r);
-                var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each entry needs 'item'."));
+                var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each entry needs 'item'."), ItemMatch.Exact);
                 var fill = string.Equals(a.String("quantity"), "fill", StringComparison.OrdinalIgnoreCase);
                 return (Item: item.RowId, Quantity: fill ? 0 : a.Int("quantity", 1, 1, 99999), Fill: fill);
             }).ToList();

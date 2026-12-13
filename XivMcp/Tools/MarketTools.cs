@@ -11,6 +11,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Shops;
 using XivMcp.Ui;
@@ -63,7 +64,7 @@ internal static class MarketTools
                 ItemSourceTools.RequireOnline(config);
                 var (ids, scope) = await Game.RunLoggedIn(() =>
                 {
-                    var items = args.StringList("items").Select(i => Items.Resolve(i).RowId).ToList();
+                    var items = args.StringList("items").Select(i => Items.Resolve(i, ItemMatch.Partial).RowId).ToList();
                     if (items.Count == 0) throw new ToolException("'items' is required.");
                     var s = Universalis.HomeScopes();
                     return (items, args.String("scope") switch { "datacenter" => s.DataCenter, "region" => s.Region, _ => s.World });
@@ -245,7 +246,7 @@ internal static class MarketTools
                         var r = ResolveRetainer(name);
                         var resolved = asked.Select(a =>
                         {
-                            var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each entry of 'items' needs 'item'."));
+                            var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each entry of 'items' needs 'item'."), ItemMatch.Exact);
                             if (item.IsUntradable) throw new ToolException($"{item.Name.ExtractText()} can't be sold on the market board.");
                             return (Id: item.RowId, Name: item.Name.ExtractText(), Args: a);
                         }).ToList();
@@ -409,7 +410,7 @@ internal static class MarketTools
                         var only = args.String("retainer") is { } r ? ResolveRetainer(r) : null;
                         var list = asked.Select(a =>
                         {
-                            var item = Items.Resolve(a.Item);
+                            var item = Items.Resolve(a.Item, ItemMatch.Exact);
                             return new RepriceEntry(item.RowId, item.Name.ExtractText(), a.Price, a.Retainer is { } ar ? ResolveRetainer(ar) : null, a.Hq);
                         }).ToList();
                         return (RetainersWithListings().Where(n => only is null || n == only).ToList(), list);
@@ -511,7 +512,7 @@ internal static class MarketTools
                 await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
                 var plan = await Game.Run(() =>
                 {
-                    var item = Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."));
+                    var item = Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."), ItemMatch.Exact);
                     var retainer = ResolveRetainer(name);
                     return (Item: item.RowId, ItemName: item.Name.ExtractText(), Retainer: retainer);
                 }).ConfigureAwait(false);

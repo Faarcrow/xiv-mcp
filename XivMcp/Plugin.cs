@@ -171,6 +171,7 @@ public sealed class Plugin : IDalamudPlugin
         CharacterState.Instance = new CharacterState(Config, compat);
         jobs = new JobManager(registry, gate, () => roster.CurrentAccount, compat, connection, CharacterState.Instance);
         caches.Add(jobs);
+        Items.Warm();
         System.Threading.Tasks.Task.Run(() =>
         {
             SkillInstaller.RefreshAll(Config); // the how-to skill folders follow this version's guide

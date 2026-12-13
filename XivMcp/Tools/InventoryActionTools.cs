@@ -9,6 +9,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Inventory;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Excel.Sheets;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Util;
 
@@ -269,7 +270,7 @@ internal static class InventoryActionTools
             {
                 RequireEnabled();
                 var quantity = args.Int("quantity", 1, 1, 99);
-                var item = await Game.RunLoggedIn(() => Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."))).ConfigureAwait(false);
+                var item = await Game.RunLoggedIn(() => Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."), ItemMatch.Exact)).ConfigureAwait(false);
                 var name = item.Name.ExtractText();
                 if (item.ItemAction.RowId == 0) throw new ToolException($"{name} can't be used.");
                 await Gate.WaitAsync(ct).ConfigureAwait(false);

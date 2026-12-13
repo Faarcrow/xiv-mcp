@@ -9,6 +9,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Ui;
 using XivMcp.Util;
@@ -57,7 +58,7 @@ internal static class VentureTools
                 Item? item = null;
                 if (query is not null)
                 {
-                    item = await Game.Run(() => Items.Resolve(query)).ConfigureAwait(false);
+                    item = await Game.Run(() => Items.Resolve(query, ItemMatch.Partial)).ConfigureAwait(false);
                     if (config.AllowOnlineData) teamcraft = await Teamcraft.Sources(item.Value.RowId, ct).ConfigureAwait(false);
                 }
                 return await Game.Run<object?>(() =>
@@ -399,7 +400,7 @@ internal static class VentureTools
             return task;
         }
         if (item is null) throw new ToolException("Give 'item' or 'venture_id'.");
-        var it = Items.Resolve(item);
+        var it = Items.Resolve(item, ItemMatch.Exact);
         var ventures = VenturesFor(it.RowId);
         if (ventures.Count == 0) throw new ToolException($"No venture brings {it.Name.ExtractText()}.");
         return ventures.Where(v => CanTake(classJob, level, v.Task)).Select(v => v.Task).LastOrDefault() is { RowId: not 0 } best

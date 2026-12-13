@@ -278,16 +278,10 @@ internal static class MarketBoardSession
         return true;
     }
 
-    /// <summary>The item, by name (any client language) or id, if the market board sells it at all.</summary>
+    /// <summary>The item, by its exact name (either language) or id, if the market board sells it at all.</summary>
     public static Item ResolveTradable(string query)
     {
-        var q = query.Trim();
-        var sheet = Svc.Data.GetExcelSheet<Item>();
-        var item = uint.TryParse(q, out var id) ? sheet.GetRowOrDefault(id)
-                 : sheet.FirstOrDefault(i => i.Name.ExtractText().Equals(q, StringComparison.OrdinalIgnoreCase)) is { RowId: > 0 } byName ? byName
-                 : Svc.Data.GetExcelSheet<Item>(Dalamud.Game.ClientLanguage.English).FirstOrDefault(i => i.Name.ExtractText().Equals(q, StringComparison.OrdinalIgnoreCase)) is { RowId: > 0 } english
-                    ? sheet.GetRow(english.RowId) : (Item?)null;
-        if (item is not { } found) throw new ToolException($"There is no item called '{query}'.");
+        var found = Items.Resolve(query, XivMcp.Inventory.ItemMatch.Exact);
         if (found.IsUntradable || found.ItemSearchCategory.RowId == 0) throw new ToolException($"{found.Name.ExtractText()} can't be sold on the market board.");
         return found;
     }

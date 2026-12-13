@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Planning;
 using XivMcp.Shops;
@@ -378,7 +379,7 @@ internal static class ObtainTools
         if (turnIn.Count > 0)
         {
             var only = await Game.Run(() => turnIn.Any(s => new ToolArgs(s.Args).StringList("items").Count == 0) ? null
-                : turnIn.SelectMany(s => new ToolArgs(s.Args).StringList("items")).Select(i => Items.Resolve(i).RowId).ToHashSet()).ConfigureAwait(false);
+                : turnIn.SelectMany(s => new ToolArgs(s.Args).StringList("items")).Select(i => Items.Resolve(i, ItemMatch.Exact).RowId).ToHashSet()).ConfigureAwait(false);
             var collectables = new List<(uint, int, int)>();
             foreach (var (item, units) in crafted)
             {
@@ -465,7 +466,7 @@ internal static class ObtainTools
         var raw = (args.Array("items") ?? []).OfType<JsonObject>().ToList();
         if (raw.Count == 0) throw new ToolException("'items' needs at least one { item, quantity }.");
         return raw.Select(o => new ToolArgs(o))
-            .Select(a => (Items.Resolve(a.String("item") ?? throw new ToolException("Each entry needs 'item'.")).RowId, a.Int("quantity", 1, 1, 99999)))
+            .Select(a => (Items.Resolve(a.String("item") ?? throw new ToolException("Each entry needs 'item'."), ItemMatch.Exact).RowId, a.Int("quantity", 1, 1, 99999)))
             .GroupBy(t => t.RowId).Select(g => (g.Key, g.Sum(t => t.Item2))).ToList();
     });
 
@@ -476,11 +477,11 @@ internal static class ObtainTools
         PlanPolicy policy;
         try { policy = PlanPolicy.Preset(preset, args.Node("max_unit_price") is null ? null : args.Int("max_unit_price", 1000, 1)); }
         catch (ArgumentException ex) { throw new ToolException(ex.Message); }
-        var keep = args.StringList("keep").Select(n => Items.Resolve(n).RowId).ToHashSet();
+        var keep = args.StringList("keep").Select(n => Items.Resolve(n, ItemMatch.Exact).RowId).ToHashSet();
         var pins = new Dictionary<uint, ItemSource>();
         foreach (var o in (args.Array("pins") ?? []).OfType<JsonObject>().Select(o => new ToolArgs(o)))
         {
-            var item = Items.Resolve(o.String("item") ?? throw new ToolException("Each pin needs 'item'.")).RowId;
+            var item = Items.Resolve(o.String("item") ?? throw new ToolException("Each pin needs 'item'."), ItemMatch.Exact).RowId;
             pins[item] = PlanSteps.FromCode(o.String("source")) is { } s && s is not (ItemSource.Bags or ItemSource.Armoury or ItemSource.Saddlebag or ItemSource.Retainers)
                 ? s : throw new ToolException($"Pin source must be vendor, currency, market, craft, gather, fish, hunt, venture, desynth, reduce or duty, not '{o.String("source")}'.");
         }

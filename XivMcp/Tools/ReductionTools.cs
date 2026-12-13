@@ -70,7 +70,7 @@ internal static class ReductionTools
                     throw new ToolException("Reduction is disabled. Enable \"Items & retainers\" in the XIV MCP settings window (/xivmcp) in game.");
                 var asked = await Game.Run(() => (args.Array("items") ?? throw new ToolException("'items' is required.")).OfType<JsonObject>()
                     .Select(o => new ToolArgs(o))
-                    .Select(a => (Items.Resolve(a.String("item") ?? throw new ToolException("Each entry needs 'item'.")).RowId,
+                    .Select(a => (Items.Resolve(a.String("item") ?? throw new ToolException("Each entry needs 'item'."), ItemMatch.Exact).RowId,
                                   a.Node("quantity") is null ? (int?)null : a.Int("quantity", 1, 1)))
                     .ToList()).ConfigureAwait(false);
 

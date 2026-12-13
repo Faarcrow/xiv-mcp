@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Excel.Sheets;
+using XivMcp.Inventory;
 using XivMcp.ItemUses;
 using XivMcp.Mcp;
 using XivMcp.Util;
@@ -53,7 +54,7 @@ internal static class ItemUseTools
 
                 var (item, specialIds, scripsKnown) = await Game.Run(() =>
                 {
-                    var row = Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."));
+                    var row = Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."), ItemMatch.Partial);
                     var specials = ItemUseData.SpecialCurrencies();
                     return (row, specials?.Where(kv => kv.Value == row.RowId).Select(kv => kv.Key).ToList() ?? [], specials is not null);
                 }).ConfigureAwait(false);

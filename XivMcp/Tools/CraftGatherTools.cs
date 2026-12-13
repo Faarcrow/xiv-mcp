@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Lumina.Excel.Sheets;
 using XivMcp.Crafting;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Util;
 
@@ -414,12 +415,8 @@ internal static class CraftGatherTools
             return recipes.GetRowOrDefault(rid) ?? throw new ToolException($"No recipe {rid}.");
         if (item is null) throw new ToolException("Give 'item' or 'recipe_id'.");
 
-        var items = Svc.Data.GetExcelSheet<Item>();
-        var itemIds = uint.TryParse(item, out var iid)
-            ? [iid]
-            : items.Where(i => i.Name.ExtractText().Equals(item, StringComparison.OrdinalIgnoreCase)).Select(i => i.RowId).ToList() is { Count: > 0 } exact
-                ? exact
-                : items.Where(i => !i.Name.IsEmpty && Game.Matches(i.Name.ExtractText(), item)).Select(i => i.RowId).Take(50).ToList();
+        // Every item of that exact name (one may be craftable where another of the name is not); no exact name throws, naming near ones.
+        var itemIds = Items.Names.Exact(item) is { Count: > 0 } exact ? exact : [Items.Names.Resolve(item, ItemMatch.Exact)];
         var candidates = recipes.Where(r => r.ItemResult.RowId != 0 && itemIds.Contains(r.ItemResult.RowId)).ToList();
         if (candidates.Count == 0) throw new ToolException($"No craftable item matches '{item}'.");
         if (candidates.Select(c => c.ItemResult.RowId).Distinct().Count() > 1)

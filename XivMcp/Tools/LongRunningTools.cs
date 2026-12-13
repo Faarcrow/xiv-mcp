@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Lumina.Excel.Sheets;
 using XivMcp.Crafting;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Util;
 
@@ -71,7 +72,7 @@ internal static class LongRunningTools
                     if (GatherChillBridge.Busy) throw new ToolException("Gather & Chill is gathering already. Stop it in its window first.");
                     var targets = new Dictionary<uint, int>();
                     foreach (var a in items.OfType<JsonObject>().Select(o => new ToolArgs(o)))
-                        targets[Items.Resolve(a.String("item") ?? throw new ToolException("Each item needs 'item'.")).RowId] = a.Int("quantity", 1, 1, 99999);
+                        targets[Items.Resolve(a.String("item") ?? throw new ToolException("Each item needs 'item'."), ItemMatch.Exact).RowId] = a.Int("quantity", 1, 1, 99999);
                     var need = targets.Where(t => Items.CountInBags(t.Key) < t.Value).Select(t => (ItemId: t.Key, Amount: t.Value - Items.CountInBags(t.Key))).ToArray();
                     var noRoute = need.Where(n => !GatherChillBridge.CanGather(n.ItemId)).Select(n => Items.Name(n.ItemId)).ToList();
                     if (noRoute.Count > 0) throw new ToolException($"Gather & Chill has no route for {string.Join(", ", noRoute)}. Get those another way.");

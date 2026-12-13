@@ -9,6 +9,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Permissions;
 using XivMcp.Transfers;
@@ -240,7 +241,7 @@ internal static class TradeTools
         foreach (var entry in (o["items"] as JsonArray ?? []).OfType<JsonObject>())
         {
             var a = new ToolArgs(entry);
-            var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each item needs 'item'."));
+            var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each item needs 'item'."), ItemMatch.Exact);
             if (item.IsUntradable) throw new ToolException($"{item.Name.ExtractText()} cannot be traded.");
             items.Add(new TradeItem(item.RowId, a.Bool("hq", false), a.Int("quantity", 1, 1, 999_999)));
         }

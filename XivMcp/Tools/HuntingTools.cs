@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Lumina.Excel.Sheets;
 using XivMcp.Fishing;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Util;
 
@@ -46,7 +47,7 @@ internal static class HuntingTools
             var wanted = args.Int("quantity", 1, 1, 9999);
             var maxKills = args.Int("max_kills", 200, 1, 999);
             var timeout = TimeSpan.FromMinutes(args.Int("timeout_minutes", 120, 1, 600));
-            var item = await Game.Run(() => Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."))).ConfigureAwait(false);
+            var item = await Game.Run(() => Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."), ItemMatch.Exact)).ConfigureAwait(false);
             var itemName = item.Name.ExtractText();
             var sources = await Teamcraft.Sources(item.RowId, ct).ConfigureAwait(false);
             var (monster, nameId) = await Game.Run(() => PickMonster(sources, args.String("monster"), itemName)).ConfigureAwait(false);

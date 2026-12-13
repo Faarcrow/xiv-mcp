@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Lumina.Excel.Sheets;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Util;
 using SourceType = XivMcp.Util.Teamcraft.SourceType;
@@ -43,7 +44,7 @@ internal static class ItemSourceTools
             Handler = async (args, ct) =>
             {
                 RequireOnline(config);
-                var item = await Game.Run(() => Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."))).ConfigureAwait(false);
+                var item = await Game.Run(() => Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."), ItemMatch.Partial)).ConfigureAwait(false);
                 var filter = args.StringList("types").Select(t => t.ToLowerInvariant()).ToHashSet();
                 var max = args.Int("max_per_type", 10, 1, 100);
                 var raw = await Teamcraft.Sources(item.RowId, ct).ConfigureAwait(false);

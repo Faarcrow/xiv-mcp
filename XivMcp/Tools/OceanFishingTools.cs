@@ -11,6 +11,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.Game.InstanceContent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.OceanFishing;
 using XivMcp.Util;
@@ -415,7 +416,7 @@ internal static class OceanFishingTools
         var ruby = Route(args);
         // A fish given by name: resolve it to an item id once.
         if (args.String("fish") is { } fishArg && !uint.TryParse(fishArg, out _))
-            args.Raw["fish"] = (await Game.Run(() => Items.Resolve(fishArg)).ConfigureAwait(false)).RowId.ToString();
+            args.Raw["fish"] = (await Game.Run(() => Items.Resolve(fishArg, ItemMatch.Exact)).ConfigureAwait(false)).RowId.ToString();
         var target = Target(args);
         var one = target.Reached(new OceanProgress(1, 0, new Dictionary<uint, int>())) && target.Voyages is null or 1;
         await Game.RunLoggedIn(() =>

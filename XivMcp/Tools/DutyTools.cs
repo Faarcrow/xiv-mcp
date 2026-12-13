@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Util;
 
@@ -148,7 +149,7 @@ internal static class DutyTools
                 var quantity = args.Int("quantity", 1, 1);
                 var (itemId, name, have) = await Game.RunLoggedIn(() =>
                 {
-                    var item = Items.Resolve(query);
+                    var item = Items.Resolve(query, ItemMatch.Exact);
                     return (item.RowId, item.Name.ExtractText(), Have(item.RowId));
                 }).ConfigureAwait(false);
                 if (have >= quantity) throw new ToolException($"You already have {have} {name}.");
@@ -277,7 +278,7 @@ internal static class DutyTools
                     foreach (var o in (untilNode ?? []).OfType<JsonObject>())
                     {
                         var a = new ToolArgs(o);
-                        var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each 'until' entry needs 'item'."));
+                        var item = Items.Resolve(a.String("item") ?? throw new ToolException("Each 'until' entry needs 'item'."), ItemMatch.Exact);
                         var have = Have(item.RowId);
                         var want = a.Node("quantity") is not null ? a.Int("quantity", 1, 1)
                                  : a.Node("gain") is not null ? have + a.Int("gain", 1, 1)

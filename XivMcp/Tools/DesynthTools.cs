@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using XivMcp.Crafting;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Util;
 
@@ -107,7 +108,7 @@ internal static class DesynthTools
                         }
                         EnsureCanDesynth();
                         var gearsets = Gearsets.ItemIds();
-                        var resolved = wanted.Select(w => (Item: Items.Resolve(w.Query), w.Quantity, w.Keep, w.Hq)).ToList();
+                        var resolved = wanted.Select(w => (Item: Items.Resolve(w.Query, ItemMatch.Exact), w.Quantity, w.Keep, w.Hq)).ToList();
                         if (Desynthesis.ListedTwice(resolved.Select(r => (r.Item.RowId, r.Item.Name.ExtractText()))) is { } twice)
                             throw new ToolException(twice);
                         return resolved.Select(r => PlanItem(r.Item, r.Quantity, r.Keep, r.Hq, gearsets)).ToList();

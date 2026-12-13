@@ -9,6 +9,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using XivMcp.Deliveries;
+using XivMcp.Inventory;
 using XivMcp.Mcp;
 using XivMcp.Permissions;
 using XivMcp.Shops;
@@ -81,7 +82,7 @@ internal static class CollectableTools
         var plan = await Game.RunLoggedIn(() =>
         {
             InventoryActionTools.EnsureNotBusy();
-            var only = args.StringList("items").Select(i => Items.Resolve(i).RowId).ToHashSet();
+            var only = args.StringList("items").Select(i => Items.Resolve(i, ItemMatch.Exact).RowId).ToHashSet();
             var bags = CollectablesInBags().Where(c => only.Count == 0 || only.Contains(c.ItemId)).ToList();
             if (bags.Count == 0) throw new ToolException(only.Count == 0 ? "No collectables in your bags that an appraiser accepts." : "None of those collectables are in your bags.");
             var all = AppraisersFor(uses.Catalog, bags.Select(b => b.ItemId));
