@@ -581,40 +581,15 @@ internal static class InventoryActionTools
 
     private static unsafe bool OpenItemContextMenu(GameInventoryType container, int slot)
     {
-        var names = container == GameInventoryType.RetainerCrystals ? Containers.RetainerInventoryWindows : Containers.InventoryWindows;
-        uint ownerId = 0;
-        foreach (var name in names)
-        {
-            var a = GameWindows.Addon(name);
-            if (a != null && a->IsVisible) { ownerId = a->Id; break; }
-        }
-        if (ownerId == 0) throw new ToolException("The inventory window the crystals are in isn't open.");
-        FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentInventoryContext.Instance()->OpenForItemSlot((InventoryType)container, slot, 0, ownerId);
+        var owner = ItemMenu.Owner(container == GameInventoryType.RetainerCrystals ? Containers.RetainerInventoryWindows : Containers.InventoryWindows);
+        if (owner == 0) throw new ToolException("The inventory window the crystals are in isn't open.");
+        ItemMenu.Open((InventoryType)container, slot, owner);
         return true;
     }
 
     /// <summary>Picks a context menu entry by its text; closes the menu and names its entries when none matches.</summary>
-    private static unsafe bool PickContextEntry(IReadOnlySet<string> texts)
-    {
-        var menu = GameWindows.Addon("ContextMenu");
-        var count = (int)menu->AtkValues[0].UInt;
-        var seen = new List<string>();
-        for (var i = 0; i < count && 8 + i < menu->AtkValuesCount; i++)
-        {
-            var v = menu->AtkValues[8 + i];
-            if (v.Type is not (FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.String or FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.ManagedString
-                or FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.String8) || v.String.Value == null) continue;
-            var text = Dalamud.Memory.MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue.Trim();
-            seen.Add(text);
-            if (texts.Contains(text))
-            {
-                GameWindows.Fire(menu, true, 0, i, 0u);
-                return true;
-            }
-        }
-        GameWindows.Fire(menu, true, -1);
-        throw new ToolException($"The context menu has no \"{string.Join("\" or \"", texts)}\" entry (it has: {string.Join(", ", seen)}).");
-    }
+    private static bool PickContextEntry(IReadOnlySet<string> texts) => ItemMenu.Pick(texts) is not { } seen ? true
+        : throw new ToolException($"The context menu has no \"{string.Join("\" or \"", texts)}\" entry (it has: {string.Join(", ", seen)}).");
 
     private static (GameInventoryType Container, int Slot) ResolveSource(MoveRequest req)
     {

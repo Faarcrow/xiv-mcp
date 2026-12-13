@@ -350,37 +350,12 @@ internal static class VendorTools
         return true;
     }
 
-    private static unsafe void OpenContextMenu(Stack stack, bool withOwner = true)
-    {
-        AtkUnitBase* owner = null;
-        var owners = Sources.Append(RetainerSource).First(s => s.Containers.Contains(stack.Container)).Windows;
-        foreach (var name in withOwner ? owners : [])
-        {
-            var a = GameWindows.Addon(name);
-            if (a != null && a->IsVisible) { owner = a; break; }
-        }
-        AgentInventoryContext.Instance()->OpenForItemSlot(stack.Container, stack.Slot, 0, owner == null ? 0u : (uint)owner->Id);
-    }
+    /// <summary>Opens the stack's context menu, owned by the window that shows it (or, without <paramref name="withOwner"/>, by none).</summary>
+    private static void OpenContextMenu(Stack stack, bool withOwner = true) =>
+        ItemMenu.Open(stack.Container, stack.Slot, withOwner ? Sources.Append(RetainerSource).First(s => s.Containers.Contains(stack.Container)).Windows : []);
 
     /// <summary>Picks the context menu's "Sell" entry by its text; closes the menu and returns false when there is none.</summary>
-    private static unsafe bool PickSell()
-    {
-        var texts = GameWindows.Texts(SellTexts);
-        var menu = GameWindows.Addon("ContextMenu");
-        var count = (int)menu->AtkValues[0].UInt;
-        for (var i = 0; i < count && 8 + i < menu->AtkValuesCount; i++)
-        {
-            var v = menu->AtkValues[8 + i];
-            if (v.Type is not (AtkValueType.String or AtkValueType.ManagedString or AtkValueType.String8) || v.String.Value == null) continue;
-            if (texts.Contains(Dalamud.Memory.MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue.Trim()))
-            {
-                GameWindows.Fire(menu, true, 0, i, 0u);
-                return true;
-            }
-        }
-        GameWindows.Fire(menu, true, -1);
-        return false;
-    }
+    private static bool PickSell() => ItemMenu.Pick(GameWindows.Texts(SellTexts)) is null;
 
     /// <summary>A merchant's shop, or a retainer's inventory (whose context menu offers "Have Retainer Sell Items"), is open.</summary>
     private static bool CanSell() => GameWindows.Ready("Shop") || RetainerUi.InventoryOpen;

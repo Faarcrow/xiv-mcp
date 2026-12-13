@@ -595,22 +595,8 @@ internal static class MarketTools
         throw new ToolException($"Market slot {slot} isn't shown in the retainer's market list.");
     }
 
-    private static unsafe bool PickMenuEntry(IReadOnlySet<string> texts)
-    {
-        var menu = GameWindows.Addon("ContextMenu");
-        var count = (int)menu->AtkValues[0].UInt;
-        var seen = new List<string>();
-        for (var i = 0; i < count && 8 + i < menu->AtkValuesCount; i++)
-        {
-            var v = menu->AtkValues[8 + i];
-            if (v.Type is not (AtkValueType.String or AtkValueType.ManagedString or AtkValueType.String8) || v.String.Value == null) continue;
-            var text = Dalamud.Memory.MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue.Trim();
-            seen.Add(text);
-            if (texts.Contains(text)) { GameWindows.Fire(menu, true, 0, i, 0u); return true; }
-        }
-        GameWindows.Fire(menu, true, -1);
-        throw new ToolException($"The listing's menu has no \"{string.Join("\" or \"", texts)}\" entry (it has: {string.Join(", ", seen)}).");
-    }
+    private static bool PickMenuEntry(IReadOnlySet<string> texts) => ItemMenu.Pick(texts) is not { } seen ? true
+        : throw new ToolException($"The listing's menu has no \"{string.Join("\" or \"", texts)}\" entry (it has: {string.Join(", ", seen)}).");
 
     private static unsafe bool ListingGone(int slot, uint itemId)
     {

@@ -300,10 +300,10 @@ internal static class DesynthTools
         // A menu opened while the game still finishes the last desynthesis lacks the entry; it is there a moment later.
         for (var attempt = 1; ; attempt++)
         {
-            await Game.Run(() => { OpenContextMenu(stack); return true; }).ConfigureAwait(false);
+            await Game.Run(() => { ItemMenu.Open(stack.Container, stack.Slot, Containers.InventoryWindows); return true; }).ConfigureAwait(false);
             if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
                 throw new ToolException($"The context menu of {name} did not open.");
-            var entries = await Game.Run(PickDesynth).ConfigureAwait(false);
+            var entries = await Game.Run(() => ItemMenu.Pick(GameWindows.Texts(DesynthMenuTexts))).ConfigureAwait(false);
             if (entries is null) break;
             if (attempt == 3)
                 throw new ToolException($"{name}'s context menu has no Desynthesis entry (it offers {string.Join(", ", entries)}); desynthesis may not be unlocked for it.");
@@ -410,45 +410,6 @@ internal static class DesynthTools
 
     /// <summary>The window of a whole-stack run is open (running, or done and not yet closed). Framework thread.</summary>
     private static bool BulkRunOpen() => GameWindows.Ptr("SalvageAutoDialog") is { IsNull: false, IsVisible: true };
-
-    private static unsafe void OpenContextMenu(Stack stack)
-    {
-        AtkUnitBase* owner = null;
-        foreach (var name in Containers.InventoryWindows)
-        {
-            var a = GameWindows.Addon(name);
-            if (a != null && a->IsVisible) { owner = a; break; }
-        }
-        AgentInventoryContext.Instance()->OpenForItemSlot(stack.Container, stack.Slot, 0, owner == null ? 0u : (uint)owner->Id);
-    }
-
-    /// <summary>
-    /// Picks the context menu's "Desynthesis" entry by its text and returns null; when there is none, closes the menu and returns
-    /// the entries it had.
-    /// </summary>
-    private static unsafe List<string>? PickDesynth()
-    {
-        var texts = GameWindows.Texts(DesynthMenuTexts);
-        var menu = GameWindows.Addon("ContextMenu");
-        if (menu == null || !menu->IsVisible) throw new ToolException("The context menu closed unexpectedly.");
-        var entries = new List<string>();
-        // ContextMenu values: [0] = entry count, entry texts from [8] on. Only values that are text are read.
-        var count = (int)menu->AtkValues[0].UInt;
-        for (var i = 0; i < count && 8 + i < menu->AtkValuesCount; i++)
-        {
-            var v = menu->AtkValues[8 + i];
-            if (v.Type is not (AtkValueType.String or AtkValueType.ManagedString or AtkValueType.String8) || v.String.Value == null) continue;
-            var text = Dalamud.Memory.MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue.Trim();
-            if (texts.Contains(text))
-            {
-                GameWindows.Fire(menu, true, 0, i, 0u);
-                return null;
-            }
-            entries.Add(text);
-        }
-        GameWindows.Fire(menu, true, -1);
-        return entries;
-    }
 
     private static unsafe bool CloseDialog()
     {

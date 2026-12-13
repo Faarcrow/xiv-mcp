@@ -333,7 +333,7 @@ internal static class TradeTools
     private static async Task AddStack(Stack stack, CancellationToken ct)
     {
         var before = await Game.Run(() => Read().Give).ConfigureAwait(false);
-        await Game.Run(() => OpenContextMenu(stack)).ConfigureAwait(false);
+        await Game.Run(() => OpenMenu(stack)).ConfigureAwait(false);
         if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
             throw new ToolException($"The context menu of {Label(stack.ItemId, stack.Hq)} did not open.");
         await Game.Run(PickTradeEntry).ConfigureAwait(false);
@@ -345,37 +345,15 @@ internal static class TradeTools
             throw new ToolException($"{stack.Quantity} {Label(stack.ItemId, stack.Hq)} did not show up in the trade window.");
     }
 
-    private static unsafe bool OpenContextMenu(Stack stack)
+    private static bool OpenMenu(Stack stack)
     {
-        AtkUnitBase* owner = null;
-        foreach (var name in Containers.InventoryWindows)
-        {
-            var a = GameWindows.Addon(name);
-            if (a != null && a->IsVisible) { owner = a; break; }
-        }
-        AgentInventoryContext.Instance()->OpenForItemSlot(stack.Container, stack.Slot, 0, owner == null ? 0u : (uint)owner->Id);
+        ItemMenu.Open(stack.Container, stack.Slot, Containers.InventoryWindows);
         return true;
     }
 
-    /// <summary>Picks the context menu's Trade entry by its text, as the dye tool picks Dye.</summary>
-    private static unsafe bool PickTradeEntry()
-    {
-        var texts = GameWindows.Texts(TradeTexts);
-        var menu = GameWindows.Addon("ContextMenu");
-        var count = (int)menu->AtkValues[0].UInt;
-        for (var i = 0; i < count && 8 + i < menu->AtkValuesCount; i++)
-        {
-            var v = menu->AtkValues[8 + i];
-            if (v.Type is not (AtkValueType.String or AtkValueType.ManagedString or AtkValueType.String8) || v.String.Value == null) continue;
-            if (texts.Contains(Dalamud.Memory.MemoryHelper.ReadSeStringNullTerminated((nint)v.String.Value).TextValue.Trim()))
-            {
-                GameWindows.Fire(menu, true, 0, i, 0u);
-                return true;
-            }
-        }
-        GameWindows.Fire(menu, true, -1);
-        throw new ToolException("The item's context menu has no Trade entry (it may not be tradable).");
-    }
+    /// <summary>Picks the context menu's Trade entry by its text.</summary>
+    private static bool PickTradeEntry() =>
+        ItemMenu.Pick(GameWindows.Texts(TradeTexts)) is null ? true : throw new ToolException("The item's context menu has no Trade entry (it may not be tradable).");
 
     /// <summary>Opens the number box for the gil to give, as clicking the trade window's gil field does (recorded: callback 2).</summary>
     private static unsafe bool OpenGilInput()
