@@ -44,7 +44,7 @@ internal static partial class MarketBoardTools
     {
         if (!config.AllowMarketPurchases)
             throw new ToolException("Buying is disabled. Enable \"Market & purchases\" in the XIV MCP settings window (/xivmcp) in game.");
-        var entries = Items.List(args.Node("items"), new(9_999, Own: true), ItemMatch.Exact);
+        var entries = Items.List(args.Node("items"), new(9_999, Own: true, OwnMax: 999_999), ItemMatch.Exact);
         var vanishFirst = args.Bool("dev_vanish_first_listing", false);
         if (vanishFirst && !(Svc.PluginInterface.IsDev && config.EnableDevTools))
             throw new ToolException("dev_vanish_first_listing only works in development builds with Developer tools ticked in /xivmcp.");

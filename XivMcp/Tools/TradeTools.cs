@@ -236,7 +236,7 @@ internal static class TradeTools
     {
         if (o is null) return null;
         var items = new List<TradeItem>();
-        foreach (var e in Items.List(o["items"], new(99_999, Required: false, PerQuality: true), ItemMatch.Exact))
+        foreach (var e in Items.List(o["items"], new(99_999, Required: false, PerQuality: true, HqDefault: false), ItemMatch.Exact))
         {
             if (Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRow(e.ItemId) is { IsUntradable: true } item)
                 throw new ToolException($"{item.Name.ExtractText()} cannot be traded.");

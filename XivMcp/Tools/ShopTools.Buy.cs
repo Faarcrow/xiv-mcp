@@ -50,7 +50,7 @@ internal static partial class ShopTools
 
     /// <summary>The shopping list from 'items'.</summary>
     private static List<Wanted> WantedList(ToolArgs args) =>
-        Items.List(args.Node("items"), new(9_999, Own: true, LeaveUnknown: true), ItemMatch.Exact)
+        Items.List(args.Node("items"), new(9_999, Own: true, LeaveUnknown: true, OwnMax: 999_999), ItemMatch.Exact)
             .Select(e => new Wanted(e.Query, e.ItemId, e.Unknown, e.Quantity ?? 0, e.Own, e.Args.String("pay_with"))).ToList();
 
     /// <param name="rehearse">Everything up to buying (asking, travelling, opening, showing the item and checking its row), then nothing is bought.</param>

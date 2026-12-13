@@ -14,9 +14,11 @@ namespace XivMcp.Inventory;
 /// <param name="Required">The list must be there and hold an entry; when not, a missing or empty list reads as empty.</param>
 /// <param name="LeaveUnknown">An entry naming no item is kept with <see cref="ItemEntry.Unknown"/> for the tool to leave out, instead of refusing the list.</param>
 /// <param name="PerQuality">The tool picks copies by quality: an item may come twice, once with hq true and once with hq false.</param>
+/// <param name="HqDefault">What an entry without hq means for that (trade: normal quality); null: either quality.</param>
+/// <param name="OwnMax">The most 'own' may be, when not <paramref name="Max"/> (a plan counts what the bags hold already).</param>
 /// <param name="Name">The argument's name, for messages.</param>
 public sealed record ItemListRules(int Max, int? Quantity = 1, bool Own = false, bool Fill = false, bool Required = true, bool LeaveUnknown = false,
-                                   bool PerQuality = false, string Name = "items");
+                                   bool PerQuality = false, bool? HqDefault = null, int? OwnMax = null, string Name = "items");
 
 /// <summary>One entry of an item list.</summary>
 /// <param name="Index">Its place in the list as given (job steps remember finished entries by it).</param>
@@ -57,7 +59,7 @@ public static class ItemList
             {
                 JsonObject obj => obj,
                 JsonValue v when v.TryGetValue<string>(out var s) => new JsonObject { ["item"] = s },
-                JsonValue v when JsonNumber.Long(v) is { } n => new JsonObject { ["item"] = n },
+                JsonValue v when JsonNumber.UInt(v) is { } n => new JsonObject { ["item"] = n },
                 _ => throw new ToolException(shape),
             };
             var args = new ToolArgs(o);
@@ -69,7 +71,8 @@ public static class ItemList
             var shown = id == 0 ? query : name(id);
 
             var fill = rules.Fill && o["quantity"] is JsonValue f && f.TryGetValue<string>(out var word) && word.Trim().Equals("fill", StringComparison.OrdinalIgnoreCase);
-            var own = rules.Own ? Whole(o["own"], 0, rules.Max, $"'own' for {shown} must be a whole number from 0 to {rules.Max:N0}.") : null;
+            var ownMax = rules.OwnMax ?? rules.Max;
+            var own = rules.Own ? Whole(o["own"], 0, ownMax, $"'own' for {shown} must be a whole number from 0 to {ownMax:N0}.") : null;
             var quantity = fill ? null
                 : Whole(o["quantity"], 1, rules.Max, $"'quantity' for {shown} must be a whole number from 1 to {rules.Max:N0}{(rules.Fill ? ", or \"fill\"" : "")}.")
                   ?? (own is null ? rules.Quantity : null);
@@ -83,11 +86,12 @@ public static class ItemList
             if (id != 0)
             {
                 if (!seen.TryGetValue(id, out var qualities)) seen[id] = qualities = [];
-                // Once per quality: both entries say hq, and differently.
-                if (qualities.Count > 0 && (!rules.PerQuality || hq is null || qualities.Contains(null) || qualities.Contains(hq)))
+                // Once per quality: both entries say hq (or the tool reads none as one), and differently.
+                var quality = hq ?? rules.HqDefault;
+                if (qualities.Count > 0 && (!rules.PerQuality || quality is null || qualities.Contains(null) || qualities.Contains(quality)))
                     throw new ToolException($"{shown} is on the list more than once; give it once with the total" +
                                             (rules.PerQuality ? " (or once with \"hq\": true and once with \"hq\": false)." : "."));
-                qualities.Add(hq);
+                qualities.Add(quality);
             }
             entries.Add(new ItemEntry(index, query, id, quantity, own, hq, fill, args, unknown));
         }
@@ -102,7 +106,7 @@ public static class ItemList
     private static int? Whole(JsonNode? node, int min, int max, string problem)
     {
         if (node is null) return null;
-        if (JsonNumber.Double(node) is not { } d || d != Math.Floor(d) || JsonNumber.Long(node) is not { } value) throw new ToolException(problem);
+        if (JsonNumber.WholeLong(node) is not { } value) throw new ToolException(problem);
         return value >= min && value <= max ? (int)value : throw new ToolException(problem);
     }
 }

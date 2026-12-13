@@ -92,6 +92,22 @@ public class JsonNumberTests
     }
 
     [Fact]
+    public void Text_that_is_not_a_finite_number_is_none()
+    {
+        Assert.Null(JsonNumber.Int(Value("\"Infinity\"")));
+        Assert.Null(JsonNumber.Double(Value("\"NaN\"")));
+        Assert.Equal(5, new ToolArgs(new JsonObject { ["q"] = "Infinity" }).Int("q", 5, 1, 99));
+    }
+
+    [Fact]
+    public void Ids_are_whole_numbers()
+    {
+        Assert.Null(JsonNumber.UInt(Value("12.7")));
+        Assert.Null(JsonNumber.UInt(Value("\"12.7\"")));
+        Assert.Equal(13u, JsonNumber.UInt(Value("13.0")));
+    }
+
+    [Fact]
     public void UInts_are_never_negative()
     {
         Assert.Equal(5111u, JsonNumber.UInt(new JsonObject { ["v"] = 5111u }["v"]));

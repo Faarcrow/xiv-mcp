@@ -60,6 +60,26 @@ public class ItemListTests
     }
 
     [Fact]
+    public void A_tool_that_reads_no_hq_as_normal_quality_takes_it_beside_an_hq_entry()
+    {
+        // Found in review 2026-12-13: trade's hq defaults to normal quality, so 5 NQ and 2 HQ are two lines.
+        var rules = new ItemListRules(9999, PerQuality: true, HqDefault: false);
+        Assert.Equal(2, Parse("""[{ "item": "Star Ruby", "quantity": 5 }, { "item": "Star Ruby", "quantity": 2, "hq": true }]""", rules).Count);
+        Assert.Contains("more than once", Refused("""[{ "item": "Star Ruby" }, { "item": "Star Ruby", "hq": false }]""", rules));
+    }
+
+    [Fact]
+    public void A_bare_number_is_an_item_id_only_when_whole() =>
+        Assert.Contains("'items' is a list of items", Refused("""[5111.6]""", new(9999)));
+
+    [Fact]
+    public void Own_may_have_its_own_limit()
+    {
+        Assert.Equal(15000, Assert.Single(Parse("""[{ "item": "Star Ruby", "own": 15000 }]""", new(9999, Own: true, OwnMax: 999_999))).Own);
+        Assert.Contains("from 0 to 9,999", Refused("""[{ "item": "Star Ruby", "own": 15000 }]""", new(9999, Own: true)));
+    }
+
+    [Fact]
     public void Where_copies_are_picked_by_quality_an_item_may_come_once_per_quality()
     {
         var rules = new ItemListRules(9999, PerQuality: true);

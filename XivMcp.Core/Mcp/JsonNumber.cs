@@ -15,8 +15,11 @@ public static class JsonNumber
 {
     public static int? Int(JsonNode? node) => Long(node) is { } l ? (int)Math.Clamp(l, int.MinValue, int.MaxValue) : null;
 
-    /// <summary>A non-negative whole number (ids, counts), or null for a negative one or no number.</summary>
-    public static uint? UInt(JsonNode? node) => Long(node) is { } l && l >= 0 ? (uint)Math.Min(l, uint.MaxValue) : null;
+    /// <summary>A non-negative whole number (ids, counts), or null for a negative one, a fraction (12.7 is no item id) or no number.</summary>
+    public static uint? UInt(JsonNode? node) => WholeLong(node) is { } l && l >= 0 ? (uint)Math.Min(l, uint.MaxValue) : null;
+
+    /// <summary>A whole number, as <see cref="Long"/> reads it, or null for a fraction or no number.</summary>
+    public static long? WholeLong(JsonNode? node) => Double(node) is { } d && d == Math.Floor(d) ? Long(node) : null;
 
     public static long? Long(JsonNode? node)
     {
@@ -38,7 +41,8 @@ public static class JsonNumber
     {
         if (node is not JsonValue v) return null;
         if (v.TryGetValue<double>(out var d)) return Real(d);
-        if (v.TryGetValue<string>(out var s)) return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) ? Real(p) : null;
+        // Text says a finite number or none ("Infinity" and "NaN" are no quantity).
+        if (v.TryGetValue<string>(out var s)) return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) && double.IsFinite(p) ? p : null;
         // A float or Half NaN or infinity has no JSON text, so those are read before the text.
         if (v.TryGetValue<float>(out var f)) return Real(f);
         if (v.TryGetValue<Half>(out var h)) return Real((double)h);
