@@ -8,8 +8,9 @@ using XivMcp.Connect;
 namespace XivMcp.Util;
 
 /// <summary>
-/// The apps XIV MCP sets up their own way (the Claude Desktop extension, LM Studio), install links, and whether each app seems
-/// installed on this PC (for the Connect tab's hint). Apps set up through a config file: <see cref="AppInstaller"/>.
+/// The Claude Desktop extension, which XIV MCP installs Claude Desktop's own way, and whether each app seems installed on this PC (for
+/// the Connect tab's hint). Apps set up through a config file: <see cref="AppInstaller"/>. Reads the registry and the disk: off the
+/// framework thread.
 /// </summary>
 internal static class ClientInstaller
 {
@@ -102,80 +103,13 @@ internal static class ClientInstaller
         ClientSetup.WriteMcpb(file, version, endpoint, token, icon);
     }
 
-    /// <summary>Opens an install link (vscode:, cursor:, lmstudio:); the app asks the player to confirm.</summary>
-    public static Result OpenLink(string link, string app)
-    {
-        try
-        {
-            Open(link);
-            return new Result(true, $"{app} should now ask you to install the server. Confirm it there.");
-        }
-        catch (Exception ex)
-        {
-            Svc.Log.Warning(ex, $"[MCP] Could not open the {app} install link.");
-            return new Result(false, $"Could not open {app}: {ex.Message}");
-        }
-    }
-
     // ---------------------------------------------------------------- LM Studio
 
-    /// <summary>LM Studio's MCP config. Its desktop app is now called Bionic and keeps its data in the same folder.</summary>
-    public static string LmStudioConfigPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".lmstudio", "mcp.json");
-
-    /// <summary>LM Studio or its successor Bionic: a registered link scheme, or its data folder.</summary>
-    public static bool LmStudioInstalled => IsRegistered("lmstudio") || IsBionic || Directory.Exists(Path.GetDirectoryName(LmStudioConfigPath));
-
-    /// <summary>The current LM Studio desktop app, Bionic. It keeps its MCP servers in <see cref="BionicConfigPath"/>, not in mcp.json.</summary>
-    public static bool IsBionic => IsRegistered("bionic") || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Bionic", "Bionic.exe"));
-
-    /// <summary>Bionic's MCP servers (the ones added under Settings → Integrations → MCP). Bionic picks up changes while it runs.</summary>
-    public static string BionicConfigPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".lmstudio", "apps", "bionic", ".internal", "ng-mcp.json");
-
-    /// <summary>The file the LM Studio panel writes: Bionic's own, or the old app's mcp.json.</summary>
-    public static string LmStudioTargetPath => IsBionic ? BionicConfigPath : LmStudioConfigPath;
-
-    /// <summary>Adds (or updates) XIV MCP in LM Studio: Bionic's server list, or the old app's mcp.json. Keeps a backup of the previous file.</summary>
-    public static Result AddToLmStudio(string endpoint, string? token) => IsBionic
-        ? EditConfig(BionicConfigPath, existing => ClientSetup.MergeBionicConfig(existing, endpoint, token, Guid.NewGuid().ToString()), SetupStatus.BionicHasServer,
-            "Added to LM Studio. It connects within a few seconds; ffxiv is listed under Settings → Integrations → MCP.", "Already set up with this address and token.")
-        : EditJsonConfig(LmStudioConfigPath, "mcpServers", existing => ClientSetup.MergeJsonServer(existing, "mcpServers", endpoint, token),
-            "Added to LM Studio. If it does not show up under Integrations → MCP, restart LM Studio.", "Already set up with this address and token.");
-
-    public static Result RemoveFromLmStudio() => IsBionic
-        ? EditConfig(BionicConfigPath, ClientSetup.RemoveBionicServer, SetupStatus.BionicHasServer, "Removed from LM Studio.", "Not set up: XIV MCP is not in LM Studio's servers.")
-        : EditJsonConfig(LmStudioConfigPath, "mcpServers", existing => ClientSetup.RemoveJsonServer(existing, "mcpServers"),
-            "Removed from LM Studio.", "Not set up: XIV MCP is not in LM Studio's mcp.json.");
-
-    private static Result EditJsonConfig(string path, string key, Func<string, string> edit, string done, string unchanged) =>
-        EditConfig(path, edit, json => SetupStatus.HasServer(json, key), done, unchanged);
-
-    /// <summary>Edits a JSON config file in place (backup first). <paramref name="has"/> says whether XIV MCP is in it, to tell "nothing to do" from a real change.</summary>
-    private static Result EditConfig(string path, Func<string, string> edit, Func<string, bool> has, string done, string unchanged)
-    {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var existing = File.Exists(path) ? File.ReadAllText(path) : "";
-            var edited = edit(existing);
-            if (has(existing) == has(edited) && Normalize(existing) == Normalize(edited)) return new Result(true, unchanged);
-            if (existing.Length > 0) File.Copy(path, path + ".xivmcp-backup", overwrite: true);
-            File.WriteAllText(path, edited);
-            return new Result(true, existing.Length > 0 ? $"{done} (Previous file saved as {Path.GetFileName(path)}.xivmcp-backup.)" : done);
-        }
-        catch (FormatException ex) { return new Result(false, $"{Path.GetFileName(path)} could not be read, so it was left alone: {ex.Message}"); }
-        catch (Exception ex)
-        {
-            Svc.Log.Warning(ex, $"[MCP] Could not update {path}.");
-            return new Result(false, $"Could not update {Path.GetFileName(path)}: {ex.Message}");
-        }
-    }
-
-    private static string Normalize(string json)
-    {
-        try { return System.Text.Json.Nodes.JsonNode.Parse(json)?.ToJsonString() ?? ""; }
-        catch { return json; }
-    }
+    /// <summary>LM Studio or its current desktop app, Bionic: a registered link scheme, the program, or its data folder (set up: <see cref="AppSetups"/>).</summary>
+    public static bool LmStudioInstalled =>
+        IsRegistered("lmstudio") || IsRegistered("bionic") ||
+        File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Bionic", "Bionic.exe")) ||
+        Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".lmstudio"));
 
     // ---------------------------------------------------------------- GitHub Copilot and Grok Build
 
@@ -232,23 +166,12 @@ internal static class ClientInstaller
     // ---------------------------------------------------------------- set up?
 
     /// <summary>
-    /// Whether XIV MCP is set up in the app (its own configuration lists it), so the app connects whenever it runs. Read from each app's
-    /// config files; anything unreadable counts as not set up.
+    /// Whether the XIV MCP extension is installed and switched on in Claude Desktop, read from its extension folders; anything
+    /// unreadable counts as not set up. Off the framework thread.
     /// </summary>
-    public static bool IsConnected(string appId, string endpoint)
+    public static bool ClaudeDesktopConnected()
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        try
-        {
-            return appId switch
-            {
-                "claude-desktop" => ClaudeDesktopRoots().Any(ClaudeExtensionEnabled),
-                // Bionic keeps its servers in its own settings; only the old LM Studio app reads mcp.json.
-                "lmstudio" => IsBionic ? Read(BionicConfigPath) is { } b && SetupStatus.BionicHasServer(b) : Read(LmStudioConfigPath) is { } l && SetupStatus.HasServer(l, "mcpServers"),
-                _ => false,
-            };
-        }
+        try { return ClaudeDesktopRoots().Any(ClaudeExtensionEnabled); }
         catch { return false; }
     }
 

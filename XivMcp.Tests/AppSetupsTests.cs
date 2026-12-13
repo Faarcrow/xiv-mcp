@@ -327,6 +327,92 @@ public class AppSetupsTests
         Assert.StartsWith("[mcp_servers.ffxiv]\n", AppSetups.EntryText("grok", AppScope.Global, Http));
     }
 
+    // ---- LM Studio: Bionic's server list, or the older app's mcp.json
+
+    private const string BionicFile = @"C:\Users\Player\.lmstudio\apps\bionic\.internal\ng-mcp.json";
+    private const string OlderFile = @"C:\Users\Player\.lmstudio\mcp.json";
+
+    private const string BionicWithOther = """
+        { "servers": [ { "id": "aa61372b-407d-457a-b936-1453c4f28676", "name": "Ex", "enabled": true,
+                         "connection": { "type": "stdio", "command": "ex-mcp", "args": [], "env": {} } } ] }
+        """;
+
+    [Fact]
+    public void LM_Studio_writes_Bionics_list_unless_only_the_older_apps_file_is_there()
+    {
+        Assert.Equal(BionicFile, AppSetups.ConfigFile("lmstudio", AppScope.Global, Win, null, None));
+        Assert.Equal(BionicFile, AppSetups.ConfigFile("lmstudio", AppScope.Global, Win, null, p => p.EndsWith(@"apps\bionic") || p == OlderFile));
+        Assert.Equal(OlderFile, AppSetups.ConfigFile("lmstudio", AppScope.Global, Win, null, p => p == OlderFile));
+        Assert.Throws<ArgumentException>(() => AppSetups.ConfigFile("lmstudio", AppScope.Project, Win, @"C:\p", None));
+        Assert.False(AppSetups.App("lmstudio").Project);
+        Assert.Equal(AppKind.ConfigFile, AppSetups.App("lmstudio").Kind);
+    }
+
+    [Fact]
+    public void Bionic_gets_a_streamable_http_server_with_a_bearer_token_beside_the_others()
+    {
+        var json = Parse(AppSetups.Merge("lmstudio", AppScope.Global, BionicWithOther, Http, BionicFile));
+        var servers = json["servers"]!.AsArray();
+        Assert.Equal(2, servers.Count);
+        Assert.Equal("Ex", servers[0]!["name"]!.GetValue<string>());
+        var mine = servers[1]!;
+        Assert.True(Guid.TryParse(mine["id"]!.GetValue<string>(), out _));
+        Assert.Equal("ffxiv", mine["name"]!.GetValue<string>());
+        Assert.True(mine["enabled"]!.GetValue<bool>());
+        var connection = mine["connection"]!;
+        Assert.Equal("streamableHttp", connection["type"]!.GetValue<string>());
+        Assert.Equal(Endpoint, connection["url"]!.GetValue<string>());
+        Assert.Empty(connection["headers"]!.AsObject());
+        Assert.Equal("bearerToken", connection["auth"]!["type"]!.GetValue<string>());
+        Assert.Equal(Token, connection["auth"]!["token"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Bionic_updates_its_entry_in_place_keeping_its_id_and_the_players_switch()
+    {
+        var once = AppSetups.Merge("lmstudio", AppScope.Global, BionicWithOther, Http, BionicFile);
+        var id = Parse(once)["servers"]![1]!["id"]!.GetValue<string>();
+        Assert.Same(once, AppSetups.Merge("lmstudio", AppScope.Global, once, Http, BionicFile));
+        var doc = Parse(once);
+        doc["servers"]![1]!["enabled"] = false; // switched off in Bionic's settings
+        var switchedOff = doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        var newToken = new HttpEntry(Endpoint, null);
+        Assert.Equal(EntryState.Outdated, AppSetups.StateOf("lmstudio", switchedOff, newToken, BionicFile));
+        var updated = Parse(AppSetups.Merge("lmstudio", AppScope.Global, switchedOff, newToken, BionicFile))["servers"]!.AsArray();
+        Assert.Equal(2, updated.Count);
+        Assert.Equal(id, updated[1]!["id"]!.GetValue<string>());
+        Assert.False(updated[1]!["enabled"]!.GetValue<bool>());
+        Assert.Equal("none", updated[1]!["connection"]!["auth"]!["type"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Bionic_entries_are_read_back_and_removed_by_name_leaving_the_others()
+    {
+        var added = AppSetups.Merge("lmstudio", AppScope.Global, "", Http, BionicFile);
+        Assert.Equal(EntryState.Current, AppSetups.StateOf("lmstudio", added, Http, BionicFile));
+        Assert.Equal(EntryState.None, AppSetups.StateOf("lmstudio", BionicWithOther, Http, BionicFile));
+        var removed = AppSetups.Remove("lmstudio", AppScope.Global, AppSetups.Merge("lmstudio", AppScope.Global, BionicWithOther, Http, BionicFile), BionicFile);
+        Assert.Equal("Ex", Assert.Single(Parse(removed)["servers"]!.AsArray())!["name"]!.GetValue<string>());
+        Assert.Same(BionicWithOther, AppSetups.Remove("lmstudio", AppScope.Global, BionicWithOther, BionicFile));
+        Assert.True(AppSetups.IsEmptyConfig("lmstudio", AppSetups.Remove("lmstudio", AppScope.Global, added, BionicFile), BionicFile));
+        Assert.False(AppSetups.IsEmptyConfig("lmstudio", removed, BionicFile));
+        Assert.Equal(EntryState.ByHand, AppSetups.StateOf("lmstudio", """{ "servers": [ { "name": "ffxiv", "connection": { "type": "stdio" } } ] }""", Http, BionicFile));
+        Assert.Equal(EntryState.ByHand, AppSetups.StateOf("lmstudio", "{ not json", Http, BionicFile));
+    }
+
+    [Fact]
+    public void The_older_LM_Studio_app_gets_cursors_shape_in_place()
+    {
+        const string mine = "{\n  // my servers\n  \"mcpServers\": {\n    \"other\": { \"command\": \"npx\" }\n  }\n}\n";
+        var merged = AppSetups.Merge("lmstudio", AppScope.Global, mine, Http, OlderFile);
+        Assert.Contains("// my servers", merged);
+        var entry = Parse(merged)["mcpServers"]!["ffxiv"]!.AsObject();
+        Assert.False(entry.ContainsKey("type"));
+        Assert.Equal(Endpoint, entry["url"]!.GetValue<string>());
+        Assert.Equal($"Bearer {Token}", entry["headers"]!["Authorization"]!.GetValue<string>());
+        Assert.Equal(mine, AppSetups.Remove("lmstudio", AppScope.Global, merged, OlderFile));
+    }
+
     [Theory]
     [InlineData("opencode v2.4.4", 2)]
     [InlineData("2.4.3", 2)]

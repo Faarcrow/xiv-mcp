@@ -100,8 +100,9 @@ description ranks lower. Claude Desktop's chat ignores the instructions, so `get
   its paths and quirks against neon-solutions/add-mcp (src/agents.ts) and vercel-labs/skills (src/agents/definitions.ts),
   read only.
 - One project is the default (close to 200 tools in every session otherwise). Files are edited in place (`JsoncEdit`, TOML
-  line by line), the previous file goes to the plugin's backups folder, and an `ffxiv` entry XIV MCP did not write is never
-  changed.
+  line by line; only LM Studio's Bionic list, which Bionic writes itself, is rewritten whole), the previous file goes to the
+  plugin's backups folder, and an `ffxiv` entry XIV MCP did not write is never changed. Every app but Claude Desktop (an
+  extension) goes through this one writer (`AppInstaller.SetUp`/`Remove`).
 - Apps in WSL (NAT) start bridge.js on Windows with `--settings`, so their entry holds no token; Node.js on Windows is needed
   only for that. Setups are remembered in `Configuration.Setups` and changed on the framework thread.
 - Nothing XIV MCP does may start WSL: a distro's files are touched only while it runs (`WslState`, from `wsl.exe --list

@@ -8,8 +8,8 @@ using System.Text.Json.Nodes;
 namespace XivMcp.Connect;
 
 /// <summary>
-/// Whether XIV MCP is already set up in an AI app, read from the app's own configuration (so the Connect tab can say "Set up" and
-/// stop recommending an app once one is connected). Every check is forgiving: a file that can't be read counts as not set up.
+/// Whether the Claude Desktop extension is installed, read from Claude Desktop's own folders (apps set up through a config file:
+/// <see cref="AppSetups.StateOf"/>). Forgiving: a file that can't be read counts as not set up.
 /// </summary>
 public static class SetupStatus
 {
@@ -20,15 +20,6 @@ public static class SetupStatus
         try { return JsonNode.Parse(json, documentOptions: Lenient) as JsonObject; }
         catch { return null; }
     }
-
-    /// <summary>A JSON config with XIV MCP under <paramref name="key"/> ("servers" for VS Code, "mcpServers" for Cursor and LM Studio).</summary>
-    public static bool HasServer(string json, string key) =>
-        Parse(json)?[key] is JsonObject servers && servers.ContainsKey(ClientSetup.ServerName);
-
-    /// <summary>LM Studio's Bionic app (ng-mcp.json): a server named like XIV MCP's that is switched on.</summary>
-    public static bool BionicHasServer(string json) =>
-        Parse(json)?["servers"] is JsonArray servers &&
-        servers.OfType<JsonObject>().Any(s => s["name"]?.GetValue<string>() == ClientSetup.ServerName && s["enabled"]?.GetValue<bool>() != false);
 
     /// <summary>The extension's folder name ends in its manifest name (Claude Desktop names it local.mcpb.&lt;author&gt;.&lt;name&gt;).</summary>
     public const string ExtensionSuffix = ".xiv-mcp";

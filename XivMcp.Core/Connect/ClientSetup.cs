@@ -10,9 +10,8 @@ using System.Text.Json.Nodes;
 namespace XivMcp.Connect;
 
 /// <summary>
-/// What the apps that are not set up through a config file need (<see cref="AppSetups"/> has those): the Claude Desktop extension
-/// (.mcpb), install links for VS Code, Cursor and LM Studio, and LM Studio's server lists. The server is always added under the name
-/// <see cref="ServerName"/>.
+/// The Claude Desktop extension (.mcpb), the one app not set up through a config file (<see cref="AppSetups"/> has those), and the
+/// stdio bridge it and apps in WSL start. The server is always added under the name <see cref="ServerName"/>.
 /// </summary>
 public static class ClientSetup
 {
@@ -89,103 +88,5 @@ public static class ClientSetup
         var resource = assembly.GetManifestResourceNames().Single(n => n.EndsWith("." + name, StringComparison.Ordinal));
         using var reader = new StreamReader(assembly.GetManifestResourceStream(resource)!);
         return reader.ReadToEnd();
-    }
-
-    // ---------------------------------------------------------------- install links
-
-    private static JsonObject HttpServer(string endpoint, string? token)
-    {
-        var server = new JsonObject { ["url"] = endpoint };
-        if (token is not null) server["headers"] = new JsonObject { ["Authorization"] = $"Bearer {token}" };
-        return server;
-    }
-
-    /// <summary>VS Code (GitHub Copilot): opens VS Code, which asks to add the server to the user's MCP configuration.</summary>
-    public static string VsCodeLink(string endpoint, string? token)
-    {
-        var config = new JsonObject { ["name"] = ServerName, ["type"] = "http" };
-        foreach (var (k, v) in HttpServer(endpoint, token)) config[k] = v?.DeepClone();
-        return "vscode:mcp/install?" + Uri.EscapeDataString(config.ToJsonString());
-    }
-
-    /// <summary>Cursor: opens Cursor's install prompt.</summary>
-    public static string CursorLink(string endpoint, string? token) =>
-        $"cursor://anysphere.cursor-deeplink/mcp/install?name={ServerName}&config={Base64(HttpServer(endpoint, token))}";
-
-    /// <summary>LM Studio: opens LM Studio's install prompt.</summary>
-    public static string LmStudioLink(string endpoint, string? token) =>
-        $"lmstudio://add_mcp?name={ServerName}&config={Base64(HttpServer(endpoint, token))}";
-
-    private static string Base64(JsonObject json) => Uri.EscapeDataString(Convert.ToBase64String(Encoding.UTF8.GetBytes(json.ToJsonString())));
-
-    // ---------------------------------------------------------------- JSON configs
-
-    /// <summary>
-    /// A JSON MCP config (e.g. LM Studio's mcp.json) with XIV MCP added or replaced under <paramref name="key"/>; everything else is
-    /// kept. An empty file counts as an empty config; a file that isn't JSON throws <see cref="FormatException"/> instead of being lost.
-    /// </summary>
-    public static string MergeJsonServer(string existing, string key, string endpoint, string? token)
-    {
-        var root = ParseConfig(existing);
-        if (root[key] is not JsonObject servers) root[key] = servers = new JsonObject();
-        servers[ServerName] = HttpServer(endpoint, token);
-        return root.ToJsonString(Indented);
-    }
-
-    /// <summary>
-    /// LM Studio's Bionic app keeps its servers in ~/.lmstudio/apps/bionic/.internal/ng-mcp.json: { "servers": [ { id (uuid), name,
-    /// enabled, connection } ] }. XIV MCP's entry is found by its name and updated in place (keeping its id); a new one gets
-    /// <paramref name="newId"/>. Bionic picks the change up while it runs.
-    /// </summary>
-    public static string MergeBionicConfig(string existing, string endpoint, string? token, string newId)
-    {
-        var root = ParseConfig(existing);
-        if (root["servers"] is not JsonArray servers) root["servers"] = servers = new JsonArray();
-        var mine = servers.OfType<JsonObject>().FirstOrDefault(s => s["name"]?.GetValue<string>() == ServerName);
-        var entry = new JsonObject
-        {
-            ["id"] = mine?["id"]?.GetValue<string>() ?? newId,
-            ["name"] = ServerName,
-            ["description"] = "Final Fantasy XIV, live through XIV MCP",
-            ["enabled"] = true,
-            ["connection"] = new JsonObject
-            {
-                ["type"] = "streamableHttp",
-                ["url"] = endpoint,
-                ["headers"] = new JsonObject(),
-                ["auth"] = token is null ? new JsonObject { ["type"] = "none" } : new JsonObject { ["type"] = "bearerToken", ["token"] = token },
-            },
-        };
-        if (mine is null) servers.Add(entry);
-        else servers[servers.IndexOf(mine)] = entry;
-        return root.ToJsonString(Indented);
-    }
-
-    /// <summary>Bionic's config without XIV MCP's entry; every other server is kept.</summary>
-    public static string RemoveBionicServer(string existing)
-    {
-        var root = ParseConfig(existing);
-        if (root["servers"] is JsonArray servers)
-            foreach (var s in servers.OfType<JsonObject>().Where(s => s["name"]?.GetValue<string>() == ServerName).ToList()) servers.Remove(s);
-        return root.ToJsonString(Indented);
-    }
-
-    /// <summary>The JSON config without XIV MCP; unchanged (but reformatted) when it wasn't there.</summary>
-    public static string RemoveJsonServer(string existing, string key)
-    {
-        var root = ParseConfig(existing);
-        if (root[key] is JsonObject servers) servers.Remove(ServerName);
-        return root.ToJsonString(existing.Trim() == "{}" ? new JsonSerializerOptions() : Indented);
-    }
-
-    private static JsonObject ParseConfig(string json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return new JsonObject();
-        try
-        {
-            return JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
-                   ?? throw new FormatException("The config is not a JSON object.");
-        }
-        catch (JsonException ex) { throw new FormatException($"The config is not valid JSON: {ex.Message}", ex); }
     }
 }

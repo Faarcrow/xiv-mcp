@@ -314,7 +314,7 @@ internal static class AppInstaller
 
         // The settings are changed on the framework thread, where the Connect tab reads them.
         var (setups, skillOverMcp) = await Svc.Framework.RunOnFrameworkThread(() => (config.Setups.ToList(), config.SkillAppsOverMcp.Contains(appId)));
-        var file = AppSetups.ConfigFile(appId, scope, host, project, p => File.Exists(host.Access(p)));
+        var file = AppSetups.ConfigFile(appId, scope, host, project, Exists(host));
         var access = host.Access(file);
         var record = new AppSetupRecord { App = appId, Host = host.Id, Global = scope == AppScope.Global, Folder = project, ConfigFile = file };
         var earlier = setups.FirstOrDefault(s => s.SameAs(record));
@@ -322,9 +322,9 @@ internal static class AppInstaller
         try
         {
             var existing = File.Exists(access) ? File.ReadAllText(access) : null;
-            if (existing is not null && AppSetups.StateOf(appId, existing, entry) == EntryState.ByHand)
+            if (existing is not null && AppSetups.StateOf(appId, existing, entry, file) == EntryState.ByHand)
                 return new(false, $"{host.Display(file)} already has an ffxiv entry that XIV MCP did not write, so it was left alone. Remove or rename it first.");
-            var merged = AppSetups.Merge(appId, scope, existing ?? "", entry);
+            var merged = AppSetups.Merge(appId, scope, existing ?? "", entry, file);
             if (merged != existing)
             {
                 if (existing is null) record.Created.AddRange(CreateFolders(host, host.Parent(file)!, project).Append(file));
@@ -385,6 +385,13 @@ internal static class AppInstaller
         catch (Exception ex) { return (new(false, $"Could not create it: {ex.Message}"), null); }
     }
 
+    /// <summary>Whether a path native to the host is there, file or folder (for <see cref="AppSetups.ConfigFile"/>).</summary>
+    public static Func<string, bool> Exists(AppHost host) => path =>
+    {
+        var access = host.Access(path);
+        return File.Exists(access) || Directory.Exists(access);
+    };
+
     /// <summary>The folders from <paramref name="folder"/> up to the project (or the host's home) that do not exist yet, created now.</summary>
     internal static List<string> CreateFolders(AppHost host, string folder, string? project)
     {
@@ -433,11 +440,11 @@ internal static class AppInstaller
             if (File.Exists(access))
             {
                 var text = File.ReadAllText(access);
-                var found = AppSetups.Read(setup.App, text, out var unreadable);
+                var found = AppSetups.Read(setup.App, text, out var unreadable, setup.ConfigFile);
                 if (unreadable || (found is not null && !AppSetups.IsOurs(found)))
                     return new(false, $"The ffxiv entry in {host.Display(setup.ConfigFile)} was changed by hand, so it was left alone.");
-                var removed = AppSetups.Remove(setup.App, setup.ToScope(), text);
-                if (setup.Created.Contains(setup.ConfigFile) && AppSetups.IsEmptyConfig(setup.App, removed) && !setup.FileShared(others)) File.Delete(access);
+                var removed = AppSetups.Remove(setup.App, setup.ToScope(), text, setup.ConfigFile);
+                if (setup.Created.Contains(setup.ConfigFile) && AppSetups.IsEmptyConfig(setup.App, removed, setup.ConfigFile) && !setup.FileShared(others)) File.Delete(access);
                 else if (removed != text) Write(access, removed, text);
             }
             messages.Add($"Removed from {host.Display(setup.ConfigFile)}.");
@@ -511,7 +518,7 @@ internal static class AppInstaller
         try
         {
             var access = host.Access(setup.ConfigFile);
-            return File.Exists(access) ? AppSetups.StateOf(setup.App, File.ReadAllText(access), expected) : EntryState.None;
+            return File.Exists(access) ? AppSetups.StateOf(setup.App, File.ReadAllText(access), expected, setup.ConfigFile) : EntryState.None;
         }
         catch { return EntryState.ByHand; }
     }
@@ -530,10 +537,10 @@ internal static class AppInstaller
             try
             {
                 if (setups.Any(s => s.App == app.Id && s.Host == host.Id && s.Global)) continue;
-                var file = AppSetups.ConfigFile(app.Id, AppScope.Global, host, null, p => File.Exists(host.Access(p)));
+                var file = AppSetups.ConfigFile(app.Id, AppScope.Global, host, null, Exists(host));
                 var access = host.Access(file);
                 if (!File.Exists(access)) continue;
-                var found = AppSetups.Read(app.Id, File.ReadAllText(access), out _);
+                var found = AppSetups.Read(app.Id, File.ReadAllText(access), out _, file);
                 if (found is null || !AppSetups.IsOurs(found)) continue;
                 var skill = AppSetups.SkillFolder(app.Id, AppScope.Global, host, null);
                 list.Add(new AppSetupRecord

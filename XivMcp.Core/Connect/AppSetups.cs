@@ -24,13 +24,15 @@ public sealed record CommandEntry(string Command, IReadOnlyList<string> Args) : 
 public enum EntryState { None, Current, Outdated, ByHand }
 
 /// <summary>How XIV MCP sets an app up: by writing its config file, or the app's own way.</summary>
-public enum AppKind { ConfigFile, ClaudeDesktop, LmStudio, Other }
+public enum AppKind { ConfigFile, ClaudeDesktop, Other }
 
 /// <param name="Oses">The systems the app runs on, as a host of the game's Wine or as Windows itself.</param>
 /// <param name="Wsl">The app also runs in WSL (a terminal app).</param>
 /// <param name="TrustNote">Said after a project setup when the app reads a project's settings only once the folder is trusted.</param>
+/// <param name="NextStep">What to do once it is set up, when that isn't starting a new session.</param>
 public sealed record AppDefinition(
-    string Id, string Name, AppKind Kind, bool Project, bool Global, bool Skill, IReadOnlyList<HostOs> Oses, bool Wsl, string? TrustNote = null)
+    string Id, string Name, AppKind Kind, bool Project, bool Global, bool Skill, IReadOnlyList<HostOs> Oses, bool Wsl, string? TrustNote = null,
+    string? NextStep = null)
 {
     public bool RunsOn(AppHost host) => host.IsWsl ? Wsl : Oses.Contains(host.Os);
 
@@ -68,7 +70,8 @@ public static class AppSetups
         new("cursor", "Cursor / Grok Build app", AppKind.ConfigFile, true, true, true, AllOses, true),
         new("grok", "Grok Build CLI", AppKind.ConfigFile, true, true, true, AllOses, true,
             "Grok Build reads a project's servers only once you trust the folder: start grok there with --trust once."),
-        new("lmstudio", "LM Studio", AppKind.LmStudio, false, true, false, [HostOs.Windows], false),
+        new("lmstudio", "LM Studio", AppKind.ConfigFile, false, true, false, [HostOs.Windows], false,
+            NextStep: "Load a model that supports tool use and ask about your character. LM Studio lists ffxiv under Integrations → MCP."),
         new("opencode", "OpenCode", AppKind.ConfigFile, true, true, true, AllOses, true),
         new("vscode", "VS Code", AppKind.ConfigFile, true, true, true, AllOses, false),
         new("other", "Other app", AppKind.Other, false, false, false, AllOses, true),
@@ -80,7 +83,7 @@ public static class AppSetups
 
     /// <summary>
     /// The app's MCP config file, native to the host: in <paramref name="project"/> or for all projects. <paramref name="exists"/>
-    /// answers for native paths (for apps that use whichever of several files is already there).
+    /// answers for native paths, files or folders (for apps that use whichever of several files is already there).
     /// </summary>
     public static string ConfigFile(string app, AppScope scope, AppHost host, string? project, Func<string, bool> exists)
     {
@@ -105,8 +108,21 @@ public static class AppSetups
             ("cursor", _) => host.Join(host.Home, ".cursor", "mcp.json"),
             ("grok", AppScope.Project) => In(".grok", "config.toml"),
             ("grok", _) => host.Join(GrokHome(host), "config.toml"),
-            _ => throw new ArgumentException($"{app} is not set up through a config file.", nameof(app)),
+            ("lmstudio", AppScope.Global) => LmStudioFile(host, exists),
+            _ => throw new ArgumentException($"{app} is not set up through a config file{(scope == AppScope.Project ? " for one project" : "")}.", nameof(app)),
         };
+    }
+
+    /// <summary>
+    /// LM Studio's current desktop app, Bionic, keeps its servers in its own list (~/.lmstudio/apps/bionic/.internal/ng-mcp.json, what its
+    /// Settings → Integrations → MCP edits, picked up while it runs); the older LM Studio app reads ~/.lmstudio/mcp.json. Bionic's file
+    /// unless only the older app's is there.
+    /// </summary>
+    private static string LmStudioFile(AppHost host, Func<string, bool> exists)
+    {
+        var root = host.Join(host.Home, ".lmstudio");
+        var older = host.Join(root, "mcp.json");
+        return exists(host.Join(root, "apps", "bionic")) || !exists(older) ? host.Join(root, "apps", "bionic", ".internal", "ng-mcp.json") : older;
     }
 
     /// <summary>The folder the how-to skill goes in (…/xiv-mcp), native to the host, or null for apps without skills.</summary>
@@ -153,9 +169,13 @@ public static class AppSetups
 
     // ---------------------------------------------------------------- what
 
-    private enum Format { Claude, Opencode, VsCode, Cursor, Copilot, Codex, Grok }
+    private enum Format { Claude, Opencode, VsCode, Cursor, Copilot, Codex, Grok, Bionic }
 
-    private static Format FormatOf(string app) => app switch
+    /// <summary>
+    /// The shape of the app's file. LM Studio has two (<see cref="LmStudioFile"/>): Bionic's server list, or the older app's mcp.json
+    /// in Cursor's shape; <paramref name="file"/> tells them apart (the older one when not given).
+    /// </summary>
+    private static Format FormatOf(string app, string? file) => app switch
     {
         "claude" => Format.Claude,
         "opencode" => Format.Opencode,
@@ -164,6 +184,7 @@ public static class AppSetups
         "copilot" => Format.Copilot,
         "codex" => Format.Codex,
         "grok" => Format.Grok,
+        "lmstudio" => file is not null && file.EndsWith("ng-mcp.json", StringComparison.OrdinalIgnoreCase) ? Format.Bionic : Format.Cursor,
         _ => throw new ArgumentException($"{app} is not set up through a config file.", nameof(app)),
     };
 
@@ -233,23 +254,28 @@ public static class AppSetups
         return lines;
     }
 
-    /// <summary>The entry on its own, as it goes into the app's file: for "Do it yourself".</summary>
-    public static string EntryText(string app, AppScope scope, ServerEntry entry)
+    /// <summary>The entry on its own, as it goes into the app's file <paramref name="file"/>: for "Do it yourself".</summary>
+    public static string EntryText(string app, AppScope scope, ServerEntry entry, string? file = null)
     {
-        var f = FormatOf(app);
+        var f = FormatOf(app, file);
         if (IsToml(f)) return string.Join("\n", TomlEntry(f, entry)) + "\n";
+        if (f == Format.Bionic) return MergeBionic("", entry);
         return JsoncEdit.Set("", JsonPath(f), JsonEntry(f, scope, entry));
     }
 
     // ---------------------------------------------------------------- editing
 
-    /// <summary>The config with XIV MCP's entry added or replaced; everything else stays as written (Copilot: as strict JSON).</summary>
-    public static string Merge(string app, AppScope scope, string existing, ServerEntry entry)
+    /// <summary>
+    /// The config (the app's file <paramref name="file"/>) with XIV MCP's entry added or replaced; everything else stays as written
+    /// (Copilot: as strict JSON).
+    /// </summary>
+    public static string Merge(string app, AppScope scope, string existing, ServerEntry entry, string? file = null)
     {
-        var f = FormatOf(app);
+        var f = FormatOf(app, file);
         var (bom, text) = SplitBom(existing);
         string result;
         if (IsToml(f)) result = MergeToml(text, TomlEntry(f, entry));
+        else if (f == Format.Bionic) result = MergeBionic(text, entry);
         else
         {
             var path = JsonPath(f);
@@ -271,12 +297,13 @@ public static class AppSetups
     /// The config without XIV MCP's entry; the object that held it goes too once nothing else is in it, so taking out what
     /// <see cref="Merge"/> put in gives back the file as it was. Without an entry, the text is returned unchanged.
     /// </summary>
-    public static string Remove(string app, AppScope scope, string existing)
+    public static string Remove(string app, AppScope scope, string existing, string? file = null)
     {
-        var f = FormatOf(app);
+        var f = FormatOf(app, file);
         var (bom, text) = SplitBom(existing);
         string result;
         if (IsToml(f)) result = RemoveToml(text);
+        else if (f == Format.Bionic) result = RemoveBionic(text);
         else
         {
             var path = JsonPath(f);
@@ -290,22 +317,26 @@ public static class AppSetups
     }
 
     /// <summary>Nothing left in the file but empty braces, blank lines or comments: a file XIV MCP made can then be deleted.</summary>
-    public static bool IsEmptyConfig(string app, string text)
+    public static bool IsEmptyConfig(string app, string text, string? file = null)
     {
         var (_, t) = SplitBom(text);
-        if (IsToml(FormatOf(app))) return t.Replace("\r\n", "\n").Split('\n').All(l => l.Trim().Length == 0 || l.TrimStart().StartsWith('#'));
+        var f = FormatOf(app, file);
+        if (IsToml(f)) return t.Replace("\r\n", "\n").Split('\n').All(l => l.Trim().Length == 0 || l.TrimStart().StartsWith('#'));
+        if (f == Format.Bionic && !JsoncEdit.IsBlank(t))
+            return BionicRoot(t) is var root && root.All(m => m.Key == "servers" && m.Value is JsonArray { Count: 0 });
         return JsoncEdit.IsBlank(t) || JsoncEdit.IsEmptyObject(t, []);
     }
 
-    /// <summary>The entry named like XIV MCP's, read back from the app's config: null when there is none.</summary>
-    public static ServerEntry? Read(string app, string text, out bool unreadable)
+    /// <summary>The entry named like XIV MCP's, read back from the app's config (its file <paramref name="file"/>): null when there is none.</summary>
+    public static ServerEntry? Read(string app, string text, out bool unreadable, string? file = null)
     {
-        var f = FormatOf(app);
+        var f = FormatOf(app, file);
         var (_, t) = SplitBom(text);
         unreadable = false;
         try
         {
             if (IsToml(f)) return ReadToml(t, out unreadable);
+            if (f == Format.Bionic) return ReadBionic(t, out unreadable);
             var node = JsoncEdit.Get(t, JsonPath(f));
             if (node is null && f == Format.Opencode) node = JsoncEdit.Get(t, ["mcp", ServerName]);
             if (node is null) return null;
@@ -316,10 +347,10 @@ public static class AppSetups
         catch (FormatException) { unreadable = true; return null; }
     }
 
-    /// <summary>The app's entry compared with <paramref name="expected"/>, the one XIV MCP would write now.</summary>
-    public static EntryState StateOf(string app, string text, ServerEntry expected)
+    /// <summary>The app's entry (in its file <paramref name="file"/>) compared with <paramref name="expected"/>, the one XIV MCP would write now.</summary>
+    public static EntryState StateOf(string app, string text, ServerEntry expected, string? file = null)
     {
-        var found = Read(app, text, out var unreadable);
+        var found = Read(app, text, out var unreadable, file);
         if (found is null) return unreadable ? EntryState.ByHand : EntryState.None;
         if (Same(found, expected)) return EntryState.Current;
         return IsOurs(found) ? EntryState.Outdated : EntryState.ByHand;
@@ -386,6 +417,79 @@ public static class AppSetups
     }
 
     private static (string Bom, string Text) SplitBom(string text) => text.StartsWith('\uFEFF') ? ("\uFEFF", text[1..]) : ("", text);
+
+    // ---------------------------------------------------------------- LM Studio's Bionic app
+
+    // Bionic's server list (ng-mcp.json): { "servers": [ { "id" (a uuid), "name", "description", "enabled", "connection": { "type":
+    // "streamableHttp", "url", "headers", "auth" } } ] }. A list, so it is read and written whole (Bionic writes the file itself, without
+    // comments). XIV MCP's entry is found by its name; what else Bionic keeps on it (its id, enabled) stays.
+
+    private static JsonObject BionicRoot(string text)
+    {
+        if (JsoncEdit.IsBlank(text)) return new JsonObject();
+        try
+        {
+            return JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
+                   ?? throw new FormatException("The config is not a JSON object.");
+        }
+        catch (JsonException ex) { throw new FormatException($"The config is not valid JSON: {ex.Message}", ex); }
+    }
+
+    private static bool IsOurBionicServer(JsonNode? node) =>
+        node is JsonObject o && o["name"] is JsonValue name && name.GetValueKind() == JsonValueKind.String && name.GetValue<string>() == ServerName;
+
+    private static string MergeBionic(string text, ServerEntry entry)
+    {
+        if (entry is not HttpEntry h) throw new ArgumentException("LM Studio reaches XIV MCP by its address.", nameof(entry));
+        var root = BionicRoot(text);
+        if (root["servers"] is not JsonArray servers) root["servers"] = servers = new JsonArray();
+        var mine = servers.LastOrDefault(IsOurBionicServer) as JsonObject;
+        var updated = mine?.DeepClone().AsObject() ?? new JsonObject
+        {
+            ["id"] = Guid.NewGuid().ToString(), ["name"] = ServerName, ["description"] = "Final Fantasy XIV, live through XIV MCP", ["enabled"] = true,
+        };
+        updated["connection"] = new JsonObject
+        {
+            ["type"] = "streamableHttp",
+            ["url"] = h.Url,
+            ["headers"] = new JsonObject(),
+            ["auth"] = h.Token is null ? new JsonObject { ["type"] = "none" } : new JsonObject { ["type"] = "bearerToken", ["token"] = h.Token },
+        };
+        if (mine is not null && JsonNode.DeepEquals(mine, updated)) return text;
+        if (mine is null) servers.Add(updated);
+        else servers[servers.IndexOf(mine)] = updated;
+        return WriteBionic(root, text);
+    }
+
+    private static string RemoveBionic(string text)
+    {
+        if (JsoncEdit.IsBlank(text) || BionicRoot(text) is not { } root || root["servers"] is not JsonArray servers) return text;
+        var mine = servers.Where(IsOurBionicServer).ToList();
+        if (mine.Count == 0) return text;
+        foreach (var server in mine) servers.Remove(server);
+        return WriteBionic(root, text);
+    }
+
+    private static ServerEntry? ReadBionic(string text, out bool unreadable)
+    {
+        unreadable = false;
+        if (JsoncEdit.IsBlank(text) || BionicRoot(text)["servers"] is not JsonArray servers || servers.LastOrDefault(IsOurBionicServer) is not JsonObject mine) return null;
+        if (mine["connection"] is JsonObject c && c["url"] is JsonValue url && url.GetValueKind() == JsonValueKind.String)
+        {
+            var token = c["auth"] is JsonObject auth && auth["type"]?.ToString() == "bearerToken" && auth["token"] is JsonValue t && t.GetValueKind() == JsonValueKind.String
+                ? t.GetValue<string>()
+                : null;
+            return new HttpEntry(url.GetValue<string>(), token);
+        }
+        unreadable = true;
+        return null;
+    }
+
+    private static string WriteBionic(JsonObject root, string text)
+    {
+        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = newline, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + newline;
+    }
 
     // ---------------------------------------------------------------- TOML (Codex, Grok Build)
 

@@ -48,16 +48,15 @@ internal sealed partial class ConfigWindow
 
     /// <summary>
     /// What the tab shows about this PC: the apps installed on Windows, setups found in all-projects files, each setup's state, the
-    /// Claude Desktop extension, LM Studio, Node.js. Gathered off the framework thread every few seconds while the tab shows
+    /// Claude Desktop extension, Node.js. Gathered off the framework thread every few seconds while the tab shows
     /// (<see cref="Gather"/>), since it reads the registry and the apps' files; Draw only reads this.
     /// </summary>
     private sealed record ConnectFacts(
         bool Ready, IReadOnlyDictionary<string, bool?> Found, IReadOnlyList<AppSetupRecord> Discovered,
-        IReadOnlyDictionary<AppSetupRecord, EntryState> States, bool ClaudeDesktopSetUp, bool OpensInstallScreen,
-        bool LmStudioSetUp, bool IsBionic, string LmStudioTarget, string? WindowsNode)
+        IReadOnlyDictionary<AppSetupRecord, EntryState> States, bool ClaudeDesktopSetUp, bool OpensInstallScreen, string? WindowsNode)
     {
         public static readonly ConnectFacts None = new(false, new Dictionary<string, bool?>(), [], new Dictionary<AppSetupRecord, EntryState>(),
-                                                        false, false, false, false, "", null);
+                                                        false, false, null);
     }
 
     private volatile ConnectFacts facts = ConnectFacts.None;
@@ -136,11 +135,8 @@ internal sealed partial class ConfigWindow
                 if (AppInstaller.HostById(setup.Host) is not { } choice || AppInstaller.EntryFor(choice, endpoint, token, node, out _) is not { } expected) continue;
                 if (AppInstaller.StateOf(setup, expected) is { } state) states[setup] = state;
             }
-            var bionic = onWindows && ClientInstaller.IsBionic;
             facts = new ConnectFacts(true, AppSetups.Apps.ToDictionary(a => a.Id, a => onWindows ? ClientInstaller.Found(a.Id) : null), discovered, states,
-                                     onWindows && ClientInstaller.IsConnected("claude-desktop", endpoint), onWindows && ClientInstaller.OpensInstallScreen,
-                                     onWindows && ClientInstaller.IsConnected("lmstudio", endpoint), bionic,
-                                     bionic ? ClientInstaller.BionicConfigPath : ClientInstaller.LmStudioConfigPath, node);
+                                     onWindows && ClientInstaller.ClaudeDesktopConnected(), onWindows && ClientInstaller.OpensInstallScreen, node);
         }
         catch (Exception ex) { Svc.Log.Warning(ex, "[MCP] The Connect tab could not check the setups."); }
         if (watch.ElapsedMilliseconds > 2000) Svc.Log.Debug($"[MCP] The Connect tab's checks took {watch.ElapsedMilliseconds} ms.");
@@ -217,7 +213,8 @@ internal sealed partial class ConfigWindow
             if (choice is null)
             {
                 ImGui.SetCursorPosX(textLeft + LabelWidth);
-                ImGui.TextColored(Amber, $"{app.Name} does not run where this game runs.");
+                if (AppInstaller.Hosts[0].Id == AppHost.WineId) ByHandUnderWine(app);
+                else ImGui.TextColored(Amber, $"{app.Name} does not run where this game runs.");
                 return;
             }
             // Only a choice when there is one: with a single place (no WSL, or a game under Wine) the setup simply goes there.
@@ -232,17 +229,15 @@ internal sealed partial class ConfigWindow
             Gap(2);
         }
 
-        if (app.Kind is AppKind.ClaudeDesktop or AppKind.LmStudio && AppInstaller.Hosts[0].Id != AppHost.WindowsId)
+        if (app.Kind is AppKind.ClaudeDesktop && AppInstaller.Hosts[0].Id != AppHost.WindowsId)
         {
             ImGui.SetCursorPosX(textLeft + LabelWidth);
-            Hint($"XIV MCP cannot set {app.Name} up from a game running under Wine yet. Add the server in {app.Name}'s settings by hand: " +
-                 "the address and token are under Server & access token, below.");
+            ByHandUnderWine(app);
             return;
         }
         switch (app.Kind)
         {
             case AppKind.ClaudeDesktop: DrawClaudeDesktop(endpoint, token, facts); return;
-            case AppKind.LmStudio: DrawLmStudio(endpoint, token, facts); return;
             case AppKind.Other: DrawOtherApp(endpoint, token); return;
         }
 
@@ -251,14 +246,23 @@ internal sealed partial class ConfigWindow
         if (Controls.Consume("scope:global") && app.Global && !config.ConnectGlobal) { config.ConnectGlobal = true; FormChanged(config); }
         var scope = app.Project && (!config.ConnectGlobal || !app.Global) ? AppScope.Project : AppScope.Global;
         Label("Install for");
-        var scopes = app.Scopes.ToList();
-        var s = Segmented("scope", scopes.Select(x => x == AppScope.Project ? "One project" : "All projects").ToArray(), scopes.IndexOf(scope));
-        if (s >= 0 && scopes[s] != scope) { scope = scopes[s]; config.ConnectGlobal = scope == AppScope.Global; FormChanged(config); }
-        if (scope == AppScope.Global)
+        if (!app.Project)
         {
-            ImGui.SameLine();
+            // An app without projects (LM Studio) is set up for all its chats: nothing to choose.
             ImGui.AlignTextToFramePadding();
-            ImGui.TextColored(Amber, "Every session gets close to 200 more tools.");
+            ImGui.TextUnformatted("All chats");
+        }
+        else
+        {
+            var scopes = app.Scopes.ToList();
+            var s = Segmented("scope", scopes.Select(x => x == AppScope.Project ? "One project" : "All projects").ToArray(), scopes.IndexOf(scope));
+            if (s >= 0 && scopes[s] != scope) { scope = scopes[s]; config.ConnectGlobal = scope == AppScope.Global; FormChanged(config); }
+            if (scope == AppScope.Global)
+            {
+                ImGui.SameLine();
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextColored(Amber, "Every session gets close to 200 more tools.");
+            }
         }
         Gap(2);
 
@@ -323,7 +327,7 @@ internal sealed partial class ConfigWindow
         {
             if (done.Note is { } note) { ImGui.SetCursorPosX(textLeft + LabelWidth); Hint(note); }
             ImGui.SetCursorPosX(textLeft + LabelWidth);
-            Hint($"Start a new {app.Name} session there and ask about your character.");
+            Hint(app.NextStep ?? $"Start a new {app.Name} session there and ask about your character.");
             if (done.InGitRepo)
             {
                 ImGui.SetCursorPosX(textLeft + LabelWidth);
@@ -333,8 +337,20 @@ internal sealed partial class ConfigWindow
                 DrawOutcome("gitignore", indent: true);
             }
         }
+        if (app.Id == "lmstudio")
+        {
+            Gap(4);
+            using (ImRaii.PushIndent(LabelWidth, false))
+                Hint("Local models cost nothing per request but take a lot of graphics memory, shared with the game. Two that handle XIV MCP's " +
+                     "tools well: GPT-OSS 20B (16 GB graphics card) and Qwen3.6 35B A3B (more memory, faster).");
+        }
         DrawByHandToggle(config, endpoint, token, choice);
     }
+
+    /// <summary>For an app XIV MCP can't set up from a game under Wine: what to do instead.</summary>
+    private void ByHandUnderWine(AppDefinition app) =>
+        Hint($"XIV MCP cannot set {app.Name} up from a game running under Wine yet. Add the server in {app.Name}'s settings by hand: " +
+             "the address and token are under Server & access token, below.");
 
     private void DrawAppCombo(Configuration config, AppDefinition app)
     {
@@ -469,27 +485,6 @@ internal sealed partial class ConfigWindow
                "Under Skills, upload xiv-mcp-skill.zip from the folder that opens."]);
     }
 
-    /// <summary>
-    /// LM Studio. Its current desktop app, Bionic, keeps MCP servers in its own settings, which XIV MCP edits; the old LM Studio app
-    /// reads mcp.json.
-    /// </summary>
-    private void DrawLmStudio(string endpoint, string? token, ConnectFacts facts)
-    {
-        using var indent = ImRaii.PushIndent(LabelWidth, false);
-        Hint("Adds XIV MCP to LM Studio, for models running on your PC.");
-        if (PrimaryButton(FontAwesomeIcon.Plus, facts.LmStudioSetUp ? "Update in LM Studio" : "Add to LM Studio") | Controls.Consume("connect:lmstudio:add"))
-            Act("lmstudio", () => ClientInstaller.AddToLmStudio(endpoint, token));
-        Tooltip($"Writes the entry to {facts.LmStudioTarget}. Everything else in the file is kept, and the old file is backed up.");
-        DrawOutcome("lmstudio");
-        Steps(facts.IsBionic
-            ? ["Load a model that supports tool use and ask about your character. No restart needed."]
-            : ["In LM Studio, check that ffxiv is listed under Integrations → MCP.", "Load a model that supports tool use and ask about your character."]);
-        DrawByHandToggle(plugin.Config, endpoint, token, null);
-        Gap(4);
-        Hint("Local models cost nothing per request but take a lot of graphics memory, shared with the game. Two that handle XIV MCP's tools " +
-             "well: GPT-OSS 20B (16 GB graphics card) and Qwen3.6 35B A3B (more memory, faster).");
-    }
-
     private void DrawOtherApp(string endpoint, string? token)
     {
         using var indent = ImRaii.PushIndent(LabelWidth, false);
@@ -517,12 +512,11 @@ internal sealed partial class ConfigWindow
         // Each live session goes to the setup it belongs to (by app, place and folder); the others are apps set up elsewhere.
         var live = new Dictionary<AppSetupRecord, McpServer.ClientInfo>(ReferenceEqualityComparer.Instance);
         var elsewhere = new List<(McpServer.ClientInfo Client, string? App)>();
-        McpServer.ClientInfo? claudeDesktopLive = null, lmStudioLive = null;
+        McpServer.ClientInfo? claudeDesktopLive = null;
         foreach (var client in clients.OrderBy(c => c.LastSeenUtc))
         {
             var appId = AppOfClient(client.Name);
             if (appId == "claude-desktop" && facts.ClaudeDesktopSetUp) { claudeDesktopLive = client; continue; }
-            if (appId == "lmstudio" && facts.LmStudioSetUp) { lmStudioLive = client; continue; }
             var owners = appId is null ? [] : ClientPlace.SetupsOf(appId, client.Place, rows, localHost);
             if (owners.Count == 0) elsewhere.Add((client, appId));
             foreach (var owner in owners) live[owner] = client; // ordered by time: the latest wins
@@ -530,7 +524,7 @@ internal sealed partial class ConfigWindow
         // One row per app and place for the apps set up elsewhere (an app reconnecting shows up once).
         elsewhere = elsewhere.GroupBy(e => (e.App ?? e.Client.Name, e.Client.Place)).Select(g => g.OrderByDescending(e => e.Client.LastSeenUtc).First()).ToList();
 
-        if (rows.Count == 0 && !facts.ClaudeDesktopSetUp && !facts.LmStudioSetUp && elsewhere.Count == 0)
+        if (rows.Count == 0 && !facts.ClaudeDesktopSetUp && elsewhere.Count == 0)
         {
             Hint(server.IsRunning ? "Nothing set up yet. Once an app is set up, it shows here." : "The server is switched off (top right), so no app can connect.");
             return;
@@ -553,7 +547,8 @@ internal sealed partial class ConfigWindow
             ImGui.TableNextColumn();
             AppCell(setup.App);
             ImGui.TableNextColumn();
-            WhereCell(setup.Global ? "All projects" : choice?.Known?.Display(setup.Folder!) ?? setup.Folder!, choice, several,
+            WhereCell(setup.Global ? AppSetups.Apps.FirstOrDefault(a => a.Id == setup.App)?.Project == false ? "All chats" : "All projects"
+                                   : choice?.Known?.Display(setup.Folder!) ?? setup.Folder!, choice, several,
                 choice?.Known?.Display(setup.ConfigFile) ?? setup.ConfigFile);
             ImGui.TableNextColumn();
             var state = facts.States.TryGetValue(setup, out var st) ? st : (EntryState?)null;
@@ -620,19 +615,6 @@ internal sealed partial class ConfigWindow
             ImGui.AlignTextToFramePadding();
             ImGui.TextColored(Muted, "Remove in the app");
             if (ImGui.IsItemHovered()) Tooltip("In Claude Desktop, open Settings → Extensions, select Final Fantasy XIV (XIV MCP) and click Uninstall.");
-        }
-        if (facts.LmStudioSetUp)
-        {
-            ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            AppCell("lmstudio");
-            ImGui.TableNextColumn();
-            WhereCell("All chats", windows, several, facts.LmStudioTarget);
-            ImGui.TableNextColumn();
-            if (lmStudioLive is { } c) Dot(Green, $"Live · {Ago(c.LastSeenUtc)}"); else Dot(Muted, "Set up");
-            ImGui.TableNextColumn();
-            if (ImGui.SmallButton("Remove##lmstudio") | Controls.Consume("connect:lmstudio:remove"))
-                Act("lmstudio", ClientInstaller.RemoveFromLmStudio);
         }
         // Apps talking to the server that XIV MCP did not set up: shown with what their session tells, never changed from here.
         foreach (var (client, appId) in elsewhere)
@@ -723,7 +705,7 @@ internal sealed partial class ConfigWindow
     private void DrawByHand(Configuration config, string endpoint, string? token, HostChoice? choice)
     {
         var app = AppSetups.Apps.FirstOrDefault(a => a.Id == config.ConnectClient) ?? AppSetups.App("claude");
-        if (app.Kind == AppKind.LmStudio)
+        if (app.Id == "lmstudio")
         {
             Hint("In LM Studio, add an MCP server with this address and, under authorization, a bearer token (under Server & access token, below):");
             CommandBox("lmstudio", endpoint, endpoint, "Copy address");
@@ -741,9 +723,10 @@ internal sealed partial class ConfigWindow
         }
         var scope = app.Project && (!config.ConnectGlobal || !app.Global) ? AppScope.Project : AppScope.Global;
         var project = scope == AppScope.Project ? (string.IsNullOrWhiteSpace(config.ConnectProject) ? host.Join(host.Home, "ffxiv") : host.Expand(config.ConnectProject)) : null;
-        Hint(ConfigFileFor(app.Id, scope, host, project) is { } file ? $"Add this to {host.Display(file)}, next to anything already in it:" : "Add this to the app's settings file:");
+        var file = ConfigFileFor(app.Id, scope, host, project);
+        Hint(file is not null ? $"Add this to {host.Display(file)}, next to anything already in it:" : "Add this to the app's settings file:");
         var masked = entry is HttpEntry h && h.Token is not null ? h with { Token = Masked } : entry;
-        CommandBox($"diy-{app.Id}", AppSetups.EntryText(app.Id, scope, masked), AppSetups.EntryText(app.Id, scope, entry), "Copy");
+        CommandBox($"diy-{app.Id}", AppSetups.EntryText(app.Id, scope, masked, file), AppSetups.EntryText(app.Id, scope, entry, file), "Copy");
         if (AppSetups.SkillFolder(app.Id, scope, host, project) is { } skill)
         {
             Hint($"The how-to skill goes in {host.Display(skill)}:");
@@ -763,7 +746,7 @@ internal sealed partial class ConfigWindow
         if (byHandLookup is not { IsCompleted: false })
             byHandLookup = Task.Run(() =>
             {
-                try { byHandFile = new ByHandFile(key, AppSetups.ConfigFile(appId, scope, host, project, p => File.Exists(host.Access(p)))); }
+                try { byHandFile = new ByHandFile(key, AppSetups.ConfigFile(appId, scope, host, project, AppInstaller.Exists(host))); }
                 catch (Exception ex)
                 {
                     Svc.Log.Debug($"[MCP] Could not find {appId}'s settings file: {ex.Message}");

@@ -7,11 +7,12 @@ LM Studio runs AI models on your own PC. They cost nothing per request, which ma
 
 ## One click
 
-In `/xivmcp` → **Connect**, choose **LM Studio** and click **Add to LM Studio**. XIV MCP adds itself to Bionic's server list (`~/.lmstudio/apps/bionic/.internal/ng-mcp.json`), the same list that Bionic's **Settings** → **Integrations** → **MCP** edits.
+In `/xivmcp` → **Connect**, choose **LM Studio** and click **Set up LM Studio**. XIV MCP adds itself to Bionic's server list (`~/.lmstudio/apps/bionic/.internal/ng-mcp.json`), the same list that Bionic's **Settings** → **Integrations** → **MCP** edits.
 
 - Bionic connects within a few seconds. No restart is needed.
-- The rest of the file is kept, with a backup.
-- The older LM Studio app gets the entry in `~/.lmstudio/mcp.json` instead.
+- The rest of the file is kept, and the previous file goes to XIV MCP's settings folder, under `backups\apps`.
+- The older LM Studio app gets the entry in `~/.lmstudio/mcp.json` instead, when that is the only one of the two files there.
+- **Your setups** lists LM Studio like the other apps: when you generate a new access token, it says **Needs an update** until you click **Update**. If you switched XIV MCP off in Bionic's settings, an update leaves it off.
 
 ## Which model to use
 
