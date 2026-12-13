@@ -157,17 +157,6 @@ internal static class QuestionableBridge
         return new Unsubscribe(() => subscriber.Unsubscribe(handler));
     }
 
-    private sealed class Unsubscribe(Action undo) : IDisposable
-    {
-        private Action? undo = undo;
-
-        public void Dispose()
-        {
-            undo?.Invoke();
-            undo = null;
-        }
-    }
-
     /// <summary>The step data GetCurrentStepData hands over (the fields XIV MCP reads).</summary>
     internal sealed class StepData
     {

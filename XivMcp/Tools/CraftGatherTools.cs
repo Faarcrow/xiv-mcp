@@ -292,16 +292,16 @@ internal static class CraftGatherTools
 
     internal static object ArtisanState() => new
     {
-        listRunning = Ipc("Artisan.IsListRunning"),
-        listPaused = Ipc("Artisan.IsListPaused"),
-        endurance = Ipc("Artisan.GetEnduranceStatus"),
-        busy = Ipc("Artisan.IsBusy"),
+        listRunning = PluginCompat.Ipc<bool>("Artisan.IsListRunning"),
+        listPaused = PluginCompat.Ipc<bool>("Artisan.IsListPaused"),
+        endurance = PluginCompat.Ipc<bool>("Artisan.GetEnduranceStatus"),
+        busy = PluginCompat.Ipc<bool>("Artisan.IsBusy"),
     };
 
     internal static void EnsureArtisanIdle()
     {
-        if (Ipc("Artisan.IsBusy") == true || Ipc("Artisan.IsListRunning") == true)
-            throw new ToolException(Ipc("Artisan.IsListPaused") == true
+        if (PluginCompat.Ipc<bool>("Artisan.IsBusy") == true || PluginCompat.Ipc<bool>("Artisan.IsListRunning") == true)
+            throw new ToolException(PluginCompat.Ipc<bool>("Artisan.IsListPaused") == true
                 ? "Artisan has a paused crafting list. Stop it first (crafting_control action=stop), or resume it."
                 : "Artisan is busy (crafting or running a list). Stop or pause it first.");
     }
@@ -312,7 +312,7 @@ internal static class CraftGatherTools
     /// </summary>
     internal static void StopArtisan()
     {
-        if (Ipc("Artisan.IsListRunning") == true)
+        if (PluginCompat.Ipc<bool>("Artisan.IsListRunning") == true)
             try
             {
                 ArtisanBridge.CancelList();
@@ -439,13 +439,5 @@ internal static class CraftGatherTools
             level = r?.RecipeLevelTable.ValueNullable?.ClassJobLevel,
             quantity,
         };
-    }
-
-    // ------------------------------------------------------------------ IPC helpers
-
-    internal static bool? Ipc(string name)
-    {
-        try { return Svc.PluginInterface.GetIpcSubscriber<bool>(name).InvokeFunc(); }
-        catch { return null; }
     }
 }

@@ -175,15 +175,4 @@ internal static class WahToolsBridge
         subscriber.Subscribe(handler);
         return new Unsubscribe(() => subscriber.Unsubscribe(handler));
     }
-
-    private sealed class Unsubscribe(Action undo) : IDisposable
-    {
-        private Action? undo = undo;
-
-        public void Dispose()
-        {
-            undo?.Invoke();
-            undo = null;
-        }
-    }
 }

@@ -546,8 +546,8 @@ internal static class LongRunningTools
                     progress.Touch(DateTime.UtcNow);
                 }
                 var (running, paused, solving) = await Game.Run(() => (
-                    CraftGatherTools.Ipc("Artisan.IsListRunning") == true || CraftGatherTools.Ipc("Artisan.IsBusy") == true,
-                    CraftGatherTools.Ipc("Artisan.IsListPaused") == true,
+                    PluginCompat.Ipc<bool>("Artisan.IsListRunning") == true || PluginCompat.Ipc<bool>("Artisan.IsBusy") == true,
+                    PluginCompat.Ipc<bool>("Artisan.IsListPaused") == true,
                     RaphaelBusy())).ConfigureAwait(false);
                 solvingNow = solving;
                 if (paused && supervisor is not null && await supervisor.SelfPaused().ConfigureAwait(false))
