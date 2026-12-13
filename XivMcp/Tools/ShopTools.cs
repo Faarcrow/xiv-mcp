@@ -21,9 +21,6 @@ internal static partial class ShopTools
 {
     private static readonly TimeSpan ConsentTimeout = TimeSpan.FromMinutes(2);
 
-    /// <summary>How long a standing approval question stays up in game (the call that asks returns long before).</summary>
-    private static readonly TimeSpan ApprovalQuestionTimeout = TimeSpan.FromMinutes(5);
-
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     private const string BuySchema = """
@@ -219,7 +216,7 @@ internal static partial class ShopTools
                         new("Valid for", $"{hours} hour{(hours == 1 ? "" : "s")}, unless you revoke it in /xivmcp → Jobs"),
                     ],
                     Source = args.Caller?.Name,
-                    Timeout = ApprovalQuestionTimeout,
+                    Timeout = Approvals.QuestionTimeout,
                 };
                 // The question stays up for minutes, longer than a client waits for a tool's answer: ask in the background, wait a
                 // little, and return either the answer or the waiting request (list_approvals shows how it was answered).
@@ -242,7 +239,7 @@ internal static partial class ShopTools
                     approval = Approvals.Describe(now),
                     next = now.Status switch
                     {
-                        ApprovalStatus.Waiting => $"The player hasn't answered yet; the question stays up in game for {ApprovalQuestionTimeout.TotalMinutes:0} minutes. " +
+                        ApprovalStatus.Waiting => $"The player hasn't answered yet; the question stays up in game for {Approvals.QuestionTimeout.TotalMinutes:0} minutes. " +
                                                   "Check list_approvals before buying with it.",
                         ApprovalStatus.Active => $"Approved: pass approval=\"{now.Id}\" to buy_item.",
                         _ => "Not approved; nothing can be bought with it.",

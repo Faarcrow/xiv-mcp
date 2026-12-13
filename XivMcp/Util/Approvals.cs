@@ -52,6 +52,12 @@ internal static class Approvals
         [System.Text.Json.Serialization.JsonIgnore] public bool Active => Status == ApprovalStatus.Active;
     }
 
+    /// <summary>
+    /// How long the player's window asks a request (request_spending_approval; the call that asks returns long before) before it closes
+    /// unanswered. Upstream's builds use the same, so a request older than this (and a little) can't be answered by any client any more.
+    /// </summary>
+    public static readonly TimeSpan QuestionTimeout = TimeSpan.FromMinutes(5);
+
     private static readonly Lock Sync = new();
     private static List<Approval>? approvals;
     private static readonly SharedJsonList<Approval> Stored = new("approvals.json", nameof(Approval.Id));
@@ -116,15 +122,19 @@ internal static class Approvals
     }
 
     /// <summary>
-    /// Requests still waiting when the plugin stops can't be answered any more (their popup is gone): this game's, and those of a game
-    /// client that isn't running any more. Another running client's stay waiting for its player.
+    /// Requests still waiting when the plugin stops can't be answered any more (their popup is gone): this game's, those of a game
+    /// client that isn't running any more, and any whose question has run out of time. Another running client's stay waiting for its
+    /// player, and so do requests that name no game process (made by an older build, such as the release in a second client) while
+    /// their question may still be up: whose they are can't be told, and their own client closes them.
     /// </summary>
     public static void AbandonWaiting()
     {
         lock (Sync)
         {
+            var timedOut = DateTime.UtcNow - QuestionTimeout - TimeSpan.FromMinutes(1); // a minute for the window to open after the request
             var waiting = Load().Where(a => a.Answer == ApprovalAnswer.Waiting &&
-                                            (a.Process is null || a.Process == GameProcess.Session || !GameProcess.Running(a.Process))).ToList();
+                                            (a.CreatedUtc < timedOut || a.Process == GameProcess.Session ||
+                                             a.Process is not null && !GameProcess.Running(a.Process))).ToList();
             foreach (var a in waiting) a.Answer = ApprovalAnswer.Unanswered;
             if (waiting.Count > 0) Save();
         }
