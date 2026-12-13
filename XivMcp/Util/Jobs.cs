@@ -172,6 +172,9 @@ internal sealed class JobManager : IDisposable, ICache
     private readonly List<Job> jobs;
     private readonly Lock sync = new();
     private readonly CancellationTokenSource shutdown = new();
+
+    // Set at unload: what still changes then (a step's run unwinding, its memory) is saved by its own write, as the writer has stopped.
+    private bool disposed;
     private readonly SemaphoreSlim wake = new(0);
     private CancellationTokenSource? stepCts;
     private string? runningJobId;
@@ -211,7 +214,10 @@ internal sealed class JobManager : IDisposable, ICache
     private readonly Queue<Job> leaveBell = new();
 
     /// <summary>A job this client shows and runs: its account's, or one without an owner.</summary>
-    private bool Mine(Job j) => j.Owner is null || j.Owner == account();
+    private bool Mine(Job j) => Owns(j.Owner, account());
+
+    /// <summary>A job of this owner is this client's when the account is <paramref name="me"/> (ownerless jobs are anyone's).</summary>
+    private static bool Owns(string? owner, string? me) => owner is null || owner == me;
 
     private readonly ConnectionWatch connection;
 
@@ -287,6 +293,7 @@ internal sealed class JobManager : IDisposable, ICache
                 }
                 Touch(j);
             }
+            disposed = true;
         }
         // Everything left unsaved, now: the background writer stopped with the plugin.
         WriteNow();
@@ -1347,6 +1354,11 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>Asks <see cref="SaveLoop"/> to write the file. Under the lock.</summary>
     private void RequestSave(bool urgent)
     {
+        if (disposed)
+        {
+            _ = Task.Run(WriteNow);
+            return;
+        }
         if (urgent)
         {
             saveUrgent = true;
@@ -1379,7 +1391,8 @@ internal sealed class JobManager : IDisposable, ICache
             }
             catch (OperationCanceledException) { return; }
             saveAtOnce.Wait(0);
-            WriteNow();
+            try { WriteNow(); }
+            catch (Exception ex) { Svc.Log.Warning(ex, "[MCP] Saving jobs failed"); }
         }
     }
 
@@ -1393,28 +1406,36 @@ internal sealed class JobManager : IDisposable, ICache
         lock (writeSync)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            List<(string Id, string Json)> mine;
-            lock (sync)
-            {
-                saveUrgent = false;
-                mine = jobs.Where(Mine).Select(j => (j.Id, JsonOf(j))).ToList();
-                Prune(serialized);
-            }
-            var underLock = watch.Elapsed;
+            var underLock = TimeSpan.Zero;
             try
             {
+                // The account once: what counts as this client's is the same for the snapshot, the merge and taking in the others.
+                List<(string Id, string Json)> mine;
+                string? me;
+                lock (sync)
+                {
+                    saveUrgent = false;
+                    me = account();
+                    mine = jobs.Where(j => Owns(j.Owner, me)).Select(j => (j.Id, JsonOf(j))).ToList();
+                    Prune(serialized);
+                }
+                underLock = watch.Elapsed;
                 var composed = SharedFile.Locked(file, () =>
                 {
                     string? onDisk = null;
+                    // A file that is there but can't be read now (another program holds it) is not empty: the other clients' jobs are in it.
                     try { if (File.Exists(file)) onDisk = File.ReadAllText(file); }
-                    catch (IOException) { /* unreadable: ours replace it */ }
-                    var written = XivMcp.Jobs.JobFile.Compose(mine, onDisk, owner => owner is null || owner == account());
-                    var temp = file + ".tmp";
-                    File.WriteAllText(temp, written.Text);
-                    File.Move(temp, file, overwrite: true);
+                    catch (IOException) { return null; }
+                    var written = XivMcp.Jobs.JobFile.Compose(mine, onDisk, owner => Owns(owner, me));
+                    SharedFile.WriteAtomic(file, written.Text);
                     return written;
                 });
-                TakeOthers(composed.Others);
+                if (composed is null)
+                {
+                    Svc.Log.Warning("[MCP] jobs.json could not be read; saving again in a moment.");
+                    lock (sync) RequestSave(urgent: false);
+                }
+                else TakeOthers(composed.Others, me);
             }
             catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not save jobs: {ex.Message}"); }
             if (underLock > TimeSpan.FromMilliseconds(5) || watch.Elapsed > TimeSpan.FromMilliseconds(500))
@@ -1423,7 +1444,7 @@ internal sealed class JobManager : IDisposable, ICache
     }
 
     /// <summary>The other clients' jobs as the file has them now, taken into memory when they changed (a client may take them over).</summary>
-    private void TakeOthers(IReadOnlyList<string> others)
+    private void TakeOthers(IReadOnlyList<string> others, string? me)
     {
         var joined = string.Join('\n', others);
         if (joined == othersOnDisk) return;
@@ -1434,8 +1455,9 @@ internal sealed class JobManager : IDisposable, ICache
             catch (JsonException) { /* another client's entry XIV MCP can't read: left in the file as it is */ }
         lock (sync)
         {
-            jobs.RemoveAll(j => !Mine(j));
-            foreach (var job in parsed.Where(j => !Mine(j)))
+            // The job a step runs stays the object it runs, also when the account it counts as changes meanwhile.
+            jobs.RemoveAll(j => !Owns(j.Owner, me) && j.Id != runningJobId);
+            foreach (var job in parsed.Where(j => !Owns(j.Owner, me) && j.Id != runningJobId))
             {
                 Touch(job);
                 jobs.Add(job);

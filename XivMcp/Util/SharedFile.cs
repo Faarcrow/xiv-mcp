@@ -38,10 +38,13 @@ internal static class SharedFile
         }
     }
 
-    /// <summary>Writes the file whole through a temp file, so a crash or another client never reads it half written.</summary>
+    /// <summary>
+    /// Writes the file whole through a temp file, so a crash or another client never reads it half written. The temp file is this
+    /// process's own: when the mutex wasn't had in time (<see cref="Locked{T}"/> goes on without it), two clients don't share one.
+    /// </summary>
     public static void WriteAtomic(string path, string text)
     {
-        var tmp = path + ".tmp";
+        var tmp = $"{path}.{Environment.ProcessId}.tmp";
         File.WriteAllText(tmp, text);
         File.Move(tmp, path, overwrite: true);
     }
