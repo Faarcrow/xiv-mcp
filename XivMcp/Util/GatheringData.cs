@@ -23,7 +23,7 @@ internal static class GatheringData
 
     private sealed record Data(Dictionary<uint, List<Point>> Points, Dictionary<uint, int> LineFish, HashSet<uint> Spearfish);
 
-    private static readonly Lazy<Data> Index = new(Build, System.Threading.LazyThreadSafetyMode.PublicationOnly); // a failed read is tried again
+    private static readonly Once<Data> Index = new(Build);
 
     /// <summary>Reads the sheets in the background (at plugin start, and awaited before a call that asks on the game thread).</summary>
     public static Task Warm() => Task.Run(() => Index.Value);

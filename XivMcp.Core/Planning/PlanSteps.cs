@@ -203,11 +203,11 @@ public static class PlanSteps
         return steps;
     }
 
-    /// <summary>The most a market step may pay per unit wanted: the cap, or with none, a quarter over what the plan counted (prices move).</summary>
     /// <summary>The portions by item, in the order the items first come.</summary>
     private static List<IGrouping<uint, (Decision Decision, Portion Portion)>> OnePerItem(IEnumerable<(Decision Decision, Portion Portion)> portions) =>
         [.. portions.GroupBy(x => x.Decision.ItemId)];
 
+    /// <summary>The most a market step may pay per unit wanted: the cap, or with none, a quarter over what the plan counted (prices move).</summary>
     public static long MaxUnitPrice(Portion p, long? cap) => cap ?? (long)Math.Ceiling(p.Gil / SourcePlanner.Tax / Math.Max(1, p.Quantity) * 1.25);
 
     /// <summary>

@@ -45,9 +45,8 @@ internal static class CraftPlanner
     /// Every recipe by the item it makes, in the sheet's order, read once off the game thread (<see cref="Warm"/>). The game's own
     /// RecipeLookup sheet lists one recipe per job and item, which leaves out 233 recipes of items with several (counted 2026-12-13).
     /// </summary>
-    private static readonly Lazy<Dictionary<uint, List<Recipe>>> ByItem = new(() =>
-        Svc.Data.GetExcelSheet<Recipe>().Where(r => r.ItemResult.RowId != 0).GroupBy(r => r.ItemResult.RowId).ToDictionary(g => g.Key, g => g.ToList()),
-        System.Threading.LazyThreadSafetyMode.PublicationOnly);
+    private static readonly Once<Dictionary<uint, List<Recipe>>> ByItem = new(() =>
+        Svc.Data.GetExcelSheet<Recipe>().Where(r => r.ItemResult.RowId != 0).GroupBy(r => r.ItemResult.RowId).ToDictionary(g => g.Key, g => g.ToList()));
 
     public static System.Threading.Tasks.Task Warm() => System.Threading.Tasks.Task.Run(() => ByItem.Value);
 

@@ -616,7 +616,8 @@ internal static partial class FashionTools
         // One entry an item (the buying tools refuse an item listed twice): two ring slots may take the same ring, a piece may also be
         // another slot's base for a look. Each counts one more to have.
         static List<(uint Id, int Count, int Own, string Name)> OnePerItem(List<(uint Id, int Count, int Own, string Name)> list) =>
-            [.. list.GroupBy(x => x.Id).Select(g => (g.Key, g.Sum(x => x.Count), g.Sum(x => x.Own), string.Join(", ", g.Select(x => x.Name))))];
+            [.. list.GroupBy(x => x.Id).Select(g => (g.Key, g.Sum(x => x.Count), g.Sum(x => x.Own),
+                g.Count() > 1 ? $"{g.Sum(x => x.Count)} {Items.Name(g.Key)}" : g.First().Name))];
         fromMarket = OnePerItem(fromMarket);
         fromVendors = OnePerItem(fromVendors);
         if (fromMarket.Count > 0)
