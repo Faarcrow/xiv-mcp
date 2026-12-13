@@ -279,6 +279,9 @@ internal sealed class JobManager : IDisposable, ICache
         Instance = this;
         _ = Task.Run(RunLoop);
         _ = Task.Run(SaveLoop);
+        // The windows' first copy of every job (42 to 92 ms with 75 jobs, most of it the serializer's first use) is made now, off the
+        // draw thread: the overlay asks for it on the first frame after loading.
+        _ = Task.Run(AllForUi);
     }
 
     public void Dispose()
