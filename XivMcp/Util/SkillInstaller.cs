@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Threading.Tasks;
 using XivMcp.Connect;
 using XivMcp.Guide;
 
@@ -79,28 +80,33 @@ internal static class SkillInstaller
 
     /// <summary>
     /// Claude Code read the skill from XIV MCP itself (skills over MCP): remember it, and delete the copies XIV MCP wrote for Claude Code,
-    /// so it does not list the skill twice. Copies other apps read too (none for Claude Code's .claude/skills) stay.
+    /// so it does not list the skill twice. Copies other apps read too (none for Claude Code's .claude/skills) stay, and so do copies in
+    /// a WSL distro that isn't running (deleting them would start it). The settings change on the framework thread, where the Connect
+    /// tab reads them; the folders are deleted off it.
     /// </summary>
-    public static void ServedOverMcp(string appId, Configuration config) =>
-        // On the framework thread, where the Connect tab reads the settings (the folders are small).
-        Svc.Framework.RunOnFrameworkThread(() => ForgetCopies(appId, config));
-
-    private static void ForgetCopies(string appId, Configuration config)
+    public static async Task ServedOverMcp(string appId, Configuration config)
     {
-        if (!config.SkillAppsOverMcp.Add(appId)) return;
+        var setups = await Svc.Framework.RunOnFrameworkThread(() => config.SkillAppsOverMcp.Add(appId) ? config.Setups.ToList() : null).ConfigureAwait(false);
+        if (setups is null) return;
         Svc.Log.Information($"[MCP] {appId} reads the how-to skill over MCP.");
-        foreach (var setup in config.Setups.Where(s => s.App == appId && s.SkillFolder is not null).ToList())
+        await WslState.Check().ConfigureAwait(false);
+        var deleted = new List<AppSetupRecord>();
+        foreach (var setup in setups.Where(s => s.App == appId && s.SkillFolder is not null))
         {
-            if (AppInstaller.HostById(setup.Host)?.Host is not { } host || setup.SkillShared(config.Setups)) continue;
-            if (Delete(host, setup.SkillFolder!).Ok) setup.SkillFolder = null;
+            if (AppInstaller.HostById(setup.Host)?.Host is not { } host || setup.SkillShared(setups)) continue;
+            if (Delete(host, setup.SkillFolder!).Ok) deleted.Add(setup);
         }
-        if (appId == "claude" && !config.Setups.Any(s => s.App != "claude" && s.SkillFolder == LegacyFolders.First()))
+        if (appId == "claude" && !setups.Any(s => s.App != "claude" && s.SkillFolder == LegacyFolders.First()))
         {
             var legacy = LegacyFolders.First();
             if (StateAt(legacy) is State.Current or State.Outdated)
                 try { Directory.Delete(legacy, true); } catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not remove {legacy}: {ex.Message}"); }
         }
-        config.Save();
+        await Svc.Framework.RunOnFrameworkThread(() =>
+        {
+            foreach (var setup in deleted) setup.SkillFolder = null;
+            config.Save();
+        }).ConfigureAwait(false);
     }
 
     /// <summary>

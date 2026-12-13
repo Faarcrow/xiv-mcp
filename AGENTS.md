@@ -104,6 +104,9 @@ description ranks lower. Claude Desktop's chat ignores the instructions, so `get
   changed.
 - Apps in WSL (NAT) start bridge.js on Windows with `--settings`, so their entry holds no token; Node.js on Windows is needed
   only for that. Setups are remembered in `Configuration.Setups` and changed on the framework thread.
+- Nothing XIV MCP does may start WSL: a distro's files are touched only while it runs (`WslState`, from `wsl.exe --list
+  --running`; `HostChoice.Host` is null for a stopped distro). Registry reads, file reads and writes, and process starts for the
+  tab happen off the framework thread (`ConfigWindow.Gather`, `Act`); Draw only reads what they found.
 - The bridge tells the server where a WSL app runs (`ClientPlace`: distro and folder, from its working folder), so Your
   setups puts a live session on its own row. Display only, like the app's name: never for permissions.
 

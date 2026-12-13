@@ -82,10 +82,15 @@ internal static class ClientInstaller
     }
 
     /// <summary>Opens Explorer with the extension file selected (writing it first if needed).</summary>
-    public static void ShowMcpb(string endpoint, string? token, string iconPath)
+    public static Result ShowMcpb(string endpoint, string? token, string iconPath)
     {
-        WriteMcpb(endpoint, token, iconPath); // always current: the address or token may have changed since
-        Process.Start("explorer.exe", $"/select,\"{McpbPath}\"");
+        try
+        {
+            WriteMcpb(endpoint, token, iconPath); // always current: the address or token may have changed since
+            Process.Start("explorer.exe", $"/select,\"{McpbPath}\"");
+            return new Result(true, $"Saved {McpbPath}.");
+        }
+        catch (Exception ex) { return new Result(false, $"Could not save the extension: {ex.Message}"); }
     }
 
     private static void WriteMcpb(string endpoint, string? token, string iconPath)

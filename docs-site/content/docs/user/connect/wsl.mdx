@@ -7,7 +7,8 @@ Terminal apps such as Claude Code, OpenCode, the Codex CLI, GitHub Copilot CLI a
 
 ## What XIV MCP does
 
-- **It looks into the distro when you pick it.** It reads your user's home folder and the drive mounts (`/etc/wsl.conf`), which starts the distro if it is stopped. Until you pick it, nothing in WSL is touched.
+- **It never starts WSL.** Reading a distro's files starts it, so XIV MCP only looks into a distro while it runs (it asks `wsl.exe --list --running`, which starts nothing). A stopped distro is not offered under **Runs on**: open a terminal in it, and it shows up within a few seconds. Setups you made in a stopped distro stay in **Your setups**, marked **Not checked: not running**, and are checked again once it runs.
+- **It looks into a running distro once.** It reads your user's home folder and the drive mounts (`/etc/wsl.conf`).
 - **It writes the files through Windows' view of the distro** (`\\wsl.localhost\<distro>\...`), in the same places as on any Linux: `~/ffxiv/.mcp.json`, `~/.claude.json`, `~/.config/opencode/` and so on.
 - **The entry starts a bridge.** In WSL's usual network mode, apps in WSL cannot reach `localhost` on Windows, where the game's server listens. So the entry starts XIV MCP's bridge on Windows, through WSL's interop, and the bridge passes everything on to the game.
 - **The bridge says where the app runs.** It tells the server the distro and the folder the app started it in, so **Your setups** shows the app in the right row, also when you set it up by hand. Nothing else uses this.

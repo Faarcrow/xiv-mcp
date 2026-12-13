@@ -12,15 +12,33 @@ namespace XivMcp.Util;
 
 /// <summary>
 /// A place an AI app can run, as offered on the Connect tab: Windows, a WSL distro, or the Linux or macOS host of a game under Wine.
-/// A WSL distro is only looked into once picked (reading it starts its VM): until then <see cref="Host"/> is null.
+/// A WSL distro is looked into only while it runs (<see cref="WslState"/>): touching its files would start it.
 /// </summary>
 internal sealed class HostChoice
 {
+    private AppHost? known;
+
     public required string Id { get; init; }
     public required string Label { get; init; }
 
-    /// <summary>The host, once known; null for a WSL distro not looked into yet, or one that could not be read.</summary>
-    public AppHost? Host { get; set; }
+    /// <summary>
+    /// The host, when its files can be touched now: Windows and a Wine host once found; a WSL distro once looked into, and only while
+    /// it runs. Null otherwise, so nothing reads a stopped distro (which would start it).
+    /// </summary>
+    public AppHost? Host
+    {
+        get => Running ? known : null;
+        set => known = value;
+    }
+
+    /// <summary>The host as last looked into, whether or not it runs now.</summary>
+    public AppHost? Known => known;
+
+    /// <summary>Windows and a Wine host always; a WSL distro while it runs (as of the last <see cref="WslState.Check"/>).</summary>
+    public bool Running => !IsWsl || WslState.IsRunning(Distro);
+
+    /// <summary>The WSL distro's name; empty for other hosts.</summary>
+    public string Distro => IsWsl ? Id[AppHost.WslPrefix.Length..] : "";
 
     /// <summary>Why the host cannot be used, if it cannot.</summary>
     public string? Problem { get; set; }
@@ -40,6 +58,9 @@ internal sealed class HostChoice
     public Task? Reading { get; set; }
 
     public bool IsWsl => Id.StartsWith(AppHost.WslPrefix, StringComparison.Ordinal);
+
+    /// <summary>Why a stopped WSL distro is left alone, for a button that needs it.</summary>
+    public string NotRunning => $"{Distro} is not running, and XIV MCP never starts it. Open a terminal in {Distro}, then try again.";
 }
 
 /// <summary>
@@ -49,10 +70,10 @@ internal sealed class HostChoice
 /// </summary>
 internal static class AppInstaller
 {
-    private static List<HostChoice>? hosts;
+    private static readonly Lazy<List<HostChoice>> FoundHosts = new(FindHosts);
 
-    /// <summary>Where apps can run on this PC: Windows and its WSL distros, or the host the game's Wine runs on.</summary>
-    public static IReadOnlyList<HostChoice> Hosts => hosts ??= FindHosts();
+    /// <summary>Where apps can run on this PC: Windows and its WSL distros, or the host the game's Wine runs on. Found once, on any thread.</summary>
+    public static IReadOnlyList<HostChoice> Hosts => FoundHosts.Value;
 
     public static HostChoice? HostById(string id) => Hosts.FirstOrDefault(h => h.Id == id);
 
@@ -150,32 +171,61 @@ internal static class AppInstaller
     }
 
     /// <summary>
-    /// Looks into a WSL distro (this starts it if it is stopped): the user's home from /etc/passwd and the drive mounts from
-    /// /etc/wsl.conf. Runs once per session, in the background.
+    /// Looks into a WSL distro, only while it runs: the user's home from /etc/passwd and the drive mounts from /etc/wsl.conf. A stopped
+    /// distro is left alone (reading it would start it) and looked into once it runs. After a failure it is tried again only when
+    /// <paramref name="retry"/> (a button the player pressed). In the background.
     /// </summary>
-    public static Task Read(HostChoice choice)
+    public static Task Read(HostChoice choice, bool retry = false)
     {
-        if (!choice.IsWsl || choice.Host is not null) return Task.CompletedTask;
-        return choice.Reading ??= Task.Run(() =>
+        if (!choice.IsWsl || choice.Known is not null) return Task.CompletedTask;
+        lock (choice)
         {
-            var distro = choice.Id[AppHost.WslPrefix.Length..];
-            foreach (var share in new[] { @"\\wsl.localhost", @"\\wsl$" })
+            if (choice.Reading is { IsCompleted: false } reading) return reading;
+            if (choice.Problem is not null && !retry) return Task.CompletedTask;
+            return choice.Reading = Task.Run(() => ReadDistro(choice));
+        }
+    }
+
+    private static async Task ReadDistro(HostChoice choice)
+    {
+        var distro = choice.Distro;
+        await WslState.Check().ConfigureAwait(false);
+        if (!choice.Running) return;
+        foreach (var share in new[] { @"\\wsl.localhost", @"\\wsl$" })
+        {
+            try
             {
-                try
+                var passwd = Path.Combine(share, distro, "etc", "passwd");
+                var read = Task.Run(() => File.ReadAllText(passwd));
+                if (await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(20))).ConfigureAwait(false) != read)
                 {
-                    var passwd = Path.Combine(share, distro, "etc", "passwd");
-                    var read = Task.Run(() => File.ReadAllText(passwd));
-                    if (!read.Wait(TimeSpan.FromSeconds(45))) { choice.Problem = $"{distro} did not answer. Start it once in a terminal, then try again."; return; }
-                    if (AppHost.PasswdEntry(read.Result, choice.Uid) is not { } user) { choice.Problem = $"Could not find your user in {distro}."; return; }
-                    var conf = Path.Combine(share, distro, "etc", "wsl.conf");
-                    choice.MountRoot = AppHost.WslMountRoot(File.Exists(conf) ? File.ReadAllText(conf) : null);
-                    choice.Host = AppHost.Wsl(distro, user.Home, share);
-                    choice.Problem = null;
+                    choice.Problem = $"{distro} did not answer. Open a terminal in it, then try again.";
                     return;
                 }
-                catch (Exception ex) { choice.Problem = $"Could not read {distro}: {(ex is AggregateException a ? a.InnerException?.Message : ex.Message)}"; }
+                if (AppHost.PasswdEntry(await read.ConfigureAwait(false), choice.Uid) is not { } user) { choice.Problem = $"Could not find your user in {distro}."; return; }
+                var conf = Path.Combine(share, distro, "etc", "wsl.conf");
+                choice.MountRoot = AppHost.WslMountRoot(File.Exists(conf) ? File.ReadAllText(conf) : null);
+                choice.Host = AppHost.Wsl(distro, user.Home, share);
+                choice.Problem = null;
+                return;
             }
-        });
+            catch (Exception ex) { choice.Problem = $"Could not read {distro}: {ex.Message}"; }
+        }
+    }
+
+    /// <summary>
+    /// Before a button touches a host's files: a WSL distro must run (asked again now) and be looked into. The host, or null with the
+    /// reason. Off the framework thread.
+    /// </summary>
+    private static async Task<(AppHost? Host, string? Problem)> Ready(HostChoice choice)
+    {
+        if (choice.IsWsl)
+        {
+            await WslState.Check().ConfigureAwait(false);
+            if (!choice.Running) return (null, choice.NotRunning);
+            await Read(choice, retry: true).ConfigureAwait(false);
+        }
+        return choice.Host is { } host ? (host, null) : (null, choice.Problem ?? $"{choice.Label} is not ready yet.");
     }
 
     // ---------------------------------------------------------------- the entry
@@ -220,13 +270,14 @@ internal static class AppInstaller
 
     /// <summary>
     /// How an app on <paramref name="choice"/> reaches the server: the address with the token, or, from WSL without direct network, the
-    /// bridge started with Windows' Node, which reads the token from the plugin's settings. Null with a reason when that cannot work.
+    /// bridge started with Windows' Node (<paramref name="node"/>, from <see cref="FindWindowsNode"/>), which reads the token from the
+    /// plugin's settings. Null with a reason when that cannot work.
     /// </summary>
-    public static ServerEntry? EntryFor(HostChoice choice, string endpoint, string? token, out string? problem)
+    public static ServerEntry? EntryFor(HostChoice choice, string endpoint, string? token, string? node, out string? problem)
     {
         problem = null;
         if (!choice.IsWsl || choice.DirectNetwork) return new HttpEntry(endpoint, token);
-        if (FindWindowsNode() is not { } node)
+        if (node is null)
         {
             problem = "Apps in WSL reach the game through a small bridge that runs on Windows with Node.js. Install Node.js on Windows (not in WSL), then try again.";
             return null;
@@ -237,7 +288,8 @@ internal static class AppInstaller
 
     // ---------------------------------------------------------------- setting up
 
-    public sealed record Outcome(bool Ok, string Message, AppSetupRecord? Setup = null, string? Note = null);
+    /// <param name="InGitRepo">The setup's project folder is in a git repository and its file holds the access token.</param>
+    public sealed record Outcome(bool Ok, string Message, AppSetupRecord? Setup = null, string? Note = null, bool InGitRepo = false);
 
     /// <summary>
     /// Sets the app up: writes its entry (in place, the previous file saved in XIV MCP's backups folder), adds the skill if asked, and
@@ -245,7 +297,8 @@ internal static class AppInstaller
     /// </summary>
     public static async Task<Outcome> SetUp(string appId, HostChoice choice, AppScope scope, string? projectInput, bool skill, ServerEntry entry, Configuration config)
     {
-        if (choice.Host is not { } host) return new(false, choice.Problem ?? "That place is not ready yet.");
+        var (ready, notReady) = await Ready(choice).ConfigureAwait(false);
+        if (ready is not { } host) return new(false, notReady!);
         var app = AppSetups.App(appId);
         string? project = null;
         if (scope == AppScope.Project)
@@ -310,7 +363,26 @@ internal static class AppInstaller
         var note = scope == AppScope.Project ? app.TrustNote : null;
         if (appId is "claude" or "copilot" && scope == AppScope.Project)
             note = (note is null ? "" : note + " ") + "Claude Code and GitHub Copilot CLI share a project's .mcp.json: taking XIV MCP out of one takes it out of both.";
-        return new(true, message, record, note);
+        return new(true, message, record, note, project is not null && entry is HttpEntry { Token: not null } && InGitRepo(host, project));
+    }
+
+    /// <summary>
+    /// The form's New folder button: creates the project folder the player typed (~/ffxiv when empty). The folder as the form shows it,
+    /// or null with the reason in the outcome. Off the framework thread.
+    /// </summary>
+    public static async Task<(Outcome Outcome, string? Folder)> NewFolder(HostChoice choice, string typed)
+    {
+        var (ready, notReady) = await Ready(choice).ConfigureAwait(false);
+        if (ready is not { } host) return (new(false, notReady!), null);
+        var native = string.IsNullOrWhiteSpace(typed) ? host.Join(host.Home, "ffxiv") : host.Expand(typed);
+        if (!host.IsAbsolute(native)) return (new(false, $"\"{typed}\" is not a full path."), null);
+        try
+        {
+            var exists = Directory.Exists(host.Access(native));
+            Directory.CreateDirectory(host.Access(native));
+            return (new(true, exists ? $"{host.Display(native)} is already there." : $"Created {host.Display(native)}."), host.Display(native));
+        }
+        catch (Exception ex) { return (new(false, $"Could not create it: {ex.Message}"), null); }
     }
 
     /// <summary>The folders from <paramref name="folder"/> up to the project (or the host's home) that do not exist yet, created now.</summary>
@@ -339,13 +411,20 @@ internal static class AppInstaller
         File.Move(temp, access, overwrite: true);
     }
 
-    /// <summary>Takes a setup out: its entry (only if XIV MCP's), the skill unless another setup reads it, and what XIV MCP created once empty.</summary>
+    /// <summary>
+    /// Takes a setup out: its entry (only if XIV MCP's), the skill unless another setup reads it, and what XIV MCP created once empty.
+    /// A setup on a place that is gone from this PC (an uninstalled WSL distro) is only forgotten. Off the framework thread.
+    /// </summary>
     public static async Task<Outcome> Remove(AppSetupRecord setup, Configuration config)
     {
         var choice = HostById(setup.Host);
-        if (choice is null) return new(false, $"{setup.Host} is not on this PC any more.");
-        await Read(choice);
-        if (choice.Host is not { } host) return new(false, choice.Problem ?? "That place is not ready.");
+        if (choice is null)
+        {
+            await Forget(setup, config).ConfigureAwait(false);
+            return new(true, $"Forgotten: {setup.Host} is not on this PC any more.");
+        }
+        var (ready, notReady) = await Ready(choice).ConfigureAwait(false);
+        if (ready is not { } host) return new(false, notReady!);
         var access = host.Access(setup.ConfigFile);
         var messages = new List<string>();
         var others = await Svc.Framework.RunOnFrameworkThread(() => config.Setups.Where(s => !ReferenceEquals(s, setup) && !s.SameAs(setup)).ToList());
@@ -380,18 +459,23 @@ internal static class AppInstaller
             try { if (Directory.Exists(a) && !Directory.EnumerateFileSystemEntries(a).Any()) Directory.Delete(a); }
             catch { /* in use: left */ }
         }
-        await Svc.Framework.RunOnFrameworkThread(() =>
-        {
-            config.Setups.RemoveAll(s => ReferenceEquals(s, setup) || s.SameAs(setup));
-            config.Save();
-        });
+        await Forget(setup, config).ConfigureAwait(false);
         return new(true, string.Join(" ", messages));
     }
 
-    /// <summary>Appends the setup's config file to the project's .gitignore (it holds the access token).</summary>
-    public static Outcome IgnoreInGit(AppSetupRecord setup)
+    /// <summary>Drops the setup from the settings, on the framework thread where the Connect tab reads them.</summary>
+    private static Task Forget(AppSetupRecord setup, Configuration config) => Svc.Framework.RunOnFrameworkThread(() =>
     {
-        if (setup.Folder is null || HostById(setup.Host)?.Host is not { } host) return new(false, "Only for a project.");
+        config.Setups.RemoveAll(s => ReferenceEquals(s, setup) || s.SameAs(setup));
+        config.Save();
+    });
+
+    /// <summary>Appends the setup's config file to the project's .gitignore (it holds the access token). Off the framework thread.</summary>
+    public static async Task<Outcome> IgnoreInGit(AppSetupRecord setup)
+    {
+        if (setup.Folder is null || HostById(setup.Host) is not { } choice) return new(false, "Only for a project.");
+        var (ready, notReady) = await Ready(choice).ConfigureAwait(false);
+        if (ready is not { } host) return new(false, notReady!);
         try
         {
             var relative = setup.ConfigFile[(setup.Folder.Length + 1)..].Replace('\\', '/');
@@ -417,10 +501,13 @@ internal static class AppInstaller
         return false;
     }
 
-    /// <summary>A setup's state now: its entry compared with what XIV MCP would write for it.</summary>
-    public static EntryState StateOf(AppSetupRecord setup, ServerEntry expected)
+    /// <summary>
+    /// A setup's state now: its entry compared with what XIV MCP would write for it. Null when its host can't be read now (a WSL distro
+    /// that is stopped or not looked into yet). Off the framework thread.
+    /// </summary>
+    public static EntryState? StateOf(AppSetupRecord setup, ServerEntry expected)
     {
-        if (HostById(setup.Host)?.Host is not { } host) return EntryState.None;
+        if (HostById(setup.Host)?.Host is not { } host) return null;
         try
         {
             var access = host.Access(setup.ConfigFile);
@@ -431,9 +518,9 @@ internal static class AppInstaller
 
     /// <summary>
     /// Setups made before the Connect tab remembered them, or by an older XIV MCP: XIV MCP's entries in the apps' all-projects files on
-    /// this PC (Windows or the Wine host). Read when the tab opens.
+    /// this PC (Windows or the Wine host), beside the remembered <paramref name="setups"/>. Off the framework thread.
     /// </summary>
-    public static List<AppSetupRecord> Discover(Configuration config, string endpoint, string? token)
+    public static List<AppSetupRecord> Discover(IReadOnlyList<AppSetupRecord> setups)
     {
         var list = new List<AppSetupRecord>();
         var choice = Hosts[0];
@@ -442,8 +529,8 @@ internal static class AppInstaller
         {
             try
             {
+                if (setups.Any(s => s.App == app.Id && s.Host == host.Id && s.Global)) continue;
                 var file = AppSetups.ConfigFile(app.Id, AppScope.Global, host, null, p => File.Exists(host.Access(p)));
-                if (config.Setups.Any(s => s.App == app.Id && s.Host == host.Id && s.Global)) continue;
                 var access = host.Access(file);
                 if (!File.Exists(access)) continue;
                 var found = AppSetups.Read(app.Id, File.ReadAllText(access), out _);

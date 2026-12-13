@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Components;
@@ -45,12 +46,32 @@ internal sealed partial class ConfigWindow
     private readonly ConcurrentDictionary<string, bool> busy = new();
     private readonly FileDialogManager folderDialog = new();
 
-    /// <summary>Refreshed every few seconds: Windows' installed apps, setups found in all-projects files, each setup's state.</summary>
-    private Dictionary<string, bool?> found = new();
-    private List<AppSetupRecord> discovered = [];
-    private readonly ConcurrentDictionary<AppSetupRecord, EntryState> states = new();
-    private bool claudeDesktopSetUp, lmStudioSetUp;
-    private DateTime connectRefresh = DateTime.MinValue;
+    /// <summary>
+    /// What the tab shows about this PC: the apps installed on Windows, setups found in all-projects files, each setup's state, the
+    /// Claude Desktop extension, LM Studio, Node.js. Gathered off the framework thread every few seconds while the tab shows
+    /// (<see cref="Gather"/>), since it reads the registry and the apps' files; Draw only reads this.
+    /// </summary>
+    private sealed record ConnectFacts(
+        bool Ready, IReadOnlyDictionary<string, bool?> Found, IReadOnlyList<AppSetupRecord> Discovered,
+        IReadOnlyDictionary<AppSetupRecord, EntryState> States, bool ClaudeDesktopSetUp, bool OpensInstallScreen,
+        bool LmStudioSetUp, bool IsBionic, string LmStudioTarget, string? WindowsNode)
+    {
+        public static readonly ConnectFacts None = new(false, new Dictionary<string, bool?>(), [], new Dictionary<AppSetupRecord, EntryState>(),
+                                                        false, false, false, false, "", null);
+    }
+
+    private volatile ConnectFacts facts = ConnectFacts.None;
+    private Task? gathering;
+    private DateTime nextGather = DateTime.MinValue;
+
+    /// <summary>Set by a button's work when it is done: the facts are gathered again on the next frame.</summary>
+    private volatile bool gatherSoon;
+
+    /// <summary>The by-hand panel's config file for the form's app, place and folder (finding it reads the folder).</summary>
+    private sealed record ByHandFile(string Key, string? File);
+
+    private volatile ByHandFile? byHandFile;
+    private Task? byHandLookup;
 
     private float textLeft, textWidth;
 
@@ -69,7 +90,13 @@ internal sealed partial class ConfigWindow
         var token = config.RequireToken ? config.Token : null;
         textLeft = ImGui.GetCursorPosX();
         textWidth = Math.Min(ImGui.GetContentRegionAvail().X, 660 * Ui.Scale);
-        if (DateTime.UtcNow >= connectRefresh) Refresh(config, endpoint, token);
+        if ((gatherSoon || DateTime.UtcNow >= nextGather) && gathering is not { IsCompleted: false })
+        {
+            gatherSoon = false;
+            nextGather = DateTime.UtcNow.AddSeconds(5);
+            var setups = config.Setups.ToList(); // the settings are read on the framework thread
+            gathering = Task.Run(() => Gather(setups, endpoint, token));
+        }
         folderDialog.Draw();
 
         Heading("Set up an AI app");
@@ -87,22 +114,55 @@ internal sealed partial class ConfigWindow
         if (ImGui.SmallButton("About costs") | Controls.Consume("connect:costs")) Dalamud.Utility.Util.OpenLink(CostsPage);
     }
 
-    private void Refresh(Configuration config, string endpoint, string? token)
+    /// <summary>
+    /// Gathers <see cref="ConnectFacts"/> off the framework thread. WSL distros are asked whether they run first: a running distro with
+    /// setups is looked into (that starts nothing), a stopped one is never touched and its setups stay unchecked.
+    /// </summary>
+    private async Task Gather(List<AppSetupRecord> setups, string endpoint, string? token)
     {
-        connectRefresh = DateTime.UtcNow.AddSeconds(5);
-        var onWindows = AppInstaller.Hosts[0].Id == AppHost.WindowsId;
-        found = AppSetups.Apps.ToDictionary(a => a.Id, a => onWindows ? ClientInstaller.Found(a.Id) : null);
-        discovered = AppInstaller.Discover(config, endpoint, token);
-        claudeDesktopSetUp = onWindows && ClientInstaller.IsConnected("claude-desktop", endpoint);
-        lmStudioSetUp = onWindows && ClientInstaller.IsConnected("lmstudio", endpoint);
-        foreach (var setup in config.Setups.Concat(discovered))
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        try
         {
-            var choice = AppInstaller.HostById(setup.Host);
-            if (choice?.Host is null || AppInstaller.EntryFor(choice, endpoint, token, out _) is not { } expected) continue;
-            states[setup] = AppInstaller.StateOf(setup, expected);
+            await WslState.Check();
+            var hosts = AppInstaller.Hosts;
+            foreach (var choice in hosts.Where(h => h.IsWsl && h.Running && setups.Any(s => s.Host == h.Id)))
+                await AppInstaller.Read(choice);
+            var onWindows = hosts[0].Id == AppHost.WindowsId;
+            var node = onWindows ? AppInstaller.FindWindowsNode() : null;
+            var discovered = AppInstaller.Discover(setups);
+            var states = new Dictionary<AppSetupRecord, EntryState>(ReferenceEqualityComparer.Instance);
+            foreach (var setup in setups.Concat(discovered))
+            {
+                if (AppInstaller.HostById(setup.Host) is not { } choice || AppInstaller.EntryFor(choice, endpoint, token, node, out _) is not { } expected) continue;
+                if (AppInstaller.StateOf(setup, expected) is { } state) states[setup] = state;
+            }
+            var bionic = onWindows && ClientInstaller.IsBionic;
+            facts = new ConnectFacts(true, AppSetups.Apps.ToDictionary(a => a.Id, a => onWindows ? ClientInstaller.Found(a.Id) : null), discovered, states,
+                                     onWindows && ClientInstaller.IsConnected("claude-desktop", endpoint), onWindows && ClientInstaller.OpensInstallScreen,
+                                     onWindows && ClientInstaller.IsConnected("lmstudio", endpoint), bionic,
+                                     bionic ? ClientInstaller.BionicConfigPath : ClientInstaller.LmStudioConfigPath, node);
         }
-        foreach (var gone in states.Keys.Where(k => !config.Setups.Contains(k) && !discovered.Contains(k)).ToList()) states.TryRemove(gone, out _);
+        catch (Exception ex) { Svc.Log.Warning(ex, "[MCP] The Connect tab could not check the setups."); }
+        if (watch.ElapsedMilliseconds > 2000) Svc.Log.Debug($"[MCP] The Connect tab's checks took {watch.ElapsedMilliseconds} ms.");
     }
+
+    /// <summary>
+    /// Runs a button's work off the framework thread (it reads and writes files); its outcome shows under the button, and the facts are
+    /// gathered again after it. A press while it runs does nothing.
+    /// </summary>
+    private void Act(string key, Func<Task<AppInstaller.Outcome>> work)
+    {
+        if (!busy.TryAdd(key, true)) return;
+        outcomes.TryRemove(key, out _);
+        _ = Task.Run(async () =>
+        {
+            try { outcomes[key] = await work(); }
+            catch (Exception ex) { outcomes[key] = new(false, ex.Message); }
+            finally { busy.TryRemove(key, out _); gatherSoon = true; }
+        });
+    }
+
+    private void Act(string key, Func<ClientInstaller.Result> work) => Act(key, () => Task.FromResult(Out(work())));
 
     // ---------------------------------------------------------------- the form
 
@@ -138,7 +198,8 @@ internal sealed partial class ConfigWindow
 
         Label("App");
         DrawAppCombo(config, app);
-        if (found.GetValueOrDefault(app.Id) is { } isThere)
+        var facts = this.facts;
+        if (facts.Found.GetValueOrDefault(app.Id) is { } isThere)
         {
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
@@ -146,8 +207,8 @@ internal sealed partial class ConfigWindow
         }
         Gap(2);
 
-        // Runs on.
-        var hosts = AppInstaller.Hosts.Where(h => h.IsWsl ? app.Wsl : h.Host is null || app.RunsOn(h.Host)).ToList();
+        // Runs on: a WSL distro only while it runs (XIV MCP never starts one); a stopped one shows up once it runs.
+        var hosts = AppInstaller.Hosts.Where(h => h.IsWsl ? app.Wsl && h.Running : h.Host is null || app.RunsOn(h.Host)).ToList();
         foreach (var h in hosts)
             if (Controls.Consume($"host:{h.Id}") && config.ConnectHost != h.Id) { config.ConnectHost = h.Id; FormChanged(config); }
         var choice = hosts.FirstOrDefault(h => h.Id == config.ConnectHost) ?? hosts.FirstOrDefault();
@@ -180,8 +241,8 @@ internal sealed partial class ConfigWindow
         }
         switch (app.Kind)
         {
-            case AppKind.ClaudeDesktop: DrawClaudeDesktop(endpoint, token); return;
-            case AppKind.LmStudio: DrawLmStudio(endpoint, token); return;
+            case AppKind.ClaudeDesktop: DrawClaudeDesktop(endpoint, token, facts); return;
+            case AppKind.LmStudio: DrawLmStudio(endpoint, token, facts); return;
             case AppKind.Other: DrawOtherApp(endpoint, token); return;
         }
 
@@ -221,24 +282,27 @@ internal sealed partial class ConfigWindow
         ImGui.SetCursorPosX(textLeft + LabelWidth);
         if (host is null)
         {
-            if (choice.Problem is { } problem) Status(FontAwesomeIcon.ExclamationTriangle, Amber, problem);
+            if (choice.Problem is { } problem)
+            {
+                Status(FontAwesomeIcon.ExclamationTriangle, Amber, problem);
+                ImGui.SetCursorPosX(textLeft + LabelWidth);
+                if (ImGui.SmallButton("Try again") | Controls.Consume("connect:read-again")) _ = AppInstaller.Read(choice, retry: true);
+            }
             else Status(FontAwesomeIcon.Hourglass, Muted, $"Looking into {choice.Label}...");
             return;
         }
-        var entry = AppInstaller.EntryFor(choice, endpoint, token, out var entryProblem);
+        if (!facts.Ready)
+        {
+            Status(FontAwesomeIcon.Hourglass, Muted, "Checking this PC...");
+            return;
+        }
+        var entry = AppInstaller.EntryFor(choice, endpoint, token, facts.WindowsNode, out var entryProblem);
         var running = busy.ContainsKey("setup");
         using (ImRaii.Disabled(running || entry is null))
             if ((PrimaryButton(FontAwesomeIcon.Plus, running ? "Setting up…" : $"Set up {app.Name}") | Controls.Consume("connect:setup")) && !running && entry is not null)
             {
-                busy["setup"] = true;
-                outcomes.TryRemove("setup", out _);
                 var (appId, folder, skill) = (app.Id, config.ConnectProject, config.ConnectSkill);
-                _ = System.Threading.Tasks.Task.Run(async () =>
-                {
-                    try { outcomes["setup"] = await AppInstaller.SetUp(appId, choice, scope, folder, skill, entry, config); }
-                    catch (Exception ex) { outcomes["setup"] = new(false, ex.Message); }
-                    finally { busy.TryRemove("setup", out _); connectRefresh = DateTime.MinValue; }
-                });
+                Act("setup", () => AppInstaller.SetUp(appId, choice, scope, folder, skill, entry, config));
             }
         if (entryProblem is not null)
         {
@@ -260,12 +324,12 @@ internal sealed partial class ConfigWindow
             if (done.Note is { } note) { ImGui.SetCursorPosX(textLeft + LabelWidth); Hint(note); }
             ImGui.SetCursorPosX(textLeft + LabelWidth);
             Hint($"Start a new {app.Name} session there and ask about your character.");
-            if (made.Folder is not null && entry is HttpEntry { Token: not null } && AppInstaller.InGitRepo(host, made.Folder))
+            if (done.InGitRepo)
             {
                 ImGui.SetCursorPosX(textLeft + LabelWidth);
                 ImGui.TextColored(Amber, "This folder is a git repository, and the file holds your access token.");
                 ImGui.SameLine();
-                if (ImGui.SmallButton("Add it to .gitignore") | Controls.Consume("connect:gitignore")) outcomes["gitignore"] = AppInstaller.IgnoreInGit(made);
+                if (ImGui.SmallButton("Add it to .gitignore") | Controls.Consume("connect:gitignore")) Act("gitignore", () => AppInstaller.IgnoreInGit(made));
                 DrawOutcome("gitignore", indent: true);
             }
         }
@@ -330,20 +394,18 @@ internal sealed partial class ConfigWindow
             ImGui.SameLine();
             if ((ImGui.Button("New folder") | Controls.Consume("connect:new-folder")) && host is not null)
             {
-                var native = string.IsNullOrWhiteSpace(config.ConnectProject) ? host.Join(host.Home, "ffxiv") : host.Expand(config.ConnectProject);
-                if (!host.IsAbsolute(native)) outcomes["folder"] = new(false, $"\"{config.ConnectProject}\" is not a full path.");
-                else
+                var asked = config.ConnectProject;
+                Act("folder", async () =>
                 {
-                    try
-                    {
-                        var exists = Directory.Exists(host.Access(native));
-                        Directory.CreateDirectory(host.Access(native));
-                        config.ConnectProject = host.Display(native);
-                        config.Save();
-                        outcomes["folder"] = new(true, exists ? $"{host.Display(native)} is already there." : $"Created {host.Display(native)}.");
-                    }
-                    catch (Exception ex) { outcomes["folder"] = new(false, $"Could not create it: {ex.Message}"); }
-                }
+                    var (outcome, folder) = await AppInstaller.NewFolder(choice, asked);
+                    if (folder is not null)
+                        await Svc.Framework.RunOnFrameworkThread(() =>
+                        {
+                            config.ConnectProject = folder;
+                            config.Save();
+                        });
+                    return outcome;
+                });
             }
         }
         DrawOutcome("folder", indent: true);
@@ -381,18 +443,18 @@ internal sealed partial class ConfigWindow
 
     // ---------------------------------------------------------------- apps set up their own way
 
-    private void DrawClaudeDesktop(string endpoint, string? token)
+    private void DrawClaudeDesktop(string endpoint, string? token, ConnectFacts facts)
     {
         using var indent = ImRaii.PushIndent(LabelWidth, false);
         Hint("Installs XIV MCP as a Claude Desktop extension, for all your chats.");
-        if (PrimaryButton(FontAwesomeIcon.Download, claudeDesktopSetUp ? "Install again in Claude Desktop" : "Install in Claude Desktop")
+        if (PrimaryButton(FontAwesomeIcon.Download, facts.ClaudeDesktopSetUp ? "Install again in Claude Desktop" : "Install in Claude Desktop")
             | Controls.Consume("connect:claude-desktop:install"))
-            outcomes["claude-desktop"] = Out(ClientInstaller.InstallClaudeDesktop(endpoint, token, iconPath));
+            Act("claude-desktop", () => ClientInstaller.InstallClaudeDesktop(endpoint, token, iconPath));
         ImGui.SameLine();
-        if (SecondaryButton(FontAwesomeIcon.FolderOpen, "Show file")) ClientInstaller.ShowMcpb(endpoint, token, iconPath);
+        if (SecondaryButton(FontAwesomeIcon.FolderOpen, "Show file")) Act("claude-desktop", () => ClientInstaller.ShowMcpb(endpoint, token, iconPath));
         Tooltip("The extension file (xiv-mcp.mcpb). You can also install it in Claude Desktop under Settings → Extensions → Install Extension.");
         DrawOutcome("claude-desktop");
-        Steps(ClientInstaller.OpensInstallScreen
+        Steps(facts.OpensInstallScreen
             ? ["Switch to Claude Desktop, which shows the extension, and click Install.", "Start a new chat and ask about your character."]
             : ["Drag xiv-mcp.mcpb from the folder that opens into the Claude Desktop window.", "Click Install.", "Start a new chat and ask about your character."]);
         Hint("Claude stays connected while the game is closed. The game's tools appear as soon as you start it.");
@@ -401,7 +463,7 @@ internal sealed partial class ConfigWindow
         Hint("Claude Desktop's chat does not read the tips XIV MCP sends when it connects. A short skill tells Claude to look up how to do a " +
              "task before it starts:");
         if (SecondaryButton(FontAwesomeIcon.FileArchive, "Save the skill") | Controls.Consume("connect:claude-desktop:skill"))
-            outcomes["skill"] = Out(SkillInstaller.SaveDesktopZip());
+            Act("skill", SkillInstaller.SaveDesktopZip);
         DrawOutcome("skill");
         Steps(["In Claude Desktop, open Settings → Capabilities and turn on code execution if it is off (skills need it).",
                "Under Skills, upload xiv-mcp-skill.zip from the folder that opens."]);
@@ -411,18 +473,15 @@ internal sealed partial class ConfigWindow
     /// LM Studio. Its current desktop app, Bionic, keeps MCP servers in its own settings, which XIV MCP edits; the old LM Studio app
     /// reads mcp.json.
     /// </summary>
-    private void DrawLmStudio(string endpoint, string? token)
+    private void DrawLmStudio(string endpoint, string? token, ConnectFacts facts)
     {
         using var indent = ImRaii.PushIndent(LabelWidth, false);
         Hint("Adds XIV MCP to LM Studio, for models running on your PC.");
-        if (PrimaryButton(FontAwesomeIcon.Plus, lmStudioSetUp ? "Update in LM Studio" : "Add to LM Studio") | Controls.Consume("connect:lmstudio:add"))
-        {
-            outcomes["lmstudio"] = Out(ClientInstaller.AddToLmStudio(endpoint, token));
-            connectRefresh = DateTime.MinValue;
-        }
-        Tooltip($"Writes the entry to {ClientInstaller.LmStudioTargetPath}. Everything else in the file is kept, and the old file is backed up.");
+        if (PrimaryButton(FontAwesomeIcon.Plus, facts.LmStudioSetUp ? "Update in LM Studio" : "Add to LM Studio") | Controls.Consume("connect:lmstudio:add"))
+            Act("lmstudio", () => ClientInstaller.AddToLmStudio(endpoint, token));
+        Tooltip($"Writes the entry to {facts.LmStudioTarget}. Everything else in the file is kept, and the old file is backed up.");
         DrawOutcome("lmstudio");
-        Steps(ClientInstaller.IsBionic
+        Steps(facts.IsBionic
             ? ["Load a model that supports tool use and ask about your character. No restart needed."]
             : ["In LM Studio, check that ffxiv is listed under Integrations → MCP.", "Load a model that supports tool use and ask about your character."]);
         DrawByHandToggle(plugin.Config, endpoint, token, null);
@@ -438,7 +497,7 @@ internal sealed partial class ConfigWindow
         CommandBox("json", JsonConfig(endpoint, token is null ? null : Masked), JsonConfig(endpoint, token), "Copy JSON");
         Hint("Apps that read Agent Skills (SKILL.md files) can also take the how-to skill: copy the folder into the app's skills folder.");
         if (SecondaryButton(FontAwesomeIcon.FolderOpen, "Save the skill folder") | Controls.Consume("connect:other:skill"))
-            outcomes["skill"] = Out(SkillInstaller.SaveFolder());
+            Act("skill", SkillInstaller.SaveFolder);
         DrawOutcome("skill");
     }
 
@@ -450,7 +509,8 @@ internal sealed partial class ConfigWindow
     {
         // Live: talking to the server now (an open event stream, or a request in the last ten minutes).
         var clients = server.Clients().Where(c => c.EventStream || DateTime.UtcNow - c.LastSeenUtc < TimeSpan.FromMinutes(10)).ToList();
-        var rows = config.Setups.Concat(discovered).ToList();
+        var facts = this.facts;
+        var rows = config.Setups.Concat(facts.Discovered).ToList();
         var localHost = AppInstaller.Hosts[0].Id;
         var several = AppInstaller.Hosts.Count > 1;
 
@@ -461,8 +521,8 @@ internal sealed partial class ConfigWindow
         foreach (var client in clients.OrderBy(c => c.LastSeenUtc))
         {
             var appId = AppOfClient(client.Name);
-            if (appId == "claude-desktop" && claudeDesktopSetUp) { claudeDesktopLive = client; continue; }
-            if (appId == "lmstudio" && lmStudioSetUp) { lmStudioLive = client; continue; }
+            if (appId == "claude-desktop" && facts.ClaudeDesktopSetUp) { claudeDesktopLive = client; continue; }
+            if (appId == "lmstudio" && facts.LmStudioSetUp) { lmStudioLive = client; continue; }
             var owners = appId is null ? [] : ClientPlace.SetupsOf(appId, client.Place, rows, localHost);
             if (owners.Count == 0) elsewhere.Add((client, appId));
             foreach (var owner in owners) live[owner] = client; // ordered by time: the latest wins
@@ -470,7 +530,7 @@ internal sealed partial class ConfigWindow
         // One row per app and place for the apps set up elsewhere (an app reconnecting shows up once).
         elsewhere = elsewhere.GroupBy(e => (e.App ?? e.Client.Name, e.Client.Place)).Select(g => g.OrderByDescending(e => e.Client.LastSeenUtc).First()).ToList();
 
-        if (rows.Count == 0 && !claudeDesktopSetUp && !lmStudioSetUp && elsewhere.Count == 0)
+        if (rows.Count == 0 && !facts.ClaudeDesktopSetUp && !facts.LmStudioSetUp && elsewhere.Count == 0)
         {
             Hint(server.IsRunning ? "Nothing set up yet. Once an app is set up, it shows here." : "The server is switched off (top right), so no app can connect.");
             return;
@@ -493,11 +553,18 @@ internal sealed partial class ConfigWindow
             ImGui.TableNextColumn();
             AppCell(setup.App);
             ImGui.TableNextColumn();
-            WhereCell(setup.Global ? "All projects" : choice?.Host?.Display(setup.Folder!) ?? setup.Folder!, choice, several,
-                choice?.Host?.Display(setup.ConfigFile) ?? setup.ConfigFile);
+            WhereCell(setup.Global ? "All projects" : choice?.Known?.Display(setup.Folder!) ?? setup.Folder!, choice, several,
+                choice?.Known?.Display(setup.ConfigFile) ?? setup.ConfigFile);
             ImGui.TableNextColumn();
-            var state = states.TryGetValue(setup, out var st) ? st : (EntryState?)null;
-            if (live.TryGetValue(setup, out var client) && state is EntryState.Current or null) Dot(Green, $"Live · {Ago(client.LastSeenUtc)}");
+            var state = facts.States.TryGetValue(setup, out var st) ? st : (EntryState?)null;
+            // A stopped WSL distro is never touched (that would start it): its setups wait, unchecked, until it runs.
+            var stopped = choice is { IsWsl: true, Running: false };
+            if (stopped)
+            {
+                Dot(Muted, "Not checked: not running");
+                if (ImGui.IsItemHovered()) Tooltip($"{choice!.Distro} is not running. XIV MCP never starts it, so this setup is checked once {choice.Distro} runs.");
+            }
+            else if (live.TryGetValue(setup, out var client) && state is EntryState.Current or null) Dot(Green, $"Live · {Ago(client.LastSeenUtc)}");
             else Dot(state switch
             {
                 EntryState.Outdated or EntryState.None => Amber,
@@ -508,37 +575,27 @@ internal sealed partial class ConfigWindow
                 EntryState.Outdated => "Needs an update",
                 EntryState.None => "Entry missing",
                 EntryState.ByHand => "Changed by hand",
-                _ => choice?.IsWsl == true ? "In WSL, not checked yet" : "Set up",
+                _ when choice is null => "Not on this PC",
+                _ => "Not checked yet",
             });
             ImGui.TableNextColumn();
             var key = $"row:{setup.App}:{setup.Host}:{setup.Folder}";
             var running = busy.ContainsKey(key);
-            using (ImRaii.Disabled(running))
+            using (ImRaii.Disabled(running || stopped))
             {
                 if (state == EntryState.Outdated && (ImGui.SmallButton("Update") | Controls.Consume($"setup:{i}:update")) && !running && choice is not null)
                 {
-                    busy[key] = true;
-                    _ = System.Threading.Tasks.Task.Run(async () =>
+                    Act(key, async () =>
                     {
-                        try
-                        {
-                            await AppInstaller.Read(choice);
-                            if (AppInstaller.EntryFor(choice, endpoint, token, out var problem) is not { } entry) { outcomes[key] = new(false, problem!); return; }
-                            outcomes[key] = await AppInstaller.SetUp(setup.App, choice, setup.ToScope(), setup.Folder, setup.SkillFolder is not null, entry, config);
-                        }
-                        finally { busy.TryRemove(key, out _); connectRefresh = DateTime.MinValue; }
+                        await AppInstaller.Read(choice, retry: true);
+                        return AppInstaller.EntryFor(choice, endpoint, token, AppInstaller.FindWindowsNode(), out var problem) is { } entry
+                            ? await AppInstaller.SetUp(setup.App, choice, setup.ToScope(), setup.Folder, setup.SkillFolder is not null, entry, config)
+                            : new(false, problem!);
                     });
                 }
                 if (state == EntryState.Outdated) ImGui.SameLine();
-                if (state != EntryState.ByHand && (ImGui.SmallButton(state == EntryState.None ? "Forget" : "Remove") | Controls.Consume($"setup:{i}:remove")) && !running)
-                {
-                    busy[key] = true;
-                    _ = System.Threading.Tasks.Task.Run(async () =>
-                    {
-                        try { outcomes[key] = await AppInstaller.Remove(setup, config); }
-                        finally { busy.TryRemove(key, out _); connectRefresh = DateTime.MinValue; }
-                    });
-                }
+                if (!stopped && state != EntryState.ByHand && (ImGui.SmallButton(state is EntryState.None || choice is null ? "Forget" : "Remove") | Controls.Consume($"setup:{i}:remove")) && !running)
+                    Act(key, () => AppInstaller.Remove(setup, config));
             }
             if (outcomes.TryGetValue(key, out var o) && !o.Ok)
             {
@@ -550,7 +607,7 @@ internal sealed partial class ConfigWindow
         }
 
         var windows = AppInstaller.HostById(AppHost.WindowsId);
-        if (claudeDesktopSetUp)
+        if (facts.ClaudeDesktopSetUp)
         {
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
@@ -564,21 +621,18 @@ internal sealed partial class ConfigWindow
             ImGui.TextColored(Muted, "Remove in the app");
             if (ImGui.IsItemHovered()) Tooltip("In Claude Desktop, open Settings → Extensions, select Final Fantasy XIV (XIV MCP) and click Uninstall.");
         }
-        if (lmStudioSetUp)
+        if (facts.LmStudioSetUp)
         {
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
             AppCell("lmstudio");
             ImGui.TableNextColumn();
-            WhereCell("All chats", windows, several, ClientInstaller.LmStudioTargetPath);
+            WhereCell("All chats", windows, several, facts.LmStudioTarget);
             ImGui.TableNextColumn();
             if (lmStudioLive is { } c) Dot(Green, $"Live · {Ago(c.LastSeenUtc)}"); else Dot(Muted, "Set up");
             ImGui.TableNextColumn();
             if (ImGui.SmallButton("Remove##lmstudio") | Controls.Consume("connect:lmstudio:remove"))
-            {
-                outcomes["lmstudio"] = Out(ClientInstaller.RemoveFromLmStudio());
-                connectRefresh = DateTime.MinValue;
-            }
+                Act("lmstudio", ClientInstaller.RemoveFromLmStudio);
         }
         // Apps talking to the server that XIV MCP did not set up: shown with what their session tells, never changed from here.
         foreach (var (client, appId) in elsewhere)
@@ -590,7 +644,7 @@ internal sealed partial class ConfigWindow
             ImGui.TableNextColumn();
             var place = client.Place;
             var host = AppInstaller.HostById(place?.Host ?? localHost);
-            var folder = place?.Folder is { } f ? host?.Host?.Display(f) ?? f : null;
+            var folder = place?.Folder is { } f ? host?.Known?.Display(f) ?? f : null;
             ImGui.BeginGroup();
             ImGui.AlignTextToFramePadding();
             if (folder is not null) WhereText(folder, host, several);
@@ -680,23 +734,43 @@ internal sealed partial class ConfigWindow
             Hint(choice?.Problem ?? $"Looking into {choice?.Label}...");
             return;
         }
-        if (AppInstaller.EntryFor(choice, endpoint, token, out var problem) is not { } entry)
+        if (AppInstaller.EntryFor(choice, endpoint, token, facts.WindowsNode, out var problem) is not { } entry)
         {
             Hint(problem ?? "");
             return;
         }
         var scope = app.Project && (!config.ConnectGlobal || !app.Global) ? AppScope.Project : AppScope.Global;
         var project = scope == AppScope.Project ? (string.IsNullOrWhiteSpace(config.ConnectProject) ? host.Join(host.Home, "ffxiv") : host.Expand(config.ConnectProject)) : null;
-        var file = AppSetups.ConfigFile(app.Id, scope, host, project, p => File.Exists(host.Access(p)));
-        Hint($"Add this to {host.Display(file)}, next to anything already in it:");
+        Hint(ConfigFileFor(app.Id, scope, host, project) is { } file ? $"Add this to {host.Display(file)}, next to anything already in it:" : "Add this to the app's settings file:");
         var masked = entry is HttpEntry h && h.Token is not null ? h with { Token = Masked } : entry;
         CommandBox($"diy-{app.Id}", AppSetups.EntryText(app.Id, scope, masked), AppSetups.EntryText(app.Id, scope, entry), "Copy");
         if (AppSetups.SkillFolder(app.Id, scope, host, project) is { } skill)
         {
             Hint($"The how-to skill goes in {host.Display(skill)}:");
-            if (SecondaryButton(FontAwesomeIcon.FolderOpen, "Save the skill folder")) outcomes["skill-diy"] = Out(SkillInstaller.SaveFolder());
+            if (SecondaryButton(FontAwesomeIcon.FolderOpen, "Save the skill folder")) Act("skill-diy", SkillInstaller.SaveFolder);
             DrawOutcome("skill-diy");
         }
+    }
+
+    /// <summary>
+    /// The app's config file for the form as it is, found off the framework thread (some apps use whichever of several files is there,
+    /// which means looking in the folder); null until known.
+    /// </summary>
+    private string? ConfigFileFor(string appId, AppScope scope, AppHost host, string? project)
+    {
+        var key = $"{appId}|{scope}|{host.Id}|{project}";
+        if (byHandFile is { } known && known.Key == key) return known.File;
+        if (byHandLookup is not { IsCompleted: false })
+            byHandLookup = Task.Run(() =>
+            {
+                try { byHandFile = new ByHandFile(key, AppSetups.ConfigFile(appId, scope, host, project, p => File.Exists(host.Access(p)))); }
+                catch (Exception ex)
+                {
+                    Svc.Log.Debug($"[MCP] Could not find {appId}'s settings file: {ex.Message}");
+                    byHandFile = new ByHandFile(key, null);
+                }
+            });
+        return null;
     }
 
     // ---------------------------------------------------------------- server and token
@@ -750,7 +824,7 @@ internal sealed partial class ConfigWindow
             {
                 config.Token = Configuration.NewToken();
                 config.Save();
-                connectRefresh = DateTime.MinValue;
+                gatherSoon = true;
             }
             Tooltip("Generate a new token. Setups that hold the token then need an update (Your setups, above); apps in WSL do not.");
             ImGui.TextColored(Muted, "The token stays the same across game restarts until you generate a new one.");

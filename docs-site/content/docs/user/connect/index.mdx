@@ -6,7 +6,7 @@ description: Set up Claude, ChatGPT, OpenCode, LM Studio or another AI app in /x
 Open `/xivmcp` → **Connect**. One form sets an app up:
 
 - **App**: the AI app you use.
-- **Runs on**: Windows, or a WSL distro for apps you run in Linux on the same PC (see [Apps in WSL](/docs/user/connect/wsl)). Shown only when there is a choice: without WSL, the setup simply goes to Windows.
+- **Runs on**: Windows, or a WSL distro for apps you run in Linux on the same PC (see [Apps in WSL](/docs/user/connect/wsl)). Only distros that are running are offered: XIV MCP never starts one. Shown only when there is a choice: without WSL, the setup simply goes to Windows.
 - **Install for**: **One project** (a folder you choose) or **All projects**.
 - **Project folder**: type it, pick it with **Browse...**, or make one with **New folder** (`~/ffxiv` unless you type another).
 - **Skill**: also add the how-to skill (below).
@@ -30,6 +30,7 @@ Below the form, **Your setups** lists what XIV MCP set up, where (the project fo
 | **Needs an update** | The entry holds an old address or access token. Click **Update**. |
 | **Entry missing** | Someone took the entry out of the app's file. **Forget** drops it from the list. |
 | **Changed by hand** | The entry was edited by hand, so XIV MCP leaves it alone. |
+| **Not checked: not running** | The setup is in a WSL distro that is stopped. XIV MCP never starts it, so it checks the setup once the distro runs. |
 | **Set up by hand** | An app connected that XIV MCP did not set up. It is shown, never changed. Apps in WSL that use XIV MCP's bridge also say which folder they run in; for others, where is **Not known**. |
 
 **Remove** takes XIV MCP out again: its entry, the skill unless another setup uses it, and the files and folders XIV MCP created, once they are empty. An entry named `ffxiv` that XIV MCP did not write is never changed or removed.

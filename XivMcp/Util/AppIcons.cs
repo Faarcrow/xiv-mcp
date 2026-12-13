@@ -12,13 +12,17 @@ namespace XivMcp.Util;
 /// </summary>
 internal static class AppIcons
 {
-    /// <summary>The logo for an app id, or null. Logo files go through Dalamud's texture cache, which owns them.</summary>
-    public static IDalamudTextureWrap? Get(string appId)
-    {
-        var file = appId == "claude-desktop" ? "claude" : appId;
-        var path = Path.Combine(Svc.PluginInterface.AssemblyLocation.DirectoryName ?? "", "images", "apps", $"{file}.png");
-        return File.Exists(path) ? Svc.Textures.GetFromFile(path).GetWrapOrDefault() : null;
-    }
+    /// <summary>The logo for an app id, or null. Logo files go through Dalamud's texture cache, which owns them. Drawn every frame.</summary>
+    public static IDalamudTextureWrap? Get(string appId) =>
+        Paths.GetOrAdd(appId, id =>
+        {
+            var file = id == "claude-desktop" ? "claude" : id;
+            var path = Path.Combine(Svc.PluginInterface.AssemblyLocation.DirectoryName ?? "", "images", "apps", $"{file}.png");
+            return File.Exists(path) ? path : null;
+        }) is { } found ? Svc.Textures.GetFromFile(found).GetWrapOrDefault() : null;
+
+    /// <summary>Each app's logo file, looked for once (the plugin's own files don't change while it runs).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> Paths = new();
 
     private const string PackagesKey = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
 
