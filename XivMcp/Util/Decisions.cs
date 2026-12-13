@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 
 namespace XivMcp.Util;
@@ -30,7 +28,7 @@ internal static class Decisions
 
     private static readonly Lock Sync = new();
     private static List<Saved>? saved;
-    private static string File => Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "decisions.json");
+    private static readonly SharedJsonList<Saved> Stored = new("decisions.json", nameof(Saved.Key));
 
     public static IReadOnlyList<Saved> All()
     {
@@ -65,14 +63,14 @@ internal static class Decisions
     private static List<Saved> Load()
     {
         if (saved is not null) return saved;
-        try { saved = System.IO.File.Exists(File) ? JsonSerializer.Deserialize<List<Saved>>(System.IO.File.ReadAllText(File)) ?? [] : []; }
+        try { saved = Stored.Load(); }
         catch { saved = []; }
         return saved;
     }
 
     private static void Save()
     {
-        try { System.IO.File.WriteAllText(File, JsonSerializer.Serialize(saved)); }
+        try { saved = Stored.Save(saved!); }
         catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not save decisions: {ex.Message}"); }
     }
 

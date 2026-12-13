@@ -42,6 +42,16 @@ public class KeyedFileTests
             """[{"ContentId":2,"Character":"Beta"},{"ContentId":2,"Character":"Beta again"}]""", "ContentId").Text));
 
     [Fact]
+    public void Removed_entries_go_and_the_rest_stay() =>
+        Assert.Equal(["Alpha", "Gamma"], Names(KeyedFile.Compose([], """[{"ContentId":1,"Character":"Alpha"},{"ContentId":2,"Character":"Beta"},{"ContentId":3,"Character":"Gamma"}]""",
+                                                                  "ContentId", ["2"]).Text));
+
+    [Fact]
+    public void String_keys_work_too() =>
+        Assert.Equal("""[{"Key":"spend:5","Answer":"no"}]""",
+            KeyedFile.Compose([("spend:5", """{"Key":"spend:5","Answer":"no"}""")], """[{"Key":"spend:5","Answer":"yes"}]""", "Key").Text);
+
+    [Fact]
     public void Big_content_ids_keep_every_digit()
     {
         var composed = KeyedFile.Compose([], """[{"ContentId":18014449510994370,"Character":"Big"}]""", "ContentId");

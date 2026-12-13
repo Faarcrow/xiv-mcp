@@ -82,9 +82,7 @@ internal sealed class SnapshotStore<T> where T : class, ICharacterSnapshot
             SharedFile.Locked(path, () =>
             {
                 var composed = KeyedFile.Compose(mine, File.Exists(path) ? File.ReadAllText(path) : null, KeyProperty);
-                var tmp = path + ".tmp";
-                File.WriteAllText(tmp, composed.Text);
-                File.Move(tmp, path, overwrite: true);
+                SharedFile.WriteAtomic(path, composed.Text);
                 lock (sync)
                     foreach (var (key, json) in composed.Others)
                         if (ulong.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && !captured.Contains(id) &&

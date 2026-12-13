@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using XivMcp.Mcp;
 using XivMcp.Shops;
@@ -45,19 +43,20 @@ internal static class Approvals
         /// </summary>
         public string? JobId { get; set; }
 
-        public long Remaining => Math.Max(0, MaxAmount - Spent);
-        public ApprovalStatus Status => ApprovalState.Of(Answer, Revoked, ExpiresUtc, Remaining, DateTime.UtcNow);
-        public bool Active => Status == ApprovalStatus.Active;
+        // Worked out from the rest (Status from the clock), so not stored: a stored copy would differ from the file's by itself.
+        [System.Text.Json.Serialization.JsonIgnore] public long Remaining => Math.Max(0, MaxAmount - Spent);
+        [System.Text.Json.Serialization.JsonIgnore] public ApprovalStatus Status => ApprovalState.Of(Answer, Revoked, ExpiresUtc, Remaining, DateTime.UtcNow);
+        [System.Text.Json.Serialization.JsonIgnore] public bool Active => Status == ApprovalStatus.Active;
     }
 
     private static readonly Lock Sync = new();
     private static List<Approval>? approvals;
-    private static string File => Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "approvals.json");
+    private static readonly SharedJsonList<Approval> Stored = new("approvals.json", nameof(Approval.Id));
 
     private static List<Approval> Load()
     {
         if (approvals is not null) return approvals;
-        try { approvals = System.IO.File.Exists(File) ? JsonSerializer.Deserialize<List<Approval>>(System.IO.File.ReadAllText(File)) ?? [] : []; }
+        try { approvals = Stored.Load(); }
         catch { approvals = []; }
         return approvals;
     }
@@ -68,7 +67,7 @@ internal static class Approvals
         {
             // Keep a week of history.
             approvals!.RemoveAll(a => !a.Active && DateTime.UtcNow - a.ExpiresUtc > TimeSpan.FromDays(7) && DateTime.UtcNow - a.CreatedUtc > TimeSpan.FromDays(7));
-            System.IO.File.WriteAllText(File, JsonSerializer.Serialize(approvals));
+            approvals = Stored.Save(approvals); // with what other game clients on this PC changed
         }
         catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not save approvals: {ex.Message}"); }
     }

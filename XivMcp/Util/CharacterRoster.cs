@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel.Sheets;
@@ -24,7 +23,7 @@ internal sealed class CharacterRoster : IDisposable
     public sealed record Character(ulong ContentId, string Name, uint HomeWorldId, string HomeWorld, uint CurrentWorldId, string CurrentWorld,
                                    string DataCenter, int Slot, DateTime SeenUtc, string? AccountKey, int ServiceAccount = -1);
 
-    private readonly string file = Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "characters.json");
+    private readonly SharedJsonList<Character> stored = new("characters.json", nameof(Character.ContentId));
     private readonly Dictionary<ulong, Character> characters;
     private readonly object sync = new();
     private DateTime nextPoll = DateTime.MinValue;
@@ -37,7 +36,7 @@ internal sealed class CharacterRoster : IDisposable
 
     public CharacterRoster()
     {
-        try { characters = File.Exists(file) ? (JsonSerializer.Deserialize<List<Character>>(File.ReadAllText(file)) ?? []).ToDictionary(c => c.ContentId) : []; }
+        try { characters = stored.Load().ToDictionary(c => c.ContentId); }
         catch { characters = []; }
         // The account of this game session survives plugin reloads (same game process).
         try { if (File.Exists(sessionFile) && File.ReadAllText(sessionFile).Split('|') is [var s, var k] && s == GameSession) sessionKey = k; }
@@ -162,5 +161,15 @@ internal sealed class CharacterRoster : IDisposable
         return key;
     }
 
-    private void Save() => File.WriteAllText(file, JsonSerializer.Serialize(characters.Values.ToList()));
+    /// <summary>Writes the roster, merged with what other game clients on this PC wrote (their accounts' characters). Under the lock.</summary>
+    private void Save()
+    {
+        try
+        {
+            var merged = stored.Save(characters.Values);
+            characters.Clear();
+            foreach (var c in merged) characters[c.ContentId] = c;
+        }
+        catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not save characters.json: {ex.Message}"); }
+    }
 }

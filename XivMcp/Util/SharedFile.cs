@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Security.Cryptography;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
+using XivMcp.Caching;
 using XivMcp.Connect;
 
 namespace XivMcp.Util;
@@ -33,6 +36,65 @@ internal static class SharedFile
         {
             if (owned) mutex.ReleaseMutex();
         }
+    }
+
+    /// <summary>Writes the file whole through a temp file, so a crash or another client never reads it half written.</summary>
+    public static void WriteAtomic(string path, string text)
+    {
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, text);
+        File.Move(tmp, path, overwrite: true);
+    }
+}
+
+/// <summary>
+/// A JSON list file of pluginConfigs/XivMcp that every game client on this PC shares, whose entries have a key property (approvals by
+/// Id, decisions by Key, characters by ContentId): <see cref="Save"/> writes what this client changed since it last read or wrote the
+/// file (new, changed and removed entries), merged under the file's mutex with what the file holds now (<see cref="KeyedFile"/>),
+/// atomically, and returns the merged list, other clients' changes included. Callers hold their own lock.
+/// </summary>
+internal sealed class SharedJsonList<T>(string fileName, string keyProperty) where T : class
+{
+    private string FilePath => Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), fileName);
+
+    // Each entry's JSON as this client last read or wrote it, by key: an entry that differs from it is this client's change.
+    private Dictionary<string, string> known = new(StringComparer.Ordinal);
+
+    public List<T> Load() => SharedFile.Locked(FilePath, () => Parse(File.Exists(FilePath) ? File.ReadAllText(FilePath) : null));
+
+    public List<T> Save(IEnumerable<T> current)
+    {
+        var entries = current.Select(e => JsonSerializer.SerializeToNode(e)).Select(n => (Key: KeyedFile.KeyOf(n, keyProperty), Json: n!.ToJsonString()))
+            .Where(e => e.Key is not null).Select(e => (Key: e.Key!, e.Json)).ToList();
+        var keys = entries.Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        var mine = entries.Where(e => !known.TryGetValue(e.Key, out var was) || was != e.Json).ToList();
+        var removed = known.Keys.Where(k => !keys.Contains(k)).ToList();
+        return SharedFile.Locked(FilePath, () =>
+        {
+            var composed = KeyedFile.Compose(mine, File.Exists(FilePath) ? File.ReadAllText(FilePath) : null, keyProperty, removed);
+            SharedFile.WriteAtomic(FilePath, composed.Text);
+            return Parse(composed.Text);
+        });
+    }
+
+    private List<T> Parse(string? text)
+    {
+        known = new(StringComparer.Ordinal);
+        var list = new List<T>();
+        if (string.IsNullOrWhiteSpace(text)) return list;
+        try
+        {
+            foreach (var node in JsonNode.Parse(text) as JsonArray ?? [])
+            {
+                if (node?.Deserialize<T>() is not { } item) continue;
+                list.Add(item);
+                // As this client would write it, so an entry it doesn't touch never counts as changed.
+                var again = JsonSerializer.SerializeToNode(item);
+                if (KeyedFile.KeyOf(again, keyProperty) is { } key) known[key] = again!.ToJsonString();
+            }
+        }
+        catch (JsonException ex) { Svc.Log.Warning($"[MCP] Could not read {fileName}: {ex.Message}"); }
+        return list;
     }
 }
 
@@ -74,7 +136,7 @@ internal static class PortStore
 
     private static void Write(Dictionary<string, int> map)
     {
-        try { System.IO.File.WriteAllText(File, JsonSerializer.Serialize(map)); }
+        try { SharedFile.WriteAtomic(File, JsonSerializer.Serialize(map)); }
         catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not save ports.json: {ex.Message}"); }
     }
 

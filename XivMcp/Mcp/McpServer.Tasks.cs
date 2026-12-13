@@ -46,7 +46,7 @@ public sealed partial class McpServer
             {
                 if (File.Exists(JobTasksFile)) jobTasks.Load(JobTasks.Deserialize(File.ReadAllText(JobTasksFile)), DateTime.UtcNow);
                 var keep = jobTasks.All.Where(r => DateTime.UtcNow - r.CreatedUtc <= JobTasks.Kept);
-                File.WriteAllText(JobTasksFile, JobTasks.Serialize(keep));
+                SharedFile.WriteAtomic(JobTasksFile, JobTasks.Serialize(keep));
             });
         }
         catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not save the tasks: {ex.Message}"); }

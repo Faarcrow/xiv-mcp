@@ -21,12 +21,14 @@ public static class KeyedFile
     public sealed record Composed(string Text, IReadOnlyList<(string Key, string Json)> Others);
 
     /// <summary>
-    /// The file with <paramref name="mine"/> (the changed entries, serialized, by key) and every other entry of <paramref name="onDisk"/>:
-    /// the file's entries in their order, each changed one replaced where it stood, then the changed ones the file didn't have. An entry
-    /// without the key property is kept as it is. A file that can't be read counts as empty.
+    /// The file with <paramref name="mine"/> (the changed entries, serialized, by key) and every other entry of <paramref name="onDisk"/>
+    /// but the <paramref name="removed"/> ones: the file's entries in their order, each changed one replaced where it stood, then the
+    /// changed ones the file didn't have. An entry without the key property is kept as it is. A file that can't be read counts as empty.
     /// </summary>
-    public static Composed Compose(IReadOnlyList<(string Key, string Json)> mine, string? onDisk, string keyProperty)
+    public static Composed Compose(IReadOnlyList<(string Key, string Json)> mine, string? onDisk, string keyProperty,
+                                   IReadOnlyCollection<string>? removed = null)
     {
+        var gone = removed is null ? [] : new HashSet<string>(removed, StringComparer.Ordinal);
         var changed = mine.ToDictionary(m => m.Key, m => m.Json, StringComparer.Ordinal);
         var written = new HashSet<string>(StringComparer.Ordinal);
         var entries = new List<string>();
@@ -40,6 +42,7 @@ public static class KeyedFile
                 if (written.Add(key)) entries.Add(json);
                 continue;
             }
+            if (key is not null && gone.Contains(key)) continue;
             var text = o.ToJsonString();
             entries.Add(text);
             if (key is not null) others.Add((key, text));
@@ -55,7 +58,9 @@ public static class KeyedFile
         catch (JsonException) { return []; }
     }
 
-    /// <summary>The key as text: a number's digits or a string's value.</summary>
+    /// <summary>An entry's key: its <paramref name="keyProperty"/> as text (a number's digits or a string's value), or null.</summary>
+    public static string? KeyOf(JsonNode? entry, string keyProperty) => entry is JsonObject o ? Key(o[keyProperty]) : null;
+
     private static string? Key(JsonNode? node) => node is JsonValue v
         ? v.GetValueKind() switch { JsonValueKind.Number => v.ToJsonString(), JsonValueKind.String => v.GetValue<string>(), _ => null }
         : null;

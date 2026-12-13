@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.Json;
 using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
@@ -17,13 +15,14 @@ internal sealed class SalesTracker : IDisposable
 {
     public sealed record SaleNotice(DateTime Utc, ulong ContentId, uint ItemId, string Item, bool Hq, int Quantity, long? Gil, string Text);
 
-    private readonly List<SaleNotice> notices;
-    private readonly string file = Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "sales.json");
+    private List<SaleNotice> notices;
+    // By the moment each notice came: each game client on this PC records its own character's sales.
+    private readonly SharedJsonList<SaleNotice> stored = new("sales.json", nameof(SaleNotice.Utc));
     private readonly object sync = new();
 
     public SalesTracker()
     {
-        try { notices = File.Exists(file) ? JsonSerializer.Deserialize<List<SaleNotice>>(File.ReadAllText(file)) ?? [] : []; }
+        try { notices = stored.Load(); }
         catch { notices = []; }
         Svc.Chat.ChatMessage += OnChat;
     }
@@ -69,7 +68,7 @@ internal sealed class SalesTracker : IDisposable
             {
                 notices.Add(notice);
                 if (notices.Count > 2000) notices.RemoveRange(0, notices.Count - 2000);
-                File.WriteAllText(file, JsonSerializer.Serialize(notices));
+                notices = stored.Save(notices);
             }
         }
         catch (Exception ex)
