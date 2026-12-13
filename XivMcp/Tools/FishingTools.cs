@@ -52,11 +52,13 @@ internal static class FishingTools
                 var spot = spotArg is null ? null : (uint?)await Task.Run(() => ResolveSpot(spotArg, fish, data), ct).ConfigureAwait(false);
                 var guide = await Guide(fish, spot, data, ct).ConfigureAwait(false);
                 var baits = Baits(guide);
-                var bags = await Game.Run(() => baits.ToDictionary(b => b, Items.CountInBags)).ConfigureAwait(false);
+                var catalog = (await ItemUseData.Get(ct).ConfigureAwait(false)).Catalog;
+                var (bags, soldForGil) = await Game.Run(() => (baits.ToDictionary(b => b, Items.CountInBags),
+                                                               baits.Where(b => Shopping.ShopOffers.SoldToPlayerForGil(b, catalog)).ToHashSet())).ConfigureAwait(false);
                 var territory = SpotTerritory(guide.Spot);
                 var weather = await Game.Run(() => WeatherSource(territory, TimeSpan.FromDays(30))).ConfigureAwait(false);
                 var cannotReach = await Game.Run(() => Reachability.Why(territory)).ConfigureAwait(false);
-                return await Task.Run(() => Describe(guide, data, args.Int("windows", 3, 1, 10), bags, weather, cannotReach), ct).ConfigureAwait(false);
+                return await Task.Run(() => Describe(guide, data, args.Int("windows", 3, 1, 10), bags, soldForGil, weather, cannotReach), ct).ConfigureAwait(false);
             },
         };
 
@@ -129,8 +131,9 @@ internal static class FishingTools
         g.Path.Concat(g.PredatorCasts).Where(s => !s.Mooch).Select(s => s.Bait).Distinct().ToList();
 
     /// <param name="cannotReach">Why WahTools can't take the character to the spot's zone (it teleports), or null.</param>
-    internal static object Describe(FishGuide g, FishingSources.Data data, int windows, IReadOnlyDictionary<uint, int> bags, ZoneWeather weather,
-                                    string? cannotReach = null)
+    /// <param name="soldForGil">The baits a vendor sells this player for gil (<see cref="Shopping.ShopOffers.SoldToPlayerForGil"/>).</param>
+    internal static object Describe(FishGuide g, FishingSources.Data data, int windows, IReadOnlyDictionary<uint, int> bags, IReadOnlySet<uint> soldForGil,
+                                    ZoneWeather weather, string? cannotReach = null)
     {
         var territory = SpotTerritory(g.Spot);
         data.Spots.TryGetValue(g.Spot, out var info);
@@ -157,8 +160,8 @@ internal static class FishingTools
             {
                 name = Items.Name(b),
                 inBags = bags.GetValueOrDefault(b),
-                soldForGil = GilShopItems.Value.Contains(b),
-                hint = GilShopItems.Value.Contains(b) ? "buy_item buys it from a vendor." : "Not sold for gil; see get_item_sources.",
+                soldForGil = soldForGil.Contains(b),
+                hint = soldForGil.Contains(b) ? "buy_item buys it from a vendor." : "Not sold to you for gil; see get_item_sources.",
             }),
             casts = g.Path.Select(s => new
             {
@@ -202,10 +205,6 @@ internal static class FishingTools
     }
 
     // ------------------------------------------------------------------ game data
-
-    /// <summary>Every item some gil vendor sells.</summary>
-    private static readonly Lazy<HashSet<uint>> GilShopItems = new(() =>
-        Svc.Data.GetSubrowExcelSheet<GilShopItem>().SelectMany(rows => rows).Select(r => r.Item.RowId).Where(id => id != 0).ToHashSet());
 
     /// <summary>A fish of the fishing log by item id or name (either language), by the rule the tool states (see <see cref="ItemMatch"/>).</summary>
     internal static uint ResolveFish(string query, ItemMatch match) => Items.Names.Resolve(query, match, GatheringData.IsLineFish, "fish");

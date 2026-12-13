@@ -119,7 +119,7 @@ internal static partial class FashionTools
         // Which pieces a vendor sells this player, from the shop catalog buy_item buys with; asked once per piece.
         var catalog = (await ItemUseData.Get(ct).ConfigureAwait(false)).Catalog;
         var sold = new Dictionary<uint, bool>();
-        bool Buyable(uint id) => sold.TryGetValue(id, out var known) ? known : sold[id] = BuyableAtVendor(id, catalog);
+        bool Buyable(uint id) => sold.TryGetValue(id, out var known) ? known : sold[id] = Shopping.ShopOffers.SoldToPlayerForGil(id, catalog);
 
         // One frame per gear set, so the game does not stall while they are all looked at.
         var options = new List<(Wearer Wearer, List<FashionSlot> Slots)>();
@@ -546,30 +546,6 @@ internal static partial class FashionTools
             if (g.Slot == target && (!dyeable || g.Dyeable) && skip?.Invoke(g.ItemId) != true && Wearable(g.ItemId, w) && buyable(g.ItemId)) return g.ItemId;
         return null;
     }
-
-    /// <summary>
-    /// Whether a gil shop sells the item to this player at an NPC buy_item can go to, from the shop catalog buy_item buys with. The shop's
-    /// entry must ask for nothing, or for quests the player has done and an achievement they have (seasonal event shops only list an
-    /// event's items to players who did it; an achievement only counts once the game has sent them), and the shop its own quest. And one
-    /// of the NPCs carrying that shop must stand outside a house (NPCs players hire into their homes, like the Journeyman Salvager, carry
-    /// shops no one else does) and be up for the player in the story. Framework thread.
-    /// </summary>
-    private static unsafe bool BuyableAtVendor(uint itemId, Shopping.ShopCatalog catalog)
-    {
-        var achievements = FFXIVClientStructs.FFXIV.Client.Game.UI.Achievement.Instance();
-        var territories = Svc.Data.GetExcelSheet<TerritoryType>();
-        var shops = Svc.Data.GetExcelSheet<GilShop>();
-        bool Outside(uint npc) =>
-            Npcs.Locate(npc, "") is not { } spot || territories.GetRowOrDefault(spot.Territory)?.TerritoryIntendedUse.RowId != HouseInterior;
-        return catalog.GilSales(itemId).Any(sale =>
-            sale.Quests.All(q => QuestManager.IsQuestComplete(q))
-            && (shops.GetRowOrDefault(sale.Shop)?.Quest.RowId ?? 0) is var shopQuest && (shopQuest == 0 || QuestManager.IsQuestComplete(shopQuest))
-            && (sale.Achievement == 0 || achievements != null && achievements->IsLoaded() && achievements->IsComplete((int)sale.Achievement))
-            && catalog.NpcsOf(sale.Shop).Any(n => Outside(n) && Npcs.Live(n, Npcs.Quests)));
-    }
-
-    /// <summary>TerritoryIntendedUse of house, apartment and company workshop interiors.</summary>
-    private const uint HouseInterior = 14;
 
     /// <summary>The job's steps for a planned outfit: get the pieces (by place), buy the dyes, dye, and present when judging is open.</summary>
     /// <summary>

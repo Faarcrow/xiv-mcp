@@ -337,6 +337,7 @@ internal static class CraftPlanTools
         if (config.AllowOnlineData)
             foreach (var id in items)
                 teamcraft[id] = await Teamcraft.Sources(id, ct).ConfigureAwait(false);
+        var catalog = (await ItemUseData.Get(ct).ConfigureAwait(false)).Catalog;
         return await Game.Run(() => items.ToDictionary(id => id, id =>
         {
             var options = new List<object>();
@@ -345,7 +346,7 @@ internal static class CraftPlanTools
             if (GatheringData.IsFish(id))
                 options.Add(new { how = "fish", job = Excel.JobAbbreviation(XivMcp.Crafting.GatheringJobs.Fisher), tool = WahToolsBridge.Loaded ? "fish_until" : null });
             // Vendors that take other currencies (gemstones, scrips) show up under "exchange", and may need unlocking first.
-            if (GilShopItems.Value.Contains(id))
+            if (Shopping.ShopOffers.SoldToPlayerForGil(id, catalog))
                 options.Add(new { how = "buy", from = "gil vendor", tool = "find_vendors / buy_item" });
             if (Svc.Data.GetExcelSheet<Item>().GetRowOrDefault(id) is { IsUntradable: false, ItemSearchCategory.RowId: > 0 })
                 options.Add(new { how = "market board", tool = "get_market_prices / buy_from_market_board" });
@@ -367,9 +368,6 @@ internal static class CraftPlanTools
             return (object)(options.Count > 0 ? options : new List<object> { new { how = "unknown", hint = config.AllowOnlineData ? "see get_item_sources" : "enable 'Online lookups' for get_item_sources" } });
         })).ConfigureAwait(false);
     }
-
-    internal static readonly Lazy<HashSet<uint>> GilShopItems = new(() =>
-        Svc.Data.GetSubrowExcelSheet<GilShopItem>().SelectMany(rows => rows).Select(r => r.Item.RowId).Where(i => i != 0).ToHashSet());
 
     private static readonly Lazy<HashSet<uint>> Ventured = new(() =>
         Svc.Data.GetExcelSheet<RetainerTaskNormal>().Select(r => r.Item.RowId).Where(i => i != 0).ToHashSet());

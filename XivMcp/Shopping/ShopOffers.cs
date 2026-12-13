@@ -122,6 +122,31 @@ internal static class ShopOffers
         return Items.IsCurrency(id) ? Math.Max(im->GetInventoryItemCount(id), Collectables.CurrencyHeld(id)) : Items.CountReceived(id);
     }
 
+    /// <summary>
+    /// Whether a gil shop sells the item to this player at an NPC buy_item can go to, from the shop catalog buy_item buys with: what a
+    /// plan may count on (stricter than <see cref="For"/>, where the shop decides at the counter). The shop's
+    /// entry must ask for nothing, or for quests the player has done and an achievement they have (seasonal event shops only list an
+    /// event's items to players who did it; an achievement only counts once the game has sent them), and the shop its own quest. And one
+    /// of the NPCs carrying that shop must stand outside a house (NPCs players hire into their homes, like the Journeyman Salvager, carry
+    /// shops no one else does) and be up for the player in the story. Framework thread.
+    /// </summary>
+    public static unsafe bool SoldToPlayerForGil(uint itemId, ShopCatalog catalog)
+    {
+        var achievements = FFXIVClientStructs.FFXIV.Client.Game.UI.Achievement.Instance();
+        var territories = Svc.Data.GetExcelSheet<TerritoryType>();
+        var shops = Svc.Data.GetExcelSheet<GilShop>();
+        bool Outside(uint npc) =>
+            Npcs.Locate(npc, "") is not { } spot || territories.GetRowOrDefault(spot.Territory)?.TerritoryIntendedUse.RowId != HouseInterior;
+        return catalog.GilSales(itemId).Any(sale =>
+            sale.Quests.All(q => QuestManager.IsQuestComplete(q))
+            && (shops.GetRowOrDefault(sale.Shop)?.Quest.RowId ?? 0) is var shopQuest && (shopQuest == 0 || QuestManager.IsQuestComplete(shopQuest))
+            && (sale.Achievement == 0 || achievements != null && achievements->IsLoaded() && achievements->IsComplete((int)sale.Achievement))
+            && catalog.NpcsOf(sale.Shop).Any(n => Outside(n) && Npcs.Live(n, Npcs.Quests)));
+    }
+
+    /// <summary>TerritoryIntendedUse of house, apartment and company workshop interiors.</summary>
+    private const uint HouseInterior = 14;
+
     private static string? QuestLock(IEnumerable<uint> quests)
     {
         foreach (var quest in quests)
