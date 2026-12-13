@@ -118,7 +118,8 @@ internal static partial class ShopTools
         }
         if (single && args.String("npc") is { } npcArg && lines[0].Way is { } way)
         {
-            bool Named(uint n) => uint.TryParse(npcArg, out var id) ? n == id : Game.Matches(Npcs.Name(n), npcArg);
+            bool Named(uint n) => uint.TryParse(npcArg, out var id) ? n == id
+                : Game.Matches(Npcs.Name(n), npcArg) || Npcs.EnglishName(n).Equals(npcArg.Trim(), StringComparison.OrdinalIgnoreCase);
             var npcs = way.Npcs.Where(Named).ToList();
             if (npcs.Count == 0 && way.Absent?.FirstOrDefault(a => Named(a.Npc)) is { Why: not null } absent)
                 throw new ToolException($"{absent.Why}, so nothing was bought and XIV MCP did not travel. find_vendors shows who else sells {lines[0].Name}.");

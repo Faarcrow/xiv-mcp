@@ -22,6 +22,10 @@ internal static class Npcs
     public static string Name(uint npcId) =>
         Svc.Data.GetExcelSheet<ENpcResident>().GetRowOrDefault(npcId)?.Singular.ExtractText() is { Length: > 0 } n ? Game.TitleCase(n) : $"NPC {npcId}";
 
+    /// <summary>The NPC's English name (an assistant may name an NPC in English for another client), or "" when it has none.</summary>
+    public static string EnglishName(uint npcId) =>
+        Svc.Data.GetExcelSheet<ENpcResident>(Dalamud.Game.ClientLanguage.English).GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "";
+
     /// <summary>Whether the Level sheet places the NPC.</summary>
     public static bool IsPlaced(uint npcId) => Places.Value.ContainsKey(npcId);
 
@@ -40,7 +44,8 @@ internal static class Npcs
     internal sealed record NpcFound(string Name, NavigationTools.NpcSpot? Spot, IReadOnlyList<uint> Unplaced);
 
     /// <summary>
-    /// An NPC anywhere in the world by name (as the game spells it, ignoring case; a unique part of a name also works) or id. Of several NPCs
+    /// An NPC anywhere in the world by name (as the game spells it in the client's language or English, ignoring case; a unique part of
+    /// a name in the client's language also works) or id. Of several NPCs
     /// with that name, prefers one the story has put up for the player (with <paramref name="quests"/>, a <see cref="Snapshot"/>), then the
     /// one that stands there for good over copies a quest places (<see cref="Maps.NpcPick"/>), then the
     /// nearest: placed in <paramref name="preferTerritory"/>, then in its area, then anywhere the Level sheet places it, then those it
@@ -60,7 +65,8 @@ internal static class Npcs
             .Where(r => r.Name.Length > 0 && (Placed(r.Id) ? InZone(Places.Value[r.Id].Territory) : zone is null)).ToList();
         // An id (find_vendors gives them) is that NPC.
         var exact = uint.TryParse(q, out var byId) ? named.Where(r => r.Id == byId).ToList()
-                  : named.Where(r => r.Name.Equals(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                  : named.Where(r => r.Name.Equals(q, StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } byName ? byName
+                  : named.Where(r => EnglishName(r.Id).Equals(q, StringComparison.OrdinalIgnoreCase)).ToList();
         // A part of a name: placed NPCs first, as before unplaced ones were known (far more names would match otherwise).
         var matches = exact.Count > 0 || byId != 0 ? exact
             : named.Where(r => Placed(r.Id) && r.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } partial ? partial
