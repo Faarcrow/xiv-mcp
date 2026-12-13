@@ -41,11 +41,21 @@ internal static class CraftPlanner
     public sealed record Plan(List<Step> Steps, List<Material> Materials, int FreeSlots, int PeakSlotsNeeded, List<Batch> Batches,
                               List<string> Warnings, DateTime? RetainerDataFrom);
 
+    /// <summary>
+    /// Every recipe by the item it makes, in the sheet's order, read once off the game thread (<see cref="Warm"/>). The game's own
+    /// RecipeLookup sheet lists one recipe per job and item, which leaves out 233 recipes of items with several (counted 2026-12-13).
+    /// </summary>
+    private static readonly Lazy<Dictionary<uint, List<Recipe>>> ByItem = new(() =>
+        Svc.Data.GetExcelSheet<Recipe>().Where(r => r.ItemResult.RowId != 0).GroupBy(r => r.ItemResult.RowId).ToDictionary(g => g.Key, g => g.ToList()));
+
+    public static System.Threading.Tasks.Task Warm() => System.Threading.Tasks.Task.Run(() => ByItem.Value);
+
+    /// <summary>The recipes that make the item, in the sheet's order; empty when it is not crafted.</summary>
+    public static IReadOnlyList<Recipe> RecipesFor(uint itemId) => ByItem.Value.GetValueOrDefault(itemId) ?? [];
+
     public static Plan Build(IReadOnlyList<Target> targets, Options options, RetainerTracker? retainers)
     {
         var warnings = new List<string>();
-        var recipes = Svc.Data.GetExcelSheet<Recipe>();
-        var recipesByItem = recipes.Where(r => r.ItemResult.RowId != 0).GroupBy(r => r.ItemResult.RowId).ToDictionary(g => g.Key, g => g.ToList());
         var targetIds = targets.Select(t => t.ItemId).ToHashSet();
 
         // 1. Pick a recipe per craftable item and find each item's depth (longest path from a target), so crafts can be ordered.
@@ -57,7 +67,7 @@ internal static class CraftPlanner
             if (!path.Add(item)) return; // cycles don't exist in FFXIV recipes, but be safe
             depth[item] = d;
             var craft = options.Exact is { } exact ? exact.ContainsKey(item) : targetIds.Contains(item) || options.CraftIntermediates;
-            if (craft && ChooseRecipe(item, recipesByItem) is { } recipe)
+            if (craft && ChooseRecipe(item) is { } recipe)
             {
                 chosen[item] = recipe;
                 foreach (var (ing, _) in Ingredients(recipe)) Visit(ing, d + 1, path);
@@ -66,7 +76,7 @@ internal static class CraftPlanner
         }
         foreach (var t in targets)
         {
-            if (!recipesByItem.ContainsKey(t.ItemId)) throw new ToolException($"{Items.Name(t.ItemId)} has no crafting recipe.");
+            if (RecipesFor(t.ItemId).Count == 0) throw new ToolException($"{Items.Name(t.ItemId)} has no crafting recipe.");
             Visit(t.ItemId, 0, []);
         }
 
@@ -155,7 +165,7 @@ internal static class CraftPlanner
             var bag = fromBags.GetValueOrDefault(d.Key);
             var ret = fromRetainers.GetValueOrDefault(d.Key);
             var stock = retainerStock.GetValueOrDefault(d.Key) ?? [];
-            var note = chosen.ContainsKey(d.Key) ? null : recipesByItem.ContainsKey(d.Key) && !options.CraftIntermediates ? "craftable, but craft_intermediates is off" : null;
+            var note = chosen.ContainsKey(d.Key) ? null : RecipesFor(d.Key).Count > 0 && !options.CraftIntermediates ? "craftable, but craft_intermediates is off" : null;
             return new Material(d.Key, Items.Name(d.Key), d.Value, bag, ret, AllocateRetainers(stock, ret), Math.Max(0, d.Value - bag - ret), Items.IsCrystal(d.Key), note);
         }).OrderBy(m => m.Crystal).ThenByDescending(m => m.Missing).ToList();
         // Intermediates partly covered by stock are not "materials", but report what stock they use.
@@ -240,9 +250,10 @@ internal static class CraftPlanner
     }
 
     /// <summary>The recipe to use for an item: one the character can try (highest job level first), non-specialist and unlocked preferred.</summary>
-    public static Recipe? ChooseRecipe(uint itemId, Dictionary<uint, List<Recipe>> recipesByItem)
+    public static Recipe? ChooseRecipe(uint itemId)
     {
-        if (!recipesByItem.TryGetValue(itemId, out var candidates)) return null;
+        var candidates = RecipesFor(itemId);
+        if (candidates.Count == 0) return null;
         var jobs = Svc.Data.GetExcelSheet<ClassJob>();
         return candidates
             .Select(r => (Recipe: r, Have: Svc.PlayerState.GetClassJobLevel(jobs.GetRow(r.CraftType.RowId + 8)), Need: r.RecipeLevelTable.ValueNullable?.ClassJobLevel ?? 0))

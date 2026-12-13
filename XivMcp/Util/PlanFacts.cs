@@ -95,8 +95,7 @@ internal static class PlanFacts
 
     private static (Dictionary<uint, ItemFacts>, List<uint>) FromGame(IReadOnlyCollection<uint> targets, RetainerTracker retainers, bool online, ItemUseData.Data shops)
     {
-        var recipes = Svc.Data.GetExcelSheet<Recipe>();
-        var byItem = recipes.Where(r => r.ItemResult.RowId != 0).GroupBy(r => r.ItemResult.RowId).ToDictionary(g => g.Key, g => g.ToList());
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var items = Svc.Data.GetExcelSheet<Item>();
         var jobs = Svc.Data.GetExcelSheet<ClassJob>();
         var stock = new Dictionary<uint, List<(string, int)>>();
@@ -124,7 +123,7 @@ internal static class PlanFacts
             var id = queue.Dequeue();
             if (facts.ContainsKey(id) || items.GetRowOrDefault(id) is not { } item) continue;
             RecipeFacts? recipe = null;
-            if (CraftPlanner.ChooseRecipe(id, byItem) is { } r)
+            if (CraftPlanner.ChooseRecipe(id) is { } r)
             {
                 var ingredients = CraftPlanner.Ingredients(r).ToList();
                 recipe = new RecipeFacts(r.RowId, jobs.GetRow(r.CraftType.RowId + 8).Abbreviation.ExtractText(), Math.Max(1, (int)r.AmountResult), ingredients,
@@ -142,6 +141,7 @@ internal static class PlanFacts
                 InArmoury: armoury.GetValueOrDefault(id), InSaddlebag: saddlebag.GetValueOrDefault(id), InFcChest: chest.GetValueOrDefault(id),
                 Ventures: Ventures(id, free, tokens));
         }
+        Svc.Log.Debug($"[MCP] Plan facts for {facts.Count} items read in {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms on the game thread.");
         return (facts, marketable);
     }
 

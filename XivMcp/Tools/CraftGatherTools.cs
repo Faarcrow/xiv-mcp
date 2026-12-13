@@ -417,7 +417,7 @@ internal static class CraftGatherTools
 
         // Every item of that exact name (one may be craftable where another of the name is not); no exact name throws, naming near ones.
         var itemIds = Items.Names.Exact(item) is { Count: > 0 } exact ? exact : [Items.Names.Resolve(item, ItemMatch.Exact)];
-        var candidates = recipes.Where(r => r.ItemResult.RowId != 0 && itemIds.Contains(r.ItemResult.RowId)).ToList();
+        var candidates = itemIds.SelectMany(CraftPlanner.RecipesFor).OrderBy(r => r.RowId).ToList();
         if (candidates.Count == 0) throw new ToolException($"No craftable item matches '{item}'.");
         if (candidates.Select(c => c.ItemResult.RowId).Distinct().Count() > 1)
             throw new ToolException($"'{item}' matches several items: {string.Join(", ", candidates.Select(c => Excel.Name(c.ItemResult)).Distinct().Take(8))}. Be more specific.");

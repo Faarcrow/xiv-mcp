@@ -415,8 +415,7 @@ internal static class CollectableTools
     /// <summary>The window's job tab for an item: its recipe's craft type (0-7 = CRP..CUL), or 8/9/10 for MIN/BTN/FSH items.</summary>
     private static int? JobTab(uint itemId)
     {
-        var recipe = Svc.Data.GetExcelSheet<Recipe>().FirstOrDefault(r => r.ItemResult.RowId == itemId);
-        if (recipe.RowId != 0) return (int)recipe.CraftType.RowId;
+        if (CraftPlanner.RecipesFor(itemId) is [var recipe, ..]) return (int)recipe.CraftType.RowId;
         if (GatheringData.IsLineFish(itemId)) return 10;
         // The tabs follow the ClassJob rows: Miner (16) is tab 8, Botanist 9, Fisher 10.
         return GatheringData.Points(itemId) is [var first, ..] ? (int)first.Job - 8 : null;

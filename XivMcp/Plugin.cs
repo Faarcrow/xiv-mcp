@@ -173,6 +173,7 @@ public sealed class Plugin : IDalamudPlugin
         caches.Add(jobs);
         Items.Warm();
         _ = GatheringData.Warm();
+        _ = CraftPlanner.Warm();
         System.Threading.Tasks.Task.Run(() =>
         {
             SkillInstaller.RefreshAll(Config); // the how-to skill folders follow this version's guide
