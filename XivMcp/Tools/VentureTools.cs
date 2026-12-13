@@ -469,15 +469,9 @@ internal static class VentureTools
         if (rm != null && rm->IsReady) return (FindRetainer(name), true);
         if (retainers.Get(Svc.PlayerState.ContentId) is not { } cached) return null;
         var all = cached.Retainers.Select(r => new LiveRetainer(r.Name, r.ClassJob, r.Level, r.VentureId, r.VentureComplete)).ToList();
-        return Match(all, name) is { } found ? (found, false) : null;
-    }
-
-    /// <summary>A retainer by name: exactly, else the first whose name starts with it.</summary>
-    private static LiveRetainer? Match(IEnumerable<LiveRetainer> retainers, string name)
-    {
-        var list = retainers.ToList();
-        return list.FirstOrDefault(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-               ?? list.FirstOrDefault(r => r.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+        // Not there (or not one): the bell's own list decides, as the cache may be older than a rename or a new retainer.
+        try { return (RetainerUi.Pick(all, name, r => r.Name), false); }
+        catch (ToolException) { return null; }
     }
 
     /// <summary>What the retainer is out on, for the question; refuses a retainer that isn't on a running venture. Framework thread.</summary>
@@ -565,8 +559,7 @@ internal static class VentureTools
     /// <summary>Quick ventures: quick exploration and the 1-hour targeted ventures (as opposed to 18-24 hour explorations).</summary>
     private static bool IsQuick(RetainerTask task) => task.RowId == QuickExplorationId || task.MaxTimemin <= 60;
 
-    private static LiveRetainer FindRetainer(string name) =>
-        Match(AllRetainers(), name) ?? throw new ToolException($"No retainer named '{name}'.");
+    private static LiveRetainer FindRetainer(string name) => RetainerUi.Pick(AllRetainers(), name, r => r.Name);
 
     // ------------------------------------------------------------------ the venture windows
 

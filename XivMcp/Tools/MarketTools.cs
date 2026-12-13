@@ -161,7 +161,7 @@ internal static class MarketTools
                 {
                     await Game.RunLoggedIn(() => { InventoryActionTools.EnsureNotBusy(); return true; }).ConfigureAwait(false);
                     await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
-                    var retainer = await Game.Run(() => ResolveRetainer(name)).ConfigureAwait(false);
+                    var retainer = await Game.Run(() => RetainerUi.ResolveName(name)).ConfigureAwait(false);
                     await RetainerUi.GoTo(RetainerTarget.Menu(retainer), compat, args.Caller, ct).ConfigureAwait(false);
                     await SelectAndWait(AddonSaleHistory, "RetainerHistory", ct).ConfigureAwait(false);
                     // The rows arrive from the server, sometimes after several seconds: read until some show up. A retainer
@@ -243,7 +243,7 @@ internal static class MarketTools
                     await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
                     var (retainer, listed, items) = await Game.Run(() =>
                     {
-                        var r = ResolveRetainer(name);
+                        var r = RetainerUi.ResolveName(name);
                         var resolved = asked.Select(e =>
                         {
                             var item = Svc.Data.GetExcelSheet<Item>().GetRow(e.ItemId);
@@ -407,11 +407,11 @@ internal static class MarketTools
                     await RetainerUi.EnsureBell(compat, args.Caller, ct).ConfigureAwait(false);
                     var (retainers, entries) = await Game.Run(() =>
                     {
-                        var only = args.String("retainer") is { } r ? ResolveRetainer(r) : null;
+                        var only = args.String("retainer") is { } r ? RetainerUi.ResolveName(r) : null;
                         var list = asked.Select(a =>
                         {
                             var item = Items.Resolve(a.Item, ItemMatch.Exact);
-                            return new RepriceEntry(item.RowId, item.Name.ExtractText(), a.Price, a.Retainer is { } ar ? ResolveRetainer(ar) : null, a.Hq);
+                            return new RepriceEntry(item.RowId, item.Name.ExtractText(), a.Price, a.Retainer is { } ar ? RetainerUi.ResolveName(ar) : null, a.Hq);
                         }).ToList();
                         return (RetainersWithListings().Where(n => only is null || n == only).ToList(), list);
                     }).ConfigureAwait(false);
@@ -513,7 +513,7 @@ internal static class MarketTools
                 var plan = await Game.Run(() =>
                 {
                     var item = Items.Resolve(args.String("item") ?? throw new ToolException("'item' is required."), ItemMatch.Exact);
-                    var retainer = ResolveRetainer(name);
+                    var retainer = RetainerUi.ResolveName(name);
                     return (Item: item.RowId, ItemName: item.Name.ExtractText(), Retainer: retainer);
                 }).ConfigureAwait(false);
 
@@ -983,21 +983,6 @@ internal static class MarketTools
     }
 
     // ------------------------------------------------------------------ helpers
-
-    private static unsafe string ResolveRetainer(string name)
-    {
-        var rm = RetainerManager.Instance();
-        if (rm == null || !rm->IsReady) throw new ToolException("Retainer data is not loaded. Open the retainer list at a summoning bell.");
-        string? fuzzy = null;
-        for (var i = 0u; i < rm->GetRetainerCount(); i++)
-        {
-            var r = rm->GetRetainerBySortedIndex(i);
-            if (r == null || r->RetainerId == 0) continue;
-            if (r->NameString.Equals(name, StringComparison.OrdinalIgnoreCase)) return r->NameString;
-            if (r->NameString.StartsWith(name, StringComparison.OrdinalIgnoreCase)) fuzzy ??= r->NameString;
-        }
-        return fuzzy ?? throw new ToolException($"No retainer named '{name}'.");
-    }
 
     private static unsafe int RetainerListingCount(string name)
     {

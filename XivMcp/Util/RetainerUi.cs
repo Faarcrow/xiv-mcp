@@ -105,7 +105,22 @@ internal static class RetainerUi
     public static Task<string?> OpenRetainer() => Svc.Framework.RunOnFrameworkThread(() => ActiveRetainerName);
 
     /// <summary>The exact name of a retainer (a unique start of the name is enough), once the retainer data is known. Framework thread.</summary>
-    private static string ResolveName(string name) => ResolveSortedIndex(name).Name;
+    /// <summary>The retainer the player or assistant names (see <see cref="Pick"/>), as the game spells it. Framework thread.</summary>
+    internal static string ResolveName(string name) => ResolveSortedIndex(name).Name;
+
+    /// <summary>
+    /// The retainer named, among <paramref name="retainers"/>: the exact name, else the one whose name holds it; none or several is
+    /// refused, naming them.
+    /// </summary>
+    internal static T Pick<T>(IReadOnlyCollection<T> retainers, string name, Func<T, string> nameOf)
+    {
+        try { return NameMatch.Single(retainers, name, nameOf); }
+        catch (ArgumentException e)
+        {
+            throw new ToolException(retainers.Any(r => nameOf(r).Contains(name.Trim(), StringComparison.OrdinalIgnoreCase))
+                ? e.Message : $"No retainer named '{name.Trim()}'; yours are {string.Join(", ", retainers.Select(nameOf))}.");
+        }
+    }
 
     /// <summary>
     /// Makes sure the player is at a summoning bell: the retainer list or a retainer is open, else the bell within reach is used.
@@ -516,23 +531,18 @@ internal static class RetainerUi
 
     private static unsafe void FireCloseList() => Fire(Addon("RetainerList"), false, -1);
 
-    /// <summary>Position of a retainer in the retainer list (the list uses the player's display order).</summary>
+    /// <summary>A retainer the player or assistant names (see <see cref="Pick"/>) and its place in the retainer list (the player's display order).</summary>
     private static unsafe (int Index, string Name) ResolveSortedIndex(string name)
     {
         var rm = RetainerManager.Instance();
         if (rm == null || !rm->IsReady) throw new ToolException("Retainer data is not loaded. Open the retainer list at a summoning bell.");
-        string? fuzzy = null;
-        var fuzzyIndex = -1;
+        var all = new List<(int Index, string Name)>();
         for (var i = 0u; i < rm->GetRetainerCount(); i++)
         {
             var r = rm->GetRetainerBySortedIndex(i);
-            if (r == null || r->RetainerId == 0) continue;
-            var n = r->NameString;
-            if (n.Equals(name, StringComparison.OrdinalIgnoreCase)) return ((int)i, n);
-            if (n.StartsWith(name, StringComparison.OrdinalIgnoreCase)) { fuzzy = fuzzy is null ? n : ""; fuzzyIndex = (int)i; }
+            if (r != null && r->RetainerId != 0) all.Add(((int)i, r->NameString));
         }
-        if (!string.IsNullOrEmpty(fuzzy)) return (fuzzyIndex, fuzzy);
-        throw new ToolException($"No retainer named '{name}'.");
+        return Pick(all, name, r => r.Name);
     }
 
     internal static unsafe bool SelectMenuEntry(uint addonTextRow)

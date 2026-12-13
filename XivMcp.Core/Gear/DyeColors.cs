@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using XivMcp.TripleTriad;
+using XivMcp.Mcp;
 
 namespace XivMcp.Gear;
 

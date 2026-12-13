@@ -1,3 +1,4 @@
+using XivMcp.Mcp;
 using XivMcp.TripleTriad;
 
 namespace XivMcp.Tests;
