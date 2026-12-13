@@ -55,26 +55,3 @@ public class PortPlanTests
         Assert.Equal(new Dictionary<string, int> { ["new"] = 37521 }, both);
     }
 }
-
-public class SharedListTests
-{
-    private sealed record Job(string Id, string? Owner, string State);
-
-    [Fact]
-    public void Each_client_writes_its_own_jobs_and_keeps_the_others_from_disk()
-    {
-        var disk = new List<Job> { new("1", "a", "running-on-disk"), new("2", "b", "paused-on-disk") };
-        // Client "b" still holds an old copy of job 1 and its own job 2 updated, plus a new job 3.
-        var memory = new List<Job> { new("1", "a", "stale"), new("2", "b", "done"), new("3", "b", "queued") };
-        var merged = SharedList.Merge(disk, memory, j => j.Id, j => j.Owner == "b");
-        Assert.Equal(["1:running-on-disk", "2:done", "3:queued"], merged.Select(j => $"{j.Id}:{j.State}").Order());
-    }
-
-    [Fact]
-    public void A_job_the_client_dropped_stays_dropped()
-    {
-        var disk = new List<Job> { new("1", "b", "finished-long-ago"), new("2", "a", "paused") };
-        var merged = SharedList.Merge(disk, new List<Job>(), j => j.Id, j => j.Owner == "b");
-        Assert.Equal(["2"], merged.Select(j => j.Id));
-    }
-}

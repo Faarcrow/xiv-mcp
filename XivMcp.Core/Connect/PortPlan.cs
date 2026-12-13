@@ -38,17 +38,3 @@ public static class PortPlan
         assigned.TryAdd(to, port);
     }
 }
-
-/// <summary>
-/// A list several game clients keep in one file (each client's own entries plus the others'): on saving, a client writes its own
-/// entries from memory and takes everyone else's from the file as it is now, so neither overwrites the other's changes.
-/// </summary>
-public static class SharedList
-{
-    public static List<T> Merge<T>(IEnumerable<T> onDisk, IEnumerable<T> inMemory, Func<T, string> id, Func<T, bool> isMine)
-    {
-        var mine = inMemory.Where(isMine).ToList();
-        var mineIds = mine.Select(id).ToHashSet();
-        return onDisk.Where(d => !isMine(d) && !mineIds.Contains(id(d))).Concat(mine).ToList();
-    }
-}

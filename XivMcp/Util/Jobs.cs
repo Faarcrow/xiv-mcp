@@ -149,6 +149,13 @@ internal sealed class JobManager : IDisposable, ICache
 
         public Step? Current => Steps.FirstOrDefault(s => s.State is StepState.Queued or StepState.Running or StepState.Interrupted or StepState.Failed);
         public bool Finished => State is JobState.Completed or JobState.Cancelled;
+
+        /// <summary>
+        /// Changes with every change to the job (<see cref="JobManager.Changed"/>): its serialized form, saved and copied for readers, is
+        /// made again only then. Not saved.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        internal long Revision { get; set; }
     }
 
     /// <summary>Tools that may not be steps (job control itself).</summary>
@@ -169,6 +176,28 @@ internal sealed class JobManager : IDisposable, ICache
     private CancellationTokenSource? stepCts;
     private string? runningJobId;
     private long version;
+
+    /// <summary>The last <see cref="Job.Revision"/> handed out. Under the lock.</summary>
+    private long revisions;
+
+    /// <summary>Each job serialized as of its revision, for the file and the copies readers get. Under the lock.</summary>
+    private readonly Dictionary<string, (long Revision, string Json)> serialized = [];
+
+    /// <summary>The copies the windows read, per job as of its revision (<see cref="AllForUi"/>). Under the lock.</summary>
+    private readonly Dictionary<string, (long Revision, Job Copy)> uiCopies = [];
+
+    /// <summary>Something to save (released by <see cref="RequestSave"/>), and something to save at once (a state change).</summary>
+    private readonly SemaphoreSlim saveWanted = new(0, 1), saveAtOnce = new(0, 1);
+    private bool saveUrgent;
+
+    /// <summary>One write of jobs.json at a time, so a later snapshot is never overwritten by an earlier one.</summary>
+    private readonly Lock writeSync = new();
+
+    /// <summary>The other clients' entries as last read from the file, to take them into memory only when they changed.</summary>
+    private string? othersOnDisk;
+
+    /// <summary>How long log lines are gathered before they are written; a state change is written at once.</summary>
+    private static readonly TimeSpan LogSaveDelay = TimeSpan.FromSeconds(1);
 
     public static JobManager? Instance { get; private set; }
 
@@ -229,9 +258,14 @@ internal sealed class JobManager : IDisposable, ICache
                 if (s.FinishedUtc is null) s.EndRun(j.UpdatedUtc);
             }
         }
-        lock (sync) Expire(DateTime.UtcNow);
+        lock (sync)
+        {
+            foreach (var j in jobs) Touch(j);
+            Expire(DateTime.UtcNow);
+        }
         Instance = this;
         _ = Task.Run(RunLoop);
+        _ = Task.Run(SaveLoop);
     }
 
     public void Dispose()
@@ -251,9 +285,11 @@ internal sealed class JobManager : IDisposable, ICache
                     s.State = StepState.Interrupted;
                     s.EndRun(DateTime.UtcNow);
                 }
+                Touch(j);
             }
-            Save();
         }
+        // Everything left unsaved, now: the background writer stopped with the plugin.
+        WriteNow();
         Instance = null;
     }
 
@@ -310,7 +346,11 @@ internal sealed class JobManager : IDisposable, ICache
         {
             var now = DateTime.UtcNow;
             foreach (var id in ids)
-                if (jobs.FirstOrDefault(j => j.Id == id) is { } job) job.ToldUtc = now;
+                if (jobs.FirstOrDefault(j => j.Id == id) is { } job)
+                {
+                    job.ToldUtc = now;
+                    Touch(job);
+                }
             Interlocked.Increment(ref version);
         }
     }
@@ -321,7 +361,7 @@ internal sealed class JobManager : IDisposable, ICache
         lock (sync)
         {
             AddLog(job, $"{step.Id}: {text}");
-            Changed();
+            Changed(job, urgent: false);
         }
     }
 
@@ -356,9 +396,9 @@ internal sealed class JobManager : IDisposable, ICache
     {
         lock (sync)
         {
-            if (runningJobId is not { } id || jobs.FirstOrDefault(j => j.Id == id)?.Current is not { } step || step.Tool != tool) return;
+            if (runningJobId is not { } id || jobs.FirstOrDefault(j => j.Id == id) is not { } job || job.Current is not { } step || step.Tool != tool) return;
             step.Memory = memory.DeepClone() as JsonObject;
-            Changed();
+            Changed(job);
         }
     }
 
@@ -383,7 +423,7 @@ internal sealed class JobManager : IDisposable, ICache
             Titled(steps);
             job.Steps = XivMcp.Jobs.FinallySteps.Arrange(XivMcp.Jobs.StepInsert.Insert(job.Steps, step, steps, s => s.Id, Unfinished), s => s.Finally);
             AddLog(job, $"Step {step.Id} added {steps.Count} step(s) after it.");
-            Changed();
+            Changed(job);
             return true;
         }
     }
@@ -430,7 +470,7 @@ internal sealed class JobManager : IDisposable, ICache
             what = PlainText.Of(what);
             (job.WaitingOn, job.WaitingFor, job.WaitingSince) = (kind, what, since);
             AddLog(job, $"{job.Current?.Id}: waiting for {(kind == "approval" ? "your approval" : "you")}: {what}");
-            Changed();
+            Changed(job, urgent: false);
             return new PlayerWait(this, job, since);
         }
     }
@@ -442,7 +482,7 @@ internal sealed class JobManager : IDisposable, ICache
             if (job.WaitingOn is null || job.WaitingSince != since) return;
             if (outcome is not null) AddLog(job, $"{job.Current?.Id}: {outcome}.");
             (job.WaitingOn, job.WaitingFor, job.WaitingSince) = (null, null, null);
-            Changed();
+            Changed(job, urgent: false);
         }
     }
 
@@ -650,7 +690,7 @@ internal sealed class JobManager : IDisposable, ICache
         {
             jobs.Add(job);
             AddLog(job, $"Created with {steps.Count} step(s).");
-            Changed();
+            Changed(job);
         }
         wake.Release();
         return job;
@@ -669,8 +709,8 @@ internal sealed class JobManager : IDisposable, ICache
     }
 
     /// <summary>
-    /// The same for windows drawn every frame (overlay, Jobs tab): one shared copy, rebuilt whenever the jobs changed, so a frame does not
-    /// serialize every job. Not for tool answers — use <see cref="All"/> or <see cref="Get"/>.
+    /// The same for windows drawn every frame (overlay, Jobs tab): shared copies, rebuilt when the jobs changed and then only for the
+    /// jobs that did, so a frame never serializes every job. Not for tool answers — use <see cref="All"/> or <see cref="Get"/>.
     /// </summary>
     public List<Job> AllForUi()
     {
@@ -679,8 +719,19 @@ internal sealed class JobManager : IDisposable, ICache
             var v = Interlocked.Read(ref version);
             if (uiSnapshot is null || uiSnapshotVersion != v)
             {
-                uiSnapshot = Copy(jobs.Where(Mine).OrderByDescending(j => j.CreatedUtc));
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var list = new List<Job>();
+                foreach (var job in jobs.Where(Mine).OrderByDescending(j => j.CreatedUtc))
+                {
+                    if (job.Revision == 0 || !uiCopies.TryGetValue(job.Id, out var known) || known.Revision != job.Revision)
+                        uiCopies[job.Id] = known = (job.Revision, CopyOf(job));
+                    list.Add(known.Copy);
+                }
+                Prune(uiCopies);
+                uiSnapshot = list;
                 uiSnapshotVersion = v;
+                if (watch.Elapsed > TimeSpan.FromMilliseconds(5))
+                    Svc.Log.Information($"[MCP] Copying the jobs for the windows took {watch.ElapsedMilliseconds} ms.");
             }
             return uiSnapshot;
         }
@@ -689,7 +740,7 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>A fresh copy of one job, read under the runner's lock (throws if unknown).</summary>
     public Job Get(string id)
     {
-        lock (sync) return Copy([Find(id)])[0];
+        lock (sync) return CopyOf(Find(id));
     }
 
     /// <summary>True while a job waits to run or runs (cheap: no copies).</summary>
@@ -698,9 +749,10 @@ internal sealed class JobManager : IDisposable, ICache
         get { lock (sync) return jobs.Any(j => Mine(j) && j.State is JobState.Queued or JobState.Running); }
     }
 
-    /// <summary>Deep copies (JSON round trip), so readers never share objects with the runner.</summary>
-    private static List<Job> Copy(IEnumerable<Job> source) =>
-        JsonSerializer.Deserialize<List<Job>>(JsonSerializer.Serialize(source.ToList(), JsonOptions), JsonOptions) ?? [];
+    /// <summary>Deep copies (JSON round trip), so readers never share objects with the runner. Under the lock.</summary>
+    private List<Job> Copy(IEnumerable<Job> source) => source.Select(CopyOf).ToList();
+
+    private Job CopyOf(Job job) => JsonSerializer.Deserialize<Job>(JsonOf(job), JsonOptions)!;
 
     public void Pause(string id, string reason = "Paused.")
     {
@@ -712,7 +764,7 @@ internal sealed class JobManager : IDisposable, ICache
             job.Reason = reason;
             AddLog(job, reason);
             if (runningJobId == job.Id) stepCts?.Cancel();
-            Changed();
+            Changed(job);
         }
     }
 
@@ -729,7 +781,7 @@ internal sealed class JobManager : IDisposable, ICache
             job.State = JobState.Queued;
             job.Reason = null;
             AddLog(job, "Resumed.");
-            Changed();
+            Changed(job);
         }
         wake.Release();
     }
@@ -757,7 +809,7 @@ internal sealed class JobManager : IDisposable, ICache
                 // A finally step running now goes on; any other running step is stopped, and the runner skips it.
                 if (runningJobId == job.Id) { if (job.Current is { Finally: false }) stepCts?.Cancel(); }
                 else job.State = JobState.Queued;
-                Changed();
+                Changed(job);
             }
             else
             {
@@ -768,7 +820,7 @@ internal sealed class JobManager : IDisposable, ICache
                 AddLog(job, "Cancelled.");
                 if (runningJobId == job.Id) stepCts?.Cancel();
                 else leaveBell.Enqueue(job);
-                Changed();
+                Changed(job);
             }
         }
         wake.Release();
@@ -905,7 +957,7 @@ internal sealed class JobManager : IDisposable, ICache
                 leaveBell.Enqueue(job);
                 wake.Release();
             }
-            Changed();
+            Changed(job);
             if (resume && job.State == JobState.Queued) wake.Release();
             return job;
         }
@@ -941,7 +993,7 @@ internal sealed class JobManager : IDisposable, ICache
                 else
                 {
                     try { args = Resolve(job, step.Args); }
-                    catch (ToolException ex) { Fail(job, step, ex.Message); Changed(); continue; }
+                    catch (ToolException ex) { Fail(job, step, ex.Message); Changed(job); continue; }
                     step.Title = TitleOf(step.Tool, args) ?? step.Title;
                     job.State = JobState.Running;
                     job.Reason = null;
@@ -964,7 +1016,7 @@ internal sealed class JobManager : IDisposable, ICache
                     stepCts?.Dispose();
                     stepCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
                     AddLog(job, $"Step {step.Id}: {step.Tool} started.");
-                    Changed();
+                    Changed(job);
                 }
             }
             if (step is null)
@@ -973,7 +1025,7 @@ internal sealed class JobManager : IDisposable, ICache
                 lock (sync)
                 {
                     if (job.Current is null && job.State is JobState.Queued or JobState.Running) Complete(job);
-                    Changed();
+                    Changed(job);
                 }
                 continue;
             }
@@ -994,7 +1046,7 @@ internal sealed class JobManager : IDisposable, ICache
                 {
                     var need = stepTool.Provider.Trust == ProviderTrust.ThirdParty ? XivMcp.Ui.CharacterNeed.Any : XivMcp.Ui.ToolNeeds.Of(step.Tool);
                     var ready = await character.Reach(need, CallerOf(job), stepCts.Token).ConfigureAwait(false);
-                    if (ready.Count > 0) lock (sync) { AddLog(job, $"Step {step.Id}: before it: {string.Join(" ", ready)}"); Changed(); }
+                    if (ready.Count > 0) lock (sync) { AddLog(job, $"Step {step.Id}: before it: {string.Join(" ", ready)}"); Changed(job, urgent: false); }
                 }
                 result = await gate.InvokeAsync(stepTool, new ToolArgs(args), stepCts.Token, inJob: true, caller: CallerOf(job), status: status).ConfigureAwait(false);
             }
@@ -1109,7 +1161,7 @@ internal sealed class JobManager : IDisposable, ICache
                     else if (job.Current is null) Complete(job);
                     else if (job.State == JobState.Running) job.State = JobState.Queued;
                 }
-                Changed();
+                Changed(job);
             }
             if (finishing)
             {
@@ -1118,7 +1170,7 @@ internal sealed class JobManager : IDisposable, ICache
                 {
                     runningJobId = null;
                     if (job.Current is null && !job.Finished) Complete(job);
-                    Changed();
+                    Changed(job);
                 }
             }
             liveStatus = null;
@@ -1148,12 +1200,12 @@ internal sealed class JobManager : IDisposable, ICache
             if (RetainerUi.LeftOpenStamp != stamp || !await Game.Run(() => RetainerUi.AtBellAtAll).ConfigureAwait(false)) return;
             using var leaving = CallStatus.Push("Leaving the summoning bell", Activities.Work);
             if (await RetainerUi.GoTo(XivMcp.Ui.RetainerTarget.Away, compat, CallerOf(job), ct).ConfigureAwait(false))
-                lock (sync) { AddLog(job, "Left the summoning bell its steps had left open."); Changed(); }
+                lock (sync) { AddLog(job, "Left the summoning bell its steps had left open."); Changed(job, urgent: false); }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            lock (sync) { AddLog(job, $"The summoning bell its steps left open is still open: {ex.Message}"); Changed(); }
+            lock (sync) { AddLog(job, $"The summoning bell its steps left open is still open: {ex.Message}"); Changed(job, urgent: false); }
         }
         finally { Tools.InventoryActionTools.Gate.Release(); }
     }
@@ -1271,15 +1323,141 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>Finished jobs are kept this long; a paused or waiting job nobody touched for this long is cancelled.</summary>
     public static readonly TimeSpan KeptFor = TimeSpan.FromDays(7);
 
-    private void Changed()
+    /// <summary>
+    /// After <paramref name="job"/> changed (null: any number of jobs did): readers see it, waiting calls wake, and it is saved, at once
+    /// when <paramref name="urgent"/> (a state change: what a reload or a crash resumes from), else with the next moment's other log
+    /// lines. Under the lock; the file is written by <see cref="SaveLoop"/>, outside it.
+    /// </summary>
+    private void Changed(Job? job = null, bool urgent = true)
     {
         var now = DateTime.UtcNow;
         Expire(now);
         // Keep finished jobs for a while, then drop them.
         jobs.RemoveAll(j => j.Finished && now - j.UpdatedUtc > KeptFor);
-        Save();
+        if (job is not null) Touch(job);
+        else foreach (var j in jobs) Touch(j);
+        RequestSave(urgent);
         Interlocked.Increment(ref version);
         Updated?.Invoke(this);
+    }
+
+    /// <summary>Gives the job a new revision: what was serialized or copied of it is out of date. Under the lock.</summary>
+    private void Touch(Job job) => job.Revision = ++revisions;
+
+    /// <summary>Asks <see cref="SaveLoop"/> to write the file. Under the lock.</summary>
+    private void RequestSave(bool urgent)
+    {
+        if (urgent)
+        {
+            saveUrgent = true;
+            Signal(saveAtOnce);
+        }
+        Signal(saveWanted);
+
+        static void Signal(SemaphoreSlim s)
+        {
+            if (s.CurrentCount > 0) return;
+            try { s.Release(); }
+            catch (SemaphoreFullException) { /* released meanwhile */ }
+        }
+    }
+
+    /// <summary>
+    /// Writes jobs.json whenever something changed, off the lock and off the game's thread: a state change at once, log lines gathered
+    /// for <see cref="LogSaveDelay"/>. Ends with the plugin (<see cref="Dispose"/> writes what is left).
+    /// </summary>
+    private async Task SaveLoop()
+    {
+        while (true)
+        {
+            try
+            {
+                await saveWanted.WaitAsync(shutdown.Token).ConfigureAwait(false);
+                bool urgent;
+                lock (sync) urgent = saveUrgent;
+                if (!urgent) await saveAtOnce.WaitAsync(LogSaveDelay, shutdown.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { return; }
+            saveAtOnce.Wait(0);
+            WriteNow();
+        }
+    }
+
+    /// <summary>
+    /// Writes this client's jobs as they are now and keeps the other clients' entries (several game clients on one PC share the file)
+    /// as the file has them (<see cref="XivMcp.Jobs.JobFile"/>), then takes those into memory too. Only the serializing of jobs that
+    /// changed happens under the lock; reading, merging and writing the file don't. The file is replaced whole, through a temporary file.
+    /// </summary>
+    private void WriteNow()
+    {
+        lock (writeSync)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            List<(string Id, string Json)> mine;
+            lock (sync)
+            {
+                saveUrgent = false;
+                mine = jobs.Where(Mine).Select(j => (j.Id, JsonOf(j))).ToList();
+                Prune(serialized);
+            }
+            var underLock = watch.Elapsed;
+            try
+            {
+                var composed = SharedFile.Locked(file, () =>
+                {
+                    string? onDisk = null;
+                    try { if (File.Exists(file)) onDisk = File.ReadAllText(file); }
+                    catch (IOException) { /* unreadable: ours replace it */ }
+                    var written = XivMcp.Jobs.JobFile.Compose(mine, onDisk, owner => owner is null || owner == account());
+                    var temp = file + ".tmp";
+                    File.WriteAllText(temp, written.Text);
+                    File.Move(temp, file, overwrite: true);
+                    return written;
+                });
+                TakeOthers(composed.Others);
+            }
+            catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not save jobs: {ex.Message}"); }
+            if (underLock > TimeSpan.FromMilliseconds(5) || watch.Elapsed > TimeSpan.FromMilliseconds(500))
+                Svc.Log.Information($"[MCP] Saving jobs took {watch.ElapsedMilliseconds} ms ({underLock.TotalMilliseconds:0} ms holding the jobs).");
+        }
+    }
+
+    /// <summary>The other clients' jobs as the file has them now, taken into memory when they changed (a client may take them over).</summary>
+    private void TakeOthers(IReadOnlyList<string> others)
+    {
+        var joined = string.Join('\n', others);
+        if (joined == othersOnDisk) return;
+        othersOnDisk = joined;
+        var parsed = new List<Job>();
+        foreach (var json in others)
+            try { if (JsonSerializer.Deserialize<Job>(json, JsonOptions) is { } job) parsed.Add(job); }
+            catch (JsonException) { /* another client's entry XIV MCP can't read: left in the file as it is */ }
+        lock (sync)
+        {
+            jobs.RemoveAll(j => !Mine(j));
+            foreach (var job in parsed.Where(j => !Mine(j)))
+            {
+                Touch(job);
+                jobs.Add(job);
+            }
+        }
+    }
+
+    /// <summary>The job serialized as of its revision, made again only after it changed. Under the lock.</summary>
+    private string JsonOf(Job job)
+    {
+        if (job.Revision != 0 && serialized.TryGetValue(job.Id, out var known) && known.Revision == job.Revision) return known.Json;
+        var json = JsonSerializer.Serialize(job, JsonOptions);
+        if (job.Revision != 0) serialized[job.Id] = (job.Revision, json);
+        return json;
+    }
+
+    /// <summary>Drops what is kept for jobs that are gone. Under the lock.</summary>
+    private void Prune<T>(Dictionary<string, T> perJob)
+    {
+        if (perJob.Count <= jobs.Count) return;
+        var ids = jobs.Select(j => j.Id).ToHashSet();
+        foreach (var gone in perJob.Keys.Where(k => !ids.Contains(k)).ToList()) perJob.Remove(gone);
     }
 
     /// <summary>
@@ -1297,6 +1475,7 @@ internal sealed class JobManager : IDisposable, ICache
             job.Reason = $"Cancelled: nobody touched it for {KeptFor.TotalDays:0} days." +
                          (left.Count > 0 ? $" Its finally steps were not run: {string.Join("; ", left)}." : "");
             AddLog(job, job.Reason);
+            Touch(job);
             Svc.Log.Information($"[MCP] Job '{job.Name}' cancelled: untouched for {KeptFor.TotalDays:0} days");
         }
     }
@@ -1312,35 +1491,13 @@ internal sealed class JobManager : IDisposable, ICache
         }
     }
 
-    /// <summary>
-    /// Writes this client's jobs and keeps the other clients' (several game clients on one PC share the file) as the file has them now,
-    /// then takes their current state into memory too. Call under the lock.
-    /// </summary>
-    private void Save()
-    {
-        try
-        {
-            SharedFile.Locked(file, () =>
-            {
-                List<Job> onDisk = [];
-                try { if (File.Exists(file)) onDisk = JsonSerializer.Deserialize<List<Job>>(File.ReadAllText(file), JsonOptions) ?? []; }
-                catch { /* unreadable: ours replace it */ }
-                var merged = XivMcp.Connect.SharedList.Merge(onDisk, jobs, j => j.Id, Mine);
-                File.WriteAllText(file, JsonSerializer.Serialize(merged, JsonOptions));
-                jobs.RemoveAll(j => !Mine(j));
-                jobs.AddRange(merged.Where(j => !Mine(j)));
-            });
-        }
-        catch (Exception ex) { Svc.Log.Warning($"[MCP] Could not save jobs: {ex.Message}"); }
-    }
-
     /// <summary>Two account keys turned out to be one account: its jobs follow the surviving key.</summary>
     public void RenameOwner(string from, string to)
     {
         lock (sync)
         {
             foreach (var j in jobs.Where(j => j.Owner == from)) j.Owner = to;
-            Save();
+            Changed();
         }
     }
 
