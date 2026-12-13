@@ -78,8 +78,4 @@ public static class CraftCoverage
         }
         return new CoveragePlan(covered, left);
     }
-
-    /// <summary>The ingredient a gap is short of, for naming it ("of item 5106" becomes its name).</summary>
-    public static uint? ShortItem(CoverageGap gap) =>
-        !gap.Blocked && gap.Why.LastIndexOf("of item ", StringComparison.Ordinal) is var at and >= 0 && uint.TryParse(gap.Why[(at + 8)..], out var id) ? id : null;
 }

@@ -65,9 +65,6 @@ internal static class ItemUseData
         return lastSpecialCurrencies;
     }
 
-    /// <summary>SpecialShop row ids (the exchanges): the range ENpcData and talk scripts point into.</summary>
-    public static bool IsSpecialShop(uint id) => id is >= 1769472 and < 1835008;
-
     private static readonly Regex QuestHandIn = new(@"^(RITEM\d*|QST_GATHERING_ITEM_[A-Z]+)$", RegexOptions.Compiled);
 
     private static Data Build()

@@ -39,7 +39,7 @@ public sealed record TripOption(IReadOnlyList<uint> ExtraWorlds, IReadOnlyList<T
 /// <item>Per item, the listings of every world on the trip are pooled and the cheapest whole listings that get the wanted units are
 /// taken (<see cref="StackCover"/>): a 3-stack on one world and a 2-stack on another make 5 when that is cheapest.</item>
 /// <item>The price limit is per wanted item: no listing above it, and no purchase costing more than the units it gets at the limit,
-/// tax included (<see cref="MarketPurchase.TooDear"/>), so a big stack is not bought for a few.</item>
+/// tax included, so a big stack is not bought for a few.</item>
 /// <item>A plan is judged by its missing units first, then by its gil plus the world cost for each extra world: an extra world is worth
 /// it when it gets more units, or saves more than the world cost over the whole list. Once on the trip, every item is bought wherever
 /// is cheapest, however small the saving.</item>

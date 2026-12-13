@@ -101,10 +101,6 @@ internal static class Ui
     public static void Item(uint? item, string? text = null, bool hq = false, long? count = null, float? size = null, Vector4? color = null, float wrapPos = 0) =>
         Iconed(count, item is { } id ? side => ItemIcon(id, hq, side) : null, text ?? (item is { } named ? Items.Name(named) : ""), size, color, wrapPos);
 
-    /// <summary>How wide <see cref="Item"/> draws on one line.</summary>
-    public static float ItemWidth(uint? item, string? text = null, long? count = null, float? size = null) =>
-        IconedWidth(count, item is not null, text ?? (item is { } named ? Items.Name(named) : ""), size);
-
     /// <summary>
     /// Draws a window's cell (<see cref="PromptCell"/>) like <see cref="Item"/>: its count, its icon (a plugin's or an item's), then
     /// <paramref name="text"/> (the cell's text when left out).

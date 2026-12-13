@@ -27,9 +27,6 @@ public static class MapMath
         return (World(mapX, map.OffsetX), World(mapY, map.OffsetY));
     }
 
-    /// <summary>How many yalms one map unit spans on this map.</summary>
-    public static double YalmsPerMapUnit(MapInfo map) => 2048 / 41.0 / Scale(map);
-
     /// <summary>Distance on the ground (X/Z), ignoring height.</summary>
     public static double GroundDistance(double ax, double az, double bx, double bz) => Math.Sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
 

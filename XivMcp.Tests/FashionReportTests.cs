@@ -445,20 +445,4 @@ public class RingHandTests
     {
         Assert.Throws<ArgumentException>(() => GearSlots.Hand(GearSlots.Head, into: GearSlots.RingLeft, outfitHasLeftRing: true));
     }
-
-    [Fact]
-    public void An_outfit_splits_into_its_pieces_and_the_left_hand_ring()
-    {
-        var (items, left) = GearSlots.SplitLeftRing([("head", 1u), ("ring", 2u), (" Left_Ring ", 3u), ("feet", 4u)]);
-        Assert.Equal([1u, 2u, 4u], items);
-        Assert.Equal(3u, left);
-    }
-
-    [Fact]
-    public void An_outfit_without_a_left_hand_ring_keeps_every_piece()
-    {
-        var (items, left) = GearSlots.SplitLeftRing([("head", 1u), ("ring", 2u)]);
-        Assert.Equal([1u, 2u], items);
-        Assert.Null(left);
-    }
 }

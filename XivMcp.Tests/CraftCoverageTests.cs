@@ -24,7 +24,6 @@ public class CraftCoverageTests
         Assert.Equal([new RecipeCount(11, 1)], plan.Covered);
         Assert.Equal([10u, 12u], plan.Left.Select(g => g.RecipeId));
         Assert.Contains("lacks 4 of item 1", plan.Left[0].Why);
-        Assert.Equal(Vine, CraftCoverage.ShortItem(plan.Left[1]));
     }
 
     [Fact]
@@ -56,7 +55,6 @@ public class CraftCoverageTests
         Assert.Empty(plan.Covered);
         Assert.True(plan.Left.Single().Blocked);
         Assert.Equal("no gear set for CRP", plan.Left.Single().Why);
-        Assert.Null(CraftCoverage.ShortItem(plan.Left.Single()));
     }
 
     [Fact]

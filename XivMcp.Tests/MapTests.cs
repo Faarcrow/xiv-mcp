@@ -32,13 +32,6 @@ public class MapTests
     }
 
     [Fact]
-    public void A_map_unit_is_about_fifty_yalms_on_a_field_map_and_half_that_in_a_city()
-    {
-        Assert.Equal(49.95, MapMath.YalmsPerMapUnit(Field), 2);
-        Assert.Equal(24.98, MapMath.YalmsPerMapUnit(City), 2);
-    }
-
-    [Fact]
     public void Arrival_needs_the_same_zone_and_being_within_the_radius_on_the_ground()
     {
         Assert.True(MapMath.Arrived(132, 10, 10, 132, 13, 14, 5));     // 5 yalms away

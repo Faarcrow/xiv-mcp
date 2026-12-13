@@ -650,10 +650,6 @@ internal static partial class QuestionableTools
     private static IEnumerable<QuestInfo> TribeQuests(byte tribe) =>
         SocietyQuests.Value[tribe].Select(id => ToInfo(Svc.Data.GetExcelSheet<Quest>().GetRow(id)));
 
-    /// <summary>The first quest of an allied society: the one that unlocks it.</summary>
-    private static QuestInfo? TribeUnlockQuest(byte tribe) =>
-        TribeQuests(tribe).Where(q => !q.Repeatable && !IsComplete(q.Id)).OrderBy(q => q.SocietyRank).ThenBy(q => q.Id).FirstOrDefault();
-
     internal sealed record Reputation(int Rank, string RankName, int Value, int Needed);
 
     /// <summary>An allied society's rank, its name, the reputation toward the next rank and what that rank needs. Framework thread.</summary>

@@ -54,15 +54,6 @@ public static class GearSlots
         return ring && outfitHasLeftRing ? RingRight : target;
     }
 
-    /// <summary>An outfit's pieces by the slot the guide names: the left-hand ring apart, all the others in their order.</summary>
-    public static (IReadOnlyList<uint> Items, uint? LeftRing) SplitLeftRing(IEnumerable<(string Slot, uint ItemId)> pieces)
-    {
-        var all = pieces.ToList();
-        var left = all.Where(p => p.Slot.Trim().Equals("left_ring", StringComparison.OrdinalIgnoreCase)).Select(p => (uint?)p.ItemId).FirstOrDefault();
-        var items = all.Where(p => !p.Slot.Trim().Equals("left_ring", StringComparison.OrdinalIgnoreCase)).Select(p => p.ItemId).ToList();
-        return (items, left);
-    }
-
     /// <summary>How many copies of an item can be worn at once: two of a ring (one per hand), one of anything else.</summary>
     public static int CopiesWearable(IReadOnlyList<sbyte> category) => IsRing(category) ? 2 : 1;
 

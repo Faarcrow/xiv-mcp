@@ -32,13 +32,6 @@ public static class MarketPurchase
     public static long WithTax(long gil) => gil + (gil * 5 + 99) / 100;
 
     /// <summary>
-    /// The limit is meant per WANTED item: a purchase must not cost more than the wanted quantity at the limit (plus tax).
-    /// Listings are bought whole, so when only a big stack is left under the limit (20 at 480 for 4 wanted) the purchase would
-    /// cost several times that; it is refused instead of buying the surplus.
-    /// </summary>
-    public static bool TooDear(long total, int wanted, int maxPrice) => total > WithTax((long)wanted * maxPrice);
-
-    /// <summary>
     /// Why an item isn't bought within its limit, for the message: the cheapest way to get the wanted items from these listings (bought
     /// whole), which can cost more per wanted item than any unit price: a stack of 2 at 1,999 for 1 wanted is 4,197 with tax.
     /// </summary>
@@ -64,19 +57,5 @@ public static class MarketPurchase
             return $"only as a stack of {one.Quantity:N0} at {one.UnitPrice:N0} gil on {worlds}: {gil:N0} gil with tax for the {wanted:N0} you want " +
                    $"({each:N0} each); {limit}" + (!extras && one.UnitPrice <= maxPrice ? " ('extras' buys it anyway)" : "");
         return $"the cheapest {wanted:N0} cost {gil:N0} gil with tax on {worlds} ({each:N0} each); {limit}";
-    }
-
-    /// <summary>
-    /// Null when at least <paramref name="wanted"/> were bought. Otherwise what was bought and why the rest wasn't:
-    /// <paramref name="nextPrice"/> is the cheapest listing left (above the limit), null when nothing else is listed.
-    /// </summary>
-    public static string? Shortfall(string name, int wanted, int got, long spent, uint? nextPrice, int maxPrice)
-    {
-        if (got >= wanted) return null;
-        var why = nextPrice is { } price
-            ? $"the next listing costs {price:N0} gil each, above your limit of {maxPrice:N0}"
-            : "nobody sells more on this world right now";
-        var missing = wanted - got;
-        return $"Bought only {got} of {wanted} {name} ({spent:N0} gil): {why}. {missing} {(missing == 1 ? "is" : "are")} still missing.";
     }
 }

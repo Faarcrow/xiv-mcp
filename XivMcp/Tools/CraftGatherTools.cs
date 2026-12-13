@@ -448,10 +448,4 @@ internal static class CraftGatherTools
         try { return Svc.PluginInterface.GetIpcSubscriber<bool>(name).InvokeFunc(); }
         catch { return null; }
     }
-
-    internal static string? SafeString(string name)
-    {
-        try { return Svc.PluginInterface.GetIpcSubscriber<string>(name).InvokeFunc(); }
-        catch { return null; }
-    }
 }

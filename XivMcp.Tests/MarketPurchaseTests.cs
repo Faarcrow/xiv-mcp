@@ -4,27 +4,6 @@ namespace XivMcp.Tests;
 
 public class MarketPurchaseTests
 {
-    [Fact]
-    public void Enough_bought_is_no_shortfall()
-    {
-        Assert.Null(MarketPurchase.Shortfall("Rroneek Fleece", wanted: 12, got: 13, spent: 600, nextPrice: null, maxPrice: 50));
-    }
-
-    [Fact]
-    public void Short_because_the_rest_costs_more_says_what_it_costs()
-    {
-        var message = MarketPurchase.Shortfall("Rroneek Fleece", wanted: 12, got: 1, spent: 315, nextPrice: 500, maxPrice: 350);
-        Assert.Equal("Bought only 1 of 12 Rroneek Fleece (315 gil): the next listing costs 500 gil each, above your limit of 350. " +
-                     "11 are still missing.", message);
-    }
-
-    [Fact]
-    public void Short_because_nothing_else_is_listed()
-    {
-        var message = MarketPurchase.Shortfall("Rroneek Fleece", wanted: 12, got: 5, spent: 25, nextPrice: null, maxPrice: 350);
-        Assert.Equal("Bought only 5 of 12 Rroneek Fleece (25 gil): nobody sells more on this world right now. 7 are still missing.", message);
-    }
-
     private static MarketOffer Offer(ulong id, uint price, uint quantity, uint tax = 0) => new(id, price, quantity, tax);
 
     private static ulong[] Ids(IEnumerable<MarketOffer> offers) => offers.Select(o => o.Id).OrderBy(i => i).ToArray();
@@ -72,32 +51,5 @@ public class MarketPurchaseTests
     public void Nothing_listed_is_empty()
     {
         Assert.Empty(MarketPurchase.Cheapest([], wanted: 3));
-    }
-
-    [Fact]
-    public void A_big_stack_that_costs_more_than_the_wanted_items_at_the_limit_is_too_dear()
-    {
-        // 4 Deepeye Tears wanted at most 490 each; only a stack of 20 at 480 was left: 10,080 gil for 4 needed.
-        Assert.True(MarketPurchase.TooDear(total: 10_080, wanted: 4, maxPrice: 490));
-        // 1 Boar Hide at most 700; a stack of 4 at 700.
-        Assert.True(MarketPurchase.TooDear(total: 2_940, wanted: 1, maxPrice: 700));
-    }
-
-    [Fact]
-    public void Buying_a_few_extra_within_the_limit_for_the_wanted_ones_is_fine()
-    {
-        // 9 wanted at most 240: 2,016 gil incl. 5 % tax is within 9 x 240 + tax.
-        Assert.False(MarketPurchase.TooDear(total: 1_988, wanted: 9, maxPrice: 240));
-        // A cheap stack (99 at 1) for 1 wanted at most 500.
-        Assert.False(MarketPurchase.TooDear(total: 104, wanted: 1, maxPrice: 500));
-        // 3 at the limit plus the 5 % tax.
-        Assert.False(MarketPurchase.TooDear(total: 1_575, wanted: 3, maxPrice: 500));
-    }
-
-    [Fact]
-    public void One_missing_is_singular()
-    {
-        var message = MarketPurchase.Shortfall("Rroneek Fleece", wanted: 2, got: 1, spent: 5, nextPrice: null, maxPrice: 10);
-        Assert.EndsWith("1 is still missing.", message);
     }
 }

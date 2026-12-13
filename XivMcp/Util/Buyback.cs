@@ -14,7 +14,7 @@ namespace XivMcp.Util;
 /// <summary>
 /// Keeps what sell_to_vendor sold within reach of the buyback lists: a merchant's buyback tab lasts until the shop window closes, a
 /// retainer's "Item buyback" until the retainer is dismissed. Every XIV MCP code path that closes the "Shop" window goes through
-/// <see cref="ConfirmShopClose"/> (or <see cref="CloseShop"/>), which asks in game first when the sold items there are worth more than
+/// <see cref="ConfirmShopClose"/>, which asks in game first when the sold items there are worth more than
 /// the player's limit or their value is unknown (<see cref="BuybackRule"/>). What the player closes themselves is their choice and is
 /// never held up. The ledger forgets a place once the game closed it, whoever closed it.
 /// </summary>
@@ -98,20 +98,6 @@ internal static class Buyback
                                          "in game, so the shop stays open. Buy them back, or ask the player to close it.");
         declined.Data[DeclinedKey] = true;
         throw declined;
-    }
-
-    /// <summary>Closes the merchant's shop window after <see cref="ConfirmShopClose"/>. No-op when it isn't open.</summary>
-    public static async Task CloseShop(Caller? caller, CancellationToken ct)
-    {
-        await ConfirmShopClose(caller, ct).ConfigureAwait(false);
-        await Game.Run(() =>
-        {
-            unsafe
-            {
-                if (ShopOpen) GameWindows.Fire(GameWindows.Addon("Shop"), true, -1);
-            }
-            return true;
-        }).ConfigureAwait(false);
     }
 
     /// <summary>Whether <paramref name="e"/> is the player declining to give up the buyback: trying again would only ask again.</summary>

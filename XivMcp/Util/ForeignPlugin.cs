@@ -71,12 +71,6 @@ internal sealed class ForeignPlugin(string internalName, string displayName)
         throw Unsupported($"{type}.{member}");
     }
 
-    public void CallStatic(string type, string method)
-    {
-        var m = Type(type).GetMethod(method, Static, []) ?? throw Unsupported($"{type}.{method}()");
-        m.Invoke(null, null);
-    }
-
     /// <summary>Calls an instance method by name and argument count.</summary>
     public object? Call(object target, string method, params object?[] args)
     {
