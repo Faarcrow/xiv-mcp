@@ -231,9 +231,7 @@ internal static class PlanFacts
     }
 
     /// <summary>A duty by its InstanceContent row (as Teamcraft names duties). Framework thread.</summary>
-    private static string DutyName(uint instanceContent) =>
-        Svc.Data.GetExcelSheet<ContentFinderCondition>().FirstOrDefault(c => c.ContentLinkType == 1 && c.Content.RowId == instanceContent) is { RowId: not 0 } cfc
-            ? Game.TitleCase(cfc.Name.ExtractText()) : "a duty";
+    private static string DutyName(uint instanceContent) => Excel.DutyName(instanceContent) is { } name ? Game.TitleCase(name) : "a duty";
 
     /// <summary>Gathering it with Gather &amp; Chill: the job and level it takes, and what blocks it now. Framework thread.</summary>
     private static GatherFacts? GatherFacts(uint id)

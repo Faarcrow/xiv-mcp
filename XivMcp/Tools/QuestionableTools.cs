@@ -585,15 +585,8 @@ internal static partial class QuestionableTools
               .Where(p => System.Text.RegularExpressions.Regex.IsMatch(p.ScriptInstruction.ExtractText(), @"^(INSTANCEDUNGEON|INSTANCE_CONTENT)\d+$"))
               .Select(p => DutyName(p.ScriptArg)).OfType<string>().FirstOrDefault();
 
-    private static Dictionary<uint, string>? dutyNames;
-
     /// <summary>A duty's name by its InstanceContent row (its ContentFinderCondition's), or null. Game data only: any thread.</summary>
-    private static string? DutyName(uint instanceContent)
-    {
-        dutyNames ??= Svc.Data.GetExcelSheet<ContentFinderCondition>().Where(c => c.ContentLinkType == 1 && c.Content.RowId != 0)
-                         .GroupBy(c => c.Content.RowId).ToDictionary(g => g.Key, g => g.First().Name.ExtractText());
-        return dutyNames.TryGetValue(instanceContent, out var name) && name.Length > 0 ? Game.Clean(name) ?? name : null;
-    }
+    private static string? DutyName(uint instanceContent) => Excel.DutyName(instanceContent) is { } name ? Game.Clean(name) ?? name : null;
 
     private static string LevelWarning(IReadOnlyList<QuestInfo> quests)
     {
@@ -633,12 +626,19 @@ internal static partial class QuestionableTools
         return (exact.Count > 0 ? exact : named.Where(n => Game.Matches(n.Name, query.Trim())).Take(20).ToList()).Select(n => ToInfo(n.Quest)).ToList();
     }
 
-    private sealed record Tribe(byte Id, string Name);
+    internal sealed record Tribe(byte Id, string Name);
+
+    /// <summary>The allied societies (BeastTribe rows), named as the game shows them. Read once.</summary>
+    internal static readonly Lazy<List<Tribe>> Tribes = new(() =>
+        [.. Svc.Data.GetExcelSheet<BeastTribe>().Where(t => t.RowId != 0).Select(t => new Tribe((byte)t.RowId, Game.TitleCase(t.Name.ExtractText())))]);
+
+    /// <summary>Each allied society's named quests by row, read once instead of scanning the Quest sheet per call.</summary>
+    private static readonly Lazy<ILookup<uint, uint>> SocietyQuests = new(() =>
+        Svc.Data.GetExcelSheet<Quest>().Where(q => q.BeastTribe.RowId != 0 && q.Name.ExtractText().Length > 0).ToLookup(q => q.BeastTribe.RowId, q => q.RowId));
 
     private static Tribe FindTribe(string query)
     {
-        var tribes = Svc.Data.GetExcelSheet<BeastTribe>().Where(t => t.RowId != 0)
-                        .Select(t => new Tribe((byte)t.RowId, Game.TitleCase(t.Name.ExtractText()))).ToList();
+        var tribes = Tribes.Value;
         query = query.Trim();
         if (byte.TryParse(query, out var id) && tribes.FirstOrDefault(t => t.Id == id) is { } byId) return byId;
         // "Sylph" for "sylphs", "Moogle" for "moogles".
@@ -648,7 +648,7 @@ internal static partial class QuestionableTools
     }
 
     private static IEnumerable<QuestInfo> TribeQuests(byte tribe) =>
-        Svc.Data.GetExcelSheet<Quest>().Where(q => q.BeastTribe.RowId == tribe && q.Name.ExtractText().Length > 0).Select(ToInfo);
+        SocietyQuests.Value[tribe].Select(id => ToInfo(Svc.Data.GetExcelSheet<Quest>().GetRow(id)));
 
     /// <summary>The first quest of an allied society: the one that unlocks it.</summary>
     private static QuestInfo? TribeUnlockQuest(byte tribe) =>

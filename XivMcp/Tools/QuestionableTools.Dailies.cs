@@ -306,8 +306,7 @@ internal static partial class QuestionableTools
     /// <summary>The quests of these societies in the journal now, dailies and story quests alike. Framework thread.</summary>
     private static List<QuestInfo> AcceptedSocietyQuests(IReadOnlyList<Tribe> tribes)
     {
-        var ids = tribes.Select(t => (uint)t.Id).ToHashSet();
-        return [.. Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().Where(q => ids.Contains(q.BeastTribe.RowId)).Select(ToInfo).Where(IsAccepted)];
+        return [.. tribes.SelectMany(t => TribeQuests(t.Id)).Where(IsAccepted)];
     }
 
     /// <summary>A quest by Questionable's number ("3916"), or null. Framework thread.</summary>
@@ -326,8 +325,6 @@ internal static partial class QuestionableTools
     private static string TribeDisplayName(string name)
     {
         static string Bare(string s) => new([.. s.Where(char.IsLetter)]);
-        return Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.BeastTribe>().Where(t => t.RowId != 0)
-                  .Select(t => Game.TitleCase(t.Name.ExtractText()))
-                  .FirstOrDefault(t => Bare(t).Equals(Bare(name), StringComparison.OrdinalIgnoreCase)) ?? name;
+        return Tribes.Value.Select(t => t.Name).FirstOrDefault(t => Bare(t).Equals(Bare(name), StringComparison.OrdinalIgnoreCase)) ?? name;
     }
 }

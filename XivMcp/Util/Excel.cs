@@ -89,6 +89,13 @@ internal static class Excel
     public static object? Ref<T>(RowRef<T> rowRef) where T : struct, IExcelRow<T> =>
         rowRef.RowId == 0 && !rowRef.IsValid ? null : new { id = rowRef.RowId, name = Name(rowRef) };
 
+    /// <summary>A duty's name by its InstanceContent row, as its ContentFinderCondition names it; null when none does. Read once; any thread.</summary>
+    public static string? DutyName(uint instanceContent) => DutyNames.Value.TryGetValue(instanceContent, out var name) && name.Length > 0 ? name : null;
+
+    private static readonly Lazy<Dictionary<uint, string>> DutyNames = new(() =>
+        Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>().Where(c => c.ContentLinkType == 1 && c.Content.RowId != 0)
+            .GroupBy(c => c.Content.RowId).ToDictionary(g => g.Key, g => g.First().Name.ExtractText()));
+
     /// <summary>A class or job's abbreviation in the client's language (what the game shows), by its ClassJob row.</summary>
     public static string? JobAbbreviation(uint classJob) =>
         Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().GetRowOrDefault(classJob)?.Abbreviation.ExtractText() is { Length: > 0 } abbreviation ? abbreviation : null;

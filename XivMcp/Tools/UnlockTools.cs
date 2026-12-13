@@ -404,8 +404,8 @@ internal static class UnlockTools
             var row = sheet.GetRowOrDefault(d.QuestId + 65536u);
             dailies.Add((row?.BeastTribe.RowId ?? 0, Game.Clean(row?.Name.ExtractText()) ?? $"Quest {d.QuestId}", d.IsCompleted));
         }
-        var societies = Svc.Data.GetExcelSheet<BeastTribe>().Where(t => t.RowId != 0)
-            .Select(t => (Id: t.RowId, Name: Game.TitleCase(t.Name.ExtractText()), Rep: QuestionableTools.TribeRank((byte)t.RowId)))
+        var societies = QuestionableTools.Tribes.Value
+            .Select(t => (Id: (uint)t.Id, t.Name, Rep: QuestionableTools.TribeRank(t.Id)))
             .Where(t => t.Rep.Rank > 0)
             .Select(t => new
             {

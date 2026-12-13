@@ -262,9 +262,7 @@ internal static class ItemSourceTools
 
     private static object Duty(uint instanceContentId)
     {
-        var cfc = Svc.Data.GetExcelSheet<ContentFinderCondition>()
-            .FirstOrDefault(c => c.ContentLinkType == 1 && c.Content.RowId == instanceContentId);
-        return new { id = instanceContentId, name = cfc.RowId != 0 ? Game.TitleCase(cfc.Name.ExtractText()) : null };
+        return new { id = instanceContentId, name = Excel.DutyName(instanceContentId) is { } name ? Game.TitleCase(name) : null };
     }
 
     public static object? Location(JsonObject n)
