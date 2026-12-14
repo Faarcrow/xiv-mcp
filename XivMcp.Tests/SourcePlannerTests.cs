@@ -64,7 +64,7 @@ public class SourcePlannerTests
         var (units, _, why) = SourcePlanner.Cover([L(2, 1999)], 1, 2500);
         Assert.Equal(0, units);
         Assert.Contains("as a stack of 2", why);
-        Assert.Equal(1, SourcePlanner.Cover([L(2, 1999), L(1, 2400)], 1, 2500).Units);
+        Assert.Equal(1, SourcePlanner.Cover([L(2, 1999), L(1, 2380)], 1, 2500).Units);
     }
 
     [Fact]
@@ -164,7 +164,8 @@ public class SourcePlannerTests
         Assert.Equal(2, market["own"]!.GetValue<int>());
         // The ingot comes from Ada: no market buy for it.
         Assert.Equal(4u, steps[0].Args["transfers"]![0]!["item_id"]!.GetValue<uint>());
-        Assert.Equal(1000, market["max_unit_price"]!.GetValue<long>());
+        // The cap counts the tax: the buy step takes listings up to 952 (1,000 with tax).
+        Assert.Equal(952, market["max_unit_price"]!.GetValue<long>());
         Assert.Equal(1, steps[2].Args["items"]![0]!["quantity"]!.GetValue<int>());
         Assert.True(steps.Take(4).All(s => s.BestEffort));
         Assert.False(steps[4].BestEffort);
@@ -185,8 +186,8 @@ public class SourcePlannerTests
         var facts = RodTree();
         var policy = PlanPolicy.Preset("grand_company");
         var plan = SourcePlanner.Plan([(Rod, 1)], facts, policy);
-        // 2 lumber and 1 ingot on the market at most 1,000 a unit, with tax.
-        Assert.Equal((long)Math.Ceiling(1000 * 2 * 1.05) + (long)Math.Ceiling(1000 * 1 * 1.05), PlanSteps.Budget(plan, policy.MaxUnitPrice));
+        // 2 lumber and 1 ingot on the market at most 1,000 a unit, tax included.
+        Assert.Equal(2000 + 1000, PlanSteps.Budget(plan, policy.MaxUnitPrice));
         Assert.True(PlanSteps.Budget(plan, policy.MaxUnitPrice) >= plan.Gil);
         var steps = PlanSteps.For(plan, facts, policy.MaxUnitPrice, "list", null, new Dictionary<uint, string> { [1] = "ab12cd34" });
         Assert.Equal("ab12cd34", steps.Single(s => s.Tool == "buy_from_market_board").Args["approval"]!.GetValue<string>());
@@ -480,5 +481,15 @@ public class SourcePlannerTests
         // Said no to using items up: the duty instead.
         var no = PlanPolicy.Preset("buy_first") with { Order = PlanPolicy.Preset("buy_first").Order.Where(s => s is not (ItemSource.Desynth or ItemSource.Reduce)).ToList() };
         Assert.Equal(ItemSource.Duty, For(SourcePlanner.Plan([(Crystal, 3)], facts, no), Crystal).From.Single().Source);
+    }
+
+    [Fact]
+    public void The_gil_cap_counts_the_market_tax()
+    {
+        // 952 with tax is 999.6: under a cap of 1,000. 988 with tax is 1,037.4: over it.
+        Assert.Equal(1, SourcePlanner.Cover([L(1, 952)], 1, 1000).Units);
+        var (units, _, why) = SourcePlanner.Cover([L(1, 988)], 1, 1000);
+        Assert.Equal(0, units);
+        Assert.Equal("cheapest is 988 gil each (1,038 with tax), over your cap of 1,000", why);
     }
 }

@@ -538,7 +538,7 @@ public static class SourcePlanner
             {
                 ItemSource.Vendor => f.Vendor is { } v && (policy.MaxUnitPrice is not { } cap || v <= cap),
                 ItemSource.Currency => f.Exchanges?.Any(e => policy.Declined?.Contains(e.Currency) != true && e.Held >= e.Price) == true,
-                ItemSource.Market => f.Market?.Any(l => l.Quantity > 0 && (policy.MaxUnitPrice is not { } m || l.UnitPrice <= m)) == true,
+                ItemSource.Market => f.Market?.Any(l => l.Quantity > 0 && (policy.MaxUnitPrice is not { } m || l.UnitPrice * Tax <= m)) == true,
                 ItemSource.Gather => f.Gather is { Blocked: null },
                 ItemSource.Fish => f.Fish is { Blocked: null },
                 ItemSource.Hunt => f.Hunt is { Blocked: null },
@@ -553,15 +553,15 @@ public static class SourcePlanner
             if (ok) { path.Remove(item); return known[item] = null; }
             if (source == ItemSource.Gather && f.Gather?.Blocked is { } g) reasons.Add(g);
             if (source == ItemSource.Craft && f.Recipe?.Blocked is { } b) reasons.Add(b);
-            if (source == ItemSource.Market && f.Market is { Count: > 0 } && policy.MaxUnitPrice is { } over) reasons.Add($"no listing under {over:N0} gil");
+            if (source == ItemSource.Market && f.Market is { Count: > 0 } && policy.MaxUnitPrice is { } over) reasons.Add($"no listing under {over:N0} gil with tax");
         }
         path.Remove(item);
         return known[item] = reasons.Count > 0 ? string.Join("; ", reasons.Distinct()) : "no allowed source";
     }
 
     /// <summary>
-    /// The cheapest whole listings for <paramref name="wanted"/> units with no more than <paramref name="cap"/> gil per unit wanted (a
-    /// big stack for a few is refused, as the market buy does without 'extras'); gil with tax. Why it fell short, for the plan.
+    /// The cheapest whole listings for <paramref name="wanted"/> units with no more than <paramref name="cap"/> gil per unit wanted, tax
+    /// included (a big stack for a few is refused, as the market buy does without 'extras'); gil with tax. Why it fell short, for the plan.
     /// </summary>
     public static (int Units, long Gil, string Why) Cover(IReadOnlyList<ListingFacts> listings, int wanted, long? cap)
     {
@@ -569,12 +569,12 @@ public static class SourcePlanner
         if (usable.Count == 0) return (0, 0, "nobody sells it on the market board");
         long work = 0;
         var pick = StackCover.Solve(usable.Select(l => (l.Quantity, l.Quantity * l.UnitPrice)).ToList(), wanted,
-                                    (units, gil) => cap is not { } c || gil <= c * units, ref work);
+                                    (units, gil) => cap is not { } c || gil * Tax <= c * units, ref work);
         if (pick.Units == 0)
         {
             var cheapest = usable.OrderBy(l => l.UnitPrice).First();
             var stack = cheapest.Quantity > wanted ? $" as a stack of {cheapest.Quantity}" : "";
-            return (0, 0, $"cheapest is {cheapest.UnitPrice:N0} gil each{stack}, over your cap of {cap:N0}");
+            return (0, 0, $"cheapest is {cheapest.UnitPrice:N0} gil each{stack} ({Math.Ceiling(cheapest.UnitPrice * Tax):N0} with tax), over your cap of {cap:N0}");
         }
         var why = pick.Units < wanted ? (cap is { } c2 ? $"are listed under your cap of {c2:N0}" : "are listed") : "";
         return (pick.Units, (long)Math.Ceiling(pick.Gil * Tax), why);

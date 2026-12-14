@@ -207,8 +207,12 @@ public static class PlanSteps
     private static List<IGrouping<uint, (Decision Decision, Portion Portion)>> OnePerItem(IEnumerable<(Decision Decision, Portion Portion)> portions) =>
         [.. portions.GroupBy(x => x.Decision.ItemId)];
 
-    /// <summary>The most a market step may pay per unit wanted: the cap, or with none, a quarter over what the plan counted (prices move).</summary>
-    public static long MaxUnitPrice(Portion p, long? cap) => cap ?? (long)Math.Ceiling(p.Gil / SourcePlanner.Tax / Math.Max(1, p.Quantity) * 1.25);
+    /// <summary>
+    /// The most a market step may pay per unit wanted, before tax (as buy_from_market_board takes it): the cap less the tax, or with no
+    /// cap, a quarter over what the plan counted (prices move).
+    /// </summary>
+    public static long MaxUnitPrice(Portion p, long? cap) =>
+        cap is { } c ? (long)Math.Floor(c / SourcePlanner.Tax) : (long)Math.Ceiling(p.Gil / SourcePlanner.Tax / Math.Max(1, p.Quantity) * 1.25);
 
     /// <summary>
     /// The most the plan's purchase steps may spend, in gil: each vendor line at its price, each market line at the most it may pay per
