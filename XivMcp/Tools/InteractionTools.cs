@@ -117,7 +117,8 @@ internal static class InteractionTools
                     return await Game.RunLoggedIn<object?>(() =>
                     {
                         if (!GameWindows.Visible(addon)) return new { window = addon, action = "already closed" };
-                        CloseAddon(addon);
+                        if (Containers.RetainerInventoryWindows.Contains(addon)) RetainerUi.CloseInventory();
+                        else CloseAddon(addon);
                         return new { window = addon, action = "closed" };
                     }).ConfigureAwait(false);
                 }

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Dalamud.Memory;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
 using XivMcp.Mcp;
@@ -16,7 +17,8 @@ namespace XivMcp.Util;
 
 /// <summary>
 /// Drives the summoning bell windows (retainer list → greeting → menu → inventory, and back), the same way
-/// AutoRetainer does: AtkUnitBase callbacks for the list and menu, a synthetic click to advance the greeting.
+/// AutoRetainer does: AtkUnitBase callbacks for the list and menu, a synthetic click to advance the greeting, the retainer agent to
+/// close her inventory.
 /// </summary>
 internal static class RetainerUi
 {
@@ -376,8 +378,7 @@ internal static class RetainerUi
                 if (GameWindows.Addon(step.Window!) is var w && w != null) w->Close(true);
                 break;
             case RetainerAction.CloseInventory:
-                foreach (var addon in Containers.RetainerInventoryWindows)
-                    if (GameWindows.Ready(addon)) GameWindows.Addon(addon)->Close(true);
+                CloseInventory();
                 break;
             case RetainerAction.CloseSellList:
                 if (GameWindows.Addon("RetainerSellList") is var list && list != null) list->Close(true);
@@ -394,6 +395,17 @@ internal static class RetainerUi
                 break;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Closes the retainer's inventory as its close button does: through the game's retainer agent, which closes the player's inventory
+    /// opened beside it too (AutoRetainer closes it the same way). Closing the retainer's window alone leaves the player's open, and its
+    /// close button then does nothing until the inventory key closes it (seen in game 2026-12-14). Framework thread.
+    /// </summary>
+    public static unsafe void CloseInventory()
+    {
+        var agent = AgentRetainer.Instance();
+        if (agent != null && agent->IsAgentActive()) agent->Hide();
     }
 
     /// <summary>Uses the summoning bell within reach and waits for the retainer list (advancing the dialogues some bells show first).</summary>

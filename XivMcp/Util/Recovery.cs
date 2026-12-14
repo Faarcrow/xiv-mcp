@@ -181,7 +181,8 @@ internal static class Recovery
                 return question is null ? "Answered No." : $"Answered No to \"{question.ReplaceLineEndings(" ")}\".";
             case RecoveryStep.LeaveMenu or RecoveryStep.CloseWindow when addon != null:
                 var hidden = !addon->IsVisible;
-                addon->Close(true);
+                if (Containers.RetainerInventoryWindows.Contains(action.Window)) RetainerUi.CloseInventory();
+                else addon->Close(true);
                 return action.Step == RecoveryStep.LeaveMenu ? $"Left the menu ({action.Window})." : $"Closed {action.Window}{(hidden ? " (it was loaded but hidden)" : "")}.";
             case RecoveryStep.PressEscape:
                 // Escape clears the target before it closes anything: clear it first, so the press goes to the conversation.
