@@ -197,8 +197,11 @@ internal static class ObtainTools
         if (others || askChest || askUse)
         {
             // Only what is the player's decision: what is bought (gil or a currency) and what the company chest gives. What the player
-            // owns (bags, armoury chest, saddlebag, retainers) is moved without asking.
-            var buys = plan.Decisions.SelectMany(d => d.From.Where(p => p.Source is ItemSource.Vendor or ItemSource.Market or ItemSource.Currency).Select(p => (d, p))).ToList();
+            // owns (bags, armoury chest, saddlebag, retainers) is moved without asking. Purchases this job approved already are no
+            // decision: a later pass asking only about the chest doesn't list them (it read "Buy 24 items?" on 2026-12-14).
+            var buys = others
+                ? plan.Decisions.SelectMany(d => d.From.Where(p => p.Source is ItemSource.Vendor or ItemSource.Market or ItemSource.Currency).Select(p => (d, p))).ToList()
+                : [];
             // The chest gives whole stacks: what leaves it is every stack taken, not only what the plan needs of it.
             var fromChest = plan.Decisions.SelectMany(d => d.From.Where(p => p.Source == ItemSource.FcChest)
                 .Select(p => (d, p: p with { Quantity = p.Places?.Sum(s => s.Quantity) ?? p.Quantity }))).ToList();
