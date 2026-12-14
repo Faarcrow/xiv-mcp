@@ -337,7 +337,18 @@ internal static class RetainerUi
     /// <summary>The nearest summoning bell is close enough to use (as <see cref="UseBell"/> requires). Framework thread.</summary>
     internal static bool BellWithinReach() =>
         Svc.Objects.LocalPlayer is { } self && Game.NearestTargetable(Tools.InteractionTools.IsSummoningBell) is { } bell &&
-        System.Numerics.Vector3.Distance(bell.Position, self.Position) <= 8;
+        System.Numerics.Vector3.Distance(bell.Position, self.Position) < BellReach(bell);
+
+    /// <summary>
+    /// How near the game lets the player use this bell (AutoRetainer's numbers): a house's bell 6.5 yalms, an inn's 4.75, a town's 4.6.
+    /// From farther the game ignores the bell (seen in game 2026-12-14: 7 yalms away, at the market board beside it, the list never
+    /// opened). Framework thread.
+    /// </summary>
+    private static float BellReach(Dalamud.Game.ClientState.Objects.Types.IGameObject bell) =>
+        bell.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.HousingEventObject ? 6.5f
+        : Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(Svc.ClientState.TerritoryType)?.TerritoryIntendedUse.RowId
+          == XivMcp.Maps.PlayerGuidance.InnUse ? 4.75f
+        : 4.6f;
 
     /// <summary>One step of <see cref="GoTo"/>. Framework thread.</summary>
     private static unsafe bool Act(RetainerStep step, RetainerTarget target, Walk walk)
@@ -412,7 +423,8 @@ internal static class RetainerUi
         var bell = Game.NearestTargetable(Tools.InteractionTools.IsSummoningBell)
                    ?? throw new ToolException("The retainer list is not open and no summoning bell is nearby: navigate_to summoning_bell first.");
         var distance = System.Numerics.Vector3.Distance(bell.Position, self.Position);
-        if (distance > 8) throw new ToolException($"The retainer list is not open and the nearest summoning bell is {distance:0.#} yalms away: walk within ~3 yalms (navigate_to summoning_bell).");
+        if (distance >= BellReach(bell))
+            throw new ToolException($"The retainer list is not open and the nearest summoning bell is {distance:0.#} yalms away: walk within ~3 yalms (navigate_to summoning_bell).");
         Tools.InteractionTools.Interact(bell.Address);
         return bell.Address;
     }
