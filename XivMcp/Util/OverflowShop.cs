@@ -49,6 +49,16 @@ internal static class OverflowShop
     }
 
     /// <summary>
+    /// How many the player owns: bags and armoury chest, and the saddlebag and every retainer as last seen (the window's "You have",
+    /// so 81 Potash on a retainer no longer read 0). Framework thread.
+    /// </summary>
+    private static int Owned(uint itemId) =>
+        Items.CountReceived(itemId)
+        + (StorageTracker.Instance?.Get("saddlebag")?.Items.Where(i => i.ItemId == itemId).Sum(i => i.Quantity) ?? 0)
+        + (RetainerTracker.Instance?.Get(Svc.PlayerState.ContentId)?.Retainers.SelectMany(r => r.Items.Concat(r.Crystals))
+            .Where(i => i.ItemId == itemId).Sum(i => i.Quantity) ?? 0);
+
+    /// <summary>
     /// The items offered for what is past the cap (<see cref="CurrencyOverflow.Options"/>), of those that fit in the bags: items that
     /// sell priced from the past week on the home world, items that don't when the player keeps some. Also the home world, and why no
     /// market data came (the options then hold only what can't be sold).
@@ -62,7 +72,7 @@ internal static class OverflowShop
             var list = Sells(currency, data)
                 .Where(kv => Items.SlotsNeeded(kv.Key, CurrencyOverflow.ToBuy(pastCap, kv.Value)) <= free)
                 .Select(kv => sheet.GetRowOrDefault(kv.Key) is { } row
-                    ? new OverflowBuy(kv.Key, kv.Value, !row.IsUntradable && row.ItemSearchCategory.RowId != 0, Items.CountReceived(kv.Key), row.StackSize > 1)
+                    ? new OverflowBuy(kv.Key, kv.Value, !row.IsUntradable && row.ItemSearchCategory.RowId != 0, Owned(kv.Key), row.StackSize > 1)
                     : null)
                 .OfType<OverflowBuy>().ToList();
             return (list, Excel.Name(Svc.PlayerState.HomeWorld) ?? "");
@@ -112,11 +122,12 @@ internal static class OverflowShop
                 o.Sellable ? PromptText.Number((long)Math.Round(o.SoldADay ?? 0)) : "", PromptText.Number(o.Held),
             ]);
         }).ToList();
-        rows.Add(($"{char.ToUpperInvariant(verb[0])}{verb[1..]} them in, lose {PromptText.Number(past)} {name}", [$"Nothing: {verb} the items in, lose them", PromptText.Number(past), "", "", ""]));
+        var many = Items.NameFor(currency, past);
+        rows.Add(($"{char.ToUpperInvariant(verb[0])}{verb[1..]} them in, lose {PromptText.Number(past)} {many}", [$"Nothing: {verb} the items in, lose them", PromptText.Number(past), "", "", ""]));
         rows.Add(("Leave them out", ["Nothing: leave those items out for now", "", "", "", ""]));
         return
         [
-            new PromptChoice($"What about the {PromptText.Number(past)} {name} past the cap?", rows.Select(r => r.Item1).ToList())
+            new PromptChoice($"What about the {PromptText.Number(past)} {many} past the cap?", rows.Select(r => r.Item1).ToList())
             {
                 Columns = [new("Use them for"), new(name, PromptAlign.Right), new($"Sells on {world}", PromptAlign.Right), new("Sold a day", PromptAlign.Right),
                            new("You have", PromptAlign.Right)],

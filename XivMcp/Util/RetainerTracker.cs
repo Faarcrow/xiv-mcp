@@ -20,7 +20,15 @@ internal sealed class RetainerTracker : SnapshotTracker<CharacterRetainers>
 
     private readonly Dictionary<ulong, string> lastContent = [];
 
-    public RetainerTracker() : base("retainers.json", TimeSpan.FromSeconds(1)) { }
+    public static RetainerTracker? Instance { get; private set; }
+
+    public RetainerTracker() : base("retainers.json", TimeSpan.FromSeconds(1)) => Instance = this;
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        if (Instance == this) Instance = null;
+    }
 
     public override string Id => "retainers";
     public override string Title => "Retainers & retainer inventories";
