@@ -155,7 +155,8 @@ internal static class RetainerTools
             Description = "Moves whole item stacks between retainers, or between a retainer and your bags, at a summoning bell.\n" +
                           "Each transfer is { item (exact name or id), from, to, stacks?, hq? }; from/to is a retainer name or \"player\". Retainer to " +
                           "retainer goes through the bags (the game has no direct transfer), so it needs free bag slots for the stacks in " +
-                          "flight. Uses the bell within reach if the retainer list isn't open; the last retainer stays open. Each move is " +
+                          "flight. As the game's Entrust to Retainer and Retrieve from Retainer do, a stack joins one of the same item where it " +
+                          "fits. Uses the bell within reach if the retainer list isn't open; the last retainer stays open. Each move is " +
                           "confirmed by the server before the next. A transfer with nothing to move (the item is gone) or no room is left " +
                           "out and the rest go on; a move the game refuses stops the list. Anything left out makes the outcome partial, " +
                           "with what and why; as a job step, running it again moves only what is left. Requires 'Items & retainers' in /xivmcp.",
