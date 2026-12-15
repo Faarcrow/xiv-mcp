@@ -53,9 +53,8 @@ internal sealed class RetainerTracker : SnapshotTracker<CharacterRetainers>
         var rm = RetainerManager.Instance();
         if (rm == null || !rm->IsReady) return;
         // The game keeps retainer data in memory after leaving the bell; it is only refreshed by the server while at a bell.
-        // (The "OccupiedSummoningBell" condition is also set at the company chest, so check the retainer windows themselves.)
-        // At the bell = retainer list shown, or a retainer is being talked to (menu, ventures, selling, inventory) — by the player or by
-        // another plugin such as AutoRetainer. The company chest sets the same "occupied" condition, so the condition alone is not enough.
+        // At the bell = retainer list shown, or a retainer is being talked to (by the player or by another plugin such as AutoRetainer).
+        // The company chest sets the same "occupied" condition, so the condition alone is not enough.
         if (!RetainerUi.RetainerListOpen && RetainerUi.ActiveRetainerName is null) return;
 
         var contentId = Svc.PlayerState.ContentId;

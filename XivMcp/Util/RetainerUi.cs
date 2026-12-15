@@ -26,11 +26,6 @@ internal static class RetainerUi
     private const uint AddonQuit = 2383;              // "Quit."
     private const uint AddonItemBuyback = 2397;       // "Item buyback.": shown while the retainer holds items it sold for you
 
-    /// <summary>Windows shown while a retainer is being talked to (by the player or an automation plugin).</summary>
-    private static readonly string[] RetainerWindows =
-        ["SelectString", "Talk", "RetainerTaskAsk", "RetainerTaskResult", "RetainerTaskList", "RetainerSellList", "RetainerSell",
-         "RetainerHistory", "ItemSearchResult", "ItemHistory"];
-
     public static bool RetainerListOpen => GameWindows.Ready("RetainerList");
 
     /// <summary>The game has the retainer data (names, order) that the retainer list shows. Framework thread.</summary>
@@ -44,19 +39,24 @@ internal static class RetainerUi
     public static bool InventoryOpenFor(string retainer) => InventoryOpen && ActiveRetainerName == retainer;
 
     /// <summary>
-    /// The retainer currently being talked to, or null. The game keeps reporting the last selected retainer as "active"
-    /// even back at the retainer list, so this only counts while the list is not shown and a retainer window is open.
+    /// The retainer currently being talked to (by the player or an automation plugin), or null. The game keeps reporting the last
+    /// selected retainer as "active" even back at the retainer list, so this counts only while the character is at the bell, the list
+    /// is not shown, and that retainer stands there, whichever of her windows is open (menu, gil, ventures, market list, gear), as
+    /// AutoRetainer tells the retainer called. Retainer names are unique on a home world (Square Enix's world transfer FAQ renames a
+    /// transferred retainer whose name is taken) and bells only work there, so a retainer with that name is the player's.
     /// </summary>
     public static unsafe string? ActiveRetainerName
     {
         get
         {
-            if (RetainerListOpen) return null;
-            if (!AtBell || (!InventoryOpen && !Array.Exists(RetainerWindows, GameWindows.Ready)))
-                return null;
+            if (!AtBell || RetainerListOpen) return null;
             var rm = RetainerManager.Instance();
             var r = rm == null ? null : rm->GetActiveRetainer();
-            return r == null ? null : r->NameString;
+            if (r == null) return null;
+            var name = r->NameString;
+            foreach (var o in Svc.Objects)
+                if (o.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Retainer && o.Name.TextValue == name) return name;
+            return null;
         }
     }
 
@@ -74,10 +74,12 @@ internal static class RetainerUi
 
     /// <summary>
     /// Windows that sit in front of a retainer's menu or market list, the innermost first: a price being set, the price comparison,
-    /// the sale history, the gil window, a venture's windows, an item's context menu.
+    /// the sale history, the gil window, a venture's windows (the venture search too, which AutoRetainer closes before quitting), an
+    /// item's context menu.
     /// </summary>
     private static readonly string[] CoveringWindows =
-        ["ContextMenu", "ItemSearchResult", "ItemHistory", "RetainerSell", "RetainerHistory", "Bank", "RetainerTaskResult", "RetainerTaskAsk", "RetainerTaskList"];
+        ["ContextMenu", "ItemSearchResult", "ItemHistory", "RetainerSell", "RetainerHistory", "Bank", "RetainerTaskResult", "RetainerTaskAsk", "RetainerTaskSupply",
+         "RetainerTaskList"];
 
     /// <summary>
     /// When (UTC ticks) <see cref="GoTo"/> last left the bell's windows open (the list or a retainer); 0 once it went away from the bell
