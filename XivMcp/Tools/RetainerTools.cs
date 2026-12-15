@@ -397,6 +397,24 @@ internal static class RetainerTools
                 var free = await Svc.Framework.RunOnFrameworkThread(() => CountEmpty(Bags)).ConfigureAwait(false);
                 if (free < stacks.Count) return Fail($"Need {stacks.Count} free bag slots, you have {free}.", LeftOutCodes.NoRoom);
 
+                if (toPlayer)
+                {
+                    var retrieved = 0;
+                    var retrievedQuantity = 0;
+                    foreach (var s in stacks)
+                    {
+                        var r = await Hand(moves.Count, s, t.ItemId, itemName, entrust: false, t.From, ct).ConfigureAwait(false);
+                        moves.Add(r);
+                        if (!r.Ok) return Fail($"Retrieving failed: {r.Reason}", LeftOutCodes.Failed, retrieved, retrievedQuantity);
+                        retrieved++;
+                        retrievedQuantity += s.Quantity;
+                        await Task.Delay(config.NextMoveDelay(), ct).ConfigureAwait(false);
+                    }
+                    return Moved(retrieved, retrievedQuantity);
+                }
+
+                // On to another retainer: each stack to an empty bag slot of its own, as a drag puts it, so that entrusting that slot
+                // takes only this transfer's items (retrieving could add them to a stack the player already had).
                 inBags = [];
                 foreach (var s in stacks)
                 {
@@ -409,7 +427,6 @@ internal static class RetainerTools
                     inBags.Add((target.Value.Container, target.Value.Slot, s.Quantity));
                     await Task.Delay(config.NextMoveDelay(), ct).ConfigureAwait(false);
                 }
-                if (toPlayer) return Moved(inBags.Count, inBags.Sum(b => b.Quantity));
             }
 
             // 2) Entrust the stacks to the target retainer.
@@ -418,11 +435,9 @@ internal static class RetainerTools
             var quantity = 0;
             foreach (var b in inBags)
             {
-                var target = await Svc.Framework.RunOnFrameworkThread(() => FirstEmpty(RetainerPages)).ConfigureAwait(false);
-                if (target is null)
+                if (await Svc.Framework.RunOnFrameworkThread(() => FirstEmpty(RetainerPages)).ConfigureAwait(false) is null)
                     return Fail($"{t.To}'s inventory is full; {inBags.Count - entrusted} stack(s) stayed in your bags.", LeftOutCodes.NoRoom, entrusted, quantity);
-                var r = await InventoryActionTools.ExecuteMove(
-                    new InventoryActionTools.MoveRequest(moves.Count, b.Container, b.Slot, null, null, target.Value.Container, target.Value.Slot), ct).ConfigureAwait(false);
+                var r = await Hand(moves.Count, b, t.ItemId, itemName, entrust: true, t.To, ct).ConfigureAwait(false);
                 moves.Add(r);
                 if (!r.Ok) return Fail($"Entrusting failed: {r.Reason}. {inBags.Count - entrusted} stack(s) are in your bags.", LeftOutCodes.Failed, entrusted, quantity);
                 entrusted++;
@@ -436,6 +451,60 @@ internal static class RetainerTools
             return Fail(ex.Message, LeftOutCodes.Failed);
         }
     }
+
+    /// <summary>
+    /// Entrusts a stack in the bags to the retainer called, or retrieves one of hers into the bags, with her own command ("Entrust to
+    /// Retainer" / "Retrieve from Retainer", <see cref="RetainerUi.ItemCommand"/>): the game picks where it goes. Done once the server
+    /// took the stack from its slot and the other side holds that many more of the item.
+    /// </summary>
+    private static async Task<InventoryActionTools.MoveResult> Hand(int index, (GameInventoryType Container, int Slot, int Quantity) stack, uint itemId,
+                                                                    string itemName, bool entrust, string retainer, CancellationToken ct)
+    {
+        var from = $"{stack.Container}[{stack.Slot}]";
+        var to = entrust ? retainer : "bags";
+        InventoryActionTools.MoveResult Fail(string reason) => InventoryActionTools.MoveResult.Fail(index, reason, itemName, from, to);
+        if (!await InventoryActionTools.WaitForNoPendingOperation(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
+            return Fail("The game is still processing an earlier inventory operation; try again in a moment.");
+        var targets = entrust ? RetainerPages : Bags;
+        (bool Hq, int Before)? start;
+        try
+        {
+            start = await Game.RunLoggedIn(() =>
+            {
+                InventoryActionTools.EnsureNotBusy();
+                var item = Svc.Inventory.GetInventoryItems(stack.Container)[stack.Slot];
+                if (item.IsEmpty || item.BaseItemId != itemId || item.Quantity != stack.Quantity) return ((bool, int)?)null;
+                var before = Count(targets, itemId, item.IsHq);
+                RetainerUi.ItemCommand((FFXIVClientStructs.FFXIV.Client.Game.InventoryType)stack.Container, stack.Slot,
+                                       entrust ? RetainerItemCommand.EntrustToRetainer : RetainerItemCommand.RetrieveFromRetainer);
+                return (item.IsHq, before);
+            }).ConfigureAwait(false);
+        }
+        catch (ToolException ex) { return Fail(ex.Message); }
+        if (start is not { } s) return Fail($"{from} no longer holds the {stack.Quantity} {itemName} it held.");
+
+        var deadline = DateTime.UtcNow.AddSeconds(4);
+        var arrived = 0;
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(100, ct).ConfigureAwait(false);
+            var (gone, now) = await Svc.Framework.RunOnFrameworkThread(() =>
+            {
+                var item = Svc.Inventory.GetInventoryItems(stack.Container)[stack.Slot];
+                var left = !item.IsEmpty && item.BaseItemId == itemId && item.IsHq == s.Hq ? (int)item.Quantity : 0;
+                return (!InventoryActionTools.HasPendingOperation() && left == 0, Count(targets, itemId, s.Hq));
+            }).ConfigureAwait(false);
+            arrived = now - s.Before;
+            if (gone && arrived >= stack.Quantity) return new InventoryActionTools.MoveResult(index, true, "moved", itemName, from, to, null);
+        }
+        return Fail(arrived > 0 ? $"Only {arrived} of {stack.Quantity} arrived within 4 seconds."
+                                : $"The game did not take it within 4 seconds ({(entrust ? $"{retainer}'s inventory" : "your bags")} may be full).");
+    }
+
+    /// <summary>How many of the item, HQ or not, the containers hold. Framework thread.</summary>
+    private static int Count(GameInventoryType[] containers, uint itemId, bool hq) =>
+        containers.SelectMany(c => Svc.Inventory.GetInventoryItems(c).ToArray())
+                  .Where(i => !i.IsEmpty && i.BaseItemId == itemId && i.IsHq == hq).Sum(i => (int)i.Quantity);
 
     private static List<(GameInventoryType Container, int Slot, int Quantity)> FindStacks(GameInventoryType[] containers, uint itemId, bool? hq, int? max)
     {

@@ -18,7 +18,7 @@ namespace XivMcp.Util;
 /// <summary>
 /// Drives the summoning bell windows (retainer list → greeting → menu → inventory, and back), the same way
 /// AutoRetainer does: AtkUnitBase callbacks for the list and menu, a synthetic click to advance the greeting, the retainer agent to
-/// close her inventory.
+/// close her inventory and to move or sell items.
 /// </summary>
 internal static class RetainerUi
 {
@@ -410,6 +410,19 @@ internal static class RetainerUi
         if (agent != null && agent->IsAgentActive()) agent->Hide();
     }
 
+    /// <summary>
+    /// Gives the retainer an item's context-menu command for a slot (the player's or hers) without opening the menu, as AutoRetainer
+    /// does: the retainer agent's handler that the menu entry calls, told the command by number, so no menu text is read. The game
+    /// picks where the item goes, and asks what it asks after the menu entry (how many crystals, whether to sell something
+    /// untradable). Needs her inventory open. Framework thread.
+    /// </summary>
+    public static unsafe void ItemCommand(InventoryType container, int slot, RetainerItemCommand command)
+    {
+        var agent = AgentRetainer.Instance();
+        if (agent == null || !agent->IsAgentActive() || !InventoryOpen) throw new ToolException("The retainer's inventory is not open.");
+        agent->HandleCallback((uint)slot, container, 0, (ulong)command);
+    }
+
     /// <summary>Uses the summoning bell within reach and waits for the retainer list (advancing the dialogues some bells show first).</summary>
     private static async Task UseBell(PluginCompat compat, CancellationToken ct)
     {
@@ -629,4 +642,12 @@ internal static class RetainerUi
         listener->ReceiveEvent((AtkEventType)9, 0, &evt, &data);
         listener->ReceiveEvent((AtkEventType)4, 0, &evt, &data);
     }
+}
+
+/// <summary>The retainer's item context-menu commands by number (ClientStructs' InventoryContextEvent.HandleCallback for AgentRetainer).</summary>
+internal enum RetainerItemCommand : ulong
+{
+    RetrieveFromRetainer = 0,
+    EntrustToRetainer = 1,
+    HaveRetainerSellItems = 5,
 }

@@ -16,16 +16,14 @@ namespace XivMcp.Tools;
 
 /// <summary>
 /// Selling items for gil, as a player does with a merchant's shop open (the context menu's "Sell") or with a retainer's
-/// inventory open at a summoning bell ("Have Retainer Sell Items", on items in the bags and on the retainer's own), and the game's
-/// own confirmation where it asks. Whole stacks only (the game sells the stack the menu was opened on).
+/// inventory open at a summoning bell ("Have Retainer Sell Items", on the player's items and on the retainer's own, given to her by
+/// number: <see cref="RetainerUi.ItemCommand"/>), and the game's own confirmation where it asks. Whole stacks only (the game sells
+/// the stack the menu or command names).
 /// </summary>
 internal static class VendorTools
 {
-    /// <summary>
-    /// The context menu's "Sell" entry (Addon rows that read "Sell"), and "Have Retainer Sell Items" (5480), which the game only
-    /// shows while a retainer is open at a summoning bell.
-    /// </summary>
-    private static readonly uint[] SellTexts = [93, 516, 530, 3886, 9520, 17655, 5480];
+    /// <summary>The context menu's "Sell" entry at a merchant (Addon rows that read "Sell").</summary>
+    private static readonly uint[] SellTexts = [93, 516, 530, 3886, 9520, 17655];
 
     /// <summary>"Sell … for … gil?": the confirmation the game shows for some items.</summary>
     private const uint SellPrompt = 3407;
@@ -40,17 +38,14 @@ internal static class VendorTools
     /// Where items are sold from, in this order, as the game's context menu allows: the bags, then the armoury chest (gear bought from
     /// a vendor often lands there). Never what is worn, nor the saddlebag: its context menu offers neither Sell nor Have Retainer Sell
     /// Items (checked in game at a merchant, and at a retainer with the saddlebag window open), so it is only read to tell the player
-    /// that what they asked for is there.
+    /// that what they asked for is there. Through a retainer, her own inventory too (her items' menus offer "Have Retainer Sell
+    /// Items", seen in game 2026-12-07).
     /// </summary>
     private static readonly Source[] Sources =
     [
         new(Containers.Bags, Containers.InventoryWindows),
         new(Containers.Armoury, ["ArmouryBoard"]),
     ];
-
-    /// <summary>The open retainer's inventory, whose items' menus offer "Have Retainer Sell Items" too (seen in game 2026-12-07).</summary>
-    private static readonly Source RetainerSource = new(
-        Containers.RetainerPages, Containers.RetainerInventoryWindows);
 
     public static IEnumerable<McpTool> Create(Configuration config, PluginCompat compat)
     {
@@ -130,14 +125,14 @@ internal static class VendorTools
                         if (fromRetainer && through is null) throw new ToolException("from=retainer sells a retainer's own items: name the 'retainer' (next to a summoning bell).");
                         return (wanted, through);
                     }).ConfigureAwait(false);
-                    Source[] sources = fromRetainer ? [RetainerSource] : Sources;
+                    var containers = fromRetainer ? Containers.RetainerPages : Sources.SelectMany(s => s.Containers).ToArray();
                     var plans = new List<(Lumina.Excel.Sheets.Item Item, List<Stack> Stacks, IReadOnlyList<int> Pick, string? Refused, int InSaddlebag)>();
                     var gearsets = await Game.Run(Gearsets.ItemIds).ConfigureAwait(false);
                     // What to do with saddlebag copies depends on it: a merchant's shop keeps the saddlebag from opening.
                     var atShop = await Game.Run(() => Buyback.ShopOpen).ConfigureAwait(false);
                     foreach (var (item, quantity, keep) in resolved)
                     {
-                        var (stacks, inSaddlebag) = await Game.Run(() => (StacksIn(sources.SelectMany(s => s.Containers), item.RowId),
+                        var (stacks, inSaddlebag) = await Game.Run(() => (StacksIn(containers, item.RowId),
                                                                            fromRetainer ? 0 : StacksIn(Containers.Saddlebag, item.RowId).Sum(s => s.Quantity)))
                                                               .ConfigureAwait(false);
                         var refused = VendorSale.Refusal(item.PriceLow > 0, stacks.Sum(s => s.Quantity), inSaddlebag, gearsets.Contains(item.RowId), atShop,
@@ -190,7 +185,7 @@ internal static class VendorTools
                             ct.ThrowIfCancellationRequested();
                             try
                             {
-                                if (await SellStack(stack, name, untradableApproved, ct).ConfigureAwait(false) is { } changed)
+                                if (await SellStack(stack, name, sellingRetainer is not null, untradableApproved, ct).ConfigureAwait(false) is { } changed)
                                 {
                                     skipped.Add($"A stack of {stack.Quantity} was not sold: {changed}.");
                                     continue;
@@ -271,40 +266,22 @@ internal static class VendorTools
     }
 
     /// <summary>
-    /// Sells one stack: its context menu, "Sell", the confirmation if the game asks; waits until it is gone from its slot. Returns
-    /// why it was left alone when its slot no longer holds the planned stack (the player may have sorted or moved items while the
-    /// approval was open), else null. That is checked in the same frame the context menu opens, so nothing else can be sold.
+    /// Sells one stack: through the retainer called (<paramref name="throughRetainer"/>), her "Have Retainer Sell Items" command;
+    /// at a merchant, the stack's context menu and "Sell". Then the confirmation if the game asks; waits until it is gone from its
+    /// slot. Returns why it was left alone when its slot no longer holds the planned stack (the player may have sorted or moved items
+    /// while the approval was open), else null. That is checked in the same frame the sale starts, so nothing else can be sold.
     /// </summary>
-    private static async Task<string?> SellStack(Stack stack, string name, IReadOnlySet<uint> untradableApproved, CancellationToken ct)
+    private static async Task<string?> SellStack(Stack stack, string name, bool throughRetainer, IReadOnlySet<uint> untradableApproved, CancellationToken ct)
     {
         var changed = await Game.Run(() =>
         {
             if (VendorSale.Changed(stack.Planned, ReadSlot(stack)) is { } why) return why;
-            OpenContextMenu(stack);
+            if (throughRetainer) RetainerUi.ItemCommand(stack.Container, stack.Slot, RetainerItemCommand.HaveRetainerSellItems);
+            else OpenContextMenu(stack);
             return null;
         }).ConfigureAwait(false);
         if (changed is not null) return changed;
-        if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
-            throw new ToolException($"The context menu of {name} did not open.");
-        var noSell = $"{name}'s context menu has no Sell entry: the shop or retainer window may have closed, or merchants do not buy it.";
-        if (!await Game.Run(PickSell).ConfigureAwait(false))
-        {
-            // The inventory window on its "Key Items & Crystals" tab makes the menu leave out Sell: close it and open the menu
-            // without an owner window, as the game does when the inventory isn't shown. That tab has nothing to do with the armoury chest.
-            if (!Containers.Bags.Contains(stack.Container)) throw new ToolException(noSell);
-            await Game.Run(CloseInventoryWindows).ConfigureAwait(false);
-            await Task.Delay(300, ct).ConfigureAwait(false);
-            changed = await Game.Run(() =>
-            {
-                if (VendorSale.Changed(stack.Planned, ReadSlot(stack)) is { } why) return why;
-                OpenContextMenu(stack, withOwner: false);
-                return null;
-            }).ConfigureAwait(false);
-            if (changed is not null) return changed;
-            if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
-                throw new ToolException($"The context menu of {name} did not open.");
-            if (!await Game.Run(PickSell).ConfigureAwait(false)) throw new ToolException(noSell);
-        }
+        if (!throughRetainer && await PickSellAtShop(stack, name, ct).ConfigureAwait(false) is { } moved) return moved;
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
         while (DateTime.UtcNow < deadline)
         {
@@ -319,7 +296,38 @@ internal static class VendorTools
             if (state == "untradable") throw new ToolException($"The game warned that {name} is unique and untradable, and the player had not approved selling what is in that slot; it was answered No.");
             if (state == "refused") throw new ToolException($"Selling {name} asked something unexpected (\"{question}\"); it was answered No and nothing more was sold.");
         }
-        throw new ToolException($"{name} was not sold (the merchant may not buy it, or the shop closed).");
+        throw new ToolException(throughRetainer ? $"{name} was not sold (merchants may not buy it, or the retainer's inventory closed)."
+                                                : $"{name} was not sold (the merchant may not buy it, or the shop closed).");
+    }
+
+    /// <summary>
+    /// At a merchant, after the stack's context menu was opened: picks "Sell". Returns why the stack was left alone when it changed
+    /// before the menu could be opened again, else null.
+    /// </summary>
+    private static async Task<string?> PickSellAtShop(Stack stack, string name, CancellationToken ct)
+    {
+        if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+            throw new ToolException($"The context menu of {name} did not open.");
+        var noSell = $"{name}'s context menu has no Sell entry: the shop may have closed, or merchants do not buy it.";
+        if (!await Game.Run(PickSell).ConfigureAwait(false))
+        {
+            // The inventory window on its "Key Items & Crystals" tab makes the menu leave out Sell: close it and open the menu
+            // without an owner window, as the game does when the inventory isn't shown. That tab has nothing to do with the armoury chest.
+            if (!Containers.Bags.Contains(stack.Container)) throw new ToolException(noSell);
+            await Game.Run(CloseInventoryWindows).ConfigureAwait(false);
+            await Task.Delay(300, ct).ConfigureAwait(false);
+            var changed = await Game.Run(() =>
+            {
+                if (VendorSale.Changed(stack.Planned, ReadSlot(stack)) is { } why) return why;
+                OpenContextMenu(stack, withOwner: false);
+                return null;
+            }).ConfigureAwait(false);
+            if (changed is not null) return changed;
+            if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+                throw new ToolException($"The context menu of {name} did not open.");
+            if (!await Game.Run(PickSell).ConfigureAwait(false)) throw new ToolException(noSell);
+        }
+        return null;
     }
 
     /// <summary>
@@ -352,12 +360,12 @@ internal static class VendorTools
 
     /// <summary>Opens the stack's context menu, owned by the window that shows it (or, without <paramref name="withOwner"/>, by none).</summary>
     private static void OpenContextMenu(Stack stack, bool withOwner = true) =>
-        ItemMenu.Open(stack.Container, stack.Slot, withOwner ? Sources.Append(RetainerSource).First(s => s.Containers.Contains(stack.Container)).Windows : []);
+        ItemMenu.Open(stack.Container, stack.Slot, withOwner ? Sources.First(s => s.Containers.Contains(stack.Container)).Windows : []);
 
     /// <summary>Picks the context menu's "Sell" entry by its text; closes the menu and returns false when there is none.</summary>
     private static bool PickSell() => ItemMenu.Pick(GameWindows.Texts(SellTexts)) is null;
 
-    /// <summary>A merchant's shop, or a retainer's inventory (whose context menu offers "Have Retainer Sell Items"), is open.</summary>
+    /// <summary>A merchant's shop, or a retainer's inventory (she sells items from there), is open.</summary>
     private static bool CanSell() => GameWindows.Ready("Shop") || RetainerUi.InventoryOpen;
 
     private static unsafe long Gil(bool retainer) => retainer ? InventoryManager.Instance()->GetRetainerGil() : InventoryManager.Instance()->GetGil();

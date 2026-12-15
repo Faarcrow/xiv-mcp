@@ -493,7 +493,7 @@ internal static class InventoryActionTools
                 if (!dst.IsEmpty) EnsureFitsArmory(dst.BaseItemId, from); // the swapped item lands in the source container
 
                 // A crystal slot holds at most 9,999 and the game rejects a move over that: only what fits moves, and part of a stack
-                // goes through the context menu's quantity entry.
+                // goes through the retainer's "Entrust to Retainer" or "Retrieve from Retainer", which asks how many.
                 var crystals = IsCrystalContainer(to)
                     ? Transfers.CrystalMove.For(req.Quantity, (int)src.Quantity, dst.IsEmpty || dst.ItemId != src.ItemId ? 0 : (int)dst.Quantity)
                     : new Transfers.CrystalMove.Plan((int)src.Quantity, null, null);
@@ -555,41 +555,23 @@ internal static class InventoryActionTools
         return MoveResult.Fail(req.Index, "The game did not confirm the move within 4 seconds (it may have been rejected, e.g. item not allowed there).", p.Name, fromText, toText);
     }
 
-    // Items offer "Entrust/Retrieve Quantity"; crystals only "Entrust to Retainer" / "Retrieve from Retainer", which asks how many.
-    private static readonly uint[] EntrustTexts = [772, 97], RetrieveTexts = [773, 98];
-
     /// <summary>
-    /// Moves part of a crystal stack between your crystals and a retainer's, as the player would: the crystal's context menu,
-    /// "Entrust to Retainer" or "Retrieve from Retainer" (or an item's "... Quantity"), then the number the game asks for.
+    /// Moves part of a crystal stack between your crystals and a retainer's, as the player would: "Entrust to Retainer" or "Retrieve
+    /// from Retainer" (given to the retainer by number, <see cref="RetainerUi.ItemCommand"/>), then the number the game asks for.
     /// </summary>
     private static async Task MoveCrystalQuantity(GameInventoryType from, int fromSlot, GameInventoryType to, int amount, CancellationToken ct)
     {
-        var entry = (from, to) switch
+        var command = (from, to) switch
         {
-            (GameInventoryType.Crystals, GameInventoryType.RetainerCrystals) => EntrustTexts,
-            (GameInventoryType.RetainerCrystals, GameInventoryType.Crystals) => RetrieveTexts,
+            (GameInventoryType.Crystals, GameInventoryType.RetainerCrystals) => RetainerItemCommand.EntrustToRetainer,
+            (GameInventoryType.RetainerCrystals, GameInventoryType.Crystals) => RetainerItemCommand.RetrieveFromRetainer,
             _ => throw new ToolException("Part of a crystal stack only moves between your crystals and a retainer's; the company chest takes whole stacks."),
         };
-        await Game.Run(() => OpenItemContextMenu(from, fromSlot)).ConfigureAwait(false);
-        if (!await GameWindows.WaitOpen("ContextMenu", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
-            throw new ToolException("The crystal's context menu did not open.");
-        await Game.Run(() => PickContextEntry(GameWindows.Texts(entry))).ConfigureAwait(false);
+        await Game.Run(() => { RetainerUi.ItemCommand((InventoryType)from, fromSlot, command); return true; }).ConfigureAwait(false);
         if (!await GameWindows.WaitOpen("InputNumeric", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
             throw new ToolException("The game did not ask how many crystals to move.");
         await Game.Run(() => GameWindows.EnterNumber(amount)).ConfigureAwait(false);
     }
-
-    private static unsafe bool OpenItemContextMenu(GameInventoryType container, int slot)
-    {
-        var owner = ItemMenu.Owner(container == GameInventoryType.RetainerCrystals ? Containers.RetainerInventoryWindows : Containers.InventoryWindows);
-        if (owner == 0) throw new ToolException("The inventory window the crystals are in isn't open.");
-        ItemMenu.Open((InventoryType)container, slot, owner);
-        return true;
-    }
-
-    /// <summary>Picks a context menu entry by its text; closes the menu and names its entries when none matches.</summary>
-    private static bool PickContextEntry(IReadOnlySet<string> texts) => ItemMenu.Pick(texts) is not { } seen ? true
-        : throw new ToolException($"The context menu has no \"{string.Join("\" or \"", texts)}\" entry (it has: {string.Join(", ", seen)}).");
 
     private static (GameInventoryType Container, int Slot) ResolveSource(MoveRequest req)
     {
