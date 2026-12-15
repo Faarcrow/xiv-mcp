@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Plugin.Services;
-using FFXIVClientStructs.FFXIV.Client.Game;
 using XivMcp.Mcp;
 using XivMcp.Permissions;
 using XivMcp.Shops;
@@ -55,18 +54,9 @@ internal static class Buyback
         var places = Ledger.Places;
         if (places.Count == 0) return;
         var now = DateTime.UtcNow;
-        // A retainer is still summoned while the player is at the bell and the retainer list isn't shown (the list comes back once it left).
-        var summoned = RetainerUi.AtBell && !RetainerUi.RetainerListOpen ? ActiveRetainer() : null;
+        var summoned = RetainerUi.ActiveRetainerName;
         foreach (var place in places)
             Ledger.Seen(place, BuybackPlace.IsRetainer(place) ? BuybackPlace.RetainerName(place) == summoned : ShopOpen, now);
-    }
-
-    /// <summary>The retainer the game reports as active (it keeps reporting it back at the list, hence the checks above). Framework thread.</summary>
-    private static unsafe string? ActiveRetainer()
-    {
-        var rm = RetainerManager.Instance();
-        var r = rm == null ? null : rm->GetActiveRetainer();
-        return r == null ? null : r->NameString;
     }
 
     /// <summary>
