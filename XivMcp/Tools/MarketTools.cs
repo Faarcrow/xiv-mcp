@@ -206,7 +206,7 @@ internal static class MarketTools
                         "properties": {
                           "item": { "type": "string", "description": "Item name or id." },
                           "hq": { "type": "boolean", "description": "Sell the HQ stack (default: HQ if there is one)." },
-                          "quantity": { "type": "integer", "minimum": 1, "description": "How many from the stack (default the whole stack)." },
+                          "quantity": { "type": "integer", "minimum": 1, "description": "How many from the stack (default as many as the listings hold, up to the whole stack). A listing holds at most 99, a crystal listing 9,999." },
                           "split": { "type": "integer", "minimum": 1, "maximum": 20, "description": "List them as this many equal listings (default 1)." },
                           "price": { "type": "integer", "description": "Price per unit; omit to undercut the live market. A listing totals at most 999,999,999 gil." },
                           "allow_low_price": { "type": "boolean", "description": "Allow a price under half the recent Universalis average (default false)." },
@@ -269,9 +269,10 @@ internal static class MarketTools
                             left.Add(new LeftOut(i.Name, $"no {i.Name}{(hq == true ? " (HQ)" : "")} in {(fromRetainer ? $"{retainer}'s inventory" : "your bags")}", LeftOutCodes.NotFound));
                             return default;
                         }
-                        var quantity = Math.Min(i.Entry.Quantity ?? stack.Quantity, stack.Quantity);
                         var split = i.Args.Int("split", 1, 1, 9999);
-                        if (ListingSplit.Problem(quantity, split) is { } bad) throw new ToolException($"{i.Name}: {bad}");
+                        var perListing = ListingSplit.MostPerListing(Items.IsCrystal(i.Id));
+                        var quantity = Math.Min(i.Entry.Quantity ?? split * perListing, stack.Quantity);
+                        if (ListingSplit.Problem(quantity, split, perListing) is { } bad) throw new ToolException($"{i.Name}: {bad}");
                         var sizes = ListingSplit.Sizes(quantity, split);
                         var price = i.Args.Node("price") is null ? (int?)null : i.Args.Int("price", 0, 1, 999_999_999);
                         if (price is { } p && ListingPrice.Problem(p, sizes[0]) is { } tooHigh) throw new ToolException($"{i.Name}: {tooHigh}");
@@ -731,6 +732,9 @@ internal static class MarketTools
             {
                 var sell = (AddonRetainerSell*)GameWindows.Addon("RetainerSell");
                 if (sell == null) throw new ToolException("The sell window closed.");
+                // The quantity field's own limit (99 an item): the server drops the connection for a listing over it.
+                var most = sell->Quantity == null ? 0 : sell->Quantity->Data.Max;
+                if (quantity is < 1 || quantity > most) throw new ToolException($"The sell window takes 1 to {most} per listing, not {quantity}; nothing listed.");
                 GameWindows.Fire(&sell->AtkUnitBase, true, 2, (int)newPrice);
                 if (quantity is { } q) GameWindows.Fire(&sell->AtkUnitBase, true, 3, q);
             }
