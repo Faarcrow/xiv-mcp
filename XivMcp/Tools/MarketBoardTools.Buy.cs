@@ -312,7 +312,7 @@ internal static partial class MarketBoardTools
         {
             items = lines.Select(l => new
             {
-                item = l.Name, wanted = l.Wanted, bought = l.Bought, gil = l.Gil,
+                item = l.Name, itemId = l.ItemId, wanted = l.Wanted, bought = l.Bought, gil = l.Gil,
                 missing = l.Missing > 0 ? l.Missing : (int?)null, why = l.Missing > 0 ? l.Stopped ?? Cheapest(l, known, WorldName, thisWorldOnly ? here : null) : null,
                 purchases = l.Purchases,
             }).ToList(),
@@ -334,7 +334,7 @@ internal static partial class MarketBoardTools
     }
 
     private static object Bought(List<Line> lines) =>
-        lines.Select(l => new { item = l.Name, wanted = l.Wanted, bought = l.Bought, gil = l.Gil, missing = l.Missing > 0 ? l.Missing : (int?)null }).ToList();
+        lines.Select(l => new { item = l.Name, itemId = l.ItemId, wanted = l.Wanted, bought = l.Bought, gil = l.Gil, missing = l.Missing > 0 ? l.Missing : (int?)null }).ToList();
 
     /// <summary>
     /// Buys this world's share: plans the rest again with what is known now (this world live), takes the listings planned here, and

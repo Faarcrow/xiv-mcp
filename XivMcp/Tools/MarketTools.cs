@@ -317,7 +317,7 @@ internal static class MarketTools
                             }
                         }
                         catch (ToolException e) { failed = $"{plan.Item.Name}: {e.Message}"; left.Add(new LeftOut(plan.Item.Name, e.Message, LeftOutCodes.Failed)); }
-                        results.Add(new { item = plan.Item.Name, hq = plan.Stack.Hq ? true : (bool?)null, listings });
+                        results.Add(new { item = plan.Item.Name, itemId = plan.Item.Id, hq = plan.Stack.Hq ? true : (bool?)null, listings });
                         if (failed is null && !left.Any(l => l.What == plan.Item.Name))
                         {
                             done.Add(plan.Index);

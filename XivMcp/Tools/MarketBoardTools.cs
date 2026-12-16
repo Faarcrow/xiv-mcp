@@ -251,6 +251,7 @@ internal static partial class MarketBoardTools
     private static object Describe(string name, BoardRead r) => new
     {
         item = name,
+        itemId = r.ItemId,
         listings = r.Listings.Count,
         units = r.Listings.Sum(l => (long)l.Quantity),
         lowestNq = r.Listings.Where(l => !l.Hq).Select(l => (uint?)l.UnitPrice).Min(),
