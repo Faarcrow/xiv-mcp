@@ -290,7 +290,7 @@ Every call, decision and approval is listed under your plugin in `/xivmcp` → *
 | `CheckPermission(capability)` | `Allow`, `Ask` or `Deny` for one capability (`Deny` unless enabled). |
 | `UsesTools(params dependencies)` | Declares the tools your jobs use that aren't yours (`McpDependency.BuiltIn` / `FromPlugin`). |
 | `StartJob(name, params steps)` | Starts a job; returns it as JSON (`id`, `state`, …). |
-| `GetJob(id)` / `ListJobs()` | A job with each step's state and result (`steps`), or the jobs your plugin started. |
+| `GetJob(id)` / `ListJobs()` | A job, or the jobs your plugin started. |
 | `PauseJob(id)` / `ResumeJob(id)` / `CancelJob(id)` | Job control. |
 | `IsAvailable` | XIV MCP is loaded and speaks this API version (not an older or newer one: versions only change for breaking changes). |
 | `RegistrationFailed` | Event with XIV MCP's message when a definition is rejected. Log it. |
@@ -322,7 +322,7 @@ Every call, decision and approval is listed under your plugin in `/xivmcp` → *
 
 - **`McpToolException(message)`:** an error the assistant sees as-is.
 - **`McpApproval(Title)`:** an approval question: `Context`, `Facts` (label and value), `List` with `ListHeading`, `Table` (`McpApprovalTable`: columns with right alignment for numbers, rows, heading, total), `IfApproved`, `IfDeclined`.
-- **`McpJobStep(Tool, Args, Id, Note, Finally, AcceptPartial, BestEffort)`:** one job step. A `Finally` step runs after the others, and also when the job is cancelled. A step that does only part of its work makes the job wait as pending, unless `AcceptPartial`; with `BestEffort` the job goes on whatever the step does.
+- **`McpJobStep(Tool, Args, Id, Note, Finally)`:** one job step. A `Finally` step runs after the others, and also when the job is cancelled.
 - **`McpPermission`:** `Allow`, `Ask` or `Deny`.
 - **`McpPluginState`:** `Unavailable`, `Undecided`, `KeptDisabled`, `Enabled`, `AwaitingConsent` or `Suspended`.
 
@@ -396,8 +396,8 @@ For plugins that don't use `XivMcpClient.cs`. XIV MCP's gates are named `XivMcp.
 | `FailCall` | `Func<string callId, string message, string>` | Fails a pending call |
 | `ReportStatus` | `Func<string callId, string statusJson, string>` | What the call is doing now: `{"text","done","total","unit","activity"}` sets its line (the overlay shows it, the assistant reads it as your plugin's words); `"warning"` shows a warning (`""` removes it); `"milestone"` adds a job log line. Writes nothing to disk: call it as often as it changes. |
 | `ReportProgress` | `Func<string callId, string text, string>` | `ReportStatus` with just the text |
-| `StartJob` | `Func<string owner, string jobJson, string>` | Job `{"name","steps":[{"id","tool","args","note","finally","accept_partial","best_effort"}]}`; returns `{"job":{…}}` |
-| `GetJob` / `ListJobs` | `Func<string id \| owner, string>` | `{"job"}` with `steps` (`id`, `tool`, `state`, `outcome`, `result`, `error`) / `{"jobs"}` |
+| `StartJob` | `Func<string owner, string jobJson, string>` | Job `{"name","steps":[{"id","tool","args","note","finally"}]}`; returns `{"job":{…}}` |
+| `GetJob` / `ListJobs` | `Func<string id \| owner, string>` | `{"job"}` / `{"jobs"}` |
 | `PauseJob` / `ResumeJob` / `CancelJob` | `Func<string id, string>` | Job control |
 | `Ready` / `Disposing` | messages | Register on `Ready`; stop running calls on `Disposing` |
 

@@ -29,8 +29,8 @@ For plugins that do not use `XivMcpClient.cs`.
 | `FailCall` | `Func<string callId, string message, string>{:csharp}` | Fails a pending call |
 | `ReportStatus` | `Func<string callId, string statusJson, string>{:csharp}` | What the call is doing now: `{"text","done","total","unit","activity"}{:json}` sets its line, `"warning"` shows a warning (`""` removes it), `"milestone"` adds a job log line |
 | `ReportProgress` | `Func<string callId, string text, string>{:csharp}` | `ReportStatus` with just the text |
-| `StartJob` | `Func<string owner, string jobJson, string>{:csharp}` | Job `{"name","steps":[{"id","tool","args","note","finally","accept_partial","best_effort"}]}`; returns `{"job":{…}}` |
-| `GetJob` | `Func<string id, string>{:csharp}` | `{"job"}`, with `steps`: each step's `id`, `tool`, `state`, `outcome`, `result`, `error` |
+| `StartJob` | `Func<string owner, string jobJson, string>{:csharp}` | Job `{"name","steps":[{"id","tool","args","note","finally"}]}`; returns `{"job":{…}}` |
+| `GetJob` | `Func<string id, string>{:csharp}` | `{"job"}` |
 | `ListJobs` | `Func<string owner, string>{:csharp}` | `{"jobs"}`: the jobs your plugin started |
 | `PauseJob` / `ResumeJob` / `CancelJob` | `Func<string id, string>{:csharp}` | Job control |
 | `Ready` / `Disposing` | messages | Register on `Ready`; stop running calls on `Disposing` |

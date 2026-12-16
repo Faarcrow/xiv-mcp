@@ -100,7 +100,7 @@ internal sealed class PluginApi : IDisposable
         Func<string, string, string>(P + "ReportStatus", Guard2(ReportStatus));
         Func<string, string, string>(P + "StartJob", Guard2(StartJob));
         // A plugin sees and controls only its own jobs (the calling plugin, from the call stack).
-        Func<string, string>(P + "GetJob", Guard1(GetJob));
+        Func<string, string>(P + "GetJob", Guard1(id => Ok(new JsonObject { ["job"] = Job(m => { var j = OwnJob(m, id); m.Told([j.Id]); return JobManager.Describe(j, m.StatusOf(j)); }) })));
         Func<string, string>(P + "ListJobs", Guard1(_ =>
         {
             var mine = ClientName(CallingPlugin());
@@ -494,25 +494,6 @@ internal sealed class PluginApi : IDisposable
     private JobManager Manager() => jobs() ?? throw new ToolException("The job system is not running.");
 
     private JsonNode? Job(Func<JobManager, object> f) => JsonSerializer.SerializeToNode(f(Manager()), JobManager.JsonOptions);
-
-    /// <summary>One of the plugin's jobs, with every step's state and result (or error), so the plugin can act on what its steps returned.</summary>
-    private string GetJob(string id)
-    {
-        var manager = Manager();
-        var job = OwnJob(manager, id);
-        manager.Told([job.Id]);
-        var described = Job(m => JobManager.Describe(job, m.StatusOf(job)))!.AsObject();
-        described["steps"] = Job(_ => job.Steps.Select(s => new
-        {
-            s.Id,
-            s.Tool,
-            state = s.State.ToString().ToLowerInvariant(),
-            outcome = s.Short ? "partial" : null,
-            result = s.Result,
-            error = s.Error,
-        }).ToList());
-        return Ok(new JsonObject { ["job"] = described });
-    }
 
     private string StartJob(string owner, string jobJson)
     {
