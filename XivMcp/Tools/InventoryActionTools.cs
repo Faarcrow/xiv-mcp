@@ -493,7 +493,7 @@ internal static class InventoryActionTools
                 if (!dst.IsEmpty) EnsureFitsArmory(dst.BaseItemId, from); // the swapped item lands in the source container
 
                 // A crystal slot holds at most 9,999 and the game rejects a move over that: only what fits moves, and part of a stack
-                // goes through the retainer's "Entrust to Retainer" or "Retrieve from Retainer", which asks how many.
+                // goes through "Entrust to Retainer" or "Retrieve from Retainer" with that number.
                 var crystals = IsCrystalContainer(to)
                     ? Transfers.CrystalMove.For(req.Quantity, (int)src.Quantity, dst.IsEmpty || dst.ItemId != src.ItemId ? 0 : (int)dst.Quantity)
                     : new Transfers.CrystalMove.Plan((int)src.Quantity, null, null);
@@ -526,7 +526,7 @@ internal static class InventoryActionTools
 
         if (p.Partial)
         {
-            try { await MoveCrystalQuantity(p.From, p.FromSlot, p.To, p.Amount, ct).ConfigureAwait(false); }
+            try { await MoveCrystalQuantity(p.From, p.FromSlot, p.To, p.Amount).ConfigureAwait(false); }
             catch (ToolException ex) { return MoveResult.Fail(req.Index, ex.Message, p.Name, fromText, toText); }
         }
         var note = p.Partial || p.Note is not null ? $"{p.Amount:N0} moved{(p.Note is null ? "" : $": {p.Note}")}" : null;
@@ -556,21 +556,19 @@ internal static class InventoryActionTools
     }
 
     /// <summary>
-    /// Moves part of a crystal stack between your crystals and a retainer's, as the player would: "Entrust to Retainer" or "Retrieve
-    /// from Retainer" (given to the retainer by number, <see cref="RetainerUi.ItemCommand"/>), then the number the game asks for.
+    /// Moves part of a crystal stack between your crystals and a retainer's, as "Entrust to Retainer" or "Retrieve from Retainer" and
+    /// the number the game then asks for do (<see cref="RetainerUi.Move"/>, given the number).
     /// </summary>
-    private static async Task MoveCrystalQuantity(GameInventoryType from, int fromSlot, GameInventoryType to, int amount, CancellationToken ct)
+    private static async Task MoveCrystalQuantity(GameInventoryType from, int fromSlot, GameInventoryType to, int amount)
     {
-        var command = (from, to) switch
+        var entrust = (from, to) switch
         {
-            (GameInventoryType.Crystals, GameInventoryType.RetainerCrystals) => RetainerItemCommand.EntrustToRetainer,
-            (GameInventoryType.RetainerCrystals, GameInventoryType.Crystals) => RetainerItemCommand.RetrieveFromRetainer,
+            (GameInventoryType.Crystals, GameInventoryType.RetainerCrystals) => true,
+            (GameInventoryType.RetainerCrystals, GameInventoryType.Crystals) => false,
             _ => throw new ToolException("Part of a crystal stack only moves between your crystals and a retainer's; the company chest takes whole stacks."),
         };
-        await Game.Run(() => { RetainerUi.ItemCommand((InventoryType)from, fromSlot, command); return true; }).ConfigureAwait(false);
-        if (!await GameWindows.WaitOpen("InputNumeric", TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
-            throw new ToolException("The game did not ask how many crystals to move.");
-        await Game.Run(() => GameWindows.EnterNumber(amount)).ConfigureAwait(false);
+        var result = await Game.Run(() => RetainerUi.Move((InventoryType)from, fromSlot, amount, entrust)).ConfigureAwait(false);
+        if (result != RetainerMove.Sent) throw new ToolException($"The crystals didn't move: {RetainerUi.Why(result)}.");
     }
 
     private static (GameInventoryType Container, int Slot) ResolveSource(MoveRequest req)

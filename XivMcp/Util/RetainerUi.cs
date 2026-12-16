@@ -18,7 +18,7 @@ namespace XivMcp.Util;
 /// <summary>
 /// Drives the summoning bell windows (retainer list → greeting → menu → inventory, and back), the same way
 /// AutoRetainer does: AtkUnitBase callbacks for the list and menu, a synthetic click to advance the greeting, the retainer agent to
-/// close her inventory and to move or sell items.
+/// close her inventory and to sell items, and the InventoryManager calls behind "Entrust to Retainer" and "Retrieve from Retainer".
 /// </summary>
 internal static class RetainerUi
 {
@@ -411,17 +411,42 @@ internal static class RetainerUi
     }
 
     /// <summary>
-    /// Gives the retainer an item's context-menu command for a slot (the player's or hers) without opening the menu, as AutoRetainer
-    /// does: the retainer agent's handler that the menu entry calls, told the command by number, so no menu text is read. The game
-    /// picks where the item goes, and asks what it asks after the menu entry (how many crystals, whether to sell something
-    /// untradable). Needs her inventory open. Framework thread.
+    /// Has the retainer called sell a stack to a vendor, as her item context menu's "Have Retainer Sell Items" does: the retainer
+    /// agent's handler that the menu entry calls, told the entry by number (5), so no menu text is read (AutoRetainer sells the same
+    /// way). The game asks what it asks after the menu entry (whether to sell something untradable). Needs her inventory open.
+    /// Framework thread.
     /// </summary>
-    public static unsafe void ItemCommand(InventoryType container, int slot, RetainerItemCommand command)
+    public static unsafe void HaveRetainerSell(InventoryType container, int slot)
     {
         var agent = AgentRetainer.Instance();
         if (agent == null || !agent->IsAgentActive() || !InventoryOpen) throw new ToolException("The retainer's inventory is not open.");
-        agent->HandleCallback((uint)slot, container, 0, (ulong)command);
+        agent->HandleCallback((uint)slot, container, 0, 5);
     }
+
+    /// <summary>
+    /// Entrusts <paramref name="quantity"/> from a slot of the player's to the retainer called, or retrieves them from hers into the
+    /// player's inventory, as "Entrust to Retainer" / "Retrieve from Retainer" do: the game picks where they go (onto a stack of the
+    /// same item first). These are the InventoryManager calls those menu entries, the crystal quantity window and the market list's
+    /// "Return Items" all end in (read in the client 2026.11.25; ClientStructs names them after the market list). The menu entry
+    /// throws their answer away; this returns it. Needs her inventory open. Framework thread.
+    /// </summary>
+    public static unsafe RetainerMove Move(InventoryType container, int slot, int quantity, bool entrust)
+    {
+        if (!InventoryOpen) throw new ToolException("The retainer's inventory is not open.");
+        var im = InventoryManager.Instance();
+        return (RetainerMove)(entrust ? im->MoveFromRetainerMarketToRetainerInventory(container, (ushort)slot, (uint)quantity)
+                                      : im->MoveFromRetainerMarketToPlayerInventory(container, (ushort)slot, (uint)quantity));
+    }
+
+    /// <summary>Why <see cref="Move"/> was refused, for a result.</summary>
+    public static string Why(RetainerMove result) => result switch
+    {
+        RetainerMove.NoItem => "the slot is empty",
+        RetainerMove.NotAllowedNow => "the game doesn't allow item actions right now",
+        RetainerMove.NoRoom => "there is no room for it",
+        RetainerMove.UniqueThere => "it is unique and one is there already",
+        _ => $"the game refused it (code {(int)result})",
+    };
 
     /// <summary>Uses the summoning bell within reach and waits for the retainer list (advancing the dialogues some bells show first).</summary>
     private static async Task UseBell(PluginCompat compat, CancellationToken ct)
@@ -644,10 +669,16 @@ internal static class RetainerUi
     }
 }
 
-/// <summary>The retainer's item context-menu commands by number (ClientStructs' InventoryContextEvent.HandleCallback for AgentRetainer).</summary>
-internal enum RetainerItemCommand : ulong
+/// <summary>
+/// What the game's entrust and retrieve calls answer (<see cref="RetainerUi.Move"/>), read in the client 2026.11.25: 0 once the request
+/// went to the server, else why not. No room and unique also print the game's own message in the chat.
+/// </summary>
+internal enum RetainerMove
 {
-    RetrieveFromRetainer = 0,
-    EntrustToRetainer = 1,
-    HaveRetainerSellItems = 5,
+    Sent = 0,
+    NoItem = 4,
+    /// <summary>Conditions.HasPermission(136) said no: the character's current state doesn't allow item actions.</summary>
+    NotAllowedNow = 0xA,
+    NoRoom = 0x19,
+    UniqueThere = 0x1C,
 }

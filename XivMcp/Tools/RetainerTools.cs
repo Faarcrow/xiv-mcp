@@ -454,9 +454,9 @@ internal static class RetainerTools
     }
 
     /// <summary>
-    /// Entrusts a stack in the bags to the retainer called, or retrieves one of hers into the bags, with her own command ("Entrust to
-    /// Retainer" / "Retrieve from Retainer", <see cref="RetainerUi.ItemCommand"/>): the game picks where it goes. Done once the server
-    /// took the stack from its slot and the other side holds that many more of the item.
+    /// Entrusts a stack in the bags to the retainer called, or retrieves one of hers into the bags, as "Entrust to Retainer" /
+    /// "Retrieve from Retainer" do (<see cref="RetainerUi.Move"/>): the game picks where it goes. A refusal is reported at once with the
+    /// game's reason; otherwise done once the server took the stack from its slot and the other side holds that many more of the item.
     /// </summary>
     private static async Task<InventoryActionTools.MoveResult> Hand(int index, (GameInventoryType Container, int Slot, int Quantity) stack, uint itemId,
                                                                     string itemName, bool entrust, string retainer, CancellationToken ct)
@@ -467,22 +467,26 @@ internal static class RetainerTools
         if (!await InventoryActionTools.WaitForNoPendingOperation(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false))
             return Fail("The game is still processing an earlier inventory operation; try again in a moment.");
         var targets = entrust ? RetainerPages : Bags;
-        (bool Hq, int Before)? start;
+        (bool Hq, int Before, RetainerMove Result)? start;
         try
         {
             start = await Game.RunLoggedIn(() =>
             {
                 InventoryActionTools.EnsureNotBusy();
                 var item = Svc.Inventory.GetInventoryItems(stack.Container)[stack.Slot];
-                if (item.IsEmpty || item.BaseItemId != itemId || item.Quantity != stack.Quantity) return ((bool, int)?)null;
+                if (item.IsEmpty || item.BaseItemId != itemId || item.Quantity != stack.Quantity) return ((bool, int, RetainerMove)?)null;
                 var before = Count(targets, itemId, item.IsHq);
-                RetainerUi.ItemCommand((FFXIVClientStructs.FFXIV.Client.Game.InventoryType)stack.Container, stack.Slot,
-                                       entrust ? RetainerItemCommand.EntrustToRetainer : RetainerItemCommand.RetrieveFromRetainer);
-                return (item.IsHq, before);
+                var result = RetainerUi.Move((FFXIVClientStructs.FFXIV.Client.Game.InventoryType)stack.Container, stack.Slot, stack.Quantity, entrust);
+                return (item.IsHq, before, result);
             }).ConfigureAwait(false);
         }
         catch (ToolException ex) { return Fail(ex.Message); }
         if (start is not { } s) return Fail($"{from} no longer holds the {stack.Quantity} {itemName} it held.");
+        if (s.Result != RetainerMove.Sent)
+        {
+            Svc.Log.Info($"[Retainers] {(entrust ? "Entrust" : "Retrieve")} of {itemName} from {from} refused: {s.Result} ({(int)s.Result}).");
+            return Fail($"The game refused it: {RetainerUi.Why(s.Result)}.");
+        }
 
         var deadline = DateTime.UtcNow.AddSeconds(4);
         var arrived = 0;
@@ -498,8 +502,9 @@ internal static class RetainerTools
             arrived = now - s.Before;
             if (gone && arrived >= stack.Quantity) return new InventoryActionTools.MoveResult(index, true, "moved", itemName, from, to, null);
         }
+        Svc.Log.Info($"[Retainers] {(entrust ? "Entrust" : "Retrieve")} of {itemName} from {from} was sent but {arrived} of {stack.Quantity} arrived in 4 s.");
         return Fail(arrived > 0 ? $"Only {arrived} of {stack.Quantity} arrived within 4 seconds."
-                                : $"The game did not take it within 4 seconds ({(entrust ? $"{retainer}'s inventory" : "your bags")} may be full).");
+                                : "The game took the request but the server didn't move it within 4 seconds.");
     }
 
     /// <summary>How many of the item, HQ or not, the containers hold. Framework thread.</summary>

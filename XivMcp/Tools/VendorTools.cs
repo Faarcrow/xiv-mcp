@@ -17,7 +17,7 @@ namespace XivMcp.Tools;
 /// <summary>
 /// Selling items for gil, as a player does with a merchant's shop open (the context menu's "Sell") or with a retainer's
 /// inventory open at a summoning bell ("Have Retainer Sell Items", on the player's items and on the retainer's own, given to her by
-/// number: <see cref="RetainerUi.ItemCommand"/>), and the game's own confirmation where it asks. Whole stacks only (the game sells
+/// number: <see cref="RetainerUi.HaveRetainerSell"/>), and the game's own confirmation where it asks. Whole stacks only (the game sells
 /// the stack the menu or command names).
 /// </summary>
 internal static class VendorTools
@@ -276,7 +276,7 @@ internal static class VendorTools
         var changed = await Game.Run(() =>
         {
             if (VendorSale.Changed(stack.Planned, ReadSlot(stack)) is { } why) return why;
-            if (throughRetainer) RetainerUi.ItemCommand(stack.Container, stack.Slot, RetainerItemCommand.HaveRetainerSellItems);
+            if (throughRetainer) RetainerUi.HaveRetainerSell(stack.Container, stack.Slot);
             else OpenContextMenu(stack);
             return null;
         }).ConfigureAwait(false);
