@@ -62,8 +62,8 @@ internal static class VendorTools
                           "vendor doesn't buy, and items a gear set uses (every copy you carry), are reported and left alone. " +
                           "The game doesn't sell from the saddlebag: copies there are reported with how to move them to the bags. " +
                           "Untradable items are sold only after the player approves them in game (one question per call). A stack moved " +
-                          "or changed meanwhile is left alone and reported under 'skipped'. Sold items can be bought back from a merchant's " +
-                          "buyback tab until the shop closes, or the retainer's \"Item buyback\" until it is dismissed; before XIV MCP " +
+                          "or changed meanwhile is left alone and reported under 'skipped'. Sold items can be bought back: a merchant's " +
+                          "buyback tab keeps the last 10, a retainer's \"Item buyback\" the last 20 until it is dismissed; before XIV MCP " +
                           "closes that shop or dismisses that retainer, the player is asked in game when they are worth more than their " +
                           "market board limit (default 15,000 gil) or their value is unknown. An item left unsold (refused, not approved, " +
                           "stopped) makes the outcome partial. Requires 'Market & purchases' in /xivmcp.",
@@ -246,12 +246,11 @@ internal static class VendorTools
         // "5x [icon] Name", the HQ icon when every one sold is HQ.
         var cells = untradable.Select(g => new Permissions.PromptCell(g.First().Item.Name.ExtractText(), g.Key, g.All(s => s.Hq), g.Sum(s => s.Count))).ToList();
         var one = cells.Count == 1;
-        var them = one ? "it" : "them";
         Permissions.ApprovalPrompt Prompt(bool offerSession) => new()
         {
             Title = one ? Permissions.PromptParagraph.Of("Sell ", cells[0], "?") : $"Sell {cells.Count} untradable items?",
-            Context = retainer is null ? $"Until you close the shop, its buyback tab has {them}."
-                                       : $"Until you dismiss {retainer}, \"Item buyback\" in the retainer's menu has {them}.",
+            Context = retainer is null ? $"The shop's buyback tab keeps the last {BuybackPlace.ShopCapacity} items sold, until you change areas."
+                                       : $"\"Item buyback\" in {retainer}'s menu keeps the last {BuybackPlace.RetainerCapacity} items sold, until {retainer} is dismissed.",
             Sections = one ? [] : [new Permissions.PromptList(cells)],
             Warning = one ? "It's untradable: the market board can't replace it." : "The market board can't replace them.",
             IfDeclined = others ? "Only the rest of the list is sold." : null,

@@ -128,6 +128,39 @@ public class BuybackLedgerTests
     }
 
     [Fact]
+    public void A_shop_keeps_its_last_10_sales()
+    {
+        var ledger = new BuybackLedger();
+        for (var i = 1; i <= 11; i++) ledger.Add(Shop, Sale(i, 1_000, id: (uint)i));
+        var kept = ledger.At(Shop);
+        Assert.Equal(10, kept.Count);
+        Assert.Equal(2, kept[0].Quantity);
+        Assert.Equal(11, kept[^1].Quantity);
+    }
+
+    [Fact]
+    public void A_retainer_keeps_its_last_20_sales()
+    {
+        // As in game: 21 stacks of 1 to 21 sold through a retainer left 2 to 21 in her "Item buyback".
+        var ledger = new BuybackLedger();
+        for (var i = 1; i <= 21; i++) ledger.Add(Wyn, Sale(i, 1));
+        var kept = ledger.At(Wyn);
+        Assert.Equal(20, kept.Count);
+        Assert.Equal(2, kept[0].Quantity);
+        Assert.Equal(21, kept[^1].Quantity);
+    }
+
+    [Fact]
+    public void A_dropped_sale_no_longer_asks()
+    {
+        // The one worth asking about was pushed out by ten cheap ones: the game can't sell it back any more.
+        var ledger = new BuybackLedger();
+        ledger.Add(Shop, Sale(1, 50_000, id: 99));
+        for (var i = 0; i < 10; i++) ledger.Add(Shop, Sale(1, 10));
+        Assert.False(ledger.Check(Shop, 15_000).Ask);
+    }
+
+    [Fact]
     public void Retainer_places_are_recognised()
     {
         Assert.True(BuybackPlace.IsRetainer(Wyn));

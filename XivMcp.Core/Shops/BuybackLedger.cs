@@ -23,9 +23,16 @@ public static class BuybackPlace
     public const string Shop = "shop";
     private const string RetainerPrefix = "retainer:";
 
+    /// <summary>
+    /// How many sales a buyback list keeps, the oldest dropping first: a merchant's 10, a retainer's 20 (the game's notes in its buyback
+    /// windows, Addon 365 and 382; seen in game 2026-12-16, 21 stacks sold through a retainer left the last 20).
+    /// </summary>
+    public const int ShopCapacity = 10, RetainerCapacity = 20;
+
     public static string Retainer(string name) => RetainerPrefix + name;
     public static bool IsRetainer(string place) => place.StartsWith(RetainerPrefix, StringComparison.Ordinal);
     public static string RetainerName(string place) => IsRetainer(place) ? place[RetainerPrefix.Length..] : place;
+    public static int Capacity(string place) => IsRetainer(place) ? RetainerCapacity : ShopCapacity;
 }
 
 /// <summary>The rule for asking before XIV MCP gives up buyback, and the text of the question.</summary>
@@ -80,9 +87,10 @@ public static class BuybackRule
 }
 
 /// <summary>
-/// What XIV MCP sold to vendors that can still be bought back, by place. A sale adds to it; a place that is seen closed for
-/// <see cref="ClosedFor"/> (the shop window closed by anyone, the retainer dismissed) forgets its sales, since the game forgets their
-/// buyback too. Thread-safe: sales are added from tool calls, places are watched every frame.
+/// What XIV MCP sold to vendors that can still be bought back, by place. A sale adds to it, and past the place's
+/// <see cref="BuybackPlace.Capacity"/> the oldest is forgotten, as the game drops it. A place that is seen closed for
+/// <see cref="ClosedFor"/> (the shop window closed by anyone, the retainer dismissed) forgets its sales. Thread-safe: sales are added
+/// from tool calls, places are watched every frame.
 /// </summary>
 public sealed class BuybackLedger
 {
@@ -99,6 +107,8 @@ public sealed class BuybackLedger
         {
             if (!sales.TryGetValue(place, out var list)) sales[place] = list = [];
             list.Add(sale);
+            var over = list.Count - BuybackPlace.Capacity(place);
+            if (over > 0) list.RemoveRange(0, over);
             closedSince.Remove(place);
         }
     }
