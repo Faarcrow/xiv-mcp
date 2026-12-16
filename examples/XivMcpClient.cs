@@ -288,9 +288,12 @@ public sealed record McpCell(string Text, uint? Item = null, bool Hq = false, lo
 /// <summary>
 /// A step of a job: a tool (built-in or any plugin's) and its arguments. Arguments may use "{{stepId.path}}" placeholders. Declare
 /// the tools your jobs use with <see cref="XivMcpClient.UsesTools"/>, so the player sees what they need. A <paramref name="Finally"/> step
-/// runs after the others, and also when the job is cancelled, to put back what the job changed.
+/// runs after the others, and also when the job is cancelled, to put back what the job changed. A step that does only part of its
+/// work (outcome partial) makes the job wait as pending, unless <paramref name="AcceptPartial"/>; with <paramref name="BestEffort"/> the
+/// job goes on whatever the step does (a failure is logged and the step skipped), for a later step or your plugin to check.
 /// </summary>
-public sealed record McpJobStep(string Tool, object? Args = null, string? Id = null, string? Note = null, bool Finally = false);
+public sealed record McpJobStep(string Tool, object? Args = null, string? Id = null, string? Note = null, bool Finally = false,
+                                bool AcceptPartial = false, bool BestEffort = false);
 
 public sealed class XivMcpClient : IDisposable
 {
@@ -447,6 +450,7 @@ public sealed class XivMcpClient : IDisposable
             ["steps"] = new JsonArray(Array.ConvertAll(steps, s => (JsonNode)new JsonObject
             {
                 ["id"] = s.Id, ["tool"] = s.Tool, ["note"] = s.Note, ["finally"] = s.Finally ? true : null,
+                ["accept_partial"] = s.AcceptPartial ? true : null, ["best_effort"] = s.BestEffort ? true : null,
                 ["args"] = s.Args is null ? new JsonObject() : JsonSerializer.SerializeToNode(s.Args, Json),
             })),
         };
