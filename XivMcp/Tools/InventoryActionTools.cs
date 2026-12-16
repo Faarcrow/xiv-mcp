@@ -658,8 +658,9 @@ internal static class InventoryActionTools
             EnsureContainerUsable(to);
             if (req.ToSlot is null && FirstEmptySlot(Svc.Inventory.GetInventoryItems(to)) is null)
                 throw new ToolException($"{to} has no empty slot.");
-            // The split stack goes to an empty slot of the same inventory: for the bags, any of the four pages.
-            var pages = BagPages.Contains(from) ? BagPages : [from];
+            // The split stack goes to an empty slot of the same inventory: for the bags any of the four pages, for a retainer any of
+            // hers (seen in game 2026-12-16: split on page 7, it landed in page 4's one empty slot).
+            var pages = BagPages.Contains(from) ? BagPages : RetainerPagesOf.Contains(from) ? RetainerPagesOf : [from];
             var empty = new List<(GameInventoryType Container, int Slot)>();
             foreach (var page in pages)
             {
@@ -667,7 +668,8 @@ internal static class InventoryActionTools
                 for (var i = 0; i < items.Length; i++)
                     if (items[i].IsEmpty) empty.Add((page, i));
             }
-            if (empty.Count == 0) throw new ToolException($"Splitting needs an empty slot in {(pages.Length > 1 ? "your bags" : from.ToString())}.");
+            if (empty.Count == 0)
+                throw new ToolException($"Splitting needs an empty slot in {(pages == BagPages ? "your bags" : pages == RetainerPagesOf ? "the retainer's inventory" : from.ToString())}.");
             unsafe
             {
                 var rc = InventoryManager.Instance()->SplitItem((InventoryType)from, (ushort)fromSlot, req.Quantity!.Value);
@@ -696,8 +698,9 @@ internal static class InventoryActionTools
         throw new ToolException("The game did not confirm splitting the stack within 4 seconds.");
     }
 
-    private static readonly GameInventoryType[] BagPages =
-        [GameInventoryType.Inventory1, GameInventoryType.Inventory2, GameInventoryType.Inventory3, GameInventoryType.Inventory4];
+    private static readonly GameInventoryType[] BagPages = [.. Containers.Bags.Select(c => (GameInventoryType)c)];
+
+    private static readonly GameInventoryType[] RetainerPagesOf = [.. Containers.RetainerPages.Select(c => (GameInventoryType)c)];
 
     private static bool IsContainerUsable(GameInventoryType t)
     {
