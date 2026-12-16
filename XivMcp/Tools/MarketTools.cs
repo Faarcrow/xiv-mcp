@@ -188,7 +188,8 @@ internal static class MarketTools
                           "crystals). At most 9,999 per listing and 20 listings per retainer, checked before anything is listed. Without " +
                           "'price' it reads the live board (\"Compare prices\") and undercuts the cheapest offer by Penny Pincher's settings " +
                           "if installed (amount, rounding, minimum, own retainers), else 1 gil below other players. Refuses under half the " +
-                          "recent Universalis average unless allow_low_price; under 'min_price' nothing is listed. Uses the summoning bell " +
+                          "recent Universalis average unless allow_low_price; under 'min_price' nothing is listed; 'max_price' caps the undercut " +
+                          "(the cheapest offer far above what sells). Uses the summoning bell " +
                           "within reach if the retainer list isn't open; the retainer stays open afterwards. An item not there, a listing " +
                           "a guard skipped, or a stop make the outcome partial; as a job step, running it again lists only what is left. " +
                           "Requires 'Market & purchases' in /xivmcp.",
@@ -209,7 +210,8 @@ internal static class MarketTools
                           "split": { "type": "integer", "minimum": 1, "maximum": 20, "description": "List them as this many equal listings (default 1)." },
                           "price": { "type": "integer", "description": "Price per unit; omit to undercut the live market. A listing totals at most 999,999,999 gil." },
                           "allow_low_price": { "type": "boolean", "description": "Allow a price under half the recent Universalis average (default false)." },
-                          "min_price": { "type": "integer", "description": "Lowest price per unit to accept when undercutting: below it, nothing is listed." }
+                          "min_price": { "type": "integer", "description": "Lowest price per unit to accept when undercutting: below it, nothing is listed." },
+                          "max_price": { "type": "integer", "description": "Highest price per unit when undercutting: listed at it when the cheapest offer is dearer." }
                         },
                         "required": ["item"]
                       }
@@ -229,7 +231,7 @@ internal static class MarketTools
                     "retainer" => true,
                     _ => throw new ToolException("'from' must be inventory or retainer."),
                 };
-                RefuseOldShape(args, "item", "hq", "quantity", "price", "allow_low_price", "min_price");
+                RefuseOldShape(args, "item", "hq", "quantity", "price", "allow_low_price", "min_price", "max_price");
                 var asked = Items.List(args.Node("items"), new(9_999, Quantity: null, PerQuality: true), ItemMatch.Exact);
                 await InventoryActionTools.Gate.WaitAsync(ct).ConfigureAwait(false);
                 var steps = new List<string>();
@@ -301,7 +303,8 @@ internal static class MarketTools
                                     throw new ToolException("The RetainerSell window did not open.");
                                 steps.Add($"Selling {quantity}x {plan.Item.Name}{(stack.Hq ? " (HQ)" : "")} from {(fromRetainer ? "the retainer" : "your bags")}.");
                                 var outcome = await PriceAndConfirm(plan.Item.Id, stack.Hq, quantity, plan.Price, currentPrice: null, plan.Item.Args.Bool("allow_low_price", false),
-                                                                    maxDropPercent: null, MinPrice(plan.Item.Args), dryRun: false, config, steps, ct).ConfigureAwait(false);
+                                                                    maxDropPercent: null, MinPrice(plan.Item.Args), dryRun: false, config, steps, ct,
+                                                                    MaxPrice(plan.Item.Args)).ConfigureAwait(false);
                                 listings.Add(new { quantity, outcome });
                                 await Game.Run(() => { CloseAddon("RetainerSell"); CloseAddon("ItemSearchResult"); return true; }).ConfigureAwait(false);
                                 // A price that was refused is refused for the rest too.
@@ -612,6 +615,9 @@ internal static class MarketTools
     private static long? MinPrice(ToolArgs args) =>
         args.Node("min_price") is null ? null : args.Int("min_price", 1, 1, 999_999_999);
 
+    private static long? MaxPrice(ToolArgs args) =>
+        args.Node("max_price") is null ? null : args.Int("max_price", 1, 1, 999_999_999);
+
     /// <summary>Undercut rules: Penny Pincher's settings when installed, else 1 gil below, own retainers excluded.</summary>
     private sealed record UndercutRules(int Delta, int Min, int Mod, int Multiple, bool UndercutSelf, bool HqOnlyForHq, string Source)
     {
@@ -645,8 +651,9 @@ internal static class MarketTools
     /// With the RetainerSell window open: decide the price (given, or undercut from a live "Compare prices"), check it against the
     /// guards, set price/quantity and confirm. Returns a description of what happened.
     /// </summary>
+    /// <param name="maxPrice">The most an undercut may set: when the cheapest offer is far above what sells, listing at it.</param>
     private static async Task<object> PriceAndConfirm(uint itemId, bool hq, int? quantity, int? price, long? currentPrice, bool allowLow, int? maxDropPercent, long? minPrice,
-                                                      bool dryRun, Configuration config, List<string> steps, CancellationToken ct)
+                                                      bool dryRun, Configuration config, List<string> steps, CancellationToken ct, long? maxPrice = null)
     {
         var rules = await Game.Run(Rules).ConfigureAwait(false);
         long? cheapest = null;
@@ -683,6 +690,12 @@ internal static class MarketTools
                     return new { action = "kept", price = cur, reason = $"already the cheapest (next: {cheapest:N0} by {cheapestRetainer})" };
                 newPrice = rules.Apply(competitor.PricePerUnit);
             }
+        }
+
+        if (price is null && maxPrice is { } ceiling && newPrice > ceiling)
+        {
+            steps.Add($"The undercut would set {newPrice:N0}; max_price keeps it at {ceiling:N0}.");
+            newPrice = ceiling;
         }
 
         // Guards against dumping.
