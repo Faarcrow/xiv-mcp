@@ -453,6 +453,7 @@ public sealed class XivMcpClient : IDisposable
         return Call(Prefix + "StartJob", owner, job.ToJsonString())["job"]!.AsObject();
     }
 
+    /// <summary>One of your jobs, with "steps": each step's id, tool, state, outcome ("partial" when it fell short), result and error.</summary>
     public JsonObject GetJob(string id) => Call(Prefix + "GetJob", id)["job"]!.AsObject();
 
     /// <summary>Jobs this plugin started.</summary>

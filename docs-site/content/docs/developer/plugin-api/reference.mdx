@@ -29,7 +29,7 @@ Everything is in `XivMcpClient.cs`, in the namespace `XivMcp.Client`.
 | `McpPermission CheckPermission(string capability){:csharp}` | `Allow`, `Ask` or `Deny` for one capability (`Deny` unless enabled). |
 | `void UsesTools(params McpDependency[] dependencies){:csharp}` | Declares the tools your jobs use that are not yours. See [Using other tools in your jobs](/docs/developer/plugin-api/interop). |
 | `JsonObject StartJob(string name, params McpJobStep[] steps){:csharp}` | Starts a job; returns it as JSON (`id`, `state`, …). |
-| `JsonObject GetJob(string id){:csharp}` | One job, by id. |
+| `JsonObject GetJob(string id){:csharp}` | One job, by id, with each step's `id`, `tool`, `state`, `result` and `error` in `steps`. |
 | `JsonArray ListJobs(){:csharp}` | The jobs your plugin started. |
 | `void PauseJob(string id){:csharp}`, `ResumeJob`, `CancelJob` | Job control. |
 | `bool IsAvailable{:csharp}` | XIV MCP is loaded and speaks this API version. A newer XIV MCP with a breaking change speaks another one: update your copy of the client then. |

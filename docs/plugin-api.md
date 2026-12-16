@@ -290,7 +290,7 @@ Every call, decision and approval is listed under your plugin in `/xivmcp` → *
 | `CheckPermission(capability)` | `Allow`, `Ask` or `Deny` for one capability (`Deny` unless enabled). |
 | `UsesTools(params dependencies)` | Declares the tools your jobs use that aren't yours (`McpDependency.BuiltIn` / `FromPlugin`). |
 | `StartJob(name, params steps)` | Starts a job; returns it as JSON (`id`, `state`, …). |
-| `GetJob(id)` / `ListJobs()` | A job, or the jobs your plugin started. |
+| `GetJob(id)` / `ListJobs()` | A job with each step's state and result (`steps`), or the jobs your plugin started. |
 | `PauseJob(id)` / `ResumeJob(id)` / `CancelJob(id)` | Job control. |
 | `IsAvailable` | XIV MCP is loaded and speaks this API version (not an older or newer one: versions only change for breaking changes). |
 | `RegistrationFailed` | Event with XIV MCP's message when a definition is rejected. Log it. |
@@ -397,7 +397,7 @@ For plugins that don't use `XivMcpClient.cs`. XIV MCP's gates are named `XivMcp.
 | `ReportStatus` | `Func<string callId, string statusJson, string>` | What the call is doing now: `{"text","done","total","unit","activity"}` sets its line (the overlay shows it, the assistant reads it as your plugin's words); `"warning"` shows a warning (`""` removes it); `"milestone"` adds a job log line. Writes nothing to disk: call it as often as it changes. |
 | `ReportProgress` | `Func<string callId, string text, string>` | `ReportStatus` with just the text |
 | `StartJob` | `Func<string owner, string jobJson, string>` | Job `{"name","steps":[{"id","tool","args","note","finally"}]}`; returns `{"job":{…}}` |
-| `GetJob` / `ListJobs` | `Func<string id \| owner, string>` | `{"job"}` / `{"jobs"}` |
+| `GetJob` / `ListJobs` | `Func<string id \| owner, string>` | `{"job"}` with `steps` (`id`, `tool`, `state`, `outcome`, `result`, `error`) / `{"jobs"}` |
 | `PauseJob` / `ResumeJob` / `CancelJob` | `Func<string id, string>` | Job control |
 | `Ready` / `Disposing` | messages | Register on `Ready`; stop running calls on `Disposing` |
 
