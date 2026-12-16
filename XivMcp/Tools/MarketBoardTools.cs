@@ -43,7 +43,7 @@ internal static partial class MarketBoardTools
                           "As opening each item there does. Per world and item: listings and units, the lowest NQ and HQ price, the " +
                           "cheapest listings and the last sales. Dalamud also uploads each read to Universalis (its \"Anonymously upload " +
                           "market board data\" setting, on by default), so get_market_prices shows them afterwards. Walks to a market " +
-                          "board; other worlds are reached by World Visit (Lifestream, else the player is asked), then back to the world it " +
+                          "board; other worlds are reached by World Visit (MappingTheRealm, else the player is asked), then back to the world it " +
                           "started on. Slow: a few seconds per item (the server refuses faster searches) and about a minute per world. A " +
                           "direct call reads at most 10 items on the world you are on; more, or other worlds, only as a job step. Other " +
                           "worlds also need 'Game & navigation'. Buys nothing. A world it couldn't reach or read, an item it couldn't read, " +

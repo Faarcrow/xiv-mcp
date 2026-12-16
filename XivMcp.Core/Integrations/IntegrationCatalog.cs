@@ -10,7 +10,7 @@ namespace XivMcp.Integrations;
 /// The integrations XIV MCP maintains: tools whose whole purpose is driving one other plugin. They register through the same
 /// provider + capability contract as third-party plugins, under a <see cref="ProviderTrust.Maintained"/> provider named after the
 /// plugin they drive, and are only offered while that plugin is loaded. Core tools that merely use a plugin as an optional backend
-/// (navigate_to and buy_item with MappingTheRealm, visit_world with Lifestream, …) stay core: they also work without.
+/// (navigate_to, buy_item and visit_world with MappingTheRealm, …) stay core: they also work without.
 /// </summary>
 public static class IntegrationCatalog
 {

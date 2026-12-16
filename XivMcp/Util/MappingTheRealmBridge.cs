@@ -57,6 +57,12 @@ internal static class MappingTheRealmBridge
     /// <summary>Loaded and answering on its IPC with API 6 or newer; an older one is not used. Framework thread.</summary>
     public static bool Available => ApiVersion >= Api;
 
+    /// <summary>The IPC version that brought VisitWorld (MappingTheRealm 1.0.0.24).</summary>
+    private const int WorldVisitApi = 10;
+
+    /// <summary>It can take the character to another world of the region (API 10). Framework thread.</summary>
+    public static bool CanVisitWorlds => ApiVersion >= WorldVisitApi;
+
     /// <summary>MappingTheRealm's IPC version; 0 when it is not loaded or does not answer. Framework thread.</summary>
     private static int ApiVersion
     {
@@ -124,6 +130,13 @@ internal static class MappingTheRealmBridge
     public static Task ToHousingInteractable(uint territory, Vector3 position, uint baseId, int ward, CancellationToken ct, bool flight = true) =>
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint, int, object?, Task>("MappingTheRealm.PathToHousingInteractable")
             .InvokeFunc(territory, position, baseId, ward, Options(flight: flight)), ct);
+
+    /// <summary>
+    /// To a world of the region (World Visit), through the World Visit hub set in MappingTheRealm; done once the character is on that
+    /// world (at once when already there). Data Center Travel to another region is not World Visit, and not MappingTheRealm's.
+    /// </summary>
+    public static Task VisitWorld(uint worldId, CancellationToken ct) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Task>("MappingTheRealm.VisitWorld").InvokeFunc(worldId), ct);
 
     /// <summary>
     /// Whether MappingTheRealm has a way from the player to a place (its transport graph: unlocked zones, attuned aetherytes, the gil

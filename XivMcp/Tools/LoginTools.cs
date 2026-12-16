@@ -159,8 +159,8 @@ internal static class LoginTools
             Name = "visit_world",
             Description = "Travels the character to another world (World Visit or Data Center Travel) and waits until it has arrived.\n" +
                           "World Visit reaches every world of the region (its other data centers too, since patch 7.58), Data Center Travel " +
-                          "another region. With a travel plugin it travels by itself; otherwise XIV MCP asks the player to travel and waits for " +
-                          "them, so tell the player. Requires 'Game & navigation' in /xivmcp.",
+                          "another region. MappingTheRealm travels within the region, Lifestream to another region; without the plugin for the " +
+                          "trip XIV MCP asks the player to travel and waits for them, so tell the player. Requires 'Game & navigation' in /xivmcp.",
             InputSchema = """
                 {
                   "type": "object",
@@ -187,16 +187,17 @@ internal static class LoginTools
     internal sealed record WorldArrival(string World, string DataCenter, string TravelledBy, int Attempts);
 
     /// <summary>
-    /// Takes the current character to a world and waits until it is there: Lifestream travels, asked again when it gives up without
-    /// travelling; without it the player is asked. Throws when already there, when it isn't safe to leave, or when the world isn't
-    /// reached in time. Shares the gate with character switches.
+    /// Takes the current character to a world and waits until it is there: a world of the region by World Visit with MappingTheRealm,
+    /// another region's by Data Center Travel with Lifestream (asked again when it gives up without travelling); without the plugin
+    /// for the trip, the player is asked. Throws when already there, when it isn't safe to leave, or when the world isn't reached in
+    /// time. Shares the gate with character switches.
     /// </summary>
     internal static async Task<WorldArrival> TravelToWorld(string worldName, TimeSpan timeout, CancellationToken ct)
     {
-        var automatic = PluginCompat.IsLoaded(Lifestream);
         if (!await Gate.WaitAsync(0, ct).ConfigureAwait(false)) throw new ToolException("A character switch or world travel is already running.");
         // Data center travel logs out and in again: XIV MCP's own, no job pauses for it.
         using var deliberate = ConnectionWatch.Deliberately();
+        var by = WorldTravel.Player;
         try
         {
             var target = await Game.RunLoggedIn(() =>
@@ -204,20 +205,43 @@ internal static class LoginTools
                 var world = PublicWorld(worldName);
                 if (Svc.PlayerState.CurrentWorld.RowId == world.RowId) throw new ToolException($"Already on {world.Name.ExtractText()}.");
                 EnsureSafeToLogOut();
-                if (automatic) Svc.PluginInterface.GetIpcSubscriber<string, object>("Lifestream.ExecuteCommand").InvokeAction(world.Name.ExtractText());
                 var current = Svc.Data.GetExcelSheet<World>().GetRowOrDefault(Svc.PlayerState.CurrentWorld.RowId);
+                var sameRegion = current is { } cr && XivMcp.Util.Worlds.RegionId(cr) == XivMcp.Util.Worlds.RegionId(world);
+                by = sameRegion ? MappingTheRealmBridge.CanVisitWorlds ? WorldTravel.MappingTheRealm : WorldTravel.Player
+                    : PluginCompat.IsLoaded(Lifestream) ? WorldTravel.Lifestream : WorldTravel.Player;
+                if (by == WorldTravel.Lifestream) Svc.PluginInterface.GetIpcSubscriber<string, object>("Lifestream.ExecuteCommand").InvokeAction(world.Name.ExtractText());
                 return (world.RowId, Name: world.Name.ExtractText(), Dc: XivMcp.Util.Worlds.DataCenterName(world),
-                        SameDc: current is { } cw && XivMcp.Util.Worlds.DataCenterId(cw) == XivMcp.Util.Worlds.DataCenterId(world),
-                        SameRegion: current is { } cr && XivMcp.Util.Worlds.RegionId(cr) == XivMcp.Util.Worlds.RegionId(world));
+                        SameDc: current is { } cw && XivMcp.Util.Worlds.DataCenterId(cw) == XivMcp.Util.Worlds.DataCenterId(world), SameRegion: sameRegion);
             }).ConfigureAwait(false);
-            if (!automatic) XivMcp.Util.PlayerGuide.Ask(XivMcp.Maps.PlayerGuidance.VisitWorld(target.Name, target.Dc, target.SameDc, target.SameRegion),
-                                                        $"Waiting for you to visit {target.Name}");
-            using var visiting = automatic ? XivMcp.Jobs.CallStatus.Push($"Travelling to {target.Name}", XivMcp.Jobs.Activities.Teleport) : null;
+            if (by == WorldTravel.Player)
+                XivMcp.Util.PlayerGuide.Ask(XivMcp.Maps.PlayerGuidance.VisitWorld(target.Name, target.Dc, target.SameDc, target.SameRegion),
+                                            $"Waiting for you to visit {target.Name}");
+            using var visiting = by == WorldTravel.Player ? null : XivMcp.Jobs.CallStatus.Push($"Travelling to {target.Name}", XivMcp.Jobs.Activities.Teleport);
 
-            var deadline = DateTime.UtcNow + timeout;
+            if (by == WorldTravel.MappingTheRealm)
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                deadline.CancelAfter(timeout);
+                try { await MappingTheRealmBridge.VisitWorld(target.RowId, deadline.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    throw new ToolException($"Not on {target.Name} after the timeout; MappingTheRealm's World Visit was stopped.");
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException and not ToolException)
+                {
+                    throw new ToolException($"MappingTheRealm could not visit {target.Name}: {MappingTheRealmBridge.Reason(ex)}");
+                }
+                if (!await GameWindows.WaitFor(() => Svc.ClientState.IsLoggedIn && Svc.Objects.LocalPlayer is not null && Svc.PlayerState.CurrentWorld.RowId == target.RowId &&
+                                                      !Svc.Condition[ConditionFlag.BetweenAreas] && !Svc.Condition[ConditionFlag.BetweenAreas51],
+                                               TimeSpan.FromSeconds(30), ct).ConfigureAwait(false))
+                    throw new ToolException($"MappingTheRealm finished, but the character is not on {target.Name}.");
+                return new WorldArrival(target.Name, target.Dc, "plugin", 1);
+            }
+
+            var deadlineAt = DateTime.UtcNow + timeout;
             var sentAt = DateTime.UtcNow;
             var attempts = 1;
-            while (DateTime.UtcNow < deadline)
+            while (DateTime.UtcNow < deadlineAt)
             {
                 await Task.Delay(2000, ct).ConfigureAwait(false);
                 var state = await Game.Run(() => new XivMcp.Maps.WorldVisitState(
@@ -226,7 +250,7 @@ internal static class LoginTools
                     LifestreamBusy(),
                     Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51],
                     DateTime.UtcNow - sentAt, attempts)).ConfigureAwait(false);
-                if (!automatic)
+                if (by == WorldTravel.Player)
                 {
                     if (state.LoggedIn && state.OnTarget) return new WorldArrival(target.Name, target.Dc, "player", 0);
                     continue;
@@ -246,16 +270,19 @@ internal static class LoginTools
                         break;
                 }
             }
-            throw new ToolException(automatic
+            throw new ToolException(by == WorldTravel.Lifestream
                 ? $"Not on {target.Name} after the timeout; the travel plugin may still be travelling or queued."
                 : $"Not on {target.Name} after the timeout. Ask the player whether they are still travelling, then try again.");
         }
         finally
         {
-            if (!automatic) XivMcp.Util.PlayerGuide.Done();
+            if (by == WorldTravel.Player) XivMcp.Util.PlayerGuide.Done();
             Gate.Release();
         }
     }
+
+    /// <summary>Who takes the character to another world.</summary>
+    private enum WorldTravel { Player, MappingTheRealm, Lifestream }
 
     // ------------------------------------------------------------------ planning
 
