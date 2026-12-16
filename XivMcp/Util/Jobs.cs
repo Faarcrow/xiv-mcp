@@ -1539,9 +1539,7 @@ internal sealed class JobManager : IDisposable, ICache
         if (result is null) return null;
         if (result is ToolResultWithImages withImages) result = withImages.Data;
         if (result is string s) return JsonValue.Create(s);
-        var node = JsonSerializer.SerializeToNode(result, JsonOptions);
-        // Keep results compact in the job file.
-        return node is not null && node.ToJsonString().Length > 20000 ? JsonValue.Create(node.ToJsonString()[..20000] + "…") : node;
+        return XivMcp.Jobs.StepResult.Compact(JsonSerializer.SerializeToNode(result, JsonOptions));
     }
 
     private static string NewId() => Convert.ToHexString(Guid.NewGuid().ToByteArray())[..8].ToLowerInvariant();
