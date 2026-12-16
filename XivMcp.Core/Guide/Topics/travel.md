@@ -26,8 +26,7 @@ steps of one `start_job`. Tools that go somewhere themselves (`buy_item`, `turn_
 The player travels, XIV MCP marks the way: `set_map_flag` and `clear_map_flag`; `start_route` flags stop after stop as its own
 job; `wait_until_arrived` is a job step that waits for the player.
 
-`visit_world` goes to another world (MappingTheRealm in the region, Lifestream to another region, else the player travels and it
-waits); `switch_character` logs into another one.
+`visit_world` goes to another world (Lifestream, or the player travels and it waits); `switch_character` logs into another one.
 
 Failures: "already running" or the player wants to stop: `stop_navigation`. No travel in a duty. A failed route gives
 MappingTheRealm's reason and the steps so far; an NPC missing on arrival may only show during a quest. Needs Game & navigation.

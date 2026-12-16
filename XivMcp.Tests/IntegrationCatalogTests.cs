@@ -74,7 +74,6 @@ public class IntegrationCatalogTests
     {
         Assert.Null(IntegrationCatalog.For("visit_world"));
         Assert.Equal("game_navigation", PermissionCatalog.CoreTools["visit_world"]);
-        Assert.Contains(ToolRequirements.For("visit_world"), r => r.PluginId == "MappingTheRealm" && r.Need == Need.Improves);
         Assert.Contains(ToolRequirements.For("visit_world"), r => r.PluginId == "Lifestream" && r.Need == Need.Improves);
     }
 

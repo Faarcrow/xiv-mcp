@@ -36,16 +36,12 @@ public static class ToolRequirements
         "Takes you there: plans the whole way across and inside zones (aetherytes, the aethernet, zone doors) and travels it.",
         "XIV MCP puts a flag on your map and waits while you go there.");
 
-    /// <summary>Travel to another world of the region (visit_world): World Visit, MappingTheRealm's since its IPC API 10.</summary>
-    public static ToolRequirement WorldVisit { get; } = new("MappingTheRealm", I, "Travels to any world of your region by World Visit.",
-        "XIV MCP asks you to use World Visit, and waits until you arrive.");
-
-    /// <summary>Travel to another region's data center (visit_world): Data Center Travel, which logs out and in again.</summary>
-    public static ToolRequirement DataCenterTravel { get; } = new("Lifestream", I, "Travels to another region's data center by Data Center Travel.",
-        "XIV MCP asks you to use Data Center Travel, and waits until you arrive.");
+    /// <summary>Travel to another world (visit_world).</summary>
+    public static ToolRequirement WorldTravel { get; } = new("Lifestream", I, "Travels to the world or data center for you.",
+        "XIV MCP asks you to travel there (World Visit within your region, Data Center Travel to another region), and waits until you arrive.");
 
     /// <summary>The market board tools' visits to other worlds of the region.</summary>
-    public static ToolRequirement MarketWorldTravel { get; } = new("MappingTheRealm", I, "Travels to the other worlds of your region by World Visit, and back.",
+    public static ToolRequirement MarketWorldTravel { get; } = new("Lifestream", I, "Travels to the other worlds of your region by World Visit, and back.",
         "XIV MCP asks you to travel to each world by World Visit, and waits until you arrive.");
 
     private const string Undercut = "Undercuts with its settings (amount, rounding, minimum).";
@@ -61,7 +57,7 @@ public static class ToolRequirements
         ],
         ["buy_item"] = [Route],
         ["turn_in_collectables"] = [Route],
-        ["visit_world"] = [WorldVisit, DataCenterTravel],
+        ["visit_world"] = [WorldTravel],
         ["refresh_market_prices"] = [Route, MarketWorldTravel],
         ["buy_from_market_board"] = [Route, MarketWorldTravel],
         ["place_waymark_preset"] = [new("WaymarkPresetPlugin", I, "Also places presets from its library.", "Only the game's own preset slots.")],
