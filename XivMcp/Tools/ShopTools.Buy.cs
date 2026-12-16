@@ -342,7 +342,7 @@ internal static partial class ShopTools
             return line;
         }
         var held = Items.CountReceived(item.RowId);
-        line.Need = ShoppingPlan.Need(w.Quantity, w.Own, held);
+        line.Need = ShoppingPlan.Need(w.Quantity, w.Own, held, item.IsUnique);
         if (line.Need == 0)
         {
             line.Left = $"You already have {held}.";

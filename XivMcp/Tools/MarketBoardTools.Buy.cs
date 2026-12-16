@@ -69,8 +69,8 @@ internal static partial class MarketBoardTools
                 var max = e.Args.Node("max_unit_price") is { } m ? JsonNumber.Int(m) ?? 0 : 0;
                 if (max <= 0) throw new ToolException($"{name} has no 'max_unit_price': the most gil to pay per item.");
                 var held = Items.CountReceived(item.RowId);
-                var need = ShoppingPlan.Need(e.Quantity ?? 0, e.Own, held);
-                if (need == 0) { have.Add($"{name}: you have {held} already."); continue; }
+                var need = ShoppingPlan.Need(e.Quantity ?? 0, e.Own, held, item.IsUnique);
+                if (need == 0) { have.Add(item.IsUnique ? $"{name}: unique, and you have one already." : $"{name}: you have {held} already."); continue; }
                 lines.Add(new Line(item.RowId, name, need, max, e.Hq, e.Args.Bool("extras", false)));
             }
             var region = MarketWorlds.Region();

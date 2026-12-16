@@ -254,15 +254,15 @@ internal static class MarketBoardSession
                 }
             }).ConfigureAwait(false);
             if (!sent) return false;
-            var done = await Task.WhenAny(purchased.Task, Task.Delay(TimeSpan.FromSeconds(10), ct)).ConfigureAwait(false);
-            if (done == purchased.Task) return true;
-            // No word from the server: if the purchase went through after all, the items arrive.
+            await Task.WhenAny(purchased.Task, Task.Delay(TimeSpan.FromSeconds(10), ct)).ConfigureAwait(false);
+            // Bought only when the items arrive: the purchase message also comes for one the server refuses (seen 2026-12-16: a second
+            // and third unique Timeworn Peisteskin Map "bought", no gil taken, no map), and without it the purchase may still land.
             for (var i = 0; i < 20; i++)
             {
                 if (await Game.Run(() => Items.CountReceived(itemId)).ConfigureAwait(false) >= before + quantity) return true;
                 await Task.Delay(500, ct).ConfigureAwait(false);
             }
-            return purchased.Task.IsCompleted;
+            return false;
         }
         finally { Svc.MarketBoard.ItemPurchased -= OnPurchased; }
     }

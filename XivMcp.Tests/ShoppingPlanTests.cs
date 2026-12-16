@@ -81,6 +81,13 @@ public class ShoppingPlanTests
         Assert.Equal(need, ShoppingPlan.Need(quantity, own, held));
 
     [Theory]
+    [InlineData(3, null, 0, 1)]  // three Timeworn Peisteskin Maps asked: one can be held
+    [InlineData(1, null, 1, 0)]  // one held already
+    [InlineData(1, 3, 0, 1)]
+    public void A_unique_item_needs_at_most_the_one_not_held(int quantity, int? own, int held, int need) =>
+        Assert.Equal(need, ShoppingPlan.Need(quantity, own, held, unique: true));
+
+    [Theory]
     [InlineData(58, 54, 1)]  // the Venture: exactly what is above the reserve
     [InlineData(54, 54, 0)]  // after it: not one more
     [InlineData(50, 54, -1)] // already below the reserve

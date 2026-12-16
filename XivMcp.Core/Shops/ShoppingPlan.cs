@@ -115,9 +115,14 @@ public static class ShoppingPlan
 
     /// <summary>
     /// How many a line still needs: <paramref name="quantity"/> more, or with <paramref name="own"/> up to that many owned in all
-    /// (0 when the player already has them).
+    /// (0 when the player already has them). A <paramref name="unique"/> item (the game lets a player hold one) needs at most the one
+    /// not held yet: the server refuses a second, and the market board still reports it bought.
     /// </summary>
-    public static int Need(int quantity, int? own, int held) => own is { } total ? Math.Max(0, total - held) : quantity;
+    public static int Need(int quantity, int? own, int held, bool unique = false)
+    {
+        var need = own is { } total ? Math.Max(0, total - held) : quantity;
+        return unique ? Math.Min(need, Math.Max(0, 1 - held)) : need;
+    }
 
     /// <summary>
     /// How many trades what the player holds now (<paramref name="held"/>, one amount per cost) pays for without going below the
