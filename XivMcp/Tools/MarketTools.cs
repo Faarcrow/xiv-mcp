@@ -102,6 +102,7 @@ internal static class MarketTools
                         return new
                         {
                             item = Items.Name(m.ItemId),
+                            itemId = m.ItemId,
                             hq = m.Hq ? true : (bool?)null,
                             quantity = m.Quantity,
                             pricePerUnit = m.Price,
