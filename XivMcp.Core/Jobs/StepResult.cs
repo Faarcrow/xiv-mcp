@@ -4,8 +4,8 @@ namespace XivMcp.Jobs;
 
 /// <summary>
 /// A step's result as the job file keeps it: whole up to <see cref="Limit"/> characters. A bigger one first loses the lines a tool
-/// writes about what it did one by one ("steps", "replans"), so its data stays JSON for the assistant, later steps' placeholders and
-/// plugins reading their jobs (a purchase's items and gil); only one still too big becomes cut text.
+/// writes about what it did one by one ("steps", "replans"), so its data stays JSON for the assistant and later steps' placeholders
+/// (a purchase's items and gil); only one still too big becomes cut text.
 /// </summary>
 public static class StepResult
 {
