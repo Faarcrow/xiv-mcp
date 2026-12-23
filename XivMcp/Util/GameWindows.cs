@@ -54,6 +54,23 @@ internal static class GameWindows
         Fire(Addon("SelectYesno"), true, yes ? 0 : 1);
     }
 
+    /// <summary>The check box is there and visible. Framework thread.</summary>
+    public static unsafe bool Shown(AtkComponentCheckBox* box) =>
+        box != null && box->AtkComponentButton.AtkComponentBase.OwnerNode != null && box->AtkComponentButton.AtkComponentBase.OwnerNode->AtkResNode.IsVisible();
+
+    /// <summary>
+    /// Ticks a window's check box like the player's click; false (and unticked) when it can't be clicked. A mouse click ticks the box
+    /// itself and then tells the window, which enables what waits for it (a Yes/No's OK); the window's event alone leaves it unticked.
+    /// Framework thread.
+    /// </summary>
+    public static unsafe bool Tick(AtkUnitBase* window, AtkComponentCheckBox* box)
+    {
+        box->SetChecked(true);
+        if (VentureTools.Click(window, &box->AtkComponentButton)) return true;
+        box->SetChecked(false);
+        return false;
+    }
+
     /// <summary>The window by its name (its first instance); null when the game has none. Framework thread.</summary>
     public static Dalamud.Game.NativeWrapper.AtkUnitBasePtr Ptr(string name) => Svc.GameGui.GetAddonByName(name, 1);
 

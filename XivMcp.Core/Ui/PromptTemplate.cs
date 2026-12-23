@@ -27,5 +27,14 @@ public static class PromptTemplate
         return true;
     }
 
+    /// <summary>
+    /// Whether a prompt is exactly this text, as the game built it for one item: only whitespace, case, soft hyphens and text macros
+    /// don't count (languages written without spaces get line breaks inside a sentence).
+    /// </summary>
+    public static bool Same(string prompt, string expected) =>
+        Bare(expected) is { Length: > 0 } text && text.Equals(Bare(prompt), StringComparison.OrdinalIgnoreCase);
+
+    private static string Bare(string s) => Normalize(s).Replace(" ", "").Replace("\u00AD", "");
+
     private static string Normalize(string s) => Regex.Replace(Regex.Replace(s, "\u0002[^\u0003]*\u0003", " "), @"\s+", " ").Trim();
 }

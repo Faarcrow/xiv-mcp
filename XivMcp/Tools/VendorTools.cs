@@ -137,7 +137,7 @@ internal static class VendorTools
                                                               .ConfigureAwait(false);
                         var refused = VendorSale.Refusal(item.PriceLow > 0, stacks.Sum(s => s.Quantity), inSaddlebag, gearsets.Contains(item.RowId), atShop,
                                                          fromRetainer ? sellingRetainer : null);
-                        try { plans.Add((item, stacks, refused is null ? VendorSale.Pick(stacks.Select(s => s.Quantity).ToList(), quantity, keep) : [], refused, inSaddlebag)); }
+                        try { plans.Add((item, stacks, refused is null ? WholeStacks.Pick(stacks.Select(s => s.Quantity).ToList(), quantity, keep) : [], refused, inSaddlebag)); }
                         catch (ArgumentOutOfRangeException e) { throw new ToolException($"{item.Name.ExtractText()}: {e.Message}"); }
                     }
                     // Only what would really be sold is asked about.
@@ -274,7 +274,7 @@ internal static class VendorTools
     {
         var changed = await Game.Run(() =>
         {
-            if (VendorSale.Changed(stack.Planned, ReadSlot(stack)) is { } why) return why;
+            if (WholeStacks.Changed(stack.Planned, ReadSlot(stack)) is { } why) return why;
             if (throughRetainer) RetainerUi.HaveRetainerSell(stack.Container, stack.Slot);
             else OpenContextMenu(stack);
             return null;
@@ -317,7 +317,7 @@ internal static class VendorTools
             await Task.Delay(300, ct).ConfigureAwait(false);
             var changed = await Game.Run(() =>
             {
-                if (VendorSale.Changed(stack.Planned, ReadSlot(stack)) is { } why) return why;
+                if (WholeStacks.Changed(stack.Planned, ReadSlot(stack)) is { } why) return why;
                 OpenContextMenu(stack, withOwner: false);
                 return null;
             }).ConfigureAwait(false);

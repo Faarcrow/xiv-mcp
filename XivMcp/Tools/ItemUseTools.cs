@@ -101,6 +101,17 @@ internal static class ItemUseTools
         };
     }
 
+    /// <summary>
+    /// The item's uses that are still open to this player: without exchanges no NPC opens (mostly old or unused rows) and quests done
+    /// for good. Framework thread.
+    /// </summary>
+    internal static List<ItemUse> Open(uint itemId, ItemUseData.Data data) => data.Index.For(itemId, []).Where(u => u.Kind switch
+    {
+        ItemUseKind.Exchange => data.Catalog.NpcsOf(u.Source).Count > 0,
+        ItemUseKind.Quest => QuestDone(u.Source) != true || Repeatable(u.Source) == true,
+        _ => true,
+    }).ToList();
+
     private static object Facts(Item item)
     {
         var loggedIn = Svc.ClientState.IsLoggedIn;

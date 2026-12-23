@@ -76,19 +76,15 @@ internal static class PurchaseDialogs
                                     "questions, so it answered No and stopped. Buy it by hand if you want it anyway.");
         }
         var box = yesno->ConfirmCheckBox;
-        if (box == null || box->AtkComponentButton.AtkComponentBase.OwnerNode == null ||
-            !box->AtkComponentButton.AtkComponentBase.OwnerNode->AtkResNode.IsVisible() || box->IsChecked) return null;
+        if (!GameWindows.Shown(box) || box->IsChecked) return null;
         if (Known(prompt, EquipWarnings) is null)
         {
             GameWindows.AnswerYesNo(false);
             throw new ToolException($"The shop asked \"{prompt.ReplaceLineEndings(" ")}\". buy_item only ticks the Proceed box of the warnings " +
                                     "that the item cannot be equipped, so it answered No. Buy it by hand if you want it anyway.");
         }
-        // A mouse click ticks the box itself and then tells the window, which enables OK; the window's event alone leaves it unticked.
-        box->SetChecked(true);
-        if (!VentureTools.Click(&yesno->AtkUnitBase, &box->AtkComponentButton))
+        if (!GameWindows.Tick(&yesno->AtkUnitBase, box))
         {
-            box->SetChecked(false);
             GameWindows.AnswerYesNo(false);
             throw new ToolException($"The shop asked \"{prompt.ReplaceLineEndings(" ")}\", and its Proceed box could not be ticked, so it answered No. " +
                                     "Buy it by hand.");

@@ -13,7 +13,7 @@ public static class ToolNeeds
     /// <summary>Tools that need the character free: they go somewhere, talk to someone, change gear or start another plugin's work.</summary>
     private static readonly string[] Free =
     [
-        "turn_in_collectables", "deliver_custom_delivery", "do_custom_deliveries", "desynthesize_items", "farm_duty_item",
+        "turn_in_collectables", "deliver_custom_delivery", "do_custom_deliveries", "desynthesize_items", "discard_items", "farm_duty_item",
         "run_duty", "dye_item", "restore_outfit", "edit_glamour_plate", "equip_items", "store_in_armoire", "retrieve_glamour_item",
         "present_fashion_report", "complete_fashion_report", "fish_until", "catch_fish", "switch_gearset", "equip_recommended_gear",
         "update_gearset", "deliver_to_grand_company", "farm_monster_drops", "use_item", "sort_inventory", "gather_until",

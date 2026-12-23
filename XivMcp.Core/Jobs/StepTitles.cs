@@ -75,6 +75,7 @@ public static class StepTitles
         ["reprice_listings"] = (_, _) => "Reprice your listings",
         ["refresh_market_prices"] = (a, n) => Items(a, "items", n, "Check the prices of", ""),
         ["desynthesize_items"] = (a, n) => Items(a, "items", n, "Desynthesize", ""),
+        ["discard_items"] = (a, n) => Items(a, "items", n, "Discard", ""),
         ["meld_materia"] = (a, n) => a["materia"] is JsonArray m
             ? $"Meld {Count(m.Count, "materia", "materia")}" + (Text(a, "item") is { } i ? $" into {n(i)}" : Text(a, "slot") is { } s ? $" into the {s}" : "")
             : null,

@@ -847,13 +847,20 @@ internal static partial class FashionTools
             // Destroying items can't be undone: the player approves in game, seeing what goes.
             try
             {
-                var pieces = await Game.Run(() => discard.Select(id => new PromptCell(Items.Name(id), id)).ToList()).ConfigureAwait(false);
+                var (pieces, warning) = await Game.Run(() =>
+                {
+                    var gearsets = Gearsets.ItemIds();
+                    // Still worn at this point: the gearset goes back on once the player approved.
+                    var care = discard.Select(id => ItemDiscard.Care(id, ItemDiscard.StacksOf(id, [InventoryType.EquippedItems, .. ItemDiscard.From]), gearsets)).ToList();
+                    return (discard.Select(id => new PromptCell(Items.Name(id), id)).ToList(), Discarding.Warning(care));
+                }).ConfigureAwait(false);
                 (await Consent.Ask(new ApprovalPrompt
                 {
                     Title = $"Throw away {pieces.Count} piece{(pieces.Count == 1 ? "" : "s")} bought for the Fashion Report?",
                     Context = $"Pieces worth more than {PromptText.Gil(maxValue)} are kept.",
                     Sections = [new PromptList(pieces)],
                     Irreversible = true,
+                    Warning = warning,
                     Risk = RiskLevel.High,
                 }, ct).ConfigureAwait(false)).OrThrow("the pieces were kept");
             }
@@ -893,8 +900,6 @@ internal static partial class FashionTools
         await Task.Delay(1500, ct).ConfigureAwait(false);
     }
 
-    private static readonly InventoryType[] DiscardFrom = [.. Containers.Bags, .. Containers.ArmouryGear];
-
     /// <summary>
     /// Throws one bought piece away when it is worth at most <paramref name="maxValue"/> gil (vendor price, otherwise the lowest market
     /// listing on the home world). Never throws: a piece that stays is reported with the reason.
@@ -918,51 +923,17 @@ internal static partial class FashionTools
         if (!FashionCleanup.ShouldDiscard(vendor is not null ? ItemSource.Vendor : ItemSource.Market, vendor, market, maxValue))
             return new { item = name, kept = value is null ? "its value is unknown" : $"worth {value:N0} gil, more than {maxValue:N0}" };
 
-        var found = await Game.Run(() =>
+        var (worn, stack) = await Game.Run(() => (ItemDiscard.StacksOf(itemId, [InventoryType.EquippedItems]).Count > 0,
+                                                  ItemDiscard.StacksOf(itemId, ItemDiscard.From).FirstOrDefault())).ConfigureAwait(false);
+        if (worn) return new { item = name, kept = "still worn (no gearset to put back on)" };
+        if (stack is null) return new { item = name, kept = "not in the bags or armoury chest" };
+        try
         {
-            unsafe
-            {
-                var im = InventoryManager.Instance();
-                var worn = im->GetInventoryContainer(InventoryType.EquippedItems);
-                for (var i = 0; i < worn->Size; i++)
-                    if (worn->GetInventorySlot(i)->ItemId == itemId) return "worn";
-                foreach (var type in DiscardFrom)
-                {
-                    var container = im->GetInventoryContainer(type);
-                    if (container == null) continue;
-                    for (var i = 0; i < container->Size; i++)
-                    {
-                        var slot = container->GetInventorySlot(i);
-                        if (slot->ItemId != itemId) continue;
-                        var addon = FFXIVClientStructs.FFXIV.Client.UI.RaptureAtkUnitManager.Instance()->GetAddonByName("Inventory");
-                        FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentInventoryContext.Instance()->DiscardItem(slot, type, i, addon != null ? addon->Id : 0u);
-                        return "asked";
-                    }
-                }
-                return "missing";
-            }
-        }).ConfigureAwait(false);
-        if (found == "worn") return new { item = name, kept = "still worn (no gearset to put back on)" };
-        if (found == "missing") return new { item = name, kept = "not in the bags or armoury chest" };
-
-        // The game asks "Discard ...?"; confirm, then check it is gone.
-        var before = await Game.Run(() => Count(itemId)).ConfigureAwait(false);
-        var until = DateTime.UtcNow.AddSeconds(5);
-        while (DateTime.UtcNow < until)
-        {
-            if (await Game.Run(() => GameWindows.Ready("SelectYesno")).ConfigureAwait(false)) { await Game.Run(() => { FireYes(); return true; }).ConfigureAwait(false); break; }
-            await Task.Delay(200, ct).ConfigureAwait(false);
+            if (await ItemDiscard.Discard(stack, name, ct).ConfigureAwait(false) is { } changed) return new { item = name, kept = changed };
         }
-        var gone = await GameWindows.WaitFor(() => Count(itemId) < before, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
-        if (!gone) return new { item = name, kept = "the game did not discard it" };
+        catch (ToolException ex) { return new { item = name, kept = ex.Message }; }
         steps.Add($"Discarded {name} (worth {value:N0} gil).");
         return new { item = name, discarded = true, value };
-    }
-
-    private static unsafe int Count(uint itemId)
-    {
-        var im = InventoryManager.Instance();
-        return DiscardFrom.Sum(t => im->GetItemCountInContainer(itemId, t));
     }
 
     /// <summary>
