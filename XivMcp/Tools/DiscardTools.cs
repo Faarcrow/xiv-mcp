@@ -106,7 +106,9 @@ internal static class DiscardTools
                             await Task.Delay(Random.Shared.Next(350, 650), ct).ConfigureAwait(false);
                         }
                         Svc.Log.Information($"[MCP] Discarded {discarded}x {plan.Name}");
-                        results.Add(new { item = plan.Name, itemId = plan.Item.RowId, discarded, left = plan.Held - discarded, stopped, skipped = skipped.Count > 0 ? skipped : null });
+                        // Counted again: the player may have moved or used some while the window was open.
+                        var held = await Game.Run(() => Held(plan.Item.RowId, plan.Hq, ItemDiscard.From).Sum(s => s.Content.Quantity)).ConfigureAwait(false);
+                        results.Add(new { item = plan.Name, itemId = plan.Item.RowId, discarded, left = held, stopped, skipped = skipped.Count > 0 ? skipped : null });
                         if (stopped is not null) left.Add(new LeftOut(plan.Name, stopped, LeftOutCodes.Failed));
                         else if (skipped.Count > 0) left.Add(new LeftOut(plan.Name, string.Join(" ", skipped), LeftOutCodes.NotFound));
                     }
@@ -117,8 +119,8 @@ internal static class DiscardTools
         };
     }
 
-    /// <summary>An item asked for: the stacks that go, how many the bags and the armoury chest hold in all, and why none go (with a code unless that was asked).</summary>
-    private sealed record Plan(Lumina.Excel.Sheets.Item Item, List<ItemDiscard.Stack> Stacks, int Held, string? Why, string? Code)
+    /// <summary>An item asked for (<paramref name="Hq"/>: only that quality): the stacks that go, and why none go (with a code unless that was asked).</summary>
+    private sealed record Plan(Lumina.Excel.Sheets.Item Item, bool? Hq, List<ItemDiscard.Stack> Stacks, string? Why, string? Code)
     {
         public string Name { get; } = Item.Name.ExtractText();
 
@@ -137,13 +139,17 @@ internal static class DiscardTools
         }
     }
 
+    /// <summary>The item's stacks in these containers, of one quality when <paramref name="hq"/> says which. Framework thread.</summary>
+    private static List<ItemDiscard.Stack> Held(uint itemId, bool? hq, IEnumerable<FFXIVClientStructs.FFXIV.Client.Game.InventoryType> containers) =>
+        ItemDiscard.StacksOf(itemId, containers).Where(s => hq is null || s.Content.Hq == hq).ToList();
+
     /// <summary>The stacks of the item to discard. Framework thread.</summary>
     private static Plan PlanItem(ItemEntry entry)
     {
         var item = Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRow(entry.ItemId);
-        var stacks = ItemDiscard.StacksOf(entry.ItemId, ItemDiscard.From).Where(s => entry.Hq is not { } hq || s.Content.Hq == hq).ToList();
-        var inSaddlebag = ItemDiscard.StacksOf(entry.ItemId, Containers.Saddlebag).Where(s => entry.Hq is not { } hq || s.Content.Hq == hq).Sum(s => s.Content.Quantity);
+        var stacks = Held(entry.ItemId, entry.Hq, ItemDiscard.From);
+        var inSaddlebag = Held(entry.ItemId, entry.Hq, Containers.Saddlebag).Sum(s => s.Content.Quantity);
         var pick = Discarding.Pick(!item.IsIndisposable, stacks.Select(s => s.Content.Quantity).ToList(), inSaddlebag, entry.Quantity, entry.Args.Int("keep", 0, 0));
-        return new Plan(item, pick.Stacks.Select(i => stacks[i]).ToList(), stacks.Sum(s => s.Content.Quantity), pick.Why, pick.Code);
+        return new Plan(item, entry.Hq, pick.Stacks.Select(i => stacks[i]).ToList(), pick.Why, pick.Code);
     }
 }
