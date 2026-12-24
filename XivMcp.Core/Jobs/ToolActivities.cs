@@ -11,7 +11,7 @@ public static class ToolActivities
     private static readonly Dictionary<string, string> Defaults = new()
     {
         ["navigate_to"] = Activities.Walk, ["wait_until_arrived"] = Activities.Walk, ["start_route"] = Activities.Walk,
-        ["visit_world"] = Activities.Teleport, ["switch_character"] = Activities.Teleport,
+        ["visit_world"] = Activities.Teleport, ["switch_character"] = Activities.Teleport, ["log_back_in"] = Activities.Teleport,
         ["buy_item"] = Activities.Shop, ["rehearse_buy_item"] = Activities.Shop, ["buy_from_market_board"] = Activities.Shop,
         ["refresh_market_prices"] = Activities.Shop, ["sell_item"] = Activities.Shop, ["sell_to_vendor"] = Activities.Shop,
         ["reprice_listings"] = Activities.Shop, ["retrieve_listing"] = Activities.Shop,

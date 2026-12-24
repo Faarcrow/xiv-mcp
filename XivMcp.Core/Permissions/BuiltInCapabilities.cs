@@ -42,6 +42,7 @@ public static class BuiltInCapabilities
     {
         ["switch_character"] = [Login, MoveCharacter],
         ["refresh_character_list"] = [Login],
+        ["log_back_in"] = [Login],
         ["visit_world"] = [MoveCharacter, SpendGil],
         ["leave_duty"] = [GameUi, Combat],
         ["move_gil"] = [MoveItems, SpendGil],

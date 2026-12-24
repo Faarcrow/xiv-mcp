@@ -318,6 +318,21 @@ internal sealed partial class ConfigWindow : Window
             }
     }
 
+    /// <summary>Whether XIV MCP logs the character back in by itself when a lost connection paused a job.</summary>
+    private void DrawLogBackIn()
+    {
+        var config = plugin.Config;
+        ImGui.Spacing();
+        var on = config.LogBackIn;
+        if (!OptionCheckbox("Log back in when a job loses the connection", "log-back-in", ref on,
+                "When the connection is lost while a job runs or waits its turn, XIV MCP logs the same character back in once the login server " +
+                "answers again, and the job goes on. Not after you log out yourself. You can cancel it on the overlay or in Jobs. It needs " +
+                "changes in this module on Allow: on Ask it asks first, on Deny it does nothing."))
+            return;
+        config.LogBackIn = on;
+        config.Save();
+    }
+
     /// <summary>Whether XIV MCP turns on the plugins a task needs (installed but off) for the task, and off again afterwards.</summary>
     private void DrawTurnOnNeededPlugins()
     {

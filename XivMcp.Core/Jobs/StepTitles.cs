@@ -79,6 +79,7 @@ public static class StepTitles
         ["meld_materia"] = (a, n) => a["materia"] is JsonArray m
             ? $"Meld {Count(m.Count, "materia", "materia")}" + (Text(a, "item") is { } i ? $" into {n(i)}" : Text(a, "slot") is { } s ? $" into the {s}" : "")
             : null,
+        ["log_back_in"] = (_, _) => "Log back in",
         ["visit_world"] = (a, _) => Text(a, "world") is { } w ? $"Visit {w}" : null,
         ["set_map_flag"] = (a, _) => Number(a, "x") is { } x && Number(a, "y") is { } y ? $"Flag the map at ({GameLocale.Current.Number(x, 1)}, {GameLocale.Current.Number(y, 1)})" : "Flag the map",
         ["wait_until_arrived"] = (_, _) => "Wait until you arrive",

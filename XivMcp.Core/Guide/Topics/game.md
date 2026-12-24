@@ -1,7 +1,7 @@
 ---
 id: game
 title: Game state, character, windows and game data
-when: am I logged in, my character and levels, what I have unlocked or collected, look up game data, a stuck window, macros, waymarks, switch character
+when: am I logged in, connection lost, my character and levels, what I unlocked or collected, look up game data, a stuck window, macros, waymarks, switch character
 tools: get_game_status, get_character, check_unlocks, search_game_data
 ---
 Start with `get_game_status`: logged in, character, zone, duty and condition flags (combat, mounted, crafting, cutscene)
@@ -30,7 +30,7 @@ and how to refresh it: ask the player, then `wait_for_cache_refresh`.
 
 `take_screenshot` asks the player by default; describe only what they asked about, not chat or names. `switch_character` logs
 into a character from `list_characters` (not in a duty, combat, crafting or gathering); `refresh_character_list` learns the
-data center's list. `show_xivmcp_window` shows the player a job or setting in /xivmcp. If tools act oddly: `run_self_test`;
+data center's list. Connection lost (90002): `log_back_in`. `show_xivmcp_window` shows the player a job or setting in /xivmcp. If tools act oddly: `run_self_test`;
 `get_automation_status` shows what XIV MCP pauses.
 
 Changes need Game & navigation (windows, menus, logins) or UI editing (macros, waymark slots).

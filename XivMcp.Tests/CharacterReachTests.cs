@@ -10,8 +10,16 @@ public class CharacterReachTests
     [Fact]
     public void A_zone_loading_is_waited_out_whatever_the_need()
     {
-        foreach (var need in Enum.GetValues<CharacterNeed>())
+        foreach (var need in Enum.GetValues<CharacterNeed>().Where(n => n != CharacterNeed.NotInGame))
             Assert.Equal(ReachStep.Wait, Next(new CharacterSituation(Loading: true, AtBell: true), need));
+    }
+
+    [Fact]
+    public void Logging_back_in_starts_with_nobody_in_game()
+    {
+        // At the title screen the game reads as loading for as long as nobody logs in.
+        Assert.Equal(CharacterNeed.NotInGame, ToolNeeds.Of("log_back_in"));
+        Assert.Equal(ReachStep.Done, Next(new CharacterSituation(Loading: true), CharacterNeed.NotInGame));
     }
 
     [Fact]

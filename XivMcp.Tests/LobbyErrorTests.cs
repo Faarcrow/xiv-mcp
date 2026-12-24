@@ -15,4 +15,8 @@ public class LobbyErrorTests
     [InlineData("Unable to log in: the world is full. 4004")]
     [InlineData("Something went wrong.")]
     public void Other_errors_stop_the_login(string text) => Assert.False(LobbyError.IsDisconnect(text));
+
+    [Fact]
+    public void A_refused_login_waits_longer_each_time() =>
+        Assert.Equal([1, 2, 5, 10, 10], Enumerable.Range(1, 5).Select(n => LobbyError.RetryAfter(n).TotalMinutes));
 }

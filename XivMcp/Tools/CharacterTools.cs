@@ -17,7 +17,8 @@ internal static class CharacterTools
             Name = "get_game_status",
             Description = "Checks whether a character is logged in, where it is and what it is doing.\n" +
                           "Character and world, zone, map, instance, duty, PvP/GPose, client language, isClientIdle, eorzeaTime and every " +
-                          "active condition flag (combat, mounted, crafting, bound by duty, ...). How to do tasks with XIV MCP: get_guide.",
+                          "active condition flag (combat, mounted, crafting, bound by duty, ...). After a lost connection, who was in game. How to do " +
+                          "tasks with XIV MCP: get_guide.",
             Handler = (_, _) => Game.Run<object?>(() =>
             {
                 var cs = Svc.ClientState;
@@ -25,6 +26,8 @@ internal static class CharacterTools
                 return new
                 {
                     loggedIn = cs.IsLoggedIn,
+                    connectionLost = ConnectionWatch.LostNow && ConnectionWatch.Last is { } lost
+                        ? new { character = lost.Character, at = lost.At, code = lost.Code, next = JobManager.LogBackInTool } : null,
                     character = Svc.PlayerState.IsLoaded ? Svc.PlayerState.CharacterName : null,
                     world = Svc.PlayerState.IsLoaded ? Excel.Ref(Svc.PlayerState.CurrentWorld) : null,
                     clientLanguage = cs.ClientLanguage.ToString(),

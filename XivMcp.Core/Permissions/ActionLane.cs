@@ -22,6 +22,8 @@ public sealed class ActionLane(Func<DateTime> now)
         "stop_navigation", "stop_fishing", "stop_questing", "stop_saucy", "stop_custom_delivery", "stop_duty", "cancel_trade",
         // Only waiting
         "wait", "wait_until_arrived", "wait_for_cache_refresh",
+        // Nobody is in game while it logs in, so nothing else can act; a call left waiting by the lost connection must not hold it up
+        "log_back_in",
         // XIV MCP's own windows and approvals
         "request_spending_approval", "revoke_approval", "show_xivmcp_window", "press_xivmcp_control",
     };

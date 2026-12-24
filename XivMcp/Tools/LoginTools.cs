@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
@@ -19,7 +20,7 @@ internal static class LoginTools
     public const string Lifestream = "Lifestream";
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
-    public static IEnumerable<McpTool> Create(Configuration config, CharacterRoster roster)
+    public static IEnumerable<McpTool> Create(Configuration config, CharacterRoster roster, Func<JobManager> jobs, Func<string?> client)
     {
         void RequireEnabled()
         {
@@ -99,6 +100,59 @@ internal static class LoginTools
                 catch (ToolException ex)
                 {
                     throw new ToolException($"{ex.Message} Steps: {(steps.Count == 0 ? "none" : string.Join(" → ", steps))}");
+                }
+                finally
+                {
+                    Gate.Release();
+                }
+            },
+        };
+
+        yield return new McpTool
+        {
+            Name = "log_back_in",
+            Description = "Logs the character back in after the connection to the game server was lost (error 90002).\n" +
+                          "It takes the character that was in game; no name needed. It presses nothing until the login server has answered for " +
+                          "30 seconds (the game closes itself when a login starts without a connection), then goes through the title screen and " +
+                          "confirms only when the game's prompt names that character. A refused login is tried again after 1, 2, 5, then every 10 " +
+                          "minutes, a login queue is waited out (3 hours at most), and a login the player began is left to them. Jobs the lost connection paused go " +
+                          "on by themselves afterwards. Refused when the player logged out themselves (switch_character logs in by name) or " +
+                          "AutoRetainer's multi mode is on; it never logs anybody out. Starts a job. Watch it with wait_for_job. Requires " +
+                          "'Game & navigation' in /xivmcp.",
+            InputSchema = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "timeout_minutes": { "type": "integer", "minimum": 1, "maximum": 720, "description": "How long to keep trying (default 30); time in the login queue doesn't count." }
+                  }
+                }
+                """,
+            ReadOnly = false,
+            Handler = async (args, ct) =>
+            {
+                RequireEnabled();
+                var minutes = args.Int("timeout_minutes", 30, 1, 720);
+                var (target, inGame) = await Game.Run(() => LostCharacter(roster)).ConfigureAwait(false);
+                if (target is null) return new { loggedIn = inGame, note = "Already in game." };
+                if (!args.InJob)
+                {
+                    var job = jobs().LogBackIn(target.Name, new JsonObject { ["timeout_minutes"] = minutes }, client());
+                    return new { started = JobManager.Describe(job), next = $"wait_for_job id={job.Id}" };
+                }
+
+                if (!await Gate.WaitAsync(0, ct).ConfigureAwait(false)) throw new ToolException("A character switch or world travel is already running.");
+                var steps = new List<string>();
+                try
+                {
+                    var who = await LobbyLogin.Run(target, TimeSpan.FromMinutes(minutes),
+                                                   s => { steps.Add(s); XivMcp.Jobs.CallStatus.Set(s.TrimEnd('.', '…'), activity: XivMcp.Jobs.Activities.Teleport); }, ct,
+                                                   backIn: true).ConfigureAwait(false);
+                    await NavigationTools.WaitUntilSettled(ct).ConfigureAwait(false);
+                    return new { loggedIn = who, world = await Game.Run(() => Excel.Name(Svc.PlayerState.CurrentWorld)).ConfigureAwait(false), steps };
+                }
+                catch (ToolException ex)
+                {
+                    throw new ToolException($"{ex.Message} Steps: {(steps.Count == 0 ? "none" : string.Join(" → ", steps.TakeLast(12)))}");
                 }
                 finally
                 {
@@ -287,6 +341,28 @@ internal static class LoginTools
                                     "(and 'service_account' if your account has several).");
         var home = PublicWorld(world);
         return new LobbyLogin.Target(name, 0, home.RowId, home.Name.ExtractText(), XivMcp.Util.Worlds.DataCenterId(home), serviceAccount);
+    }
+
+    /// <summary>
+    /// The character a lost connection threw out, to log back in; or, with somebody in game, no target and their name. Throws when there is
+    /// nobody to bring back. Framework thread.
+    /// </summary>
+    private static (LobbyLogin.Target? Target, string? InGame) LostCharacter(CharacterRoster roster)
+    {
+        if (Svc.ClientState.IsLoggedIn) return (null, Svc.Objects.LocalPlayer?.Name.TextValue ?? Svc.PlayerState.CharacterName);
+        if (ConnectionWatch.Last is not { ContentId: not 0 } lost)
+            throw new ToolException("XIV MCP doesn't know who was in game: it was loaded after the connection was lost. switch_character logs into a " +
+                                    "character by name (list_characters has them).");
+        if (!XivMcp.Jobs.ConnectionLoss.Lost(lost.Code))
+            throw new ToolException($"The connection wasn't lost: {lost.Character ?? "the character"} was logged out on purpose. Ask the player before logging " +
+                                    "in again; switch_character does it.");
+        if (PluginCompat.Ipc<bool>("AutoRetainer.GetMultiModeEnabled") == true)
+            throw new ToolException("AutoRetainer multi mode is on and logs in by itself.");
+        var known = roster.All().FirstOrDefault(c => c.ContentId == lost.ContentId);
+        var name = lost.Character ?? known?.Name ?? throw new ToolException("XIV MCP doesn't know the name of the character that was in game; switch_character logs in by name.");
+        var world = Svc.Data.GetExcelSheet<World>().GetRow(lost.World != 0 ? lost.World : known?.CurrentWorldId ?? 0);
+        return (new LobbyLogin.Target(name, lost.ContentId, world.RowId, world.Name.ExtractText(), XivMcp.Util.Worlds.DataCenterId(world),
+                                      known is { ServiceAccount: >= 0 } k ? k.ServiceAccount : null), null);
     }
 
     private static World PublicWorld(string name)

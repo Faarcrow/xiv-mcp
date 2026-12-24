@@ -37,6 +37,8 @@ Only the **Online lookups** module contacts websites, and it is denied by defaul
 
 None of these requests contain your character's name or your access token.
 
+Before it logs a character in, XIV MCP checks that the game's own login server can be reached: it opens a connection to it and closes it again without sending anything.
+
 ## What stays on your PC
 
 The [caches](/docs/user/caches), the audit log, your settings and the access token are kept in Dalamud's `pluginConfigs` folder (`XivMcp.json` and the `XivMcp` folder next to it) and are never sent anywhere by XIV MCP. When you report a bug, leave out your access token, and check logs and screenshots for names before you post them.

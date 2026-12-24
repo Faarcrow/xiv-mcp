@@ -43,7 +43,7 @@ Every tool belongs to one **module**, and every module has two settings: **Readi
 | Module | Reading | Changes | Covers |
 |---|---|---|---|
 | **Game data** | Allow | — | Character, jobs, gear, inventory, currencies, quests and unlocks, party and surroundings, collections, game data, caches, the self-test |
-| **Game & navigation** | Allow | Deny | Game windows and menus, NPCs and objects, walking and travel, world visits, logging into other characters, gear sets, leaving duties, placing waymarks, map flags and routes |
+| **Game & navigation** | Allow | Deny | Game windows and menus, NPCs and objects, walking and travel, world visits, logging into other characters and back in after a lost connection, gear sets, leaving duties, placing waymarks, map flags and routes |
 | **Items & retainers** | Allow | Deny | Sorting and moving items, crystals and gil, retainers and their inventories, ventures (recalling one always asks in the game), collectable turn-ins, the FC chest, desynthesis. Every desynthesis asks you in the game, with the whole list, and cannot be allowed permanently. |
 | **Market & purchases** | Allow | Deny | Buying from vendors (anything not paid in gil also asks in the game), selling and repricing, sale histories, spending approvals |
 | **UI editing** | Allow | Deny | Macros, the waymark preset slots and gear sets |
@@ -73,6 +73,7 @@ The card's summary says how many tools are set on their own. Hover a module's na
 Some modules have extra options, at the bottom of their card while the module is on. They show whatever its settings are, so you can set them before you allow the tools that use them:
 
 - **Game & navigation:** **Summoning bell location**. For quick errands `navigate_to` goes to a bell in the zone you are in without teleporting, else the nearest one (with MappingTheRealm, by travel cost). When your assistant asks for your own place, or MappingTheRealm is not installed and no bell is nearby, it goes here: *Inn room*, *Free company house*, *Private house* or *Apartment*, or, with Lifestream, *Lifestream's preferred property* (the default). Without Lifestream, the default means the inn. If the place has no bell, it goes to the inn instead.
+- **Game & navigation:** **Log back in when a job loses the connection** (off by default): when a lost connection pauses a job, XIV MCP logs the same character back in once the login server answers, and the job goes on. See [After a lost connection](/docs/user/features/navigation#after-a-lost-connection).
 - **Items & retainers:** **Pause between moves**, a random pause between item moves (500 to 800 ms by default).
 - **Items & retainers:** **Glamour plate XIV MCP may use**, the plate `edit_glamour_plate` writes: *An empty one* (the default) or a plate from 1 to 20. See [Glamour plates](/docs/user/features/inventory-and-retainers#glamour-plates).
 - **Market & purchases:** **Ask for gil purchases above**: a gil purchase that costs more than this in total also asks you first. At 0 (the default), gil purchases never ask.

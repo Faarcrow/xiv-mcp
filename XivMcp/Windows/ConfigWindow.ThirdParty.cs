@@ -36,7 +36,11 @@ internal sealed partial class ConfigWindow
 
         public Action? Options(string groupId) => groupId switch
         {
-            "game_navigation" => window.DrawBellPreference,
+            "game_navigation" => () =>
+            {
+                window.DrawBellPreference();
+                window.DrawLogBackIn();
+            },
             "plugin_management" => window.DrawTurnOnNeededPlugins,
             "items_retainers" => () =>
             {

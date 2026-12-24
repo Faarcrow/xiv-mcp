@@ -131,6 +131,9 @@ public sealed class Configuration : IPluginConfiguration
     /// </summary>
     public bool EnableDevTools { get; set; }
 
+    /// <summary>When a lost connection pauses a job, XIV MCP logs the character back in by itself, so the job goes on.</summary>
+    public bool LogBackIn { get; set; }
+
     // ---- Permissions before version 2 (merged above). Read once from older settings files, never written again.
     public bool AllowInventoryActions { get; set; }
     public bool AllowGameInteraction { get; set; }

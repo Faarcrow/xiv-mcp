@@ -130,7 +130,7 @@ public sealed class Plugin : IDalamudPlugin
             .Concat(GearsetTools.Create(Config))
             .Append(HuntingTools.FarmMonsterDropsTool(Config))
             .Concat(MarketTools.Create(Config, retainers, sales, compat))
-            .Concat(LoginTools.Create(Config, roster))
+            .Concat(LoginTools.Create(Config, roster, () => jobs!, CallingClient))
             .Concat(WindowInspectTools.Create())
             .Concat(CacheTools.Create(caches))
             .Append(SelfTest.Tool())
@@ -170,7 +170,7 @@ public sealed class Plugin : IDalamudPlugin
         MappingTheRealmBridge.GilReserve = () => Config.ShopReserves.TryGetValue(1, out var gil) && gil > 0 ? (int)Math.Min(gil, int.MaxValue) : null;
 
         CharacterState.Instance = new CharacterState(Config, compat);
-        jobs = new JobManager(registry, gate, () => roster.CurrentAccount, compat, connection, CharacterState.Instance);
+        jobs = new JobManager(registry, gate, () => roster.CurrentAccount, compat, connection, CharacterState.Instance, () => Config.LogBackIn);
         caches.Add(jobs);
         Items.Warm();
         _ = GatheringData.Warm();

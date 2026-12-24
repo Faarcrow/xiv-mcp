@@ -11,16 +11,21 @@ namespace XivMcp.Util;
 /// </summary>
 internal sealed class ConnectionWatch : IDisposable
 {
-    public sealed record Logout(DateTime At, int Code, ConnectionLoss.Kind Kind, ulong ContentId, string? Character);
+    /// <param name="World">The world the character was on (0: not known).</param>
+    public sealed record Logout(DateTime At, int Code, ConnectionLoss.Kind Kind, ulong ContentId, string? Character, uint World);
 
     private static int deliberate;
 
     /// <summary>The latest logout since the plugin loaded.</summary>
     public static Logout? Last { get; private set; }
 
+    /// <summary>The connection was lost, and nobody has been in game since. Framework thread.</summary>
+    public static bool LostNow => !Svc.ClientState.IsLoggedIn && Last is { } last && ConnectionLoss.Lost(last.Code);
+
     /// <summary>The character in the world now (0 at the title screen), and the last one seen.</summary>
     private static ulong lastContentId;
     private static string? lastName;
+    private static uint lastWorld;
 
     public event Action<Logout>? LoggedOut;
     public event Action? LoggedIn;
@@ -62,13 +67,15 @@ internal sealed class ConnectionWatch : IDisposable
         if (!Svc.ClientState.IsLoggedIn || Svc.PlayerState.ContentId == 0) return;
         lastContentId = Svc.PlayerState.ContentId;
         lastName = Svc.Objects.LocalPlayer?.Name.TextValue ?? lastName;
+        lastWorld = Svc.PlayerState.CurrentWorld.RowId;
     }
 
     private void OnLogout(int type, int code)
     {
         var who = Svc.PlayerState.ContentId is var id and not 0 ? id : lastContentId;
         var name = Svc.Objects.LocalPlayer?.Name.TextValue ?? lastName;
-        var logout = new Logout(DateTime.UtcNow, code, ConnectionLoss.Of(code, Volatile.Read(ref deliberate) > 0), who, name);
+        var world = Svc.PlayerState.CurrentWorld.RowId is var w and not 0 ? w : lastWorld;
+        var logout = new Logout(DateTime.UtcNow, code, ConnectionLoss.Of(code, Volatile.Read(ref deliberate) > 0), who, name, world);
         Last = logout;
         Svc.Log.Information($"[MCP] Logout: type {type}, code {code} ({logout.Kind}).");
         try { LoggedOut?.Invoke(logout); }

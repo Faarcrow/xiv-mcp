@@ -33,7 +33,7 @@ conversation: the player can close the app and the job keeps going.
   `update_job`: accept a short step as it is, retry (a list goes on with the rest), skip, edit or add steps, and resume.
   Mark a step 'accept_partial' when short is fine for it.
 - Paused: by the player, by you (`pause_job`), a reload or a logout. `resume_job` continues it (the step starts over); after a
-  lost connection it goes on when the same character is back.
+  lost connection use `log_back_in`, and it goes on.
 - Stopped by the player in the game (Esc, their own stop): ask before resuming.
 - A job that used a summoning bell leaves it before it counts as completed (cancelled: right after); a retainer the player
   kept for its buyback stays.

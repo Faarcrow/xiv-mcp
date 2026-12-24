@@ -22,6 +22,9 @@ public enum CharacterNeed
     /// every 4 s for ever, seen 2026-12-08 and 2026-12-11).
     /// </summary>
     OnFoot,
+
+    /// <summary>No character in game: the tool works at the title screen and brings one in.</summary>
+    NotInGame,
 }
 
 /// <summary>
@@ -76,7 +79,8 @@ public static class CharacterReach
         ReachAction Try(ReachStep step, string what) =>
             Tried(step) < MaxTries ? new(step, what) : new(ReachStep.Fail, $"The character is still {what} after trying {MaxTries} times.");
 
-        // A zone loading passes; every tool that acts waits for it.
+        if (need == CharacterNeed.NotInGame) return new(ReachStep.Done);
+        // A zone loading passes; every other tool that acts waits for it.
         if (s.Loading) return new(ReachStep.Wait, "loading a zone");
         if (need == CharacterNeed.Any) return new(ReachStep.Done);
         if (s.InCombat) return new(ReachStep.Wait, "in combat");

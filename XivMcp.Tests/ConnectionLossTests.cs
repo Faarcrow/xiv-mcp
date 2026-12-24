@@ -18,6 +18,13 @@ public class ConnectionLossTests
     }
 
     [Fact]
+    public void Only_the_code_of_a_logout_somebody_asked_for_is_no_lost_connection()
+    {
+        Assert.True(ConnectionLoss.Lost(90002));
+        Assert.False(ConnectionLoss.Lost(10000));
+    }
+
+    [Fact]
     public void A_step_that_failed_just_before_the_logout_failed_because_of_it()
     {
         // 2026-12-08: the hand-in failed at 23:30:19.6 ("the mission list didn't open"), the connection was reported lost after.
@@ -54,8 +61,13 @@ public class ConnectionLossTests
     public void The_reasons_say_what_happens_next()
     {
         Assert.Contains("resumes by itself", ConnectionLoss.Reason(ConnectionLoss.Kind.ConnectionLost, 90002, "deliver"));
+        Assert.Contains("log_back_in", ConnectionLoss.Reason(ConnectionLoss.Kind.ConnectionLost, 90002, "deliver"));
         Assert.Contains("during step deliver", ConnectionLoss.Reason(ConnectionLoss.Kind.ConnectionLost, 90002, "deliver"));
         Assert.Equal("Paused: the player logged out; resume_job once they are back in.", ConnectionLoss.Reason(ConnectionLoss.Kind.LoggedOut, 10000, null));
+        // The overlay's words are told from the reason's text.
+        Assert.Equal("Paused: connection lost, goes on when you log back in", JobWords.Paused(ConnectionLoss.Reason(ConnectionLoss.Kind.ConnectionLost, 90002, "deliver")));
+        Assert.Equal("Paused: connection lost, then another character", JobWords.Paused(ConnectionLoss.OtherCharacter(null)));
+        Assert.Equal("Paused: you logged out", JobWords.Paused(ConnectionLoss.Reason(ConnectionLoss.Kind.LoggedOut, 10000, "gather")));
         Assert.StartsWith("The connection to the game server was lost during this call (logout code 90002): ",
                           ConnectionLoss.DuringCall(ConnectionLoss.Kind.ConnectionLost, 90002, "x"));
     }

@@ -25,9 +25,12 @@ public static class ConnectionLoss
 
     public enum Kind { Deliberate, LoggedOut, ConnectionLost }
 
+    /// <summary>Whether the connection was lost, from the game's code alone (XIV MCP's own logout can lose it too).</summary>
+    public static bool Lost(int code) => code != NormalLogout;
+
     /// <summary>The kind of a logout from the game's code, and whether XIV MCP itself was logging out.</summary>
     public static Kind Of(int code, bool deliberate) =>
-        deliberate ? Kind.Deliberate : code == NormalLogout ? Kind.LoggedOut : Kind.ConnectionLost;
+        deliberate ? Kind.Deliberate : Lost(code) ? Kind.ConnectionLost : Kind.LoggedOut;
 
     /// <summary>
     /// Whether a step that failed at <paramref name="failedAt"/> with <paramref name="cause"/> failed because of a lost connection at
@@ -39,8 +42,8 @@ public static class ConnectionLoss
 
     /// <summary>The paused job's reason, for the assistant (<see cref="JobWords.Paused"/> words it for the player).</summary>
     public static string Reason(Kind kind, int code, string? step) => kind == Kind.ConnectionLost
-        ? $"Paused: the connection to the game server was lost (logout code {code}){During(step)}. It resumes by itself when the player " +
-          "logs back in as the same character; otherwise resume_job."
+        ? $"Paused: the connection to the game server was lost (logout code {code}){During(step)}. It resumes by itself once the " +
+          "same character is logged in again, which log_back_in does; otherwise resume_job."
         : $"Paused: the player logged out{During(step)}; resume_job once they are back in.";
 
     /// <summary>The reason once the player logged in as someone else after a lost connection: the job waits for a resume.</summary>

@@ -26,6 +26,12 @@ public class LobbyListTests
     }
 
     [Fact]
+    public void A_target_listed_as_visiting_another_data_center_is_picked_there()
+    {
+        Assert.Equal(LobbyListVerdict.OtherDataCenter, LobbyList.Judge(found: true, targetDataCenter: Chaos, listedDataCenters: [Light], visiting: true));
+    }
+
+    [Fact]
     public void Missing_from_its_own_data_center_list_is_missing()
     {
         Assert.Equal(LobbyListVerdict.Missing, LobbyList.Judge(found: false, targetDataCenter: Light, listedDataCenters: [Light, Light]));

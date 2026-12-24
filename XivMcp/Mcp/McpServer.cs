@@ -429,8 +429,10 @@ public sealed partial class McpServer : IDisposable
                 ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = $"'{name}' is not available right now: the plugin it needs is not installed or not loaded." }),
                 ["isError"] = true,
             };
-        // A background job step owns the character: other state-changing calls would collide with it.
-        if (!tool.ReadOnly && !XivMcp.Util.JobManager.ControlTools.Contains(name) && !XivMcp.Util.JobManager.StopTools.Contains(name) && XivMcp.Util.JobManager.Instance is { ActingStepRunning: true } jm)
+        // A background job step owns the character: other state-changing calls would collide with it. log_back_in only starts its job, or
+        // names the one already at it.
+        if (!tool.ReadOnly && !XivMcp.Util.JobManager.ControlTools.Contains(name) && !XivMcp.Util.JobManager.StopTools.Contains(name) &&
+            name != XivMcp.Util.JobManager.LogBackInTool && XivMcp.Util.JobManager.Instance is { ActingStepRunning: true } jm)
             return new JsonObject
             {
                 ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = $"The background job '{jm.RunningJobName}' is running a step; pause_job it first (reading tools still work)." }),

@@ -161,6 +161,9 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>Tools that may not be steps (job control itself).</summary>
     public static readonly HashSet<string> ControlTools = ["start_job", "list_jobs", "get_job", "update_job", "pause_job", "resume_job", "cancel_job"];
 
+    /// <summary>The tool that logs the character a lost connection threw out back in.</summary>
+    public const string LogBackInTool = "log_back_in";
+
     /// <summary>Tools that stop what a job step drives and pause that job themselves, so they may run while a step does.</summary>
     public static readonly HashSet<string> StopTools = ["stop_questing"];
 
@@ -225,6 +228,9 @@ internal sealed class JobManager : IDisposable, ICache
 
     private readonly ConnectionWatch connection;
 
+    /// <summary>Whether the player wants a job's lost connection answered by logging back in.</summary>
+    private readonly Func<bool> logsBackIn;
+
     /// <summary>Gets the character into the state each step's tool needs before it runs.</summary>
     private readonly CharacterState character;
 
@@ -238,9 +244,10 @@ internal sealed class JobManager : IDisposable, ICache
     private bool loggedOutDuringRun;
 
     public JobManager(ToolRegistry tools, XivMcp.Permissions.ToolGate gate, Func<string?> account, PluginCompat compat, ConnectionWatch connection,
-                      CharacterState character)
+                      CharacterState character, Func<bool> logsBackIn)
     {
         this.character = character;
+        this.logsBackIn = logsBackIn;
         this.tools = tools;
         this.gate = gate;
         this.account = account;
@@ -561,13 +568,15 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>
     /// The game logged out (not XIV MCP's own logout): every active job pauses. The running step is stopped, and a step that failed just
     /// before counts as stopped by the logout, since the game stops answering before it reports a lost connection. After a lost
-    /// connection the jobs go on when the player logs back in as the same character (<see cref="OnLogin"/>); otherwise they wait.
+    /// connection the jobs go on when the player logs back in as the same character (<see cref="OnLogin"/>); otherwise they wait. If the
+    /// player wants that, a job of its own logs the character back in.
     /// </summary>
     private void OnLogout(ConnectionWatch.Logout logout)
     {
         if (logout.Kind == XivMcp.Jobs.ConnectionLoss.Kind.Deliberate) return;
         var lost = logout.Kind == XivMcp.Jobs.ConnectionLoss.Kind.ConnectionLost;
         CancellationTokenSource? stop = null;
+        var waiting = false;
         lock (sync)
         {
             // A logout the player made: no job goes on by itself at the next login, whatever paused it before.
@@ -598,6 +607,8 @@ internal sealed class JobManager : IDisposable, ICache
                 AddLog(job, job.Reason);
                 if (lost) lostConnection[job.Id] = (logout.ContentId, job.Reason);
             }
+            // Also a job an earlier drop paused: lost again right after the login, it had no time to go on.
+            waiting = lostConnection.Any(l => l.Value.ContentId == logout.ContentId && jobs.Any(j => j.Id == l.Key && j.State == JobState.Paused && j.Reason == l.Value.Reason));
             Changed();
         }
         // Stopped outside the lock and off the game's thread: cancelling runs the step's continuations right where it is called.
@@ -607,6 +618,31 @@ internal sealed class JobManager : IDisposable, ICache
                 try { stop.Cancel(); }
                 catch (ObjectDisposedException) { }
             });
+        // Nobody may be there to start it again, so it keeps trying through a long outage.
+        if (lost && waiting && logsBackIn() && MayLogBackIn && !compat.AutoRetainerMultiMode)
+            _ = Task.Run(() =>
+            {
+                try { LogBackIn(logout.Character, new JsonObject { ["timeout_minutes"] = 720 }, null); }
+                catch (Exception ex) { Svc.Log.Warning($"[MCP] Logging back in after the lost connection didn't start: {ex.Message}"); }
+            });
+    }
+
+    /// <summary>Whether the player's permissions let the login run (on Ask it asks first).</summary>
+    private bool MayLogBackIn => CanRun(LogBackInTool) && tools.TryGet(LogBackInTool, out var tool) && gate.CheckTool(tool) != XivMcp.Permissions.PolicyMode.Deny;
+
+    /// <summary>
+    /// The job that logs the character a lost connection threw out back in: the one at work already, or a new one, which takes the place
+    /// of one that gave up.
+    /// </summary>
+    public Job LogBackIn(string? character, JsonObject args, string? client)
+    {
+        lock (sync)
+        {
+            var earlier = jobs.Where(j => Mine(j) && !j.Finished && j.Steps is [{ Tool: LogBackInTool }]).ToList();
+            if (earlier.FirstOrDefault(j => j.State is JobState.Queued or JobState.Running) is { } going) return Get(going.Id);
+            foreach (var job in earlier) Cancel(job.Id);
+            return Get(Start($"Log {character ?? "your character"} back in", [new Step { Id = "login", Tool = LogBackInTool, Args = args }], client).Id);
+        }
     }
 
     private void OnLogin()
@@ -1230,6 +1266,8 @@ internal sealed class JobManager : IDisposable, ICache
     /// <summary>Recovery after a step of <paramref name="job"/>, asking (where it must) in the name of whoever runs the job.</summary>
     private async Task<Recovery.Result?> Recover(Job job)
     {
+        // At the title screen there is no character to free.
+        if (!await Game.Run(() => Svc.ClientState.IsLoggedIn).ConfigureAwait(false)) return null;
         try { return await Recovery.Run(shutdown.Token, caller: CallerOf(job)).ConfigureAwait(false); }
         catch (OperationCanceledException) { return null; }
         catch (Exception ex)

@@ -49,11 +49,15 @@ public static class ToolNeeds
     /// <summary>Tools that need the character free and off the mount: crafting (the game refuses it mounted, seen in game).</summary>
     private static readonly string[] OnFoot = ["run_crafting_list", "craft_item", "reduce_items"];
 
+    /// <summary>Tools that work at the title screen.</summary>
+    private static readonly string[] NotInGame = ["log_back_in"];
+
     private static readonly Dictionary<string, CharacterNeed> Table =
         OnFoot.Select(n => (n, CharacterNeed.OnFoot))
             .Concat(Free.Select(n => (n, CharacterNeed.Free)))
             .Concat(AtBell.Select(n => (n, CharacterNeed.AtBell)))
             .Concat(Any.Select(n => (n, CharacterNeed.Any)))
+            .Concat(NotInGame.Select(n => (n, CharacterNeed.NotInGame)))
             .ToDictionary(x => x.n, x => x.Item2);
 
     /// <summary>Every tool the table decides for.</summary>
