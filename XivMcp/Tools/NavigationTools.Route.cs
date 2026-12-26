@@ -187,7 +187,7 @@ internal static partial class NavigationTools
     private static async Task RouteWith(string label, Func<CancellationToken, Task> route, List<string> steps, CancellationToken ct,
                                         (uint Territory, Vector3 At)? goal = null)
     {
-        if (await Game.Run(() => MappingTheRealmBridge.IsPathing).ConfigureAwait(false)) throw MappingTheRealmBridge.Busy();
+        if (await Game.Run(() => MappingTheRealmBridge.Moving).ConfigureAwait(false)) throw MappingTheRealmBridge.Busy();
         if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false) && await Recovery.Run(ct).ConfigureAwait(false) is { } freed)
             steps.AddRange(freed.Actions);
         using var travelling = TravelStatus(label, goal?.Territory, goal?.At);

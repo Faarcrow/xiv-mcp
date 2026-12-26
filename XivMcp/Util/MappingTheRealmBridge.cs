@@ -61,13 +61,18 @@ internal static class MappingTheRealmBridge
         Svc.PluginInterface.GetIpcSubscriber<int>("MappingTheRealm.ApiVersion").HasFunction;
 
     /// <summary>A MappingTheRealm route is moving the character (any plugin's). Framework thread.</summary>
-    public static bool IsPathing
+    public static bool IsPathing => Says("MappingTheRealm.IsPathing");
+
+    /// <summary>
+    /// MappingTheRealm moves the character: on a route, or on a plain walk outside one (a plugin's over the vnavmesh channels, which it
+    /// answers while vnavmesh is off, or the player's own). It starts no route during either. Framework thread.
+    /// </summary>
+    public static bool Moving => IsPathing || Says("MappingTheRealm.IsMoving");
+
+    private static bool Says(string channel)
     {
-        get
-        {
-            try { return Loaded && Svc.PluginInterface.GetIpcSubscriber<bool>("MappingTheRealm.IsPathing").InvokeFunc(); }
-            catch (Exception) { return false; }
-        }
+        try { return Loaded && Svc.PluginInterface.GetIpcSubscriber<bool>(channel).InvokeFunc(); }
+        catch (Exception) { return false; }
     }
 
     /// <summary>
@@ -189,6 +194,15 @@ internal static class MappingTheRealmBridge
     {
         try { if (Loaded) Svc.PluginInterface.GetIpcSubscriber<object>("MappingTheRealm.Stop").InvokeAction(); }
         catch (Exception ex) { Svc.Log.Debug($"[MCP] MappingTheRealm.Stop: {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// Ends whatever MappingTheRealm moves the character for, other plugins' routes and walks too, with its own command: over its IPC a
+    /// plugin only ends its own route. Framework thread.
+    /// </summary>
+    public static void StopForAnyone()
+    {
+        if (Available) Svc.Commands.ProcessCommand("/mtr stop");
     }
 
     /// <summary>Starts a route on the framework thread and waits for it; cancelling stops it.</summary>

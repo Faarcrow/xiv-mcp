@@ -139,7 +139,7 @@ internal static partial class NavigationTools
                 // Plugins that aren't installed are left out, so the assistant doesn't learn about (and suggest) them.
                 var plugins = new Dictionary<string, object?>();
                 if (MappingTheRealmBridge.Loaded)
-                    plugins["MappingTheRealm"] = new { ready = MappingTheRealmBridge.Available, moving = MappingTheRealmBridge.IsPathing };
+                    plugins["MappingTheRealm"] = new { ready = MappingTheRealmBridge.Available, moving = MappingTheRealmBridge.Moving };
                 if (VnavmeshLoaded) plugins["vnavmesh"] = new { meshReady = SafeBool(() => NavReady), moving = SafeBool(() => PathRunning) };
                 if (LifestreamLoaded) plugins["Lifestream"] = new { busy = SafeBool(() => LifestreamBusy) };
                 return new
@@ -162,6 +162,7 @@ internal static partial class NavigationTools
             {
                 running?.Cancel();
                 StopAll();
+                Svc.Framework.RunOnFrameworkThread(MappingTheRealmBridge.StopForAnyone);
                 return Task.FromResult<object?>(new { stopped = true });
             },
         };

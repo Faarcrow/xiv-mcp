@@ -6,8 +6,8 @@ namespace XivMcp.Util;
 
 /// <summary>
 /// What moves the character besides MappingTheRealm's routes (<see cref="MappingTheRealmBridge"/>): Lifestream going into the inn
-/// room, a house, the apartment or the workshop; and vnavmesh, read for whether a plugin walks the character and stopped as the brake
-/// for any plugin's walk (<see cref="StopMoving"/>). Both are optional; each feature checks what is installed.
+/// room, a house, the apartment or the workshop; and vnavmesh, which some plugins still walk with, read for whether one walks the
+/// character and stopped as the brake for its walk (<see cref="StopMoving"/>). Both are optional; each feature checks what is installed.
 /// </summary>
 internal static class Navigation
 {
@@ -27,14 +27,14 @@ internal static class Navigation
     public static bool PathRunning => Func<bool>("vnavmesh.Path.IsRunning") || Func<bool>("vnavmesh.SimpleMove.PathfindInProgress");
 
     /// <summary>
-    /// Something moves the character: a MappingTheRealm route (any plugin's), or a vnavmesh path (the plugins that walk with vnavmesh
-    /// directly, such as Gather &amp; Chill and WahTools). Never throws. Framework thread.
+    /// Something moves the character: MappingTheRealm (any plugin's route or walk), or a vnavmesh path (the plugins that walk with
+    /// vnavmesh, such as Satisfier). Never throws. Framework thread.
     /// </summary>
     public static bool Moving
     {
         get
         {
-            if (MappingTheRealmBridge.IsPathing) return true;
+            if (MappingTheRealmBridge.Moving) return true;
             try { return VnavmeshLoaded && PathRunning; }
             catch (ToolException) { return false; }
         }
