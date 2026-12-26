@@ -145,11 +145,13 @@ internal static partial class NavigationTools
     /// To the nearest of these event objects in any zone, by route cost (MappingTheRealm only); with <paramref name="thisZone"/>, only
     /// this zone's, without teleporting. False without MappingTheRealm.
     /// </summary>
-    internal static async Task<bool> TravelToNearest(uint[] eventObjects, string label, List<string> steps, CancellationToken ct, bool thisZone = false)
+    /// <param name="onStopped">Called when the route was stopped from outside rather than failed.</param>
+    internal static async Task<bool> TravelToNearest(uint[] eventObjects, string label, List<string> steps, CancellationToken ct, bool thisZone = false,
+                                                     Action? onStopped = null)
     {
         await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
         if (!await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false)) return false;
-        await RouteWith(label, c => MappingTheRealmBridge.ToNearest(eventObjects, c, thisZone), steps, ct).ConfigureAwait(false);
+        await RouteWith(label, c => MappingTheRealmBridge.ToNearest(eventObjects, c, thisZone), steps, ct, onStopped: onStopped).ConfigureAwait(false);
         return true;
     }
 
@@ -160,7 +162,7 @@ internal static partial class NavigationTools
     internal static async Task<bool> StepUpTo(nint address, float range, CancellationToken ct)
     {
         var found = await Game.Run(() => Svc.Objects.FirstOrDefault(o => o.Address == address) is { } o && MappingTheRealmBridge.Available &&
-                                          !MappingTheRealmBridge.IsPathing
+                                          !MappingTheRealmBridge.Moving
             ? ((uint)Svc.ClientState.TerritoryType, o.Position, o.BaseId, IsInteractable(o), o.Name.TextValue)
             : default((uint, Vector3, uint, bool, string)?)).ConfigureAwait(false);
         if (found is not var (territory, position, baseId, interactable, name)) return false;
@@ -180,12 +182,13 @@ internal static partial class NavigationTools
     }
 
     /// <summary>
-    /// Runs one MappingTheRealm route for XIV MCP: refused while it moves the character for another plugin; a window that holds the
+    /// Runs one MappingTheRealm route for XIV MCP: refused while it already moves the character; a window that holds the
     /// character (a shop, the retainer list) is closed first, since no route starts with it open. A failed route is the step's error.
     /// </summary>
     /// <param name="goal">Where the route ends, when known: the status then shows the distance left once in that zone.</param>
+    /// <param name="onStopped">Called when the route was stopped from outside (stop_navigation, the player) rather than failed.</param>
     private static async Task RouteWith(string label, Func<CancellationToken, Task> route, List<string> steps, CancellationToken ct,
-                                        (uint Territory, Vector3 At)? goal = null)
+                                        (uint Territory, Vector3 At)? goal = null, Action? onStopped = null)
     {
         if (await Game.Run(() => MappingTheRealmBridge.Moving).ConfigureAwait(false)) throw MappingTheRealmBridge.Busy();
         if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false) && await Recovery.Run(ct).ConfigureAwait(false) is { } freed)
@@ -201,6 +204,7 @@ internal static partial class NavigationTools
         }
         catch (OperationCanceledException)
         {
+            onStopped?.Invoke();
             throw new ToolException($"MappingTheRealm's route to {label} was stopped.");
         }
         catch (Exception ex) when (ex is not ToolException)
@@ -227,16 +231,11 @@ internal static partial class NavigationTools
                 entries.Seen(Svc.ClientState.TerritoryType, self.Position);
         }
         var stopped = false;
-        async Task Flying(CancellationToken c)
-        {
-            try { await route(true, c).ConfigureAwait(false); }
-            catch (OperationCanceledException) when (!c.IsCancellationRequested) { stopped = true; throw; }
-        }
         ToolException failed;
         await Game.Run(() => { Svc.Framework.Update += Watch; return true; }).ConfigureAwait(false);
         try
         {
-            await RouteWith(label, Flying, steps, ct, goal).ConfigureAwait(false);
+            await RouteWith(label, c => route(true, c), steps, ct, goal, () => stopped = true).ConfigureAwait(false);
             return;
         }
         catch (ToolException e) when (!stopped && !ct.IsCancellationRequested)

@@ -1,11 +1,12 @@
 using XivMcp.Api;
+using XivMcp.Integrations;
 using XivMcp.Mcp;
 
 namespace XivMcp.Tests;
 
 public class DependencyTests
 {
-    private static readonly HashSet<string> BuiltIn = ["navigate_to", "get_game_status", "run_duty", "buy_item", "sell_item"];
+    private static readonly HashSet<string> BuiltIn = ["navigate_to", "get_game_status", "run_duty", "buy_item", "sell_item", "complete_quest", "refresh_market_prices"];
 
     private static IReadOnlyList<ToolDependency> Parse(string json) => DependencyParser.Parse(json, BuiltIn.Contains);
 
@@ -148,7 +149,7 @@ public class DependencyTests
     [Fact]
     public void A_core_tool_without_its_helper_plugins_still_works_and_says_what_changes()
     {
-        var status = new World().With("MappingTheRealm", "1.0").Check(BuiltInDep("navigate_to"));
+        var status = new World().With("MappingTheRealm", "2.0").Check(BuiltInDep("navigate_to"));
         Assert.Equal(DependencyState.Ok, status.State);
         Assert.False(status.IsError);
         var lifestream = Assert.Single(status.Install);
@@ -159,12 +160,41 @@ public class DependencyTests
 
     [Fact]
     public void A_core_tool_with_its_helper_plugins_has_nothing_to_install() =>
-        Assert.Empty(new World().With("MappingTheRealm", "1.0").With("Lifestream", "2.0").Check(BuiltInDep("navigate_to")).Install);
+        Assert.Empty(new World().With("MappingTheRealm", "2.0").With("Lifestream", "2.0").Check(BuiltInDep("navigate_to")).Install);
+
+    [Fact]
+    public void A_helper_plugin_too_old_to_drive_is_offered_as_an_update()
+    {
+        var status = new World().With("MappingTheRealm", "1.0.0.24").With("Lifestream", "2.0").Check(BuiltInDep("navigate_to"));
+        Assert.Equal(DependencyState.Ok, status.State);
+        var travel = Assert.Single(status.Install);
+        Assert.Equal(("MappingTheRealm", true, true), (travel.InternalName, travel.Installed, travel.Outdated));
+        Assert.Equal(new Version(2, 0, 0, 0), travel.MinVersion);
+    }
+
+    [Fact]
+    public void An_integration_whose_plugin_is_too_old_says_which_version_it_needs()
+    {
+        var status = new World().With("Questionable", "15.756.3.64").Check(BuiltInDep("complete_quest"));
+        Assert.Equal(DependencyState.NeedsPlugin, status.State);
+        Assert.Contains("or newer; 15.756.3.64 is installed.", status.Message);
+        Assert.True(status.Install.Single(p => p.InternalName == "Questionable").Outdated);
+    }
+
+    [Fact]
+    public void A_plugin_a_tool_uses_twice_is_listed_once_with_both_uses()
+    {
+        var travel = Assert.Single(new World().Check(BuiltInDep("refresh_market_prices")).Install);
+        Assert.Equal("MappingTheRealm", travel.InternalName);
+        Assert.Contains(ToolRequirements.Route.Purpose, travel.Reason);
+        Assert.Contains(ToolRequirements.MarketWorldTravel.Purpose, travel.Reason);
+        Assert.Contains(ToolRequirements.MarketWorldTravel.Without!, travel.Without);
+    }
 
     [Fact]
     public void Plugins_that_only_improve_a_tool_are_hints_not_errors()
     {
-        var status = new World().With("MappingTheRealm", "1.0").Check(BuiltInDep("sell_item"));
+        var status = new World().With("MappingTheRealm", "2.0").Check(BuiltInDep("sell_item"));
         Assert.Equal(DependencyState.Ok, status.State);
         Assert.False(status.IsError);
         Assert.Contains(status.Install, p => p.InternalName == "PennyPincher" && !p.Needed);

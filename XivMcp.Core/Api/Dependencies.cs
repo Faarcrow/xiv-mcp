@@ -119,23 +119,33 @@ public static class DependencyCheck
 
     private static DependencyStatus CheckBuiltIn(ToolDependency d, Func<string, PluginPresence?> installed)
     {
+        PluginShape ShapeOf(string id) => PluginGuide.Shape(installed(id), PluginGuide.MinVersions.GetValueOrDefault(id));
         var install = new List<PluginToInstall>();
         var missingNames = new List<string>();
-        foreach (var r in ToolRequirements.For(d.Tool))
+        var problems = new List<string>();
+        // Any one of a plugin and its alternatives will do (Saucy or TriadBuddy). A plugin used for two things is listed once.
+        foreach (var uses in ToolRequirements.For(d.Tool)
+                     .Where(r => new[] { r.PluginId }.Concat(r.Alternatives).All(id => ShapeOf(id) != PluginShape.Ready))
+                     .GroupBy(r => r.PluginId, StringComparer.OrdinalIgnoreCase))
         {
-            // Any one of a plugin and its alternatives will do (Saucy or TriadBuddy).
-            if (new[] { r.PluginId }.Concat(r.Alternatives).Any(id => installed(id) is { Loaded: true })) continue;
-            var p = installed(r.PluginId);
-            var known = PluginCatalog.Find(r.PluginId);
-            install.Add(new PluginToInstall(r.PluginId, known?.Name ?? r.PluginId, known?.Repo ?? PluginCatalog.Official, null, r.Purpose,
-                r.Need == Need.Needed, p is not null, false, r.Without));
-            if (r.Need == Need.Needed) missingNames.Add(r.Names(id => PluginCatalog.Find(id)?.Name ?? id));
+            var p = installed(uses.Key);
+            var known = PluginCatalog.Find(uses.Key);
+            var name = known?.Name ?? uses.Key;
+            var min = PluginGuide.MinVersions.GetValueOrDefault(uses.Key);
+            var outdated = ShapeOf(uses.Key) == PluginShape.TooOld;
+            var without = uses.Select(r => r.Without).OfType<string>().ToList();
+            install.Add(new PluginToInstall(uses.Key, name, known?.Repo ?? PluginCatalog.Official, min, string.Join(" ", uses.Select(r => r.Purpose)),
+                uses.Any(r => r.Need == Need.Needed), p is not null, outdated, without.Count > 0 ? string.Join(" ", without) : null));
+            if (uses.FirstOrDefault(r => r.Need == Need.Needed) is not { } needed) continue;
+            if (outdated) problems.Add($"Needs {name} {min} or newer; {p!.Version} is installed.");
+            else missingNames.Add(needed.Names(id => PluginCatalog.Find(id)?.Name ?? id));
         }
-        if (missingNames.Count == 0)
+        if (missingNames.Count == 0 && problems.Count == 0)
             return new DependencyStatus(d, DependencyState.Ok,
                 install.Count == 0 ? "Ready." : "Ready. " + string.Join(" ", install.Select(p => $"Without {p.Name}: {p.Without ?? "it works, just not as well."}")), install);
-        return new DependencyStatus(d, DependencyState.NeedsPlugin,
-            $"Needs {string.Join(" and ", missingNames)}, which {(missingNames.Count == 1 ? "is" : "are")} not installed or not enabled.", install);
+        if (missingNames.Count > 0)
+            problems.Insert(0, $"Needs {string.Join(" and ", missingNames)}, which {(missingNames.Count == 1 ? "is" : "are")} not installed or not enabled.");
+        return new DependencyStatus(d, DependencyState.NeedsPlugin, string.Join(" ", problems), install);
     }
 
     private static DependencyStatus CheckOther(ToolDependency d, Func<string, PluginPresence?> installed, Func<string, string?> toolOwner,

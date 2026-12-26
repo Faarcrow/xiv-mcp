@@ -51,14 +51,14 @@ public static class PluginGuide
 
     /// <summary>
     /// What each plugin needs in turn. Questionable: its manifest's required plugins. Gather &amp; Chill moves with MappingTheRealm or
-    /// vnavmesh, WahTools with MappingTheRealm (it pauses vnavmesh while it works); both use Lifestream. WahTools' Hunter fights with
-    /// Boss Mod or Wrath Combo (its own setting). AutoDuty and Satisfier walk with vnavmesh; AutoDuty also wants Boss Mod.
+    /// vnavmesh, WahTools with MappingTheRealm (it pauses vnavmesh while it works); both go to the place they rest at with Lifestream.
+    /// WahTools' Hunter fights with Boss Mod or Wrath Combo (its own setting). AutoDuty and Satisfier walk with vnavmesh; AutoDuty also wants Boss Mod.
     /// </summary>
     public static IReadOnlyDictionary<string, PluginNeed[]> Needs { get; } = new Dictionary<string, PluginNeed[]>(StringComparer.OrdinalIgnoreCase)
     {
         ["Questionable"] = [new("MappingTheRealm"), new("TextAdvance")],
-        ["GatherChill"] = [new("MappingTheRealm", Or: ["vnavmesh"]), new("Lifestream")],
-        ["WahTools"] = [new("MappingTheRealm"), new("Lifestream"), new("BossMod", "hunting", ["WrathCombo"])],
+        ["GatherChill"] = [new("MappingTheRealm", Or: ["vnavmesh"]), new("Lifestream", "return points")],
+        ["WahTools"] = [new("MappingTheRealm"), new("Lifestream", "resting places"), new("BossMod", "hunting", ["WrathCombo"])],
         ["AutoDuty"] = [new("vnavmesh"), new("BossMod")],
         ["vsatisfy"] = [new("vnavmesh"), new("Artisan", "crafting requests"), new("GatherChill", "gathering requests")],
     };

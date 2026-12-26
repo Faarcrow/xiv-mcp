@@ -116,15 +116,14 @@ public static class WahToolsWorkarounds
 }
 
 /// <summary>
-/// What XIV MCP's own tools do where MappingTheRealm, the travel plugin every trip goes through, falls short: every tool that travels
-/// to an NPC or object does it and reports it.
+/// What XIV MCP's own tools do where MappingTheRealm, the travel plugin every trip goes through, falls short, on trips to an NPC or
+/// object. The tools that make such a trip report it in their answer.
 /// </summary>
 public static class MappingTheRealmWorkarounds
 {
     // Flying to Tataroga in Mor Dhona (2026-12-08, from Ul'dah, twice), the route landed on the ledge about 4 yalms above him and failed
-    // there: in range on the ground plane, out of it in height. Walking there from the aetheryte works. The landing spot is vnavmesh's
-    // path (1.2.3.15), which MappingTheRealm follows (its author, 2026-12-08: a path through colliders is vnavmesh's to fix), so check
-    // this again after a vnavmesh update as well. NavigationTools.RouteToReach does it, with GroundRetry deciding.
+    // there: in range on the ground plane, out of it in height. Walking there from the aetheryte works. Seen with version 1, which
+    // followed vnavmesh's paths; version 2 plans on its own mesh. NavigationTools.RouteToReach does it, with GroundRetry deciding.
     public static readonly Workaround WalkAfterBadLanding = new("walk_after_bad_landing",
         "When a route stops out of reach right by the NPC or object, such as on a ledge above it, goes back to where you came into the zone and walks there without flying.",
         "MappingTheRealm can land you on a ledge above an NPC that has no way down, and the route fails there.",

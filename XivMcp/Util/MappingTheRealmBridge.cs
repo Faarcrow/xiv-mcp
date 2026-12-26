@@ -28,7 +28,8 @@ internal static class MappingTheRealmBridge
 
     /// <summary>
     /// The gil every route must leave the player (the "Always keep" gil amount in /xivmcp), or null for none: MappingTheRealm then
-    /// leaves out teleports that would spend below it. Set by the plugin at start.
+    /// leaves out teleports that would spend below it. A World Visit takes no options, so its teleport to the hub does not check it.
+    /// Set by the plugin at start.
     /// </summary>
     public static Func<int?> GilReserve { get; set; } = () => null;
 
@@ -65,14 +66,11 @@ internal static class MappingTheRealmBridge
         Integrations.PluginGuide.Drives(InternalName, PluginCompat.Version(InternalName)) &&
         Svc.PluginInterface.GetIpcSubscriber<int>("MappingTheRealm.ApiVersion").HasFunction;
 
-    /// <summary>A MappingTheRealm route is moving the character (any plugin's). Framework thread.</summary>
-    public static bool IsPathing => Says("MappingTheRealm.IsPathing");
-
     /// <summary>
-    /// MappingTheRealm moves the character: on a route, or on a plain walk outside one (a plugin's over the vnavmesh channels, which it
-    /// answers while vnavmesh is off, or the player's own). It starts no route during either. Framework thread.
+    /// MappingTheRealm moves the character: on a route (any plugin's), or on a plain walk outside one (a plugin's over the vnavmesh
+    /// channels, which it answers while vnavmesh is off, or the player's own). It starts no route during either. Framework thread.
     /// </summary>
-    public static bool Moving => IsPathing || Says("MappingTheRealm.IsMoving");
+    public static bool Moving => Says("MappingTheRealm.IsPathing") || Says("MappingTheRealm.IsMoving");
 
     private static bool Says(string channel)
     {
@@ -84,15 +82,13 @@ internal static class MappingTheRealmBridge
     /// Into <paramref name="range"/> of an NPC or object (its base id) in a zone (0: the game's interaction range; above 0: yalms to the
     /// loaded object). With a position, the placement there; without one, MappingTheRealm looks the id up in the zone itself.
     /// </summary>
-    /// <param name="teleports">False: no teleports for this route (the aethernet, mount and walking only).</param>
     /// <param name="flight">False: no flying for this route.</param>
-    public static Task ToInteractable(uint territory, Vector3? position, uint baseId, float range, CancellationToken ct, bool teleports = true,
-                                      bool flight = true) =>
+    public static Task ToInteractable(uint territory, Vector3? position, uint baseId, float range, CancellationToken ct, bool flight = true) =>
         position is { } at
             ? Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint, float, object?, Task>("MappingTheRealm.PathToInteractable")
-                .InvokeFunc(territory, at, baseId, range, Options(teleports, flight)), ct)
+                .InvokeFunc(territory, at, baseId, range, Options(flight: flight)), ct)
             : Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, uint, float, object?, Task>("MappingTheRealm.PathToInteractableById")
-                .InvokeFunc(territory, baseId, range, Options(teleports, flight)), ct);
+                .InvokeFunc(territory, baseId, range, Options(flight: flight)), ct);
 
     /// <summary>
     /// Into reach of an NPC (its ENpc id) wherever MappingTheRealm has it placed, its placement in the current zone first. For an NPC
@@ -252,5 +248,5 @@ internal static class MappingTheRealmBridge
     public static string Reason(Exception ex) => (ex is AggregateException { InnerException: { } inner } ? inner : ex).Message;
 
     public static ToolException Busy() =>
-        new("MappingTheRealm is moving the character for another plugin (Questionable, say). Stop that first, then try again.");
+        new("MappingTheRealm is already moving the character, for another plugin (Questionable, say) or for the player. Stop that first, then try again.");
 }

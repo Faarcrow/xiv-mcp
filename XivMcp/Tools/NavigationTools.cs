@@ -172,21 +172,21 @@ internal static partial class NavigationTools
 
     /// <summary>
     /// To the nearest of these event objects (a summoning bell, a company chest) by MappingTheRealm's travel cost: one of this zone
-    /// without teleporting, else one of any zone, since the cost alone may pick another town's. Null without MappingTheRealm, or when
-    /// none is there on arrival.
+    /// without teleporting, else one of any zone, since the cost alone may pick another town's. A stopped route ends the trip. Null
+    /// without MappingTheRealm, or when none is there on arrival.
     /// </summary>
     private static async Task<object?> ToNearest(uint[] ids, string name, Func<IGameObject, bool> isIt, List<string> steps, CancellationToken ct)
     {
         if (!await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false)) return null;
         var what = name.ToLowerInvariant();
+        var stopped = false;
         try
         {
-            await TravelToNearest(ids, $"this zone's {what}", steps, ct, thisZone: true).ConfigureAwait(false);
+            await TravelToNearest(ids, $"this zone's {what}", steps, ct, thisZone: true, onStopped: () => stopped = true).ConfigureAwait(false);
         }
-        catch (ToolException e) when (!ct.IsCancellationRequested)
+        catch (ToolException e) when (!stopped && !ct.IsCancellationRequested)
         {
-            Svc.Log.Information($"[MCP] {e.Message}");
-            steps.Add($"No {what} in this zone that can be reached without teleporting; going to the nearest one.");
+            steps.Add($"Going to the nearest {what} of any zone instead: {e.Message}");
             await TravelToNearest(ids, $"the nearest {what}", steps, ct).ConfigureAwait(false);
         }
         return await WalkToWhenLoaded(name, isIt, steps, ct).ConfigureAwait(false);

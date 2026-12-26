@@ -16,7 +16,8 @@ Destinations:
 - summoning_bell (bell=preferred for the player's chosen spot), company_chest, workshop, inn, home, fc_house, apartment, and plot
   (district, ward, plot on this world; MappingTheRealm only).
 
-There is no teleport tool: MappingTheRealm teleports when that is the way, never below the gil the player keeps in /xivmcp.
+There is no teleport tool: MappingTheRealm teleports when that is the way, never below the gil the player keeps in /xivmcp
+(only `visit_world`'s teleport to the World Visit aetheryte does not check it).
 `get_aetherytes` lists the attuned aetherytes and what each teleport costs.
 
 It returns on arrival with the steps taken; then `interact_with_object` (`get_nearby_objects` finds things, `get_position` gives

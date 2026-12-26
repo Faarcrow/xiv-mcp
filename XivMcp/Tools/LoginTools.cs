@@ -274,15 +274,21 @@ internal static class LoginTools
 
             if (by == WorldTravel.MappingTheRealm)
             {
+                // No route starts with a shop or menu open.
+                if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false)) await Recovery.Run(ct).ConfigureAwait(false);
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 deadline.CancelAfter(timeout);
                 try { await MappingTheRealmBridge.VisitWorld(target.RowId, deadline.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
-                    throw new ToolException($"Not on {target.Name} after the timeout; MappingTheRealm's World Visit was stopped.");
+                    throw new ToolException(deadline.IsCancellationRequested
+                        ? $"Not on {target.Name} after the timeout; the game may still be completing the World Visit."
+                        : $"The World Visit to {target.Name} was stopped.");
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException and not ToolException)
                 {
+                    // It leaves the aetheryte's menu open (a world closed to visitors), which holds the character.
+                    if (await Game.Run(() => Recovery.Occupied).ConfigureAwait(false)) await Recovery.Run(ct).ConfigureAwait(false);
                     throw new ToolException($"MappingTheRealm could not visit {target.Name}: {MappingTheRealmBridge.Reason(ex)}");
                 }
                 if (!await GameWindows.WaitFor(() => Svc.ClientState.IsLoggedIn && Svc.Objects.LocalPlayer is not null && Svc.PlayerState.CurrentWorld.RowId == target.RowId &&
