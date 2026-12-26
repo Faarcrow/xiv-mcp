@@ -124,6 +124,13 @@ internal static class MappingTheRealmBridge
             .InvokeFunc(territory, position, baseId, ward, Options(flight: flight)), ct);
 
     /// <summary>
+    /// To a world of the region (World Visit), through the World Visit hub set in MappingTheRealm; done once the character is on that
+    /// world (at once when already there). Data Center Travel to another region is not World Visit, and not MappingTheRealm's.
+    /// </summary>
+    public static Task VisitWorld(uint worldId, CancellationToken ct) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Task>("MappingTheRealm.VisitWorld").InvokeFunc(worldId), ct);
+
+    /// <summary>
     /// Whether MappingTheRealm has a way from the player to a place (its transport graph: unlocked zones, attuned aetherytes, the gil
     /// reserve; no live navmesh check). Null when it can't be asked. Moves nothing.
     /// </summary>

@@ -14,7 +14,8 @@ Read `AGENTS.local.md` too when it exists (machine setup and personal rules, kep
 - Hand a job to another plugin only when doing it well is a project of its own, and use one plugin per job: quests and
   allied societies = Questionable 16 (IPC only; minimum in `QuestionableVersion.Required`), every move including in-zone
   walks = MappingTheRealm, fishing and hunting = WahTools, gathering = Gather & Chill, custom deliveries = Satisfier,
-  duties = AutoDuty, crafting = Artisan, inn rooms, houses and world visits = Lifestream. Plain game actions stay built
+  duties = AutoDuty, crafting = Artisan, world visits in the region = MappingTheRealm too (its VisitWorld), inn rooms, houses
+  and Data Center Travel to another region = Lifestream. Plain game actions stay built
   in: shops and buying (one buyer for every shop, vendors from the game's shop sheets), menus, equipping, talking, game data.
 - No legacy: once a plugin path passes in game, delete XIV MCP's own implementation instead of keeping it as a fallback.
 - Where XIV MCP steps in for a plugin's gap, declare it in `XivMcp.Core/Integrations/Workarounds.cs` with the plugin
