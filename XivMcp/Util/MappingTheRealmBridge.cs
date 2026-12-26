@@ -38,6 +38,7 @@ internal static class MappingTheRealmBridge
     /// </summary>
     private sealed class MovementOptions
     {
+        public bool? StayInZone { get; init; }
         public bool? UseAetherytes { get; init; }
         public bool? UseFlight { get; init; }
         public int? MinimumGilReserve { get; init; }
@@ -45,11 +46,15 @@ internal static class MappingTheRealmBridge
 
     /// <param name="teleports">False: no teleports for this route (the aethernet, mount and walking only).</param>
     /// <param name="flight">False: no flying for this route (MappingTheRealm lands first when the character flies).</param>
-    private static object? Options(bool teleports = true, bool flight = true)
+    /// <param name="stayInZone">True: a route that would leave the zone fails, and a nearest search only looks in it.</param>
+    private static object? Options(bool teleports = true, bool flight = true, bool stayInZone = false)
     {
         var reserve = GilReserve();
-        if (teleports && flight && reserve is null) return null;
-        return new MovementOptions { UseAetherytes = teleports ? null : false, UseFlight = flight ? null : false, MinimumGilReserve = reserve };
+        if (teleports && flight && !stayInZone && reserve is null) return null;
+        return new MovementOptions
+        {
+            StayInZone = stayInZone ? true : null, UseAetherytes = teleports ? null : false, UseFlight = flight ? null : false, MinimumGilReserve = reserve,
+        };
     }
 
     /// <summary>
@@ -161,10 +166,11 @@ internal static class MappingTheRealmBridge
 
     /// <summary>
     /// To the nearest of these event objects, by route cost across every zone MappingTheRealm knows them in; with
-    /// <paramref name="teleports"/> false, only those reachable without teleporting.
+    /// <paramref name="thisZone"/>, only those of the current zone, and without teleporting.
     /// </summary>
-    public static Task ToNearest(uint[] eventObjects, CancellationToken ct, bool teleports = true) =>
-        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint[], object?, Task>("MappingTheRealm.PathToNearestEobj").InvokeFunc(eventObjects, Options(teleports)), ct);
+    public static Task ToNearest(uint[] eventObjects, CancellationToken ct, bool thisZone = false) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint[], object?, Task>("MappingTheRealm.PathToNearestEobj")
+            .InvokeFunc(eventObjects, Options(teleports: !thisZone, stayInZone: thisZone)), ct);
 
     /// <summary>
     /// Which of these places is nearest by MappingTheRealm's travel cost estimate from where the character is: its index, or -1 when

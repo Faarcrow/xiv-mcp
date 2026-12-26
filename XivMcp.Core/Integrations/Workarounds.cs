@@ -116,39 +116,11 @@ public static class WahToolsWorkarounds
 }
 
 /// <summary>
-/// What XIV MCP's own tools do where MappingTheRealm, the travel plugin every trip goes through, falls short (navigate_to, buy_item,
-/// turn_in_collectables, and for walk_after_bad_landing every tool that travels to an NPC or object and reports it). Asked on its
-/// Discord: PathToNearestEnpc, then PlanRoute (2026-12-03); remove these when it answers them.
+/// What XIV MCP's own tools do where MappingTheRealm, the travel plugin every trip goes through, falls short: every tool that travels
+/// to an NPC or object does it and reports it.
 /// </summary>
 public static class MappingTheRealmWorkarounds
 {
-    // MappingTheRealm routes to one NPC by id (PathToEnpc), but has no way to pick the nearest of several NPCs (PathToNearestEobj is for
-    // event objects only; FindClosestDestination takes positions and measures from the player only). So ShopVisit.Rank orders the
-    // vendors itself: those loaded nearby by distance, then FindClosestDestination over the positions the Level sheet gives
-    // (TriadData.Locate), the rest last (many city vendors have no Level row), and ShoppingPlan.Visits buys from as few as possible.
-    public static readonly Workaround NearestVendor = new("nearest_vendor",
-        "Picks which of several vendors or appraisers to go to: the ones loaded nearby first, then the nearest of those the game data places, buying a list from as few as it can.",
-        "MappingTheRealm goes to one NPC you name, but cannot pick the nearest of several.",
-        "1.0.0.19");
-
-    // PathToNearestEobj ranks by travel cost alone: from Rhalgr's Reach's gear exchange it teleported to the Gold Saucer's bell although
-    // the town has one (2026-12-03), and with UseAetherytes off it rides across zone borders (78 s from The Fringes to Rhalgr's Reach).
-    // It has no "this zone only" choice, so XIV MCP reads the zone's layout files (ZoneLayout) and turns teleports off only when the
-    // zone has a bell.
-    public static readonly Workaround BellInZone = new("bell_in_zone",
-        "When the zone you are in has a summoning bell, goes to it without teleporting.",
-        "MappingTheRealm picks the nearest bell by travel time alone, and may teleport to another town although your zone has a bell.",
-        "1.0.0.23");
-
-    // The same gap for the company chest (2026-12-07): the Grand Company headquarters and city chests serve every free company, and
-    // PathToNearestEobj, the same search as for bells, would teleport to another city's although the zone has one. The search was
-    // checked with bells in 1.0.0.23: with its new "Minimum teleport distance" at 200, E'bolaff (Rhalgr's Reach) still went to the
-    // Gold Saucer's bell, since that setting only vetoes a route's first teleport inside the zone, after the pick.
-    public static readonly Workaround ChestInZone = new("chest_in_zone",
-        "When the zone you are in has a company chest, goes to it without teleporting.",
-        "MappingTheRealm picks the nearest company chest by travel time alone, and may teleport to another city although your zone has one.",
-        "1.0.0.23");
-
     // Flying to Tataroga in Mor Dhona (2026-12-08, from Ul'dah, twice), the route landed on the ledge about 4 yalms above him and failed
     // there: in range on the ground plane, out of it in height. Walking there from the aetheryte works. The landing spot is vnavmesh's
     // path (1.2.3.15), which MappingTheRealm follows (its author, 2026-12-08: a path through colliders is vnavmesh's to fix), so check
@@ -158,7 +130,7 @@ public static class MappingTheRealmWorkarounds
         "MappingTheRealm can land you on a ledge above an NPC that has no way down, and the route fails there.",
         "1.0.0.23");
 
-    public static IReadOnlyList<Workaround> All { get; } = [NearestVendor, BellInZone, ChestInZone, WalkAfterBadLanding];
+    public static IReadOnlyList<Workaround> All { get; } = [WalkAfterBadLanding];
 }
 
 /// <summary>What XIV MCP does where AutoDuty falls short when it levels a job (run_duty with leveling).</summary>

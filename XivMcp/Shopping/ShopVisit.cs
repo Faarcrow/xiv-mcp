@@ -25,10 +25,10 @@ internal static class ShopVisit
     /// <summary>
     /// The NPCs nearest first: those loaded around the character (by distance), then MappingTheRealm's closest by travel cost of those
     /// the game data places (the Level sheet), the rest of those in the player's zone, then area, then the others; NPCs the game data
-    /// does not place (many city vendors) come last. A pick MappingTheRealm made among several is the nearest_vendor workaround (it
-    /// cannot rank NPCs by id itself).
+    /// does not place (many city vendors) come last. Ranked here, not left to MappingTheRealm's own nearest search: which vendors a
+    /// list is bought from is settled before the trip.
     /// </summary>
-    public static async Task<List<uint>> Rank(IReadOnlyCollection<uint> npcs, CancellationToken ct, Integrations.WorkaroundLog? workarounds = null)
+    public static async Task<List<uint>> Rank(IReadOnlyCollection<uint> npcs, CancellationToken ct)
     {
         var (loaded, here, area) = await Game.Run(() => (npcs
             .Select(n => (Npc: n, Distance: Game.NearestTargetable(o => o.BaseId == n) is { } near ? Game.DistanceToPlayer(near.Position) : null))
@@ -41,7 +41,6 @@ internal static class ShopVisit
         {
             var at = await MappingTheRealmBridge.Closest(pool.Select(p => (p.Spot!.Territory, p.Spot.Position)).ToArray(), ct).ConfigureAwait(false);
             if (at < 0) break;
-            if (i == 0) workarounds?.Used(Integrations.MappingTheRealmWorkarounds.NearestVendor);
             order.Add(pool[at].Npc);
             pool.RemoveAt(at);
         }

@@ -300,7 +300,7 @@ internal static class CollectableTools
     {
         if (await Game.Run(() => NearbyAppraiser(npcs)).ConfigureAwait(false) is { } near) return near;
         if (!config.AllowGameNavigation) throw new ToolException("No Collectable Appraiser nearby and 'Game & navigation' is off; go to one first.");
-        var spot = await AppraiserSpot(args.UInt("npc"), npcs, workarounds, ct).ConfigureAwait(false);
+        var spot = await AppraiserSpot(args.UInt("npc"), npcs, ct).ConfigureAwait(false);
         if (spot is not null) await NavigationTools.GoToNpc(spot, steps, ct, workarounds: workarounds).ConfigureAwait(false);
         else await AskForAppraiser(npcs, steps, ct).ConfigureAwait(false);
         return await Game.Run(() => NearbyAppraiser(npcs)).ConfigureAwait(false) ?? throw new ToolException("Arrived, but no appraiser is in reach.");
@@ -471,9 +471,9 @@ internal static class CollectableTools
     /// Where to find an appraiser: the requested one, else the nearest (<see cref="XivMcp.Shopping.ShopVisit.Rank"/>), as a spot
     /// MappingTheRealm finds by id; without MappingTheRealm, one the game data places (shown the way). Null when neither works.
     /// </summary>
-    private static async Task<NavigationTools.NpcSpot?> AppraiserSpot(uint? wanted, HashSet<uint> npcs, Integrations.WorkaroundLog workarounds, CancellationToken ct)
+    private static async Task<NavigationTools.NpcSpot?> AppraiserSpot(uint? wanted, HashSet<uint> npcs, CancellationToken ct)
     {
-        var order = wanted is { } w ? [w] : await XivMcp.Shopping.ShopVisit.Rank(npcs, ct, workarounds).ConfigureAwait(false);
+        var order = wanted is { } w ? [w] : await XivMcp.Shopping.ShopVisit.Rank(npcs, ct).ConfigureAwait(false);
         if (order.Count == 0) return null;
         if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
             return new NavigationTools.NpcSpot(order[0], Npcs.Name(order[0]), 0, 0, default, false);

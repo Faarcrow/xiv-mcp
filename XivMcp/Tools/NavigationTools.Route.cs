@@ -142,14 +142,14 @@ internal static partial class NavigationTools
     }
 
     /// <summary>
-    /// To the nearest of these event objects in any zone, by route cost (MappingTheRealm only); with <paramref name="teleports"/> false,
-    /// only those reachable without teleporting. False without MappingTheRealm.
+    /// To the nearest of these event objects in any zone, by route cost (MappingTheRealm only); with <paramref name="thisZone"/>, only
+    /// this zone's, without teleporting. False without MappingTheRealm.
     /// </summary>
-    internal static async Task<bool> TravelToNearest(uint[] eventObjects, string label, List<string> steps, CancellationToken ct, bool teleports = true)
+    internal static async Task<bool> TravelToNearest(uint[] eventObjects, string label, List<string> steps, CancellationToken ct, bool thisZone = false)
     {
         await Game.RunLoggedIn(() => { EnsureCanTravel(); return true; }).ConfigureAwait(false);
         if (!await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false)) return false;
-        await RouteWith(label, c => MappingTheRealmBridge.ToNearest(eventObjects, c, teleports), steps, ct).ConfigureAwait(false);
+        await RouteWith(label, c => MappingTheRealmBridge.ToNearest(eventObjects, c, thisZone), steps, ct).ConfigureAwait(false);
         return true;
     }
 

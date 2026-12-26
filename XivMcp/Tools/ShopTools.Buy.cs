@@ -197,7 +197,7 @@ internal static partial class ShopTools
         }
 
         // 4. The fewest stops that sell everything, nearest first; then each stop: go there, open each of its shops once, buy, close.
-        var rank = await ShopVisit.Rank(lines.Where(l => l.Active).SelectMany(l => l.Way!.Npcs).Distinct().ToList(), ct, workarounds).ConfigureAwait(false);
+        var rank = await ShopVisit.Rank(lines.Where(l => l.Active).SelectMany(l => l.Way!.Npcs).Distinct().ToList(), ct).ConfigureAwait(false);
         var visits = ShoppingPlan.Visits(Planned(lines), rank);
         if (choosing.Count > 0) TooLongForACall(args, rehearse, lines.Count(l => l.Active), visits.Count, afterChoice: true);
         string? shopLeftOpen = null;
