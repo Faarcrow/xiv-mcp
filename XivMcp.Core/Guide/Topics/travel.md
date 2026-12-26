@@ -4,7 +4,7 @@ title: Travel, map flags and other worlds
 when: take me to an NPC, a bell, the inn, my house or a spot on the map, go to a zone, teleport, flag the map, route through stops, visit a world
 tools: navigate_to, get_navigation_status, set_map_flag, visit_world
 ---
-`navigate_to` is how the character moves. With MappingTheRealm (1.0.0.13 or newer, on vnavmesh) every trip is planned for it:
+`navigate_to` is how the character moves. With MappingTheRealm (2.0 or newer) every trip is planned for it:
 aetherytes, aethernet, zone doors, mount and flying. Lifestream takes it into the inn room, a house, the apartment or the
 workshop. Without them XIV MCP flags the map or asks in game and waits for the player: tell them. `get_navigation_status` says
 which applies and what a running trip waits for.

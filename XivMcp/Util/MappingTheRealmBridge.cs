@@ -8,20 +8,18 @@ using XivMcp.Mcp;
 namespace XivMcp.Util;
 
 /// <summary>
-/// MappingTheRealm (Knightmore's travel plugin, which Questionable 16 moves with), through its IPC by name (its docs/IPC.md; the
-/// plugin has no license, so none of its code is copied). Every move XIV MCP makes is one of its routes: it plans the way across and
-/// inside zones (aetherytes, the aethernet, zone doors, lifts, mount and flight by its own settings, walking with vnavmesh) and
-/// travels it. Route calls return a task that ends when the travel is done or fails with MappingTheRealm's reason; one route runs at
-/// a time, and Stop only ends a route XIV MCP started. The calls use the shapes of API 6 (MappingTheRealm 1.0.0.13): every route
-/// ends with movement options, which have to be passed even when null (null = its own settings; see <see cref="Options"/>), and the
-/// interactable routes take a range before them.
+/// MappingTheRealm (the travel plugin Questionable 16 moves with), through its IPC by name (IPC/MappingTheRealmIpc.cs in its repo;
+/// the plugin is AGPL, so none of its code is copied). Every move XIV MCP makes is one of its routes: it plans the way across and
+/// inside zones (aetherytes, the aethernet, zone doors, lifts, mount and flight by its own settings, walking on its own navigation
+/// mesh) and travels it. Route calls return a task that ends when the travel is done or fails with MappingTheRealm's reason; one
+/// route runs at a time, and Stop only ends a route XIV MCP started. The calls use the shapes of MappingTheRealm 2: every route ends
+/// with movement options, which have to be passed even when null (null = its own settings; see <see cref="Options"/>), and the
+/// interactable routes take a range before them. Its API number started again at 1 with version 2 (1.0.0.24 had 10), so the
+/// plugin's version decides whether it is new enough.
 /// </summary>
 internal static class MappingTheRealmBridge
 {
     public const string InternalName = "MappingTheRealm";
-
-    /// <summary>The API version whose call shapes this bridge uses.</summary>
-    private const int Api = 6;
 
     /// <summary>The range to stop in for an interactable: 0 is the game's own interaction range.</summary>
     public const float InteractionRange = 0f;
@@ -54,18 +52,13 @@ internal static class MappingTheRealmBridge
         return new MovementOptions { UseAetherytes = teleports ? null : false, UseFlight = flight ? null : false, MinimumGilReserve = reserve };
     }
 
-    /// <summary>Loaded and answering on its IPC with API 6 or newer; an older one is not used. Framework thread.</summary>
-    public static bool Available => ApiVersion >= Api;
-
-    /// <summary>MappingTheRealm's IPC version; 0 when it is not loaded or does not answer. Framework thread.</summary>
-    private static int ApiVersion
-    {
-        get
-        {
-            try { return Loaded ? Svc.PluginInterface.GetIpcSubscriber<int>("MappingTheRealm.ApiVersion").InvokeFunc() : 0; }
-            catch (Exception) { return 0; }
-        }
-    }
+    /// <summary>
+    /// Loaded, new enough (<see cref="Integrations.PluginGuide.MinVersions"/>) and answering on its IPC; an older one is not used.
+    /// Framework thread.
+    /// </summary>
+    public static bool Available =>
+        Integrations.PluginGuide.Drives(InternalName, PluginCompat.Version(InternalName)) &&
+        Svc.PluginInterface.GetIpcSubscriber<int>("MappingTheRealm.ApiVersion").HasFunction;
 
     /// <summary>A MappingTheRealm route is moving the character (any plugin's). Framework thread.</summary>
     public static bool IsPathing
@@ -162,15 +155,15 @@ internal static class MappingTheRealmBridge
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint[], object?, Task>("MappingTheRealm.PathToNearestEobj").InvokeFunc(eventObjects, Options(teleports)), ct);
 
     /// <summary>
-    /// Which of these places is nearest by MappingTheRealm's travel cost estimate from where the character is (API 7): its index, or -1
-    /// when none can be reached or MappingTheRealm is older. Moves nothing.
+    /// Which of these places is nearest by MappingTheRealm's travel cost estimate from where the character is: its index, or -1 when
+    /// none can be reached or it can't be asked. Moves nothing.
     /// </summary>
     public static async Task<int> Closest((uint Territory, Vector3 Position)[] places, CancellationToken ct)
     {
         if (places.Length == 0) return -1;
         var query = await Game.Run(() =>
         {
-            if (ApiVersion < 7) return null;
+            if (!Available) return null;
             try
             {
                 return Svc.PluginInterface.GetIpcSubscriber<(uint, Vector3)[], CancellationToken, Task<int>>("MappingTheRealm.FindClosestDestination")
@@ -208,7 +201,7 @@ internal static class MappingTheRealmBridge
     }
 
     /// <summary>
-    /// Calls a route. When a newer MappingTheRealm no longer takes the call in the API 6 shape, the reason says so (and the log has
+    /// Calls a route. When a newer MappingTheRealm no longer takes the call in this shape, the reason says so (and the log has
     /// Dalamud's details) instead of Dalamud's argument count. Framework thread.
     /// </summary>
     private static Task Start(Func<Task> start)
@@ -216,9 +209,9 @@ internal static class MappingTheRealmBridge
         try { return start(); }
         catch (Exception ex) when (ex is IpcLengthMismatchError or IpcTypeMismatchError)
         {
-            var version = ApiVersion;
-            Svc.Log.Warning($"[MCP] MappingTheRealm API {version} refused a route call in the API {Api} shape: {ex.Message}");
-            throw new InvalidOperationException($"its IPC changed in API {version}, which this XIV MCP does not know yet", ex);
+            var version = PluginCompat.Version(InternalName);
+            Svc.Log.Warning($"[MCP] MappingTheRealm {version} refused a route call: {ex.Message}");
+            throw new InvalidOperationException($"its IPC changed in {version}, which this XIV MCP does not know yet", ex);
         }
     }
 

@@ -66,8 +66,8 @@ public static class PluginGuide
     public static IReadOnlyDictionary<string, Version> MinVersions { get; } = new Dictionary<string, Version>(StringComparer.OrdinalIgnoreCase)
     {
         ["Questionable"] = Quests.QuestionableVersion.Required,
-        // API 6: every route call ends with movement options.
-        ["MappingTheRealm"] = new(1, 0, 0, 13),
+        // The first of its version 2, on its own navigation mesh.
+        ["MappingTheRealm"] = new(2, 0, 0, 0),
         // vsatisfy.Start / IsBusy / Stop.
         ["vsatisfy"] = new(0, 0, 0, 51),
     };
@@ -101,6 +101,10 @@ public static class PluginGuide
         : !installed.Loaded ? PluginShape.Off
         : min is not null && installed.Version is { } v && Full(v) < Full(min) ? PluginShape.TooOld
         : PluginShape.Ready;
+
+    /// <summary>Whether a loaded plugin's version ("2.0.0.2") is one XIV MCP drives; null (not loaded) is not.</summary>
+    public static bool Drives(string pluginId, string? version) =>
+        Version.TryParse(version, out var v) && (MinVersions.GetValueOrDefault(pluginId) is not { } min || Full(v) >= Full(min));
 
     /// <summary>Every plugin of <see cref="Groups"/>, with its state and the state of what it needs.</summary>
     public static IReadOnlyList<PluginGuideEntry> Entries(Func<string, PluginPresence?> installed)

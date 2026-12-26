@@ -35,14 +35,27 @@ public class PluginGuideTests
 
     [Theory]
     [InlineData(null, false, PluginShape.NotInstalled)]
-    [InlineData("1.0.0.18", false, PluginShape.Off)]
-    [InlineData("1.0.0.11", true, PluginShape.TooOld)]
-    [InlineData("1.0.0.13", true, PluginShape.Ready)]
+    [InlineData("2.0.0.2", false, PluginShape.Off)]
+    [InlineData("1.0.0.24", true, PluginShape.TooOld)]
+    [InlineData("2.0.0.0", true, PluginShape.Ready)]
     public void A_plugin_is_ready_once_installed_on_and_new_enough(string? version, bool loaded, PluginShape expected)
     {
         var presence = version is null ? null : new PluginPresence("MappingTheRealm", "MappingTheRealm", new Version(version), loaded);
         Assert.Equal(expected, PluginGuide.Shape(presence, PluginGuide.MinVersions["MappingTheRealm"]));
     }
+
+    // 1.0.0.24's API number was 10, 2.0.0.0's is 1: only the plugin's version tells them apart. 1.9.9.9 only moves the player to 2.
+    [Theory]
+    [InlineData("MappingTheRealm", null, false)]
+    [InlineData("MappingTheRealm", "", false)]
+    [InlineData("MappingTheRealm", "1.0.0.24", false)]
+    [InlineData("MappingTheRealm", "1.9.9.9", false)]
+    [InlineData("MappingTheRealm", "2.0.0.0", true)]
+    [InlineData("MappingTheRealm", "2.0", true)]
+    [InlineData("MappingTheRealm", "2.0.0.2", true)]
+    [InlineData("Lifestream", "1.0", true)]
+    public void Only_versions_xiv_mcp_drives_are_driven(string plugin, string? version, bool drives) =>
+        Assert.Equal(drives, PluginGuide.Drives(plugin, version));
 
     [Fact]
     public void Questionable_15_is_too_old()
