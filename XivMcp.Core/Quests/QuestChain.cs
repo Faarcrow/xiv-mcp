@@ -177,14 +177,14 @@ public sealed class StallWatch(TimeSpan limit, float distance = 2f)
 }
 
 /// <summary>
-/// XIV MCP drives Questionable 16.0.0.5 and newer, through the IPC calls 16 added (stop kind, step data, skip, stop flag) and those of
-/// 16.0.0.5 (settings profiles, accept-only, Do dailies' preview and result).
+/// XIV MCP drives Questionable 16.1 and newer, the first that moves with MappingTheRealm 2 alone, through the IPC calls 16 added (stop
+/// kind, step data, skip, stop flag, settings profiles, accept-only, Do dailies' preview and result).
 /// </summary>
 public static class QuestionableVersion
 {
-    public static Version Required { get; } = new(16, 0, 0, 5);
+    public static Version Required { get; } = new(16, 1, 0, 0);
 
-    /// <summary>Whether the loaded version ("16.0.0.8") is one XIV MCP drives.</summary>
+    /// <summary>Whether the loaded version ("16.1.0.1") is one XIV MCP drives.</summary>
     public static bool Supported(string? version) =>
         Version.TryParse(version, out var v) && new Version(v.Major, v.Minor, Math.Max(v.Build, 0), Math.Max(v.Revision, 0)) >= Required;
 }

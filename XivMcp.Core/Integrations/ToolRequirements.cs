@@ -31,7 +31,7 @@ public static class ToolRequirements
 {
     private const Need I = Need.Improves;
 
-    /// <summary>Every trip XIV MCP makes, for the tools that take the player somewhere (MappingTheRealm walks on vnavmesh).</summary>
+    /// <summary>Every trip XIV MCP makes, for the tools that take the player somewhere.</summary>
     public static ToolRequirement Route { get; } = new("MappingTheRealm", I,
         "Takes you there: plans the whole way across and inside zones (aetherytes, the aethernet, zone doors) and travels it.",
         "XIV MCP puts a flag on your map and waits while you go there.");

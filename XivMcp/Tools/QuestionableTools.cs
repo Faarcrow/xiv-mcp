@@ -111,7 +111,7 @@ internal static partial class QuestionableTools
                           "(such as the Qitari stelae) is the player's. The job pauses when the player stops Questionable; stop_questing pauses " +
                           "it too (after a fight). The result adds up every run: quests done, those left and why, each society's reputation " +
                           "before and after. If the daily reset (15:00 UTC) comes during the job, quests already accepted are finished, no new " +
-                          "ones taken, and the job ends. Needs Questionable 16 or newer. Watch it with wait_for_job; as a job step it adds its steps after itself.",
+                          "ones taken, and the job ends. Needs Questionable 16.1 or newer. Watch it with wait_for_job; as a job step it adds its steps after itself.",
             InputSchema = """
                 {
                   "type": "object",
@@ -143,7 +143,7 @@ internal static partial class QuestionableTools
                           "watched quest runs on XIV MCP's own Questionable settings profile (copied from the player's active one, removed " +
                           "after; theirs are untouched), so its talk, cutscenes and choices are the player's, and that time doesn't count toward " +
                           "the timeout. A choice between story quests that shut each other out is the player's: XIV MCP takes them to each " +
-                          "giver in turn. Needs Questionable 16 or newer.",
+                          "giver in turn. Needs Questionable 16.1 or newer.",
             InputSchema = """
                 {
                   "type": "object",

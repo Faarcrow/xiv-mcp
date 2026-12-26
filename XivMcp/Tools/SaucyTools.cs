@@ -424,8 +424,8 @@ internal static class SaucyTools
             Name = "play_jumbo_cactpot",
             Description = "Plays the weekly Jumbo Cactpot at the Gold Saucer with Saucy: collects last week's prizes, buys new tickets.\n" +
                           "XIV MCP goes to the Jumbo Cactpot Cashier and talks to them; Saucy collects the prizes, walks to the Jumbo Cactpot " +
-                          "Broker (with vnavmesh) and buys up to 3 tickets a week (100, 150 and 200 MGP) with the 'numbers' (four digits each) or " +
-                          "random ones. Without vnavmesh Saucy stops after the cashier and the player talks to the broker. Right before the " +
+                          "Broker (with MappingTheRealm) and buys up to 3 tickets a week (100, 150 and 200 MGP) with the 'numbers' (four digits each) or " +
+                          "random ones. Without MappingTheRealm Saucy stops after the cashier and the player talks to the broker. Right before the " +
                           "cashier it uses a Gold Saucer VIP Card (more MGP from prizes) unless its bonus is active, per use_vip_card, else " +
                           "the /xivmcp setting (on by default).",
             InputSchema = """
@@ -494,7 +494,7 @@ internal static class SaucyTools
                 {
                     tickets, mgpSpent = spent, prizesMgp = prizes > 0 ? prizes : 0, numbers = numbers.Count > 0 ? numbers : null, vipCard = vip,
                     note = tickets == 0
-                        ? "No ticket was bought: this week's tickets may be used up, or Saucy did not get to the broker (it walks there with vnavmesh). " +
+                        ? "No ticket was bought: this week's tickets may be used up, or Saucy did not get to the broker (it walks there with MappingTheRealm). " +
                           "Prizes, if any, were collected at the cashier."
                         : null,
                     steps,

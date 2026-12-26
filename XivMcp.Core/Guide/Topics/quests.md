@@ -4,7 +4,7 @@ title: Quests and allied society dailies
 when: do this quest and the ones before it, unlock something, carry on the story, beast tribe dailies, is this quest done, find quests, abandon one
 tools: complete_quest, get_quests, do_tribe_dailies, find_quests
 ---
-Quests are done by Questionable (16 or newer), which walks (with MappingTheRealm), fights, teleports and talks by itself. Its
+Quests are done by Questionable (16.1 or newer), which walks (with MappingTheRealm), fights, teleports and talks by itself. Its
 changes need the Questionable module allowed in /xivmcp.
 
 - The journal, or whether given quests are done, accepted and on which step (live): `get_quests`. Allied society ranks and

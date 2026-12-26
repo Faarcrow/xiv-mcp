@@ -170,7 +170,6 @@ public static class IntegrationCatalog
 
     private static ToolRequirement[] QuestTravel =>
     [
-        new("vnavmesh", Need.Improves, "MappingTheRealm walks on its navigation mesh.", "Questionable cannot move you, and stops."),
         new("MappingTheRealm", Need.Improves, "Questionable moves to quest objectives in any zone with it.", "Questionable cannot move you, and stops."),
     ];
 

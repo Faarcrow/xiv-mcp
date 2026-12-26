@@ -30,7 +30,7 @@ of reach or outside their hours. An opponent that turns the player away fails th
 
 - `play_mini_cactpot`: today's tickets, up to 3 (10 MGP each); Saucy picks the spots. They reset at 15:00 UTC.
 - `play_jumbo_cactpot`: weekly. Collects last week's prizes and buys up to 3 tickets with the player's 4-digit numbers, or
-  random ones. Saucy walks to the broker with vnavmesh; without it the player talks to the broker.
+  random ones. Saucy walks to the broker with MappingTheRealm; without it the player talks to the broker.
 
 Both go to the Gold Saucer first: from far away, run them as job steps. A Gold Saucer VIP Card is used before collecting
 Jumbo prizes when the /xivmcp setting says so. MGP is in `get_currencies`.

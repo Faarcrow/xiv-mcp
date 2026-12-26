@@ -59,7 +59,7 @@ internal static class SaucyBridge
     /// <summary>True while Saucy's deck optimizer builds a deck.</summary>
     public static bool OptimizerBusy => StaticValue("Saucy.TripleTriad.UI.TriadDeckOptimizerJobs", "InProgressAny") is true;
 
-    /// <summary>True while Saucy walks from the Jumbo Cactpot Cashier to the broker (with vnavmesh).</summary>
+    /// <summary>True while Saucy walks from the Jumbo Cactpot Cashier to the broker (with MappingTheRealm).</summary>
     public static bool JumboWalking => StaticValue("Saucy.JumboCactpot.JumboCactpotBrokerPath", "IsActive") is true;
 
     /// <summary>Saucy's lifetime Triple Triad and arcade stats.</summary>

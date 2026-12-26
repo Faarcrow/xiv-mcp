@@ -28,7 +28,7 @@ Read `AGENTS.local.md` too when it exists (machine setup and personal rules, kep
   short verb phrases ("Stay on Odin"); what they involve goes in the title, which wraps. Amounts in one window are totals
   unless labelled per unit; gil through `PromptText.Gil`. Per-row details (ages, sources) are table columns, not sentences.
   Try a new or changed window with `preview_approval` (dev builds, Developer tools on) before wiring it into a tool.
-- XIV MCP is MIT: copy nothing from Questionable, WahTools, Gather & Chill (GPL/AGPL) or MappingTheRealm, Satisfier,
+- XIV MCP is MIT: copy nothing from Questionable, WahTools, Gather & Chill, MappingTheRealm (GPL/AGPL) or Satisfier,
   Lifestream, Stylist, Saucy (no license); read them for IPC signatures and behaviour only. Their IPC shapes change
   between releases: check against the version the player runs (a wrong shape fails like "2 != 4").
 - The plugin has no NuGet dependencies beyond the Dalamud SDK: write small algorithms in Core (a 13 MB solver library

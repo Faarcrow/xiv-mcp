@@ -37,7 +37,7 @@ public static class PluginGuide
     /// <summary>The job each plugin does, in the order the window shows them.</summary>
     public static IReadOnlyList<(string Group, string[] Plugins)> Groups { get; } =
     [
-        ("Travel", ["MappingTheRealm", "vnavmesh", "Lifestream"]),
+        ("Travel", ["MappingTheRealm", "Lifestream", "vnavmesh"]),
         ("Quests", ["Questionable", "TextAdvance"]),
         ("Gathering", ["GatherChill"]),
         ("Fishing and hunting", ["WahTools", "BossMod", "WrathCombo"]),
@@ -50,15 +50,16 @@ public static class PluginGuide
     ];
 
     /// <summary>
-    /// What each plugin needs in turn. Questionable 16: its manifest's required plugins. MappingTheRealm walks on vnavmesh. Gather
-    /// &amp; Chill and WahTools move with vnavmesh and Lifestream; WahTools' Hunter fights with Boss Mod or Wrath Combo (its own setting).
+    /// What each plugin needs in turn. Questionable: its manifest's required plugins. Gather &amp; Chill moves with MappingTheRealm or
+    /// vnavmesh, WahTools with MappingTheRealm (it pauses vnavmesh while it works); both use Lifestream. WahTools' Hunter fights with
+    /// Boss Mod or Wrath Combo (its own setting). AutoDuty and Satisfier walk with vnavmesh; AutoDuty also wants Boss Mod.
     /// </summary>
     public static IReadOnlyDictionary<string, PluginNeed[]> Needs { get; } = new Dictionary<string, PluginNeed[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["MappingTheRealm"] = [new("vnavmesh")],
-        ["Questionable"] = [new("vnavmesh"), new("MappingTheRealm"), new("TextAdvance")],
-        ["GatherChill"] = [new("vnavmesh"), new("Lifestream")],
-        ["WahTools"] = [new("vnavmesh"), new("Lifestream"), new("BossMod", "hunting", ["WrathCombo"])],
+        ["Questionable"] = [new("MappingTheRealm"), new("TextAdvance")],
+        ["GatherChill"] = [new("MappingTheRealm", Or: ["vnavmesh"]), new("Lifestream")],
+        ["WahTools"] = [new("MappingTheRealm"), new("Lifestream"), new("BossMod", "hunting", ["WrathCombo"])],
+        ["AutoDuty"] = [new("vnavmesh"), new("BossMod")],
         ["vsatisfy"] = [new("vnavmesh"), new("Artisan", "crafting requests"), new("GatherChill", "gathering requests")],
     };
 
@@ -68,6 +69,8 @@ public static class PluginGuide
         ["Questionable"] = Quests.QuestionableVersion.Required,
         // The first of its version 2, on its own navigation mesh.
         ["MappingTheRealm"] = new(2, 0, 0, 0),
+        // The first that moves with MappingTheRealm.
+        ["WahTools"] = new(20, 0, 0, 123),
         // vsatisfy.Start / IsBusy / Stop.
         ["vsatisfy"] = new(0, 0, 0, 51),
     };
