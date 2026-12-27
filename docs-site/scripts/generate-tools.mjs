@@ -270,20 +270,6 @@ for (const r of requirements) {
   const without = r.uses.map((u) => `**No ${u.plugin.name}:** ${text(u.without)}`).join('<br />');
   req.push(`| \`${r.tool}\` | ${summary(r.tool)} | ${withIt} | ${without} |`);
 }
-// Workarounds for a plugin core tools use (a class named <PluginId>Workarounds that no integration names, e.g. MappingTheRealmWorkarounds).
-const integrationWorkarounds = new Set(integrations.map((i) => i.workarounds).filter(Boolean));
-for (const [list, workarounds] of Object.entries(workaroundLists)) {
-  if (integrationWorkarounds.has(list) || !workarounds.length) continue;
-  const name = plugin(list.replace(/Workarounds$/, '')).name;
-  req.push(
-    '',
-    `Where ${name} falls short, XIV MCP steps in. See [Workarounds](/docs/user/compatibility#workarounds).`,
-    '',
-    `| XIV MCP | What ${name} does on its own | Checked against |`,
-    '|---|---|---|',
-    ...workarounds.map((w) => `| ${text(w.does)} | ${text(w.without)} | ${w.checkedAgainst} |`),
-  );
-}
 req.push(
   '',
   '## Integration tools',

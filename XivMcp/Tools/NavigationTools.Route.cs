@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
-using Dalamud.Plugin.Services;
 using XivMcp.Jobs;
 using XivMcp.Maps;
 using XivMcp.Mcp;
@@ -25,11 +24,9 @@ internal static partial class NavigationTools
 {
     /// <summary>
     /// Travels to an NPC anywhere in the world and gets into reach of it. Returns where it ended up. With <paramref name="ward"/>
-    /// (1-30), an NPC or object in a housing district is gone to in that ward (each ward has the same layout). <paramref name="workarounds"/>
-    /// counts a second try on the ground (<see cref="RouteToReach"/>).
+    /// (1-30), an NPC or object in a housing district is gone to in that ward (each ward has the same layout).
     /// </summary>
-    internal static async Task<object> GoToNpc(NpcSpot spot, List<string> steps, CancellationToken ct, int? ward = null,
-                                               Integrations.WorkaroundLog? workarounds = null)
+    internal static async Task<object> GoToNpc(NpcSpot spot, List<string> steps, CancellationToken ct, int? ward = null)
     {
         var ids = spot.Ids;
         await Npcs.Warm().ConfigureAwait(false);
@@ -49,15 +46,15 @@ internal static partial class NavigationTools
         if (otherWard || !await Game.Run(() => Nearest(Is) is { Distance: <= ArriveRange + 0.5f }).ConfigureAwait(false))
         {
             if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
-                await Untargetable(spot.Name, Is, () => RouteToReach(ward is { } inWard ? $"{spot.Name} in ward {inWard}" : spot.Name, (flight, c) => ward is { } wardNo
-                    ? MappingTheRealmBridge.ToHousingInteractable(spot.Territory, spot.Position, spot.NpcId, wardNo, c, flight)
+                await Untargetable(spot.Name, Is, () => RouteWith(ward is { } inWard ? $"{spot.Name} in ward {inWard}" : spot.Name, c => ward is { } wardNo
+                    ? MappingTheRealmBridge.ToHousingInteractable(spot.Territory, spot.Position, spot.NpcId, wardNo, c)
                     : !spot.ExactHeight
                     // No exact place (an NPC the game data does not place): MappingTheRealm finds the NPC by id.
-                    ? MappingTheRealmBridge.ToEnpc(spot.NpcId, c, flight)
+                    ? MappingTheRealmBridge.ToEnpc(spot.NpcId, c)
                     : ids.Count > 1
-                        ? MappingTheRealmBridge.ToAnyInteractable(spot.Territory, spot.Position, [.. ids], c, flight)
-                        : MappingTheRealmBridge.ToInteractable(spot.Territory, spot.Position, spot.NpcId, MappingTheRealmBridge.InteractionRange, c, flight: flight),
-                    Is, steps, ct, workarounds, spot.Territory == 0 ? null : (spot.Territory, spot.Position))).ConfigureAwait(false);
+                        ? MappingTheRealmBridge.ToAnyInteractable(spot.Territory, spot.Position, [.. ids], c)
+                        : MappingTheRealmBridge.ToInteractable(spot.Territory, spot.Position, spot.NpcId, MappingTheRealmBridge.InteractionRange, c),
+                    steps, ct, spot.Territory == 0 ? null : (spot.Territory, spot.Position))).ConfigureAwait(false);
             else if (spot.Territory == 0)
                 throw new ToolException($"The game data does not say where {spot.Name} stands, so going there needs MappingTheRealm. Go there, then call again.");
             else
@@ -100,11 +97,10 @@ internal static partial class NavigationTools
 
     /// <summary>
     /// Gets into reach of the nearest matching object loaded in this zone, within <paramref name="range"/> (default 120 yalms, so a bell
-    /// far off doesn't win over a better one elsewhere). Null when there is none. <paramref name="workarounds"/> counts a second try on
-    /// the ground (<see cref="RouteToReach"/>).
+    /// far off doesn't win over a better one elsewhere). Null when there is none.
     /// </summary>
     internal static async Task<object?> WalkTo(string label, Func<IGameObject, bool> match, List<string> steps, CancellationToken ct,
-                                               float range = LocalSearchRange, Integrations.WorkaroundLog? workarounds = null)
+                                               float range = LocalSearchRange)
     {
         var target = await Game.RunLoggedIn(() => Nearest(match, range)).ConfigureAwait(false);
         if (target is not { } t) return null;
@@ -114,8 +110,8 @@ internal static partial class NavigationTools
             if (await Game.Run(() => MappingTheRealmBridge.Available).ConfigureAwait(false))
             {
                 if (t.Interactable)
-                    await RouteToReach(t.Name, (flight, c) => MappingTheRealmBridge.ToInteractable(territory, t.Position, t.BaseId,
-                        MappingTheRealmBridge.InteractionRange, c, flight: flight), match, steps, ct, workarounds, (territory, t.Position)).ConfigureAwait(false);
+                    await RouteWith(t.Name, c => MappingTheRealmBridge.ToInteractable(territory, t.Position, t.BaseId,
+                        MappingTheRealmBridge.InteractionRange, c), steps, ct, (territory, t.Position)).ConfigureAwait(false);
                 else
                     await RouteWith(t.Name, c => MappingTheRealmBridge.ToArea(territory, t.Position, ArriveRange, true, c), steps, ct,
                         (territory, t.Position)).ConfigureAwait(false);
@@ -212,57 +208,6 @@ internal static partial class NavigationTools
             throw new ToolException($"MappingTheRealm could not take you to {label}: {MappingTheRealmBridge.Reason(ex)}");
         }
         steps.Add($"MappingTheRealm took you to {label}.");
-    }
-
-    /// <summary>
-    /// A route into reach of an NPC or object (<paramref name="route"/> takes whether it may fly), tried once more on the ground when it
-    /// fails close by: flying in, MappingTheRealm can land on a ledge above the NPC with no way down (Tataroga, Mor Dhona). Then it goes
-    /// back to where the character came into the zone (flying allowed, to get off the ledge) and walks there without flying
-    /// (<see cref="Integrations.MappingTheRealmWorkarounds.WalkAfterBadLanding"/>). Not when the route was stopped or failed elsewhere.
-    /// </summary>
-    private static async Task RouteToReach(string label, Func<bool, CancellationToken, Task> route, Func<IGameObject, bool> match,
-                                           List<string> steps, CancellationToken ct, Integrations.WorkaroundLog? workarounds,
-                                           (uint Territory, Vector3 At)? goal = null)
-    {
-        var entries = new ZoneEntries();
-        void Watch(IFramework _)
-        {
-            if (!Svc.Condition[ConditionFlag.BetweenAreas] && !Svc.Condition[ConditionFlag.BetweenAreas51] && Svc.Objects.LocalPlayer is { } self)
-                entries.Seen(Svc.ClientState.TerritoryType, self.Position);
-        }
-        var stopped = false;
-        ToolException failed;
-        await Game.Run(() => { Svc.Framework.Update += Watch; return true; }).ConfigureAwait(false);
-        try
-        {
-            await RouteWith(label, c => route(true, c), steps, ct, goal, () => stopped = true).ConfigureAwait(false);
-            return;
-        }
-        catch (ToolException e) when (!stopped && !ct.IsCancellationRequested)
-        {
-            failed = e;
-        }
-        finally
-        {
-            await Game.Run(() => { Svc.Framework.Update -= Watch; return true; }).ConfigureAwait(false);
-        }
-        var (territory, player, target, zone) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Svc.Objects.LocalPlayer?.Position,
-            Game.NearestTargetable(match, LocalSearchRange)?.Position, ZoneName())).ConfigureAwait(false);
-        if (player is not { } at || target is not { } there || !GroundRetry.Worth(at, there) || entries.Of(territory) is not { } entry) throw failed;
-        Svc.Log.Information($"[MCP] {failed.Message} Trying again on the ground from where the character came into {zone}.");
-        workarounds?.Used(Integrations.MappingTheRealmWorkarounds.WalkAfterBadLanding);
-        steps.Add($"MappingTheRealm stopped out of reach of {label}; going again on the ground from where you came into {zone}.");
-        try
-        {
-            if (GroundRetry.GoBackFirst(at, entry))
-                await RouteWith($"where you came into {zone}", c => MappingTheRealmBridge.ToArea(territory, entry, GroundRetry.AtEntry, true, c),
-                    steps, ct, (territory, entry)).ConfigureAwait(false);
-            await RouteWith($"{label} on the ground", c => route(false, c), steps, ct, goal).ConfigureAwait(false);
-        }
-        catch (ToolException e) when (!ct.IsCancellationRequested)
-        {
-            throw new ToolException($"{failed.Message} Going again on the ground from where you came into {zone} failed too: {e.Message}");
-        }
     }
 
     /// <summary>

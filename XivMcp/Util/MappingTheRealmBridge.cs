@@ -41,21 +41,15 @@ internal static class MappingTheRealmBridge
     {
         public bool? StayInZone { get; init; }
         public bool? UseAetherytes { get; init; }
-        public bool? UseFlight { get; init; }
         public int? MinimumGilReserve { get; init; }
     }
 
-    /// <param name="teleports">False: no teleports for this route (the aethernet, mount and walking only).</param>
-    /// <param name="flight">False: no flying for this route (MappingTheRealm lands first when the character flies).</param>
-    /// <param name="stayInZone">True: a route that would leave the zone fails, and a nearest search only looks in it.</param>
-    private static object? Options(bool teleports = true, bool flight = true, bool stayInZone = false)
+    /// <param name="thisZone">True: no teleports, a route that would leave the zone fails, and a nearest search only looks in it.</param>
+    private static object? Options(bool thisZone = false)
     {
         var reserve = GilReserve();
-        if (teleports && flight && !stayInZone && reserve is null) return null;
-        return new MovementOptions
-        {
-            StayInZone = stayInZone ? true : null, UseAetherytes = teleports ? null : false, UseFlight = flight ? null : false, MinimumGilReserve = reserve,
-        };
+        if (!thisZone && reserve is null) return null;
+        return new MovementOptions { StayInZone = thisZone ? true : null, UseAetherytes = thisZone ? false : null, MinimumGilReserve = reserve };
     }
 
     /// <summary>
@@ -82,25 +76,24 @@ internal static class MappingTheRealmBridge
     /// Into <paramref name="range"/> of an NPC or object (its base id) in a zone (0: the game's interaction range; above 0: yalms to the
     /// loaded object). With a position, the placement there; without one, MappingTheRealm looks the id up in the zone itself.
     /// </summary>
-    /// <param name="flight">False: no flying for this route.</param>
-    public static Task ToInteractable(uint territory, Vector3? position, uint baseId, float range, CancellationToken ct, bool flight = true) =>
+    public static Task ToInteractable(uint territory, Vector3? position, uint baseId, float range, CancellationToken ct) =>
         position is { } at
             ? Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint, float, object?, Task>("MappingTheRealm.PathToInteractable")
-                .InvokeFunc(territory, at, baseId, range, Options(flight: flight)), ct)
+                .InvokeFunc(territory, at, baseId, range, Options()), ct)
             : Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, uint, float, object?, Task>("MappingTheRealm.PathToInteractableById")
-                .InvokeFunc(territory, baseId, range, Options(flight: flight)), ct);
+                .InvokeFunc(territory, baseId, range, Options()), ct);
 
     /// <summary>
     /// Into reach of an NPC (its ENpc id) wherever MappingTheRealm has it placed, its placement in the current zone first. For an NPC
     /// the game data does not place (many town NPCs only stand in their zone's layout).
     /// </summary>
-    public static Task ToEnpc(uint enpcId, CancellationToken ct, bool flight = true) =>
-        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, object?, Task>("MappingTheRealm.PathToEnpc").InvokeFunc(enpcId, Options(flight: flight)), ct);
+    public static Task ToEnpc(uint enpcId, CancellationToken ct) =>
+        Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, object?, Task>("MappingTheRealm.PathToEnpc").InvokeFunc(enpcId, Options()), ct);
 
     /// <summary>To a place in a zone, into the game's interaction range of whichever of these NPCs or objects is there.</summary>
-    public static Task ToAnyInteractable(uint territory, Vector3 position, uint[] baseIds, CancellationToken ct, bool flight = true) =>
+    public static Task ToAnyInteractable(uint territory, Vector3 position, uint[] baseIds, CancellationToken ct) =>
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint[], object?, Task>("MappingTheRealm.PathToAnyInteractable")
-            .InvokeFunc(territory, position, baseIds, Options(flight: flight)), ct);
+            .InvokeFunc(territory, position, baseIds, Options()), ct);
 
     /// <summary>
     /// To reachable ground within <paramref name="radius"/> of a point in a zone; <paramref name="withHeight"/> false measures on the
@@ -120,9 +113,9 @@ internal static class MappingTheRealmBridge
             .InvokeFunc(territory, ward, plot, Options()), ct);
 
     /// <summary>Into the game's interaction range of an NPC or object near a position, in a given ward of a housing district.</summary>
-    public static Task ToHousingInteractable(uint territory, Vector3 position, uint baseId, int ward, CancellationToken ct, bool flight = true) =>
+    public static Task ToHousingInteractable(uint territory, Vector3 position, uint baseId, int ward, CancellationToken ct) =>
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint, int, object?, Task>("MappingTheRealm.PathToHousingInteractable")
-            .InvokeFunc(territory, position, baseId, ward, Options(flight: flight)), ct);
+            .InvokeFunc(territory, position, baseId, ward, Options()), ct);
 
     /// <summary>
     /// To a world of the region (World Visit), through the World Visit hub set in MappingTheRealm; done once the character is on that
@@ -166,7 +159,7 @@ internal static class MappingTheRealmBridge
     /// </summary>
     public static Task ToNearest(uint[] eventObjects, CancellationToken ct, bool thisZone = false) =>
         Route(() => Svc.PluginInterface.GetIpcSubscriber<uint[], object?, Task>("MappingTheRealm.PathToNearestEobj")
-            .InvokeFunc(eventObjects, Options(teleports: !thisZone, stayInZone: thisZone)), ct);
+            .InvokeFunc(eventObjects, Options(thisZone)), ct);
 
     /// <summary>
     /// Which of these places is nearest by MappingTheRealm's travel cost estimate from where the character is: its index, or -1 when
@@ -237,12 +230,6 @@ internal static class MappingTheRealmBridge
             throw new InvalidOperationException($"its IPC changed in {version}, which this XIV MCP does not know yet", ex);
         }
     }
-
-    /// <summary>A log of the MappingTheRealm workarounds one tool call uses, with the installed version. Framework thread.</summary>
-    public static Integrations.WorkaroundLog NewLog() => new(InternalName, PluginCompat.Version(InternalName));
-
-    /// <summary>The log's report for a tool's answer, or null when no workaround was used.</summary>
-    public static Integrations.WorkaroundReport? Used(Integrations.WorkaroundLog log) => log.Report() is { Used.Count: > 0 } report ? report : null;
 
     /// <summary>Why a route failed, from the task's exception, for the steps and errors.</summary>
     public static string Reason(Exception ex) => (ex is AggregateException { InnerException: { } inner } ? inner : ex).Message;

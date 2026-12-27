@@ -300,7 +300,6 @@ internal static class GrandCompanyTools
     {
         var kinds = KindsOf(args);
         var steps = new List<string>();
-        var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
         var gc = await Game.RunLoggedIn(() =>
         {
             InventoryActionTools.EnsureNotBusy();
@@ -308,7 +307,7 @@ internal static class GrandCompanyTools
         }).ConfigureAwait(false);
         var sealsBefore = await Game.Run(() => Seals(gc)).ConfigureAwait(false);
         var bonuses = kinds.Overlaps([GcTab.Supply, GcTab.Provisioning]) ? await Bonuses(steps, ct).ConfigureAwait(false) : [];
-        await GoToOfficer(gc, steps, workarounds, ct).ConfigureAwait(false);
+        await GoToOfficer(gc, steps, ct).ConfigureAwait(false);
 
         var handed = new List<GcHandIn>();
         var left = new List<GcLeftOut>();
@@ -320,7 +319,7 @@ internal static class GrandCompanyTools
         {
             (plan, nextMissions) = await ReadPlan(gc, kinds, left, closedTabs, bonuses, steps, ct).ConfigureAwait(false);
             if (plan.Fits.Count == 0 && plan.PastCap.Count == 0)
-                return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, "Nothing to hand in.", null, steps, workarounds).ConfigureAwait(false);
+                return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, "Nothing to hand in.", null, steps).ConfigureAwait(false);
 
             choice = await Approve(plan, gc, left, args, steps, ct).ConfigureAwait(false);
             var anyway = choice?.Way == OverflowWay.Lose;
@@ -336,19 +335,19 @@ internal static class GrandCompanyTools
         // The player picked an item for the seals past the cap: bought now, then those items go, approved in the same window.
         OverflowShop.Spend? spent = null;
         if (choice is { Way: OverflowWay.Buy } && plan.PastCap.Count > 0)
-            (spent, stopped) = await AfterBuying(choice.ItemId, plan.PastCap, gc, kinds, args, jobs, handed, left, stopped, bonuses, steps, workarounds, ct).ConfigureAwait(false);
+            (spent, stopped) = await AfterBuying(choice.ItemId, plan.PastCap, gc, kinds, args, jobs, handed, left, stopped, bonuses, steps, ct).ConfigureAwait(false);
         if (handed.Count == 0 && stopped is not null) throw new ToolException($"Nothing was handed in: {stopped}");
-        return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, stopped, spent, steps, workarounds).ConfigureAwait(false);
+        return await Result(gc, sealsBefore, handed, left, closedTabs, nextMissions, stopped, spent, steps).ConfigureAwait(false);
     }
 
-    private static async Task GoToOfficer(byte gc, List<string> steps, Integrations.WorkaroundLog workarounds, CancellationToken ct)
+    private static async Task GoToOfficer(byte gc, List<string> steps, CancellationToken ct)
     {
         if (await Game.Run(() => GameWindows.Ready(ListWindow) || Game.NearestTargetable(o => o.BaseId == OfficerIds[gc], 5) is not null).ConfigureAwait(false)) return;
         await Npcs.Warm().ConfigureAwait(false);
         var (territory, quests) = await Game.Run(() => ((uint)Svc.ClientState.TerritoryType, Npcs.Snapshot())).ConfigureAwait(false);
         var spot = await Task.Run(() => Npcs.FindNpc(Officers[gc], territory, quests: quests), ct).ConfigureAwait(false)
                    ?? throw new ToolException($"No place for the {Officers[gc]} in the game data.");
-        await NavigationTools.GoToNpc(spot, steps, ct, workarounds: workarounds).ConfigureAwait(false);
+        await NavigationTools.GoToNpc(spot, steps, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -415,7 +414,7 @@ internal static class GrandCompanyTools
     /// </summary>
     private static async Task<(OverflowShop.Spend? Spent, string? Stopped)> AfterBuying(uint item, IReadOnlyList<GcHandIn> pastCap, byte gc, HashSet<GcTab> kinds, ToolArgs args,
         Func<JobManager> jobs, List<GcHandIn> handed, List<GcLeftOut> left, string? stopped, IReadOnlyList<(int After, long Amount)> bonuses, List<string> steps,
-        Integrations.WorkaroundLog workarounds, CancellationToken ct)
+        CancellationToken ct)
     {
         var name = await Game.Run(() => Items.Name(item)).ConfigureAwait(false);
         if (stopped is not null)
@@ -439,7 +438,7 @@ internal static class GrandCompanyTools
         }
         try
         {
-            await GoToOfficer(gc, steps, workarounds, ct).ConfigureAwait(false);
+            await GoToOfficer(gc, steps, ct).ConfigureAwait(false);
             try
             {
                 // The bonuses still to come, counted from the missions handed in already.
@@ -625,7 +624,7 @@ internal static class GrandCompanyTools
     private static string Job(uint jobId) => Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(jobId)?.Abbreviation.ExtractText() is { Length: > 0 } abbr ? abbr : $"job {jobId}";
 
     private static Task<object?> Result(byte gc, uint sealsBefore, List<GcHandIn> handed, List<GcLeftOut> left, List<string> closedTabs, string? nextMissions,
-                                        string? note, OverflowShop.Spend? spent, List<string> steps, Integrations.WorkaroundLog workarounds) =>
+                                        string? note, OverflowShop.Spend? spent, List<string> steps) =>
         Game.Run<object?>(() => ToolOutcome.Of(new
         {
             handedIn = handed.Select(h => new
@@ -650,7 +649,6 @@ internal static class GrandCompanyTools
             nextMissions,
             note,
             steps,
-            workarounds = MappingTheRealmBridge.Used(workarounds),
         },
         // Fell short on what was ready to hand in; what isn't ready (none in the bags, delivered today) is only reported.
         left.Where(l => l.Short is not null)

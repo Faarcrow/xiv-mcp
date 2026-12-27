@@ -130,7 +130,7 @@ internal static partial class ShopTools
                           "full bags stop the list. Any item not bought in full makes the outcome partial (nothing bought: fails); held " +
                           "('own') or learned items are fine, and with up_to so are items the currency didn't reach. A direct call with " +
                           "more than 6 items or more than one stop is refused before asking: it runs as a job step. An item no NPC sells: " +
-                          "the player opens a shop selling it. 'workarounds': where XIV MCP made up for MappingTheRealm. " +
+                          "the player opens a shop selling it. " +
                           "Requires 'Market & purchases' in /xivmcp.",
             InputSchema = BuySchema,
             ReadOnly = false,

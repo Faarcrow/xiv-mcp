@@ -103,8 +103,7 @@ internal static class CollectableTools
 
         var choices = await Approve(plan.Batches, plan.Scrips, uses, args, steps, ct).ConfigureAwait(false);
 
-        var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
-        var npc = await GoToAppraiser(config, args, plan.Npcs, workarounds, steps, ct).ConfigureAwait(false);
+        var npc = await GoToAppraiser(config, args, plan.Npcs, steps, ct).ConfigureAwait(false);
         var traded = new Dictionary<uint, int>();
         var why = new Dictionary<uint, (string Why, string Code)>();
         var capped = new Dictionary<uint, string>();
@@ -141,7 +140,7 @@ internal static class CollectableTools
                 continue;
             }
             capped.Remove(currency);
-            npc = await GoToAppraiser(config, args, plan.Npcs, workarounds, steps, ct).ConfigureAwait(false);
+            npc = await GoToAppraiser(config, args, plan.Npcs, steps, ct).ConfigureAwait(false);
             compat.PauseClickers();
             try
             {
@@ -173,7 +172,6 @@ internal static class CollectableTools
             stopped,
             left = after.Left.GroupBy(c => c.ItemId).Select(g => new { item = Items.Name(g.Key), count = g.Count() }).ToList(),
             steps,
-            workarounds = MappingTheRealmBridge.Used(workarounds),
         };
         return ToolOutcome.Of(result, left, () => $"Turned in {traded.Values.Sum()}; not turned in: {ToolOutcome.List(left)}.");
     }
@@ -295,13 +293,13 @@ internal static class CollectableTools
     private static readonly TimeSpan ConsentTimeout = TimeSpan.FromMinutes(2);
 
     /// <summary>Goes to an appraiser unless one is near (a route, else the player is shown the way or asked to go); the one in reach.</summary>
-    private static async Task<(uint NpcId, ulong ObjectId)> GoToAppraiser(Configuration config, ToolArgs args, HashSet<uint> npcs, Integrations.WorkaroundLog workarounds,
+    private static async Task<(uint NpcId, ulong ObjectId)> GoToAppraiser(Configuration config, ToolArgs args, HashSet<uint> npcs,
                                                                            List<string> steps, CancellationToken ct)
     {
         if (await Game.Run(() => NearbyAppraiser(npcs)).ConfigureAwait(false) is { } near) return near;
         if (!config.AllowGameNavigation) throw new ToolException("No Collectable Appraiser nearby and 'Game & navigation' is off; go to one first.");
         var spot = await AppraiserSpot(args.UInt("npc"), npcs, ct).ConfigureAwait(false);
-        if (spot is not null) await NavigationTools.GoToNpc(spot, steps, ct, workarounds: workarounds).ConfigureAwait(false);
+        if (spot is not null) await NavigationTools.GoToNpc(spot, steps, ct).ConfigureAwait(false);
         else await AskForAppraiser(npcs, steps, ct).ConfigureAwait(false);
         return await Game.Run(() => NearbyAppraiser(npcs)).ConfigureAwait(false) ?? throw new ToolException("Arrived, but no appraiser is in reach.");
     }

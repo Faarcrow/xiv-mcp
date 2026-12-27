@@ -63,7 +63,6 @@ internal static partial class ShopTools
         var upTo = args.Bool("up_to", false);
         var data = await ItemUseData.Get(ct).ConfigureAwait(false);
         var payWithAll = args.String("pay_with");
-        var workarounds = await Game.Run(MappingTheRealmBridge.NewLog).ConfigureAwait(false);
         var owner = args.Caller?.ApprovalOwner ?? "assistant";
         // The reserves as they are now: the settings window may change them while the purchase runs.
         var reserves = await Game.Run(() => new Dictionary<uint, long>(config.ShopReserves)).ConfigureAwait(false);
@@ -128,7 +127,7 @@ internal static partial class ShopTools
         var choosing = lines.Where(l => l.Left is null && l.Decision is { Kind: PaymentDecisionKind.Choose }).ToList();
         Fit(lines, Keep, upTo);
         if (single && lines[0].Left is { } why && !lines[0].Satisfied) throw new ToolException($"{lines[0].Name} can't be bought: {why}");
-        if (!lines.Any(l => l.Active) && choosing.Count == 0) return Finish(lines, 0, null, steps, workarounds, upTo);
+        if (!lines.Any(l => l.Active) && choosing.Count == 0) return Finish(lines, 0, null, steps, upTo);
 
         // 2. Lists with several stops or many items take longer than a direct call may: a job step has no such limit.
         // A line still to choose counts as sold by any of its vendors: the fewest stops the list can take, counted again after the choice.
@@ -215,7 +214,7 @@ internal static partial class ShopTools
                 var here = visit.Lines.Select(i => lines[i]).ToList();
                 XivMcp.Jobs.CallStatus.Set($"{(rehearse ? "Rehearsing at" : "Shopping at")} {npcName}", listed > 1 ? Handled() : null, listed > 1 ? listed : null,
                                            listed > 1 ? "items" : null, XivMcp.Jobs.Activities.Shop);
-                try { await ShopVisit.GoTo(visit.Npc, config.AllowGameNavigation, steps, ct, workarounds).ConfigureAwait(false); }
+                try { await ShopVisit.GoTo(visit.Npc, config.AllowGameNavigation, steps, ct).ConfigureAwait(false); }
                 catch (ToolException e)
                 {
                     // One reason for the whole stop, naming the other vendors of its items: the player or the assistant picks one.
@@ -280,7 +279,7 @@ internal static partial class ShopTools
         {
             compat.ResumeClickers();
         }
-        if (rehearse) return Result(lines, visits.Count, shopLeftOpen, steps, workarounds, rehearsed: true);
+        if (rehearse) return Result(lines, visits.Count, shopLeftOpen, steps, rehearsed: true);
         if (single)
         {
             var line = lines[0];
@@ -291,13 +290,12 @@ internal static partial class ShopTools
             {
                 bought = line.Bought, requested = line.Need, item = line.Name, from = line.From,
                 paidWith = string.Join(" and ", line.Way!.CostIds.Select(Items.Name)), nowInBags = now, shopLeftOpen, steps,
-                workarounds = MappingTheRealmBridge.Used(workarounds),
             }, Short(line, upTo), () => $"Bought {line.Bought} of {line.Need} {line.Name}.");
         }
         if (lines.All(l => l.Bought == 0) && lines.Any(l => l.Left is not null && l.Way is not null))
             throw new ToolException("Nothing was bought. " + string.Join(" ", lines.Where(l => l.Left is not null).GroupBy(l => l.Left)
                 .Select(g => $"{string.Join(", ", g.Select(l => l.Name))}: {g.Key}")));
-        return Finish(lines, visits.Count, shopLeftOpen, steps, workarounds, upTo);
+        return Finish(lines, visits.Count, shopLeftOpen, steps, upTo);
     }
 
     /// <summary>
@@ -305,9 +303,9 @@ internal static partial class ShopTools
     /// going on as if it were: what was bought stays bought, and with 'own' a retry buys only the rest. Items already held or learned
     /// are fine, and so, with up_to, are items the currency did not reach.
     /// </summary>
-    private static object? Finish(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps, Integrations.WorkaroundLog workarounds, bool upTo)
+    private static object? Finish(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps, bool upTo)
     {
-        var result = Result(lines, stops, shopLeftOpen, steps, workarounds);
+        var result = Result(lines, stops, shopLeftOpen, steps);
         var missing = lines.Where(l => !l.Satisfied && !(upTo && l.RanOut) && (l.Left is not null || l.Bought < l.Need)).ToList();
         if (missing.Count == 0) return result;
         var left = missing.SelectMany(l => Short(l, upTo)).ToList();
@@ -432,7 +430,7 @@ internal static partial class ShopTools
     }
 
     /// <summary>The result. A reason several items share (a stop that could not be reached) is written once, under 'problems'.</summary>
-    private static object Result(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps, Integrations.WorkaroundLog workarounds,
+    private static object Result(List<Line> lines, int stops, string? shopLeftOpen, List<string> steps,
                                  bool rehearsed = false)
     {
         var shared = lines.Where(l => l.Left is not null).GroupBy(l => l.Left!).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
@@ -455,7 +453,6 @@ internal static partial class ShopTools
             stops,
             shopLeftOpen,
             steps,
-            workarounds = MappingTheRealmBridge.Used(workarounds),
         };
     }
 
