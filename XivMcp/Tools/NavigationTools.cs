@@ -91,9 +91,10 @@ internal static partial class NavigationTools
                 if (bell is not ("nearest" or "preferred")) throw new ToolException($"Unknown bell '{bell}': nearest or preferred.");
 
                 if (!await Gate.WaitAsync(0, ct).ConfigureAwait(false)) throw new ToolException("A navigation is already running; use stop_navigation first.");
-                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                using var stop = new CancellationTokenSource();
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct, stop.Token);
                 cts.CancelAfter(TimeSpan.FromSeconds(args.Int("timeout_seconds", 600, 10, 1800)));
-                running = cts;
+                running = stop;
                 navigating = XivMcp.Jobs.CallStatus.Current;
                 var steps = new List<string>();
                 try
@@ -106,7 +107,7 @@ internal static partial class NavigationTools
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
                     StopAll();
-                    throw new ToolException($"Didn't arrive: timed out.{StepsSoFar(steps)}");
+                    throw new ToolException($"Didn't arrive: {(stop.IsCancellationRequested ? "the trip was stopped" : "timed out")}.{StepsSoFar(steps)}");
                 }
                 catch (OperationCanceledException)
                 {
