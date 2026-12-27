@@ -23,6 +23,7 @@ There is no teleport tool: MappingTheRealm teleports when that is the way, never
 It returns on arrival with the steps taken; then `interact_with_object` (`get_nearby_objects` finds things, `get_position` gives
 the spot). Call it directly for one trip; a trip followed by work there, or one the player makes themselves, fits better as
 steps of one `start_job`. Tools that go somewhere themselves (`buy_item`, `turn_in_collectables`, quests) need no trip first.
+MappingTheRealm maps a zone on the first visit, standing still for up to two minutes in a big one: that is no reason to stop it.
 
 The player travels, XIV MCP marks the way: `set_map_flag` and `clear_map_flag`; `start_route` flags stop after stop as its own
 job; `wait_until_arrived` is a job step that waits for the player.
